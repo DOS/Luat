@@ -413,11 +413,12 @@ export function buildPhoenixOtlpPayload(report, options = {}) {
       128
     );
 
-    // Redact structured objects BEFORE JSON.stringify so escaped quotes never bypass redaction
+    // Redact and bound structured objects BEFORE JSON.stringify so serialized
+    // attributes are ALWAYS valid JSON and escaped quotes never bypass redaction
     const safeInputObj = redactSecrets(
       {
         case_id: safeCaseId,
-        question: String(item.question || ""),
+        question: String(item.question || "").slice(0, 1500),
         as_of_date: String(item.as_of_date || ""),
       },
       extraSecrets
@@ -426,9 +427,9 @@ export function buildPhoenixOtlpPayload(report, options = {}) {
       {
         verdict: String(item.verdict || ""),
         overall_score: Number(item.overall_score),
-        findings: (item.findings || []).map((f) => ({
-          code: String(f.code || ""),
-          severity: String(f.severity || ""),
+        findings: (item.findings || []).slice(0, 15).map((f) => ({
+          code: String(f.code || "").slice(0, 80),
+          severity: String(f.severity || "").slice(0, 16),
         })),
       },
       extraSecrets
@@ -436,9 +437,9 @@ export function buildPhoenixOtlpPayload(report, options = {}) {
 
     const spanAttributes = {
       "openinference.span.kind": "EVALUATOR",
-      "input.value": JSON.stringify(safeInputObj).slice(0, 2048),
+      "input.value": JSON.stringify(safeInputObj),
       "input.mime_type": "application/json",
-      "output.value": JSON.stringify(safeOutputObj).slice(0, 2048),
+      "output.value": JSON.stringify(safeOutputObj),
       "output.mime_type": "application/json",
       "dos.law.eval.dataset_name": safeDatasetName,
       "dos.law.eval.case_id": safeCaseId,

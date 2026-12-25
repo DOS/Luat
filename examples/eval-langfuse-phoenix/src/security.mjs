@@ -538,19 +538,23 @@ export function redactSecrets(input, extraSecrets = [], seen = new WeakSet()) {
   }
   seen.add(input);
 
-  if (Array.isArray(input)) {
-    return input.map((item) => redactSecrets(item, literals, seen));
-  }
-
-  const out = {};
-  for (const [key, value] of Object.entries(input)) {
-    if (SENSITIVE_KEY_RE.test(key)) {
-      out[key] = "[REDACTED]";
-    } else {
-      out[key] = redactSecrets(value, literals, seen);
+  try {
+    if (Array.isArray(input)) {
+      return input.map((item) => redactSecrets(item, literals, seen));
     }
+
+    const out = {};
+    for (const [key, value] of Object.entries(input)) {
+      if (SENSITIVE_KEY_RE.test(key)) {
+        out[key] = "[REDACTED]";
+      } else {
+        out[key] = redactSecrets(value, literals, seen);
+      }
+    }
+    return out;
+  } finally {
+    seen.delete(input);
   }
-  return out;
 }
 
 /**

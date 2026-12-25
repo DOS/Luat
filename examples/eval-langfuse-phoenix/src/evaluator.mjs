@@ -1001,6 +1001,23 @@ export function evaluateDisclaimerAxis(answer) {
   };
 }
 
+function splitSentences(text) {
+  const sentences = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (isSentenceDelimiter(text, i)) {
+      const part = text.slice(start, i + 1).trim();
+      if (part) sentences.push(part);
+      start = i + 1;
+    }
+  }
+  if (start < text.length) {
+    const tail = text.slice(start).trim();
+    if (tail) sentences.push(tail);
+  }
+  return sentences;
+}
+
 function getReplacementDocFromVerification(docNumber, verification) {
   const docKey = normalizeDocKey(docNumber);
   const evidence = verification?.evidence_pack?.evidence;
@@ -1015,9 +1032,10 @@ function getReplacementDocFromVerification(docNumber, verification) {
       if (Array.isArray(item?.related_modifications)) {
         for (const mod of item.related_modifications) {
           const rel = String(mod?.relation_type || "").toLowerCase();
+          // Note: "replaces" is the inverse outgoing relation ("this doc replaced an older one");
+          // only incoming supersession relations identify the replacement statute.
           if (
             (rel === "replaced_by" ||
-              rel === "replaces" ||
               rel === "superseded_by" ||
               rel === "repealed_by") &&
             typeof mod?.target_doc === "string" &&
@@ -1057,9 +1075,6 @@ function extractReplacementDocsFromDriftMessage(driftedDocNumber, driftMessage) 
 
 function hasPositiveMatch(text, globalRegex) {
   if (!text) return false;
-  if (STILL_ACTIVE_CLAIM_RE.test(text)) {
-    return false;
-  }
   const re = new RegExp(globalRegex.source, globalRegex.flags);
   let m;
   while ((m = re.exec(text)) !== null) {
@@ -1071,33 +1086,52 @@ function hasPositiveMatch(text, globalRegex) {
   return false;
 }
 
-function isSupersededAcknowledged(answer, claimText, supersededDoc, replacementDoc, verifiedKeys) {
-  // Require positive, non-negated expiry/replacement wording in the clause discussing
-  // the superseded document (or a clause that names the superseded document).
-  const candidateClauses = [];
-  if (claimText) candidateClauses.push(claimText);
-  const normalizedTarget = normalizeDocKey(supersededDoc);
-  const rawClauses = String(answer || "").split(/[\n;!?]+/);
-  for (const clause of rawClauses) {
-    if (normalizeDocKey(clause).includes(normalizedTarget)) {
-      candidateClauses.push(clause);
+function claimsSubjectStillActive(sentence, subjectDocKey, replacementDocKey) {
+  const normSentence = normalizeDocKey(sentence);
+  const subjectIdx = normSentence.indexOf(subjectDocKey);
+  if (subjectIdx < 0) return false;
+  // Inspect only the segment from the superseded document up to any mention of its replacement,
+  // so stating "<superseded> đã hết hiệu lực và được thay thế bởi <replacement> đang có hiệu lực"
+  // does NOT falsely trigger on the replacement being described as active.
+  let endIdx = sentence.length;
+  if (replacementDocKey) {
+    const repIdx = normSentence.indexOf(replacementDocKey, subjectIdx + subjectDocKey.length);
+    if (repIdx > subjectIdx) {
+      endIdx = repIdx;
     }
   }
+  const subjectSegment = sentence.slice(subjectIdx, endIdx);
+  return STILL_ACTIVE_CLAIM_RE.test(subjectSegment);
+}
 
-  const clauseAcknowledged = candidateClauses.some((clause) =>
-    hasPositiveMatch(clause, SUPERSEDED_ACK_RE)
-  );
-  if (!clauseAcknowledged) {
-    return false;
-  }
-
-  // Never auto-accept when replacement is unknown unless replacement is genuinely none;
-  // when a replacement doc is known, require BOTH mention in answer AND verified status.
+function isSupersededAcknowledged(answer, claimText, supersededDoc, replacementDoc, verifiedKeys) {
   if (!replacementDoc) {
     return false;
   }
+  const normalizedTarget = normalizeDocKey(supersededDoc);
   const repKey = normalizeDocKey(replacementDoc);
-  return normalizeDocKey(answer).includes(repKey) && verifiedKeys.has(repKey);
+  if (!normalizeDocKey(answer).includes(repKey) || !verifiedKeys.has(repKey)) {
+    return false;
+  }
+
+  // Split into individual sentences (respecting decimal TTHC codes via isSentenceDelimiter)
+  // and require a non-negated expiry/replacement statement in a sentence mentioning the
+  // superseded document itself, without claiming the superseded document is still active.
+  const sentences = splitSentences(String(answer || ""));
+  if (claimText) {
+    sentences.push(claimText);
+  }
+  const targetSentences = sentences.filter((s) =>
+    normalizeDocKey(s).includes(normalizedTarget)
+  );
+  if (targetSentences.length === 0) {
+    return false;
+  }
+  if (targetSentences.some((s) => claimsSubjectStillActive(s, normalizedTarget, repKey))) {
+    return false;
+  }
+
+  return targetSentences.some((s) => hasPositiveMatch(s, SUPERSEDED_ACK_RE));
 }
 
 /**
@@ -1530,7 +1564,18 @@ export async function evaluateAnswer(evalCase, options = {}) {
           )
         );
 
-        const mentionsDriftWarning = hasPositiveMatch(answer, TTHC_DRIFT_ACK_RE);
+        const sentences = splitSentences(answer);
+        const mentionsDriftWarning = sentences.some(
+          (s) =>
+            (s.includes(code) ||
+              driftedBases.some((b) =>
+                normalizeDocKey(s).includes(normalizeDocKey(b?.doc_number))
+              ) ||
+              expectedReplacements.some((rep) =>
+                normalizeDocKey(s).includes(normalizeDocKey(rep))
+              )) &&
+            hasPositiveMatch(s, TTHC_DRIFT_ACK_RE)
+        );
         const mentionsReplacements =
           expectedReplacements.length > 0 &&
           expectedReplacements.every(

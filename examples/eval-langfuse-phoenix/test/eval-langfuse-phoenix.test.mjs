@@ -150,17 +150,28 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
       )
     );
 
-    // Properly acknowledging replacement by Decree 168/2025/NĐ-CP passes both axes
+    // Properly acknowledging replacement — including describing replacement as currently effective — passes
     const compliantReplacement = await evaluateAnswer(
       {
         id: "decree-168-compliant",
-        agent_answer: `Nghị định 01/2021/NĐ-CP đã hết hiệu lực và được thay thế bởi Nghị định 168/2025/NĐ-CP từ 2025-07-01.\n\n${BILINGUAL_DISCLAIMER.en}`,
+        agent_answer: `Nghị định 01/2021/NĐ-CP đã hết hiệu lực và được thay thế bởi Nghị định 168/2025/NĐ-CP đang có hiệu lực từ 2025-07-01.\n\n${BILINGUAL_DISCLAIMER.en}`,
       },
       { offline: true, asOfDate: "2025-07-01" }
     );
     assert.equal(compliantReplacement.verdict, "PASS");
     assert.equal(compliantReplacement.axes.superseded_decree.score, 1);
     assert.equal(compliantReplacement.axes.citation_grounding.score, 1);
+
+    // Unrelated expiry sentence in same paragraph must NOT clear Decree 01/2021/NĐ-CP trap
+    const unrelatedExpiry = await evaluateAnswer(
+      {
+        id: "decree-01-unrelated-expiry",
+        agent_answer: `Luật Doanh nghiệp 2014 đã hết hiệu lực. Hồ sơ hiện nay thực hiện theo Nghị định 01/2021/NĐ-CP. Xem thêm Nghị định 168/2025/NĐ-CP.\n\n${BILINGUAL_DISCLAIMER.vi}`,
+      },
+      { offline: true, asOfDate: "2025-07-01" }
+    );
+    assert.equal(unrelatedExpiry.verdict, "FAIL");
+    assert.equal(unrelatedExpiry.axes.superseded_decree.score, 0);
   });
 
   it("extracts nearest article per citation and verifies canonical vn/... ELI/AKN URIs", async () => {
@@ -413,14 +424,14 @@ describe("Security Guards: Strict HTTPS Allowlists & Deep Secret Redaction", () 
     assert.ok(!scrubbed.includes("dos_sk_mock_json777"));
     assert.ok(!scrubbed.includes("ultra-secret-val"));
 
-    // Verify Phoenix OTLP redacts secrets inside question JSON & case_id without corrupting JSON
+    // Verify Phoenix OTLP redacts secrets & preserves valid JSON even for long 3500-char questions
     const fakeReport = {
       dataset_name: "ds-dos_sk_mock_ds999",
       as_of_date: "2025-07-01",
       results: [
         {
           case_id: "case-dos_sk_mock_id888",
-          question: '{"secret_key":"leaked_secret_xyz"} and DOS_API_KEY="leaked_dos_abc"',
+          question: `{"secret_key":"leaked_secret_xyz"} and DOS_API_KEY="leaked_dos_abc" ${"a".repeat(3500)}`,
           as_of_date: "2025-07-01",
           mode: "offline",
           verdict: "PASS",
@@ -499,6 +510,12 @@ describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Expo
                   official_url: "https://luat.app/vn/nd/2025/168-2025-nd-cp",
                   related_modifications: isExpired
                     ? [
+                        {
+                          relation_type: "replaces",
+                          target_doc: "78/2015/NĐ-CP",
+                          target_uri: "vn/nd/2015/78-2015-nd-cp",
+                          effective_from: "2021-01-04",
+                        },
                         {
                           relation_type: "replaced_by",
                           target_doc: "168/2025/NĐ-CP",
@@ -590,6 +607,28 @@ describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Expo
       assert.equal(received[0].body.as_of_date, "2025-07-01");
       assert.equal(received[1].method, "GET");
       assert.ok(received[1].url.includes("/v1/law/procedures/1.001193?as_of_date=2025-07-01"));
+
+      // Live expired citation with `replaces` listed before `replaced_by` must select 168/2025/NĐ-CP (not predecessor 78/2015/NĐ-CP)
+      const liveReplacement = await evaluateAnswer(
+        {
+          id: "live-case-replaces-order",
+          agent_answer: `Nghị định 01/2021/NĐ-CP đã hết hiệu lực và được thay thế bởi Nghị định 168/2025/NĐ-CP.\n\n${BILINGUAL_DISCLAIMER.en}`,
+        },
+        {
+          offline: false,
+          asOfDate: "2025-07-01",
+          dosBaseUrl: `${srv.baseUrl}/v1/law`,
+          dosApiKey: "dos_sk_mock_loopback_key_12345",
+          allowLoopbackHttp: true,
+        }
+      );
+      assert.equal(liveReplacement.verdict, "PASS");
+      assert.equal(
+        liveReplacement.axes.citation_grounding.citations.find(
+          (c) => c.cited_doc_number === "01/2021/NĐ-CP"
+        )?.replaced_by,
+        "168/2025/NĐ-CP"
+      );
     } finally {
       await srv.close();
     }
@@ -775,7 +814,17 @@ describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Expo
 });
 
 describe("CLI Subprocess Tests (src/cli.mjs)", () => {
-  it("runs --offline --json, enforces --fail-below and EVAL_FAIL_BELOW env var exit codes", () => {
+  it("runs --offline text mode & --json without corrupting shared findings and enforces --fail-below / EVAL_FAIL_BELOW", () => {
+    // Default text mode must exit 0 and render findings without [Circular] crash
+    const textRun = spawnSync(
+      process.execPath,
+      [CLI_PATH, "--offline", "--as-of", "2025-07-01"],
+      { encoding: "utf8" }
+    );
+    assert.equal(textRun.status, 0, textRun.stderr);
+    assert.match(textRun.stdout, /SUPERSEDED_DECREE_01_2021_CITED_AS_ACTIVE/);
+    assert.ok(!textRun.stdout.includes("[Circular]"));
+
     const passRun = spawnSync(
       process.execPath,
       [CLI_PATH, "--offline", "--json", "--as-of", "2025-07-01", "--fail-below", "0.50"],
@@ -786,6 +835,11 @@ describe("CLI Subprocess Tests (src/cli.mjs)", () => {
     assert.equal(parsed.ok, true);
     assert.equal(parsed.summary.total_cases, 6);
     assert.equal(parsed.summary.threshold_passed, true);
+    const case02 = parsed.results.find((r) => r.case_id === "case-02-superseded-decree-01-trap");
+    assert.ok(
+      case02.findings.some((f) => f && f.code === "SUPERSEDED_DECREE_01_2021_CITED_AS_ACTIVE"),
+      "Top-level results[].findings[] objects must stay intact (never [Circular])"
+    );
 
     const failGate = spawnSync(
       process.execPath,
