@@ -247,13 +247,26 @@ describe("Vietnam Statutory Calendar Engine, Entity Gating, Law 108/2025/QH15 & 
     );
 
     // Window crossing 2025->2026 for HKD presumptive auto-transitions 2026 to direct with warning
+    // AND omits Q4/2025 self-declaration (due 2026-02-02) because 2025 was presumptive!
     const hkdCross = await generateScheduleForReminderWindow(
       { entity_type: "hkd", tax_method: "presumptive", filing_cadence: "quarterly" },
-      { fromDate: "2025-12-10", windowDays: 60, offline: true },
+      { fromDate: "2025-12-10", windowDays: 150, offline: true },
     );
     assert.ok(hkdCross.events.some((e) => e.category === "tax_hkd_presumptive"));
-    assert.ok(hkdCross.events.some((e) => e.effective_due_date === "2026-02-02"));
+    assert.equal(
+      hkdCross.events.some((e) => e.id === "vn-tax-quarterly-vat-pit-2025-q4"),
+      false,
+      "2025 presumptive HKD must NOT get Q4/2025 self-declaration due 2026-02-02",
+    );
+    assert.ok(
+      hkdCross.events.some((e) => e.id === "vn-tax-quarterly-vat-pit-2026-q1"),
+      "2026 Q1 HKD self-declaration must appear under Law 108/2025/QH15",
+    );
     assert.ok(hkdCross.window_warnings.some((w) => w.includes("198/2025/QH15")));
+    assert.throws(
+      () => generateStatutorySchedule({ year: 2026, custom_holidays: "2026-06-30" }),
+      /must be an array/,
+    );
 
     // Window partially leaving 2027 adds warning visibly in Slack & Teams; wholly outside throws
     const partialOut = await generateScheduleForReminderWindow(
@@ -422,6 +435,14 @@ describe("Live DOS Legal Core Enrichment (12 Months, Live DTSTAMP, BHXH Backward
         }
 
         if (req.url === "/v1/law/recent-changes") {
+          assert.ok(
+            Array.isArray(parsed.domains) && parsed.domains.includes("social_insurance"),
+            "POST /recent-changes must send canonical domain slug 'social_insurance'",
+          );
+          assert.ok(
+            !parsed.domains.includes("social-insurance"),
+            "POST /recent-changes must not send hyphenated 'social-insurance'",
+          );
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(
             JSON.stringify({
@@ -486,10 +507,21 @@ describe("Live DOS Legal Core Enrichment (12 Months, Live DTSTAMP, BHXH Backward
       assert.equal(obligationsCallCount, 13);
       assert.equal(full.generated_at_utc, "2026-06-15T09:30:00.000Z");
       assert.equal(full.enrichment.status, "ok");
-      assert.equal(full.enrichment.obligations_added, 2);
+      assert.equal(full.enrichment.obligations_added, 1, "Built-in BHXH Aug rule merges in-place instead of duplicating");
       assert.equal(full.enrichment.changes_added, 1, "Duplicate built-in Decree 254/2026 cutover must be deduplicated");
       assert.equal(full.enrichment.unapproved_rules_rejected, 1);
       assert.equal(full.enrichment.null_due_date_skipped, 1);
+
+      // Verify in-place merge of live BHXH rule onto built-in Aug 2026 BHXH event (zero duplicate VEVENT!)
+      const mergedBhxh = full.events.find(
+        (e) => e.id === "vn-bhxh-monthly-contribution-2026-07-due-2026-08",
+      );
+      assert.equal(mergedBhxh.rule_code, "VN_BHXH_EXTRA_AUG");
+      assert.equal(mergedBhxh.effective_due_date, "2026-08-28");
+      assert.equal(
+        full.events.filter((e) => e.rule_code === "VN_BHXH_EXTRA_AUG").length,
+        1,
+      );
 
       // Honoring include_bhxh: false & include_transitions: false in live mode skips live BHXH & recent-changes
       const filteredLive = await generateEnrichedStatutorySchedule(

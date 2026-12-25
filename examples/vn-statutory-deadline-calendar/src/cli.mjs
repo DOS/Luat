@@ -82,7 +82,7 @@ export function parseCliArgs(argv, env = process.env) {
   const parsed = {
     command,
     help: false,
-    year: env.CALENDAR_DEFAULT_YEAR ? Number(env.CALENDAR_DEFAULT_YEAR) : 2026,
+    year: env.CALENDAR_DEFAULT_YEAR ? Number(env.CALENDAR_DEFAULT_YEAR) : undefined,
     cadence: env.CALENDAR_DEFAULT_CADENCE || "quarterly",
     format: "ics",
     entityType: env.CALENDAR_ENTITY_TYPE || "sme",
@@ -234,7 +234,7 @@ export async function runCli(
   }
 
   const profile = {
-    year: opts.year,
+    ...(opts.year !== undefined ? { year: opts.year } : {}),
     filing_cadence: opts.cadence,
     entity_type: opts.entityType,
     ...(opts.taxMethod !== undefined ? { tax_method: opts.taxMethod } : {}),

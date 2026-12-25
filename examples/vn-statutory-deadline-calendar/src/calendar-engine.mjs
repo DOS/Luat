@@ -324,13 +324,20 @@ export function isWeekendIso(isoDate) {
  * - Prior to `2026-07-01`: Law `38/2019/QH14` (`vn/luat/2019/38-2019-qh14`)
  * - On/after `2026-07-01`: Law `108/2025/QH15` (`vn/luat/2025/108-2025-qh15`, superseding `38/2019/QH14`)
  */
-export function resolveOperativeTaxAdminLaw(asOfDate, legacyArticleAnchor = "") {
-  if (asOfDate >= LAW_108_2025_EFFECTIVE_DATE) {
+export function resolveOperativeTaxAdminLaw(asOfDate, legacyArticleAnchor = "", entityType = "sme") {
+  const cutoverDate = entityType === "hkd" ? "2026-01-01" : LAW_108_2025_EFFECTIVE_DATE;
+  if (asOfDate >= cutoverDate) {
     return {
       isNewLaw: true,
       uri: "vn/luat/2025/108-2025-qh15",
-      label_en: "Tax Administration Law 108/2025/QH15 (superseding Law 38/2019/QH14 from 2026-07-01)",
-      label_vi: "Luật Quản lý thuế 108/2025/QH15 (thay thế Luật 38/2019/QH14 từ 2026-07-01)",
+      label_en:
+        entityType === "hkd"
+          ? "Tax Administration Law 108/2025/QH15 (HKD self-declaration active from 2026-01-01)"
+          : "Tax Administration Law 108/2025/QH15 (superseding Law 38/2019/QH14 from 2026-07-01)",
+      label_vi:
+        entityType === "hkd"
+          ? "Luật Quản lý thuế 108/2025/QH15 (kê khai hộ kinh doanh áp dụng từ 2026-01-01)"
+          : "Luật Quản lý thuế 108/2025/QH15 (thay thế Luật 38/2019/QH14 từ 2026-07-01)",
     };
   }
   return {
@@ -510,14 +517,24 @@ export function resolveLastWorkingDayOfMonth(year, month, holidayMap) {
 // Profile Normalization & Statutory Schedule Generation
 // ---------------------------------------------------------------------------
 
-export function normalizeEnterpriseProfile(rawProfile = {}) {
+export function getDefaultSupportedYear(nowMs = Date.now()) {
+  const vnYear = Number(getTodayVietnamIsoDate(nowMs).slice(0, 4));
+  if (vnYear < MIN_SUPPORTED_YEAR) return MIN_SUPPORTED_YEAR;
+  if (vnYear > MAX_SUPPORTED_YEAR) return MAX_SUPPORTED_YEAR;
+  return vnYear;
+}
+
+export function normalizeEnterpriseProfile(rawProfile = {}, { nowMs = Date.now() } = {}) {
   if (rawProfile && typeof rawProfile === "object" && containsServerBoundTenantField(rawProfile)) {
     throw new CalendarValidationError(
       "Client-supplied server-bound organization identifiers are strictly forbidden; tenant scope is derived from DOS_API_KEY.",
     );
   }
 
-  const year = rawProfile.year !== undefined ? Number(rawProfile.year) : 2026;
+  const year =
+    rawProfile.year !== undefined && rawProfile.year !== null && rawProfile.year !== ""
+      ? Number(rawProfile.year)
+      : getDefaultSupportedYear(nowMs);
   if (!Number.isInteger(year) || year < MIN_SUPPORTED_YEAR || year > MAX_SUPPORTED_YEAR) {
     throw new CalendarValidationError(
       `Unsupported calendar year "${rawProfile.year}". Supported range: ${MIN_SUPPORTED_YEAR}–${MAX_SUPPORTED_YEAR}.`,
@@ -588,6 +605,9 @@ export function normalizeEnterpriseProfile(rawProfile = {}) {
     );
   }
 
+  if (rawProfile.custom_holidays !== undefined && !Array.isArray(rawProfile.custom_holidays)) {
+    throw new CalendarValidationError("custom_holidays must be an array of YYYY-MM-DD dates.");
+  }
   const customHolidays = Array.isArray(rawProfile.custom_holidays) ? rawProfile.custom_holidays : [];
 
   return {
@@ -626,7 +646,7 @@ function buildMonthlyTaxEvents(year, entityType, holidayMap) {
     const periodLabel = `${periodYear}-${String(periodMonth).padStart(2, "0")}`;
     const nominal = formatIsoDate(year, dueMonth, 20);
     const rollover = rolloverForwardToBusinessDay(nominal, holidayMap);
-    const taxLaw = resolveOperativeTaxAdminLaw(nominal, "dieu_44");
+    const taxLaw = resolveOperativeTaxAdminLaw(nominal, "dieu_44", entityType);
 
     events.push({
       id: `vn-tax-monthly-vat-pit-${periodLabel}-due-${year}-${String(dueMonth).padStart(2, "0")}`,
@@ -669,7 +689,7 @@ function buildQuarterlyVatPitEvents(year, entityType, holidayMap) {
     const periodLabel = `Q${q}/${periodYear}`;
     const nominal = lastDayOfMonthIso(year, dueMonth);
     const rollover = rolloverForwardToBusinessDay(nominal, holidayMap);
-    const taxLaw = resolveOperativeTaxAdminLaw(nominal, "dieu_44");
+    const taxLaw = resolveOperativeTaxAdminLaw(nominal, "dieu_44", entityType);
 
     return {
       id: `vn-tax-quarterly-vat-pit-${periodYear}-q${q}`,
@@ -946,8 +966,11 @@ function compareEvents(a, b) {
  * Deterministically generate the Vietnam Statutory Legal, Tax & BHXH Deadline
  * schedule for the requested year & enterprise profile (100% offline-capable).
  */
-export function generateStatutorySchedule(rawProfile = {}, { generatedAtUtc = null } = {}) {
-  const profile = normalizeEnterpriseProfile(rawProfile);
+export function generateStatutorySchedule(
+  rawProfile = {},
+  { generatedAtUtc = null, nowMs = Date.now() } = {},
+) {
+  const profile = normalizeEnterpriseProfile(rawProfile, { nowMs });
   const holidayMap = buildVietnamHolidayMap(profile.year, profile.custom_holidays);
   const isCorporate = CORPORATE_ENTITY_TYPES.has(profile.entity_type);
   const isHkd = profile.entity_type === "hkd";
@@ -1106,9 +1129,10 @@ export async function generateEnrichedStatutorySchedule(
   } = {},
 ) {
   const currentNowMs = () => (typeof nowMs === "function" ? nowMs() : Number(nowMs));
+  const nowVal = currentNowMs();
   const schedule = generateStatutorySchedule(rawProfile, {
-    generatedAtUtc:
-      generatedAtUtc ?? (offline ? null : new Date(currentNowMs()).toISOString()),
+    generatedAtUtc: generatedAtUtc ?? (offline ? null : new Date(nowVal).toISOString()),
+    nowMs: nowVal,
   });
   if (offline) {
     return schedule;
@@ -1207,14 +1231,17 @@ export async function generateEnrichedStatutorySchedule(
   };
 
   // Start bounded workers + recent-changes concurrently (skip recent-changes when include_transitions is false)
+  // Use canonical OpenAPI domain slug "social_insurance" and look back to `${year - 1}-01-01`
+  // so laws published in year-1 with effective_from in year are never missed.
   const workerCount = Math.min(ENRICHMENT_CONCURRENCY, Math.max(1, periods.length));
+  const changesSinceDate = `${year - 1}-01-01`;
   const changesPromise = schedule.profile.include_transitions
     ? fetchJsonStrict(`${normalizedBaseUrl}/recent-changes`, {
         method: "POST",
         headers: authHeaders,
         body: {
-          since_date: `${year}-01-01`,
-          domains: ["tax", "e-invoices", "accounting", "labor", "social-insurance", "enterprise"],
+          since_date: changesSinceDate,
+          domains: ["tax", "e-invoices", "accounting", "labor", "social_insurance", "enterprise"],
         },
         timeoutMs: remainingTimeout(),
         secretsToRedact,
@@ -1313,13 +1340,44 @@ export async function generateEnrichedStatutorySchedule(
         continue;
       }
 
-      const id = `dos-obligation-${String(rule.rule_code).toLowerCase().replace(/[^a-z0-9-]+/g, "-")}-${periodYm}`;
-      if (seenIds.has(id)) continue;
-      seenIds.add(id);
+      // Skip live obligations targeting the opposite filing cadence (e.g. monthly VAT rule for quarterly filer)
+      const ruleCodeUpper = String(rule.rule_code ?? "").toUpperCase();
+      if (
+        schedule.profile.filing_cadence === "quarterly" &&
+        ruleCodeUpper.includes("MONTHLY") &&
+        (ruleCodeUpper.includes("VAT") || ruleCodeUpper.includes("PIT"))
+      ) {
+        continue;
+      }
+      if (
+        schedule.profile.filing_cadence === "monthly" &&
+        ruleCodeUpper.includes("QUARTERLY") &&
+        (ruleCodeUpper.includes("VAT") || ruleCodeUpper.includes("PIT"))
+      ) {
+        continue;
+      }
 
       const rollover = isSocialInsuranceDomain(rule.domain)
         ? rolloverBackwardToBusinessDay(rule.due_date, holidayMap)
         : rolloverForwardToBusinessDay(rule.due_date, holidayMap);
+
+      // Deduplicate known built-in filing rules (e.g. VAT_MONTHLY_FILING) against existing built-in event on same due date
+      const duplicateBuiltin = schedule.events.find(
+        (e) =>
+          e.effective_due_date === rollover.effective_due_date &&
+          ((ruleCodeUpper.includes("VAT") && (e.category === "tax_monthly" || e.category === "tax_quarterly")) ||
+            (ruleCodeUpper.includes("BHXH") && e.category === "bhxh_monthly")),
+      );
+      if (duplicateBuiltin) {
+        duplicateBuiltin.rule_code = rule.rule_code;
+        duplicateBuiltin.rule_status = rule.status;
+        duplicateBuiltin.source_version_ids = [...rule.source_version_ids];
+        continue;
+      }
+
+      const id = `dos-obligation-${String(rule.rule_code).toLowerCase().replace(/[^a-z0-9-]+/g, "-")}-${periodYm}`;
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
 
       addedEvents.push({
         id,
@@ -1502,12 +1560,14 @@ export async function generateScheduleForReminderWindow(
   const schedules = [];
   for (const y of supportedInSpan) {
     const yearProfile = { ...rawProfile, year: y };
+    let switchedFrom2025Presumptive = false;
     if (
       String(yearProfile.entity_type ?? "").trim().toLowerCase() === "hkd" &&
       String(yearProfile.tax_method ?? "").trim().toLowerCase() === "presumptive" &&
       y >= 2026
     ) {
       yearProfile.tax_method = "direct";
+      switchedFrom2025Presumptive = true;
       windowWarnings.push(
         `HKD presumptive tax (thuế khoán) is abolished from 2026-01-01 under Resolution 198/2025/QH15; switched ${y} reminder schedule to tax_method "direct".`,
       );
@@ -1534,10 +1594,23 @@ export async function generateScheduleForReminderWindow(
 
     let sched;
     if (!offline && scheduleCache && !effectivePeriods) {
-      const cacheKey = JSON.stringify(normalizeEnterpriseProfile(yearProfile));
+      const cacheKey = JSON.stringify(normalizeEnterpriseProfile(yearProfile, { nowMs: currentNowMs }));
       sched = await scheduleCache.getOrCompute(cacheKey, currentNowMs, computeYearSchedule);
     } else {
       sched = await computeYearSchedule();
+    }
+    if (switchedFrom2025Presumptive && y === 2026) {
+      // HKD was on presumptive tax during 2025, so there is no Q4/2025 or 2025-12 self-declaration due in Jan/Feb 2026
+      sched = {
+        ...sched,
+        events: sched.events.filter(
+          (e) =>
+            !(
+              (e.category === "tax_quarterly" || e.category === "tax_monthly") &&
+              String(e.period ?? "").includes("2025")
+            ),
+        ),
+      };
     }
     schedules.push(sched);
   }

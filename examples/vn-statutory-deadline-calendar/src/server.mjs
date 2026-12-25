@@ -342,7 +342,7 @@ export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
     let profile;
     try {
       profile = buildProfileFromQuery(parsedUrl.searchParams, defaultProfile);
-      normalizeEnterpriseProfile(profile);
+      normalizeEnterpriseProfile(profile, { nowMs: currentNowMs() });
     } catch (err) {
       sendJson(400, {
         ok: false,
@@ -369,7 +369,7 @@ export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
     let schedule;
     try {
       if (!offline && scheduleCache) {
-        const cacheKey = JSON.stringify(normalizeEnterpriseProfile(profile));
+        const cacheKey = JSON.stringify(normalizeEnterpriseProfile(profile, { nowMs: currentNowMs() }));
         schedule = await scheduleCache.getOrCompute(cacheKey, currentNowMs(), computeSchedule);
       } else {
         schedule = await computeSchedule();
