@@ -1077,6 +1077,9 @@
       einvErrDate: "INVALID_INVOICE_DATE: Ngày lập hóa đơn phải đúng định dạng lịch ISO YYYY-MM-DD (ví dụ 2026-03-15).",
       einvErrPre2022Date: "UNSUPPORTED_PRE_2022_DATE: Sân chơi chỉ hỗ trợ mốc ngày lập hóa đơn từ 2022-07-01 trở đi (thời điểm bắt buộc hóa đơn điện tử toàn quốc theo NĐ 123/2020/NĐ-CP) — vui lòng kiểm chứng trực tiếp qua api.dos.ai.",
       einvErrAmount: "INVALID_AMOUNT: Tổng tiền thanh toán phải là số nguyên không âm hợp lệ bằng VND (hỗ trợ nhóm 5.000.000 hoặc 5,000,000; không dùng số thập phân).",
+      einvErrStatus: "INVALID_SUPPLIER_STATUS: Trạng thái MST nhà cung cấp không hợp lệ (chỉ chấp nhận active, suspended, risk_flag, dissolved).",
+      einvErrPayment: "INVALID_PAYMENT_METHOD: Phương thức thanh toán không hợp lệ (chỉ chấp nhận bank_transfer hoặc cash).",
+      einvErrInvoiceType: "INVALID_INVOICE_TYPE: Loại hóa đơn không hợp lệ (chỉ chấp nhận vat_einvoice, sales_einvoice hoặc pos_cash_register).",
       einvSnippetsBlocked: "Sửa MST (đúng định dạng & chữ số kiểm tra), ngày lập YYYY-MM-DD và số tiền VND hợp lệ để sinh đoạn mã REST / MCP / CLI / ERP.",
       einvRuleMstTitle: "Kiểm tra cú pháp & tình trạng MST nhà cung cấp",
       einvRuleMstActive: (mst) => `MST ${mst} hợp lệ theo thuật toán số kiểm tra Việt Nam và ở trạng thái đang hoạt động (00). Luôn đối chiếu trực tuyến trên tracuunnt.gdt.gov.vn / api.dos.ai trước khi chi tiền.`,
@@ -2161,6 +2164,9 @@
       einvErrDate: "INVALID_INVOICE_DATE: invoice_date must be a valid ISO calendar date (YYYY-MM-DD, e.g. 2026-03-15).",
       einvErrPre2022Date: "UNSUPPORTED_PRE_2022_DATE: Offline e-invoice timeline starts on 2022-07-01 (mandatory nationwide Decree 123/2020/ND-CP effective date) — verify earlier dates live via api.dos.ai.",
       einvErrAmount: "INVALID_AMOUNT: Invoice amount must be a valid non-negative integer in VND (supports 5.000.000 or 5,000,000 grouping; no fractional decimals).",
+      einvErrStatus: "INVALID_SUPPLIER_STATUS: Unrecognized supplier status (allowed: active, suspended, risk_flag, dissolved).",
+      einvErrPayment: "INVALID_PAYMENT_METHOD: Unrecognized payment method (allowed: bank_transfer, cash).",
+      einvErrInvoiceType: "INVALID_INVOICE_TYPE: Unrecognized invoice type (allowed: vat_einvoice, sales_einvoice, pos_cash_register).",
       einvSnippetsBlocked: "Provide a valid Vietnam MST (syntax + check digit), ISO invoice_date (YYYY-MM-DD), and non-negative VND amount to generate REST / MCP / CLI / ERP payloads.",
       einvRuleMstTitle: "Supplier MST Syntax, Check-Digit & Tax Status",
       einvRuleMstActive: (mst) => `MST ${mst} passed official Vietnam check-digit validation with simulated active status (00). Always confirm live status on tracuunnt.gdt.gov.vn / api.dos.ai before disbursement.`,
@@ -11978,15 +11984,15 @@
     const dateRaw = String(input?.invoiceDate ?? "").trim();
     const dateCheck = validateIsoDate(dateRaw, true);
     const amountCheck = parseEinvoiceAmountVnd(input?.amountVnd);
-    const supplierStatus = EINVOICE_RISK_SUPPLIER_STATUSES.includes(input?.supplierStatus)
-      ? input.supplierStatus
-      : "active";
-    const paymentMethod = EINVOICE_RISK_PAYMENT_METHODS.includes(input?.paymentMethod)
-      ? input.paymentMethod
-      : "bank_transfer";
-    const invoiceType = EINVOICE_RISK_INVOICE_TYPES.includes(input?.invoiceType)
-      ? input.invoiceType
-      : "vat_einvoice";
+    const supplierStatusRaw = input?.supplierStatus;
+    const paymentMethodRaw = input?.paymentMethod;
+    const invoiceTypeRaw = input?.invoiceType ?? "vat_einvoice";
+    const supplierStatusValid = EINVOICE_RISK_SUPPLIER_STATUSES.includes(supplierStatusRaw);
+    const paymentMethodValid = EINVOICE_RISK_PAYMENT_METHODS.includes(paymentMethodRaw);
+    const invoiceTypeValid = EINVOICE_RISK_INVOICE_TYPES.includes(invoiceTypeRaw);
+    const supplierStatus = supplierStatusValid ? supplierStatusRaw : null;
+    const paymentMethod = paymentMethodValid ? paymentMethodRaw : null;
+    const invoiceType = invoiceTypeValid ? invoiceTypeRaw : null;
 
     const errors = [];
     if (!mstCheck.valid) errors.push(mstCheck.errorCode);
@@ -11996,6 +12002,9 @@
       errors.push("UNSUPPORTED_PRE_2022_DATE");
     }
     if (!amountCheck.valid) errors.push("INVALID_AMOUNT");
+    if (!supplierStatusValid) errors.push("INVALID_SUPPLIER_STATUS");
+    if (!paymentMethodValid) errors.push("INVALID_PAYMENT_METHOD");
+    if (!invoiceTypeValid) errors.push("INVALID_INVOICE_TYPE");
 
     const regime =
       dateCheck.valid && dateRaw >= EINVOICE_RISK_MIN_DATE
@@ -12204,11 +12213,19 @@
       `npx --package @dos.ai/law dos-law-check uri-check ${q(evalRes.vatLaw.uri)}`,
     ].join("\n");
 
+    const invYear2 = evalRes.invoiceDate.slice(2, 4);
+    const invSeries =
+      evalRes.invoiceType === "sales_einvoice"
+        ? `2C${invYear2}TDT`
+        : evalRes.invoiceType === "pos_cash_register"
+          ? `1C${invYear2}MDT`
+          : `1C${invYear2}TDT`;
+
     const erpPayload = {
       misa_meinvoice_payload: {
         SellerTaxCode: evalRes.mstCheck.normalized,
         InvDate: evalRes.invoiceDate,
-        InvSeries: `1C${evalRes.invoiceDate.slice(2, 4)}TDT`,
+        InvSeries: invSeries,
         InvNo: "00001234",
         TotalAmount: evalRes.amountVnd,
         InvoiceType: evalRes.invoiceType,
@@ -12348,6 +12365,12 @@
           msg = t("einvErrPre2022Date");
         } else if (errCode === "INVALID_AMOUNT") {
           msg = t("einvErrAmount");
+        } else if (errCode === "INVALID_SUPPLIER_STATUS") {
+          msg = t("einvErrStatus");
+        } else if (errCode === "INVALID_PAYMENT_METHOD") {
+          msg = t("einvErrPayment");
+        } else if (errCode === "INVALID_INVOICE_TYPE") {
+          msg = t("einvErrInvoiceType");
         }
         errorList.append(el("li", {}, msg));
       }

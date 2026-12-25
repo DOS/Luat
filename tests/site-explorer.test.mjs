@@ -4086,6 +4086,43 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       const cash5mSnips = portal.buildEinvoiceRiskSnippets(cashAt5m, { env: "prod" });
       assert.equal(JSON.parse(cash5mSnips.snippets.erp).misa_meinvoice_payload.InvSeries, "1C25TDT");
 
+      // InvSeries reflects invoice_type (sales_einvoice -> 2C<yy>TDT, pos_cash_register -> 1C<yy>MDT)
+      const salesRes = portal.evaluateEinvoiceVendorRisk({
+        taxCode: "0101234565",
+        supplierStatus: "active",
+        amountVnd: 3000000,
+        paymentMethod: "bank_transfer",
+        invoiceDate: "2026-04-10",
+        invoiceType: "sales_einvoice",
+      });
+      assert.equal(
+        JSON.parse(portal.buildEinvoiceRiskSnippets(salesRes, { env: "prod" }).snippets.erp)
+          .misa_meinvoice_payload.InvSeries,
+        "2C26TDT"
+      );
+      const posRes = portal.evaluateEinvoiceVendorRisk(portal.EINVOICE_RISK_PRESETS.decree_254_transition);
+      assert.equal(
+        JSON.parse(portal.buildEinvoiceRiskSnippets(posRes, { env: "prod" }).snippets.erp)
+          .misa_meinvoice_payload.InvSeries,
+        "1C26MDT"
+      );
+
+      // Fail-closed on unrecognized supplierStatus / paymentMethod / invoiceType enums
+      const badEnumsRes = portal.evaluateEinvoiceVendorRisk({
+        taxCode: "0101234565",
+        supplierStatus: "revoked",
+        amountVnd: 15000000,
+        paymentMethod: "CASH",
+        invoiceDate: "2026-03-15",
+        invoiceType: "paper_invoice",
+      });
+      assert.equal(badEnumsRes.valid, false);
+      assert.equal(badEnumsRes.decision, "HOLD");
+      assert.ok(badEnumsRes.errors.includes("INVALID_SUPPLIER_STATUS"));
+      assert.ok(badEnumsRes.errors.includes("INVALID_PAYMENT_METHOD"));
+      assert.ok(badEnumsRes.errors.includes("INVALID_INVOICE_TYPE"));
+      assert.equal(portal.buildEinvoiceRiskSnippets(badEnumsRes).valid, false);
+
       // Click all 4 tabs + Beta gateway switch + zero secret leaks
       document.querySelector('.einv-preset-btn[data-einv-preset="valid_b2b"]').click();
       for (const [tabKey, expectedSub] of [
