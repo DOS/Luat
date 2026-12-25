@@ -194,14 +194,27 @@ export function extractEmailEntities(email, options = {}) {
   const combined = [subject, sender, body].filter(Boolean).join("\n");
   let entitiesTruncated = false;
 
-  // 1. Vietnamese MST / 12-digit CCCD HKD tax codes
+  // 1. Vietnamese MST / 12-digit CCCD HKD tax codes (separating buyer-only MST from supplier/unlabeled MST)
   const taxCodes = [];
   const seenTaxCodes = new Set();
-  const pushTaxCode = (candidate) => {
+  const buyerTaxCodes = [];
+  const seenBuyerTaxCodes = new Set();
+
+  const pushTaxCode = (candidate, { isBuyer = false } = {}) => {
     let valid;
     try {
       valid = validateTaxCode(candidate);
     } catch {
+      return;
+    }
+    if (isBuyer) {
+      if (seenBuyerTaxCodes.has(valid)) return;
+      if (buyerTaxCodes.length >= maxItems) {
+        entitiesTruncated = true;
+        return;
+      }
+      seenBuyerTaxCodes.add(valid);
+      buyerTaxCodes.push(valid);
       return;
     }
     if (seenTaxCodes.has(valid)) return;
@@ -213,18 +226,22 @@ export function extractEmailEntities(email, options = {}) {
     taxCodes.push(valid);
   };
 
-  // 1a. Labeled MST / CCCD (10-digit, 10-3 branch, or 12-digit CCCD HKD), including `MST/CCCD`, `người bán/mua`, and parenthetical forms
+  // 1a. Labeled MST / CCCD (10-digit, 10-3 branch, or 12-digit CCCD HKD), capturing buyer vs supplier role
   const labeledMstRe =
-    /(?:^|[\s([,;:|])(?:MST(?:\/CCCD)?|CCCD(?:\/MST)?|M[ãa][ \t]{1,4}s[ốo][ \t]{1,4}thu[ếe]|Tax(?:[ \t]{1,4}(?:ID|Code|No\.?))|VAT(?:[ \t]{1,4}(?:ID|No\.?))|TIN)(?:[ \t]{1,4}(?:(?:bên|người)[ \t]{1,4}(?:bán|mua)|NCC|nhà[ \t]{1,4}cung[ \t]{1,4}cấp|DN|doanh[ \t]{1,4}nghiệp|HKD))?(?:[ \t]{0,4}\([^)\n]{1,32}\))?[ \t]{0,8}(?:[:#-][ \t]{0,8})?(\d{12}|\d{10}(?:-\d{3})?)(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:MST(?:\/CCCD)?|CCCD(?:\/MST)?|M[ãa][ \t]{1,4}s[ốo][ \t]{1,4}thu[ếe]|Tax(?:[ \t]{1,4}(?:ID|Code|No\.?))|VAT(?:[ \t]{1,4}(?:ID|No\.?))|TIN)(?:[ \t]{1,4}((?:bên|người)[ \t]{1,4}(?:bán|mua)|NCC|nhà[ \t]{1,4}cung[ \t]{1,4}cấp|DN|doanh[ \t]{1,4}nghiệp|HKD))?(?:[ \t]{0,4}\([^)\n]{1,32}\))?[ \t]{0,8}(?:[:#-][ \t]{0,8})?(\d{12}|\d{10}(?:-\d{3})?)(?!\d)/gi;
   let m;
   while ((m = labeledMstRe.exec(combined)) !== null) {
-    pushTaxCode(m[1]);
+    const roleText = (m[1] || "").trim().toLowerCase();
+    const isBuyer = /^(?:bên|người)[ \t]+mua$/.test(roleText);
+    pushTaxCode(m[2], { isBuyer });
   }
 
   // 1b. Standalone 13-digit Vietnamese branch MST (`XXXXXXXXXX-XXX`), lookbehind-free
   const branchMstRe = /(?:^|[^\d])(\d{10}-\d{3})(?![\d-])/g;
   while ((m = branchMstRe.exec(combined)) !== null) {
-    pushTaxCode(m[1]);
+    if (!seenBuyerTaxCodes.has(m[1])) {
+      pushTaxCode(m[1]);
+    }
   }
 
   // 2. Canonical ELI/AKN URIs (`vn/{doc_type}/{year}/{slug}`)
@@ -370,12 +387,12 @@ export function extractEmailEntities(email, options = {}) {
     pushHs(m[1]);
   }
 
-  // 6. Mentioned FTA regimes (`EVFTA`, `ATIGA`, `CPTPP`, `AKFTA`, ...)
+  // 6. Mentioned FTA regimes (`EVFTA`, `ATIGA`, `CPTPP`, `AKFTA`, `VN-EAEU` -> `VN_EAEU`, ...)
   const ftaRegimes = [];
   const upperCombined = combined.toUpperCase();
   for (const regime of FTA_REGIME_TOKENS) {
-    const tokenRe = new RegExp(`\\b${regime}\\b`);
-    if (tokenRe.test(upperCombined)) {
+    const pattern = regime === "VN_EAEU" ? "\\bVN[-_ ]EAEU\\b" : `\\b${regime}\\b`;
+    if (new RegExp(pattern).test(upperCombined)) {
       ftaRegimes.push(regime);
     }
   }
@@ -408,10 +425,18 @@ export function extractEmailEntities(email, options = {}) {
     if (parsed !== null) pushAmount(parsed);
   }
 
-  // 7b. Prefix currency (`VND 6,500,000`, `VND 12 000 000`, `VND 6,500,000.00`, `VNĐ: 6.500.000,00`)
+  // 7b. Prefix currency (`VND 6,500,000`, `Số tiền (VNĐ): 12.000.000`, `VND 12 000 000`, `VNĐ: 6.500.000,00`)
   const prefixVndRe =
-    /(?:^|[\s([,;:|])(?:VNĐ|VND)[ \t]{0,4}(?:[:][ \t]{0,4})?(\d{1,3}(?:[., ]\d{3})+|\d{5,15})(?:[.,]\d{2})?(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:VNĐ|VND)[ \t]{0,4}\)?[ \t]{0,4}(?::[ \t]{0,4})?(\d{1,3}(?:[., ]\d{3})+|\d{5,15})(?:[.,]\d{2})?(?!\d)/gi;
   while ((m = prefixVndRe.exec(combined)) !== null) {
+    const parsed = parseVndAmountNumber(m[1]);
+    if (parsed !== null) pushAmount(parsed);
+  }
+
+  // 7b-2. Currency-less labeled totals (`Tổng tiền: 12.000.000`, `Số tiền: 6,500,000`, `Tổng thanh toán: 5.000.000`)
+  const labeledTotalVndRe =
+    /(?:^|[\s([,;:|])(?:Tổng[ \t]{1,4}(?:tiền|thanh[ \t]{1,4}toán|cộng|giá[ \t]{1,4}trị)|Số[ \t]{1,4}tiền|Thành[ \t]{1,4}tiền|Invoice[ \t]{1,4}(?:total|amount))(?:[ \t]{0,4}\([^)\n]{1,24}\))?[ \t]{0,4}:[ \t]{0,4}(\d{1,3}(?:[., ]\d{3})+|\d{5,15})(?:[.,]\d{2})?(?!\d)/gi;
+  while ((m = labeledTotalVndRe.exec(combined)) !== null) {
     const parsed = parseVndAmountNumber(m[1]);
     if (parsed !== null) pushAmount(parsed);
   }
@@ -466,8 +491,14 @@ export function extractEmailEntities(email, options = {}) {
     }
   }
 
+  const hasInvoiceContext =
+    /(?:hóa[ \t]{1,4}đơn|hoa[ \t]{1,4}don|thanh[ \t]{1,4}toán|thanh[ \t]{1,4}toan|\be-?invoice\b|\binvoice\b|\bpayment\b)/i.test(
+      combined
+    );
+
   return {
     taxCodes,
+    buyerTaxCodes,
     canonicalUris,
     citations,
     procedureCodes,
@@ -475,6 +506,7 @@ export function extractEmailEntities(email, options = {}) {
     ftaRegimes,
     invoiceAmountsVnd,
     maxInvoiceAmountVnd: runningMaxAmountVnd,
+    hasInvoiceContext,
     truncated,
     entitiesTruncated,
     stats: {
@@ -2204,8 +2236,10 @@ export async function auditEmailCompliance(emailInput, options = {}) {
       };
     }
 
+    const shouldRunInvoiceGate =
+      effectiveAmountVnd !== undefined || Boolean(options.invoiceDate) || extracted.hasInvoiceContext;
     let invoiceEntry = null;
-    if (effectiveAmountVnd !== undefined || options.invoiceDate) {
+    if (shouldRunInvoiceGate) {
       try {
         const invResp = offline
           ? getOfflineFixtureResponse(
@@ -2272,8 +2306,13 @@ export async function auditEmailCompliance(emailInput, options = {}) {
     if (pair?.invoiceEntry) invoiceResults.push(pair.invoiceEntry);
   }
 
-  // 5b. Fail-closed cashless gate when an invoice amount or explicit invoiceDate is present but NO Supplier MST was found
-  if (extracted.taxCodes.length === 0 && (effectiveAmountVnd !== undefined || options.invoiceDate)) {
+  // 5b. Fail-closed cashless gate when an invoice amount, explicit invoiceDate, or invoice context (with buyer-only MST) has NO Supplier MST
+  if (
+    extracted.taxCodes.length === 0 &&
+    (effectiveAmountVnd !== undefined ||
+      options.invoiceDate ||
+      (extracted.hasInvoiceContext && extracted.buyerTaxCodes.length > 0))
+  ) {
     const isLaw48Effective = invoiceDate >= LAW_48_2024_EFFECTIVE_DATE;
     const outOfModernWindow = invoiceDate < MODERN_EINVOICE_START_DATE;
     const thresholdVnd = outOfModernWindow
@@ -2347,6 +2386,7 @@ export async function auditEmailCompliance(emailInput, options = {}) {
       truncation_warning: truncationWarning,
       extracted: {
         tax_codes: extracted.taxCodes,
+        buyer_tax_codes: extracted.buyerTaxCodes,
         canonical_uris: extracted.canonicalUris,
         citations_count: extracted.citations.length,
         procedure_codes: extracted.procedureCodes,

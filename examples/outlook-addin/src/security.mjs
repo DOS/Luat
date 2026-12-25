@@ -323,7 +323,8 @@ export function redactSecretsInString(text, extraSecrets = []) {
   }
 
   out = out
-    .replace(/Basic\s+[A-Za-z0-9+/=._-]+/gi, "Basic [REDACTED]")
+    .replace(/\b(Authorization\s*[:=]\s*)Basic\s+[A-Za-z0-9+/=._-]+/gi, "$1Basic [REDACTED]")
+    .replace(/\bBasic\s+[A-Za-z0-9+/]{16,}={0,2}(?=$|[\s"',;}\]])/g, "Basic [REDACTED]")
     .replace(/Bearer\s+[^\s"',;}\]]+/gi, "Bearer [REDACTED]")
     .replace(/dos_(?:sk|pk|whsec)_[A-Za-z0-9_.-]*/gi, "dos_sk_[REDACTED]")
     .replace(

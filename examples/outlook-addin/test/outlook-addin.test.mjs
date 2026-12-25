@@ -168,6 +168,11 @@ describe("examples/outlook-addin — Security Controls & Pre-HTTP Guards", () =>
     assert.ok(!json.includes("dos_sk_live_secret_value_12345"));
     assert.ok(!json.includes("custom_secret_xyz"));
     assert.ok(!json.includes("super_secret_token"));
+
+    // Ordinary prose containing "basic" is NOT corrupted while real Basic credentials ARE redacted
+    assert.equal(redactSecrets("HS 2833.29: basic chromium sulphates"), "HS 2833.29: basic chromium sulphates");
+    assert.equal(redactSecrets("Basic dXNlcjpwYXNzMTIzNDU2"), "Basic [REDACTED]");
+    assert.ok(!redactSecrets("Authorization: Basic dXNlcjpwYXNzMTIzNDU2").includes("dXNlcjpwYXNzMTIzNDU2"));
   });
 
   it("validates taskpane helper functions and Office.context.mailbox.item ReadItem adapter", async () => {
@@ -365,10 +370,19 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     const cappedAmounts = extractEmailEntities({
       body: `MST bên mua: 0101234567; MST người bán: 0309998888; MST/CCCD: 001090012345. ${twentyLines}; Tổng: 50 000 000 VNĐ; phí 4,125 triệu.`,
     });
-    assert.deepEqual(cappedAmounts.taxCodes, ["0101234567", "0309998888", "001090012345"]);
+    assert.deepEqual(cappedAmounts.buyerTaxCodes, ["0101234567"]);
+    assert.deepEqual(cappedAmounts.taxCodes, ["0309998888", "001090012345"]);
     assert.equal(cappedAmounts.entitiesTruncated, true);
     assert.equal(cappedAmounts.maxInvoiceAmountVnd, 50_000_000);
     assert.ok(cappedAmounts.invoiceAmountsVnd.every((v) => v !== 125_000_000));
+
+    // Regression (P1/P2): parenthetical currency `Số tiền (VNĐ): 12.000.000`, currency-less `Tổng tiền: 8.500.000`, and `VN-EAEU` -> `VN_EAEU`
+    const parenAndFta = extractEmailEntities({
+      body: "Số tiền (VNĐ): 12.000.000; Tổng tiền: 8.500.000; biểu thuế VN-EAEU.",
+    });
+    assert.ok(parenAndFta.invoiceAmountsVnd.includes(12_000_000));
+    assert.ok(parenAndFta.invoiceAmountsVnd.includes(8_500_000));
+    assert.deepEqual(parenAndFta.ftaRegimes, ["VN_EAEU"]);
 
     // Regression (P1): typographic dashes (`–`/`—`) in branch MST & decree numbers, plus `1.250 triệu`, `1tỷ2`, `6.500k`, `6.500 nghìn`
     const typoAndScaled = extractEmailEntities({
@@ -478,6 +492,39 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     assert.equal(bigMillionAudit.invoice_results[0].cashless_gate.invoice_amount_vnd, 1_250_000_000);
     assert.equal(bigMillionAudit.invoice_results[0].cashless_gate.cashless_proof_required, "mandatory");
 
+    // Regression (P1): `Số tiền (VNĐ): 12.000.000` + clean MST triggers mandatory cashless WARN
+    const parenAmountAudit = await auditEmailCompliance(
+      { subject: "Hóa đơn", body: "MST: 0101234567. Số tiền (VNĐ): 12.000.000." },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(parenAmountAudit.overall_verdict, "WARN");
+    assert.equal(parenAmountAudit.invoice_results[0].cashless_gate.invoice_amount_vnd, 12_000_000);
+
+    // Regression (P1): invoice context with clean MST and no parseable amount runs unknown_amount -> WARN
+    const invoiceNoAmtAudit = await auditEmailCompliance(
+      { subject: "Hóa đơn GTGT tháng 2", body: "Công ty Minh Anh (MST: 0101234567) gửi hóa đơn đính kèm file PDF." },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(invoiceNoAmtAudit.overall_verdict, "WARN");
+    assert.equal(invoiceNoAmtAudit.invoice_results[0].cashless_gate.cashless_proof_required, "unknown_amount");
+
+    // Regression (P1): buyer-only MST is NOT treated as supplier (HOLD >= 5M, WARN < 5M)
+    const buyerOnlyHigh = await auditEmailCompliance(
+      { subject: "Đề nghị thanh toán", body: "MST bên mua: 0101234567, thanh toán 12.000.000 VNĐ." },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(buyerOnlyHigh.overall_verdict, "HOLD");
+    assert.deepEqual(buyerOnlyHigh.extracted.buyer_tax_codes, ["0101234567"]);
+    assert.deepEqual(buyerOnlyHigh.extracted.tax_codes, []);
+    assert.equal(buyerOnlyHigh.invoice_results[0].tax_code, null);
+
+    const buyerOnlyLow = await auditEmailCompliance(
+      { subject: "Đề nghị thanh toán", body: "MST bên mua: 0101234567, thanh toán 3.000.000 VNĐ." },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(buyerOnlyLow.overall_verdict, "WARN");
+    assert.equal(buyerOnlyLow.invoice_results[0].tax_code, null);
+
     // Regression: unknown_amount on clean MST returns WARN (never ALLOW without evaluating 5M VND gate)
     const unknownAmtGate = evaluateInvoiceCashlessGate(
       { temporal_verdict: "no_notice_recorded_verify_directly", applicable_regime: { gate4_approved: true, cashless_threshold_vnd: 5_000_000 } },
@@ -547,11 +594,27 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       assert.equal(healthData.version, "0.47.0");
       assert.equal(healthData.disclaimer.en, BILINGUAL_DISCLAIMER.en);
 
-      // Unlisted CORS origin receives no Access-Control-Allow-Origin
+      // Unlisted CORS origin receives no Access-Control-Allow-Origin on GET, and 403 on cross-origin POST
       const unlistedCors = await fetch(`${baseUrl}/api/healthz`, {
         headers: { Origin: "https://attacker.example.com" },
       });
       assert.equal(unlistedCors.headers.get("access-control-allow-origin"), null);
+
+      const csrfBlockedPost = await fetch(`${baseUrl}/api/outlook/audit-email`, {
+        method: "POST",
+        headers: { Origin: "https://attacker.example.com", "Content-Type": "application/json" },
+        body: JSON.stringify({ subject: "CSRF", body: "Luật 59/2020/QH14" }),
+      });
+      assert.equal(csrfBlockedPost.status, 403);
+      assert.equal((await csrfBlockedPost.json()).code, "FORBIDDEN_ORIGIN");
+
+      const textPlainBlockedPost = await fetch(`${baseUrl}/api/outlook/audit-email`, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify({ subject: "NoPreflight", body: "Luật 59/2020/QH14" }),
+      });
+      assert.equal(textPlainBlockedPost.status, 415);
+      assert.equal((await textPlainBlockedPost.json()).code, "UNSUPPORTED_MEDIA_TYPE");
 
       // OPTIONS preflight
       const preflight = await fetch(`${baseUrl}/api/outlook/audit-email`, {

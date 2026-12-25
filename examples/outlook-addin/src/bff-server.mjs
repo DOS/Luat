@@ -381,6 +381,52 @@ export function createBffRequestHandler({
     return false;
   }
 
+  function verifyPostOriginAndContentType(req, res, corsHeaders) {
+    const origin = req.headers.origin;
+    if (typeof origin === "string" && origin.trim()) {
+      const hostHeader = String(req.headers.host || "").trim();
+      const isHttps =
+        Boolean(req.socket?.encrypted) ||
+        String(req.headers["x-forwarded-proto"] || "").toLowerCase() === "https";
+      const sameOrigin = hostHeader ? `${isHttps ? "https" : "http"}://${hostHeader}` : "";
+      if (origin !== sameOrigin && !allowedOriginSet.has(origin)) {
+        sendJson(
+          res,
+          403,
+          {
+            ok: false,
+            degraded: true,
+            code: "FORBIDDEN_ORIGIN",
+            message: "Cross-origin POST request from a non-allowlisted Origin is forbidden.",
+            disclaimer: BILINGUAL_DISCLAIMER,
+          },
+          corsHeaders,
+          allSecretsToRedact
+        );
+        return false;
+      }
+    }
+
+    const contentType = String(req.headers["content-type"] || "").trim().toLowerCase();
+    if (!contentType || !contentType.startsWith("application/json")) {
+      sendJson(
+        res,
+        415,
+        {
+          ok: false,
+          degraded: true,
+          code: "UNSUPPORTED_MEDIA_TYPE",
+          message: "Content-Type must be application/json.",
+          disclaimer: BILINGUAL_DISCLAIMER,
+        },
+        corsHeaders,
+        allSecretsToRedact
+      );
+      return false;
+    }
+    return true;
+  }
+
   function isSessionAuthenticated(req) {
     if (!cleanSessionToken) return true;
     const authHeader = String(req.headers.authorization || "").trim();
@@ -618,6 +664,10 @@ export function createBffRequestHandler({
         );
         return;
       }
+      if (!verifyPostOriginAndContentType(req, res, corsHeaders)) {
+        closeExcessRequestBodyAfterResponse(req, res);
+        return;
+      }
       const parsedBody = await readJsonBodyBounded(req, Math.min(maxBodyBytes, 4096));
       if (!parsedBody.ok) {
         if (parsedBody.status === 413) closeExcessRequestBodyAfterResponse(req, res);
@@ -701,6 +751,11 @@ export function createBffRequestHandler({
           { Allow: "POST, OPTIONS", ...corsHeaders },
           allSecretsToRedact
         );
+        return;
+      }
+
+      if (!verifyPostOriginAndContentType(req, res, corsHeaders)) {
+        closeExcessRequestBodyAfterResponse(req, res);
         return;
       }
 
@@ -826,6 +881,11 @@ export function createBffRequestHandler({
           { Allow: "POST, OPTIONS", ...corsHeaders },
           allSecretsToRedact
         );
+        return;
+      }
+
+      if (!verifyPostOriginAndContentType(req, res, corsHeaders)) {
+        closeExcessRequestBodyAfterResponse(req, res);
         return;
       }
 
