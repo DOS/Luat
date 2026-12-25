@@ -105,6 +105,11 @@ const GENERIC_RULE_METADATA = Object.freeze({
     full: "Effective 2025-07-01, input VAT creditability requires non-cash payment vouchers for purchases >= 5,000,000 VND.",
     help: "Settle via non-cash bank transfer and retain payment vouchers for VAT creditability.",
   },
+  "re-offplan-insufficient-data": {
+    short: "Required off-plan housing compliance field omitted (fail-closed WARN)",
+    full: "Off-plan transactions require explicit deposit, installment, pre-handover, pre-LURC, sales eligibility notice, and bank guarantee fields so the gate never defaults to ALLOW on missing data.",
+    help: "Populate all required off-plan compliance fields in the transaction JSON and re-run the audit.",
+  },
   "re-dual-price-tax-evasion": {
     short: "Dual-price / under-declared contract price clause violates Art. 47 Law 29/2023/QH15",
     full: "Real estate business contracts must record the actual transaction price truthfully.",
@@ -316,9 +321,10 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
       "| Transaction | Type | Developer | Deposit % | Initial % | Pre-Handover % | Pre-LURC % | Payment | Decision | Findings |"
     );
     lines.push("| --- | --- | --- | ---: | ---: | ---: | ---: | --- | --- | ---: |");
+    const fmtPct = (v) => (v === null || v === undefined ? "—" : `${v}%`);
     for (const tx of safe.transactions) {
       lines.push(
-        `| \`${escapeMdCell(tx.transaction_id)}\` | \`${escapeMdCell(tx.transaction_type)}\` | \`${escapeMdCell(tx.developer_type)}\` | ${tx.deposit_percent}% | ${tx.initial_payment_percent}% | ${tx.pre_handover_cumulative_percent}% | ${tx.pre_lurc_cumulative_percent}% | \`${escapeMdCell(tx.payment_method)}\` | **${tx.decision}** | ${tx.findings.length} |`
+        `| \`${escapeMdCell(tx.transaction_id)}\` | \`${escapeMdCell(tx.transaction_type)}\` | \`${escapeMdCell(tx.developer_type)}\` | ${fmtPct(tx.deposit_percent)} | ${fmtPct(tx.initial_payment_percent)} | ${fmtPct(tx.pre_handover_cumulative_percent)} | ${fmtPct(tx.pre_lurc_cumulative_percent)} | \`${escapeMdCell(tx.payment_method)}\` | **${tx.decision}** | ${tx.findings.length} |`
       );
     }
     lines.push("");

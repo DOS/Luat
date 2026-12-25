@@ -409,6 +409,145 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
     );
     assert.ok(dualPriceFindings.some((f) => f.ruleId === "re-dual-price-tax-evasion" && f.severity === "critical"));
 
+    // Regression tests for P1 & P2 clause edge cases
+    // 1. Grouped Vietnamese VND amounts before percentages across all 4 caps
+    const groupedAmtFindings = evaluateRealEstateContractClauses(
+      [
+        "Đối tượng: Căn hộ hình thành trong tương lai.",
+        "Tiền đặt cọc: 450.000.000 đồng (tương đương 10% giá bán).",
+        "Thanh toán đợt 1: 1.500.000.000 đồng (tương đương 35% giá trị hợp đồng).",
+        "Tổng số tiền thanh toán trước khi bàn giao: 3.375.000.000 đồng (75% giá trị hợp đồng).",
+        "Bên Mua thanh toán 4.500.000.000 đồng (100% giá trị hợp đồng) trước khi Bên Mua được cấp Giấy chứng nhận.",
+        "Tổng số tiền thu trước khi cơ quan nhà nước có thẩm quyền cấp Giấy chứng nhận không quá 98%.",
+      ],
+      "2026-07-01"
+    );
+    const groupedIds = new Set(groupedAmtFindings.map((f) => f.ruleId));
+    assert.ok(groupedIds.has("re-offplan-deposit-cap"), "Grouped VND amount must not mask 10% deposit");
+    assert.ok(groupedIds.has("re-offplan-initial-payment-cap"), "Grouped VND amount must not mask 35% initial");
+    assert.ok(groupedIds.has("re-offplan-prehandover-cap"), "Grouped VND amount must not mask 75% pre-handover");
+    assert.equal(
+      groupedAmtFindings.filter((f) => f.ruleId === "re-offplan-pre-lurc-cap").length,
+      2,
+      "Both pre-LURC phrasings with subjects between 'trước khi' and 'cấp Giấy chứng nhận' must be detected"
+    );
+
+    // 2. Cash payment without "bằng" and mixed cash/non-cash line
+    const cashEdgeFindings = evaluateRealEstateContractClauses(
+      [
+        "Bên Mua thanh toán tiền mặt tại văn phòng bán hàng.",
+        "Thanh toán không dùng tiền mặt hoặc nộp tiền mặt tại văn phòng.",
+      ],
+      "2026-07-01"
+    );
+    assert.equal(
+      cashEdgeFindings.filter((f) => f.ruleId === "re-non-cash-bank-payment-required").length,
+      2
+    );
+
+    // 3. Compliant phrasing must NOT false-HOLD:
+    //    - "(đã bao gồm tiền đặt cọc): 30%"
+    //    - "(chưa bao gồm tiền đặt cọc): 25%" with 5% deposit (total 30%)
+    //    - Ordinary Vietnamese prohibitions ("không được thu...", "không ghi giá...", "Không chấp nhận thanh toán bằng tiền mặt")
+    //    - Negated FDI ("Bên Bán không phải là tổ chức kinh tế có vốn đầu tư nước ngoài") with 70% domestic pre-handover
+    const compliantEdgeFindings = evaluateRealEstateContractClauses(
+      [
+        "Đối tượng: Căn hộ hình thành trong tương lai.",
+        "Bên Bán không phải là tổ chức kinh tế có vốn đầu tư nước ngoài.",
+        "Tiền đặt cọc: 5% giá bán.",
+        "Thanh toán đợt 1 (đã bao gồm tiền đặt cọc): 30% giá trị hợp đồng.",
+        "Hoặc phương án B: Thanh toán lần đầu (chưa bao gồm tiền đặt cọc): 25% giá trị hợp đồng.",
+        "Tổng số tiền thanh toán trước khi bàn giao là 70% giá trị hợp đồng.",
+        "Chủ đầu tư không được thu tiền đặt cọc trước khi dự án đủ điều kiện đưa vào kinh doanh.",
+        "Hai bên cam kết không ghi giá thấp hơn thực tế.",
+        "Không chấp nhận thanh toán bằng tiền mặt.",
+      ],
+      "2026-07-01"
+    );
+    assert.equal(
+      compliantEdgeFindings.length,
+      0,
+      `Expected zero false positives on compliant edge clauses, got: ${JSON.stringify(compliantEdgeFindings.map((f) => f.ruleId))}`
+    );
+
+    // 4. Fail-closed batch gate: missing off-plan fields (or misspelled deposit_pct) must NEVER return ALLOW
+    const incompleteBatch = await auditProjectBatch({
+      batch: {
+        as_of_date: "2026-07-01",
+        transactions: [
+          {
+            transaction_id: "RE-MISSING",
+            transaction_type: "off_plan_sale",
+            contract_value_vnd: 3_000_000_000,
+            deposit_pct: 20, // misspelled field
+          },
+        ],
+      },
+      offline: true,
+    });
+    assert.equal(incompleteBatch.decision, "WARN");
+    assert.ok(incompleteBatch.allFindings.some((f) => f.ruleId === "re-offplan-insufficient-data"));
+
+    // 5. Pre-2024-08-01 domestic off_plan_lease_purchase allows 60% with medium transition advisory (not critical HOLD)
+    const preCutoverLeasePurchase = evaluateTransactionCompliance({
+      transaction_id: "TX-LP-PRE",
+      project_name: "Domestic Lease-Purchase",
+      transaction_type: "off_plan_lease_purchase",
+      developer_type: "domestic",
+      is_real_estate_enterprise: true,
+      contract_value_vnd: 4_000_000_000,
+      deposit_percent: 5,
+      initial_payment_percent: 30,
+      initial_payment_includes_deposit: true,
+      pre_handover_cumulative_percent: 60,
+      pre_lurc_cumulative_percent: 95,
+      payment_method: "bank_transfer",
+      cash_amount_vnd: null,
+      has_sales_eligibility_notice: true,
+      deposit_before_eligibility: false,
+      bank_guarantee_offered: true,
+      as_of_date: "2024-07-31",
+      cited_documents: [],
+    });
+    assert.equal(preCutoverLeasePurchase.length, 1);
+    assert.equal(preCutoverLeasePurchase[0].ruleId, "re-offplan-prehandover-cap-transition");
+    assert.equal(preCutoverLeasePurchase[0].severity, "medium");
+
+    // 6. Live failure cache & circuit breaker prevent repeated upstream retries across batch transactions
+    let failedCalls = 0;
+    const circuitServer = http.createServer((_req, res) => {
+      failedCalls += 1;
+      res.writeHead(503, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "service unavailable" } }));
+    });
+    await withHttpServer(circuitServer, async (origin) => {
+      const cbReport = await auditProjectBatch({
+        batch: {
+          as_of_date: "2026-07-01",
+          transactions: [
+            {
+              transaction_id: "CB-1",
+              transaction_type: "commercial_lease",
+              contract_value_vnd: 10_000_000,
+              cited_documents: ["31/2024/QH15", "27/2023/QH15", "29/2023/QH15", "48/2024/QH15", "96/2024/NĐ-CP"],
+            },
+            {
+              transaction_id: "CB-2",
+              transaction_type: "commercial_lease",
+              contract_value_vnd: 10_000_000,
+              cited_documents: ["31/2024/QH15"],
+            },
+          ],
+        },
+        offline: false,
+        apiKey: "dos_sk_mock_cb_token",
+        baseUrl: `${origin}/v1/law`,
+        allowLoopback: true,
+      });
+      assert.equal(cbReport.decision, "HOLD");
+      assert.equal(failedCalls, 3, "Circuit breaker should trip after 3 consecutive failures and cache repeated failing citations");
+    });
+
     // Legacy & compliant JSON project batches
     const legacyBatch = await auditProjectBatch({
       filePath: "samples/sample-project-batch-legacy.json",
