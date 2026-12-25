@@ -461,6 +461,8 @@ workflow:
                     "decision": "HOLD",
                     "block_payment": True,
                     "reason": reason,
+                    "earliest_subsequent_adverse_notice_date": "",
+                    "explanatory_dossier_checklist_json": "[]",
                     "disclaimer_en": DISCLAIMER_EN,
                     "disclaimer_vi": DISCLAIMER_VI,
                     "vbhn_warning": VBHN_WARNING,
@@ -498,25 +500,38 @@ workflow:
                 regime = inv.get("applicable_regime")
                 gate4_approved = isinstance(regime, dict) and regime.get("gate4_approved") is True
                 api_cashless = str(regime.get("cashless_proof_required") or "") if isinstance(regime, dict) else ""
-                inv_ep = inv.get("entity_profile") if isinstance(inv.get("entity_profile"), dict) else {}
+                inv_ep = inv_summary.get("entity_profile") if isinstance(inv_summary.get("entity_profile"), dict) else {}
                 biz_ep = biz.get("entity_profile") if isinstance(biz.get("entity_profile"), dict) else {}
                 is_degraded = (
                     inv_ep.get("degraded") is True
-                    or inv.get("degraded") is True
+                    or inv_summary.get("degraded") is True
                     or biz_ep.get("degraded") is True
                     or biz.get("degraded") is True
                 )
-                has_triggering = has_adverse_triggering(inv.get("triggering_notices")) or has_adverse_triggering(biz.get("triggering_notices"))
-                has_active_signals = has_active_adverse_signal(inv.get("confirmed_signals")) or has_active_adverse_signal(biz.get("confirmed_signals"))
+                has_triggering = has_adverse_triggering(inv.get("triggering_notices"))
+                has_active_signals = has_active_adverse_signal(inv_summary.get("confirmed_signals")) or has_active_adverse_signal(biz.get("confirmed_signals"))
+                has_upcoming = (
+                    (isinstance(inv_summary.get("upcoming_notices"), list) and len(inv_summary["upcoming_notices"]) > 0)
+                    or (isinstance(biz.get("upcoming_notices"), list) and len(biz["upcoming_notices"]) > 0)
+                )
+                is_pre_notice = verdict == "issued_before_notice"
+                earliest_subsequent = str(inv.get("earliest_subsequent_adverse_notice_date") or "")
+                dossier_checklist = inv.get("explanatory_dossier_checklist") if isinstance(inv.get("explanatory_dossier_checklist"), list) else []
+                dossier_json = json.dumps(dossier_checklist, ensure_ascii=False)
 
                 if (
                     verdict not in ALLOWED_NON_HOLD_VERDICTS
                     or not gate4_approved
                     or is_degraded
                     or has_triggering
-                    or has_active_signals
-                    or inv_overall not in NON_HOLD_STATUSES
-                    or biz_overall not in NON_HOLD_STATUSES
+                    or (
+                        (not is_pre_notice)
+                        and (
+                            has_active_signals
+                            or inv_overall not in NON_HOLD_STATUSES
+                            or biz_overall not in NON_HOLD_STATUSES
+                        )
+                    )
                 ):
                     return fail_hold(
                         f"fail_closed:{verdict}:{inv_overall}:{biz_overall}:gate4={gate4_approved}:degraded={is_degraded}:notices={has_triggering}:signals={has_active_signals}"
@@ -528,25 +543,29 @@ workflow:
                     or api_cashless in {"mandatory", "conditional_on_same_day_total", "unknown_amount"}
                 )
 
-                if (
-                    verdict == "issued_before_notice"
-                    or inv_overall == "adverse_bulletin_recorded"
-                    or biz_overall == "adverse_bulletin_recorded"
-                    or cashless_review_needed
-                ):
-                    if cashless_review_needed:
-                        regime_suffix = "law_48_2024_qh15" if str(invoice_date or "") >= "2025-07-01" else "pre_2025_07_01_vat_regime"
-                        reason = (
-                            f"cashless_proof_required_gte_{int(statutory_threshold_vnd)}_vnd_{regime_suffix}"
-                            if (cashless_proof_mandatory or api_cashless == "mandatory")
-                            else f"same_day_total_unverified_cashless_check_{regime_suffix}:{api_cashless or 'unknown'}"
-                        )
+                warn_reasons = []
+                if is_pre_notice:
+                    warn_reasons.append("temporal_verdict=issued_before_notice")
+                if inv_overall == "adverse_bulletin_recorded":
+                    warn_reasons.append("invoice_summary=adverse_bulletin_recorded")
+                if biz_overall == "adverse_bulletin_recorded":
+                    warn_reasons.append("business_lookup=adverse_bulletin_recorded")
+                if has_upcoming:
+                    warn_reasons.append("upcoming_notices_present")
+                if cashless_review_needed:
+                    regime_suffix = "law_48_2024_qh15" if str(invoice_date or "") >= "2025-07-01" else "pre_2025_07_01_vat_regime"
+                    if cashless_proof_mandatory or api_cashless == "mandatory":
+                        warn_reasons.append(f"cashless_proof_required_gte_{int(statutory_threshold_vnd)}_vnd_{regime_suffix}")
                     else:
-                        reason = f"review_required:{verdict}:{inv_overall}:{biz_overall}"
+                        warn_reasons.append(f"same_day_total_unverified_cashless_check_{regime_suffix}:{api_cashless or 'unknown'}")
+
+                if warn_reasons:
                     return {
                         "decision": "WARN",
                         "block_payment": False,
-                        "reason": reason,
+                        "reason": "; ".join(warn_reasons),
+                        "earliest_subsequent_adverse_notice_date": earliest_subsequent,
+                        "explanatory_dossier_checklist_json": dossier_json,
                         "disclaimer_en": DISCLAIMER_EN,
                         "disclaimer_vi": DISCLAIMER_VI,
                         "vbhn_warning": VBHN_WARNING,
@@ -556,6 +575,8 @@ workflow:
                     "decision": "ALLOW",
                     "block_payment": False,
                     "reason": "clean_verified_vendor",
+                    "earliest_subsequent_adverse_notice_date": earliest_subsequent,
+                    "explanatory_dossier_checklist_json": dossier_json,
                     "disclaimer_en": DISCLAIMER_EN,
                     "disclaimer_vi": DISCLAIMER_VI,
                     "vbhn_warning": VBHN_WARNING,
@@ -570,6 +591,10 @@ workflow:
             disclaimer_en:
               type: string
             disclaimer_vi:
+              type: string
+            earliest_subsequent_adverse_notice_date:
+              type: string
+            explanatory_dossier_checklist_json:
               type: string
             reason:
               type: string
@@ -687,6 +712,14 @@ workflow:
                 - "1738000001006"
                 - reason
               variable: reason
+            - value_selector:
+                - "1738000001006"
+                - earliest_subsequent_adverse_notice_date
+              variable: earliest_subsequent_adverse_notice_date
+            - value_selector:
+                - "1738000001006"
+                - explanatory_dossier_checklist_json
+              variable: explanatory_dossier_checklist_json
             - value_selector:
                 - "1738000001006"
                 - disclaimer_en

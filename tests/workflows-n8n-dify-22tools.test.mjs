@@ -1127,7 +1127,7 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.ok(pre2025Warn.json.reasons.includes("cashless_proof_required_gte_20000000_vnd_pre_2025_07_01_vat_regime"));
     assert.equal(pre2025Warn.json.reasons.some((r) => r.includes("law_48_2024_qh15")), false);
 
-    // 10. Fail-closed HOLD on entity_profile.degraded, adverse triggering_notices, and active confirmed_signals (exempting tax_invoice_suspension_lifted)
+    // 10. Fail-closed HOLD on nested business_risk_summary.entity_profile.degraded, adverse triggering_notices, and active confirmed_signals (exempting tax_invoice_suspension_lifted)
     const [degradedHold] = await runN8nCodeNode(evalNode.parameters.jsCode, {
       nodes: {
         "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
@@ -1136,8 +1136,7 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
             applicable_regime: { gate4_approved: true },
-            business_risk_summary: { overall_status: "no_adverse_record" },
-            entity_profile: { degraded: true },
+            business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: true } },
           },
         },
       },
@@ -1145,6 +1144,79 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     });
     assert.equal(degradedHold.json.decision, "HOLD");
     assert.equal(degradedHold.json.block_payment, true);
+
+    const [nestedSignalHold] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+      nodes: {
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
+        "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+          statusCode: 200,
+          body: {
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: { gate4_approved: true },
+            business_risk_summary: {
+              overall_status: "no_adverse_record",
+              confirmed_signals: [{ notice_type: "tax_abandoned_address", is_active: true }],
+            },
+          },
+        },
+      },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+    });
+    assert.equal(nestedSignalHold.json.decision, "HOLD");
+
+    // 11. issued_before_notice returns WARN (ALLOW_WITH_DOSSIER) even when current-state /risk/lookup has subsequent active adverse notice
+    const [preNoticeWarn] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+      nodes: {
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
+        "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+          statusCode: 200,
+          body: {
+            temporal_verdict: "issued_before_notice",
+            earliest_subsequent_adverse_notice_date: "2026-08-01",
+            explanatory_dossier_checklist: [{ code: "CONTRACT", label: "Hợp đồng kinh tế" }],
+            triggering_notices: [],
+            applicable_regime: { gate4_approved: true },
+            business_risk_summary: {
+              overall_status: "tax_status_abnormal",
+              entity_profile: { degraded: false },
+              confirmed_signals: [{ notice_type: "tax_abandoned_address", is_active: true }],
+            },
+          },
+        },
+      },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            overall_status: "tax_status_abnormal",
+            entity_profile: { degraded: false },
+            confirmed_signals: [{ notice_type: "tax_abandoned_address", is_active: true }],
+          },
+        },
+      },
+    });
+    assert.equal(preNoticeWarn.json.decision, "WARN");
+    assert.equal(preNoticeWarn.json.block_payment, false);
+    assert.equal(preNoticeWarn.json.earliest_subsequent_adverse_notice_date, "2026-08-01");
+    assert.equal(preNoticeWarn.json.explanatory_dossier_checklist.length, 1);
+
+    // 12. upcoming_notices raises WARN (never clean ALLOW)
+    const [upcomingWarn] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+      nodes: {
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
+        "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+          statusCode: 200,
+          body: {
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: { gate4_approved: true },
+            business_risk_summary: { overall_status: "no_adverse_record", upcoming_notices: [{ notice_type: "tax_invoice_suspension" }] },
+          },
+        },
+      },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+    });
+    assert.equal(upcomingWarn.json.decision, "WARN");
+    assert.ok(upcomingWarn.json.reasons.includes("upcoming_notices_present"));
 
     const [triggeringHold] = await runN8nCodeNode(evalNode.parameters.jsCode, {
       nodes: {
@@ -1476,6 +1548,11 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(aggSingular.json.precedent_detail, null);
     assert.equal(aggSingular.json.template_detail, null);
     assert.equal(Object.keys(aggSingular.json.source_errors).length, 0);
+    assert.deepEqual(Array.from(aggSingular.json.mcp_tools_used), [
+      "assess_regulatory_impact",
+      "search_precedents",
+      "search_templates",
+    ]);
 
     // 2. Upstream failure on impact API (HTTP 402) fails closed with ok: false and upstream_status: 402
     const [impactFail] = await runN8nCodeNode(aggNode.parameters.jsCode, {
@@ -1720,6 +1797,16 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
 
     const hsMalformedDot = runPythonFunction(hsNormCode, ["mã HS 8471.3020", "", "", "1000000000"]);
     assert.equal(hsMalformedDot.valid_input, false);
+
+    // Dates or currency amounts following a comma after an HS code are NOT mistaken for a second HS code
+    const hsCommaDate = runPythonFunction(hsNormCode, ["mã HS 09012110, 2026-07-01", "", "", "1000000000"]);
+    assert.equal(hsCommaDate.valid_input, true);
+    assert.equal(hsCommaDate.hs_code, "09012110");
+    assert.equal(hsCommaDate.as_of, "2026-07-01");
+
+    const hsCommaCurrency = runPythonFunction(hsNormCode, ["mã HS 84713020, 500000 USD", "", "", "1000000000"]);
+    assert.equal(hsCommaCurrency.valid_input, true);
+    assert.equal(hsCommaCurrency.hs_code, "84713020");
 
     const badHsNorm = runPythonFunction(hsNormCode, ["", "ABC-999", "2026-07-01", "1000000000"]);
     assert.equal(badHsNorm.valid_input, false);
@@ -2138,8 +2225,26 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
         applicable_regime: { gate4_approved: true },
-        business_risk_summary: { overall_status: "no_adverse_record" },
-        entity_profile: { degraded: true },
+        business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: true } },
+      }),
+      "",
+      JSON.stringify({ overall_status: "no_adverse_record", entity_profile: { degraded: false } }),
+      5000000,
+      true,
+      true,
+      true,
+      "2026-07-15",
+    ]);
+    assert.equal(difyDegradedHold.decision, "HOLD");
+
+    const difyNestedSignalHold = runPythonFunction(riskEvalCode, [
+      JSON.stringify({
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: { gate4_approved: true },
+        business_risk_summary: {
+          overall_status: "no_adverse_record",
+          confirmed_signals: [{ notice_type: "tax_abandoned_address", is_active: true }],
+        },
       }),
       "",
       JSON.stringify({ overall_status: "no_adverse_record" }),
@@ -2149,7 +2254,58 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       true,
       "2026-07-15",
     ]);
-    assert.equal(difyDegradedHold.decision, "HOLD");
+    assert.equal(difyNestedSignalHold.decision, "HOLD");
+
+    // Dify issued_before_notice returns WARN with dossier checklist + combines both vendor risk and cashless reasons
+    const difyPreNoticeWarn = runPythonFunction(riskEvalCode, [
+      JSON.stringify({
+        temporal_verdict: "issued_before_notice",
+        earliest_subsequent_adverse_notice_date: "2026-08-01",
+        explanatory_dossier_checklist: [{ code: "CONTRACT", label: "Hợp đồng kinh tế" }],
+        triggering_notices: [],
+        applicable_regime: { gate4_approved: true, cashless_proof_required: "mandatory" },
+        business_risk_summary: {
+          overall_status: "tax_status_abnormal",
+          entity_profile: { degraded: false },
+          confirmed_signals: [{ notice_type: "tax_abandoned_address", is_active: true }],
+        },
+      }),
+      "",
+      JSON.stringify({
+        overall_status: "tax_status_abnormal",
+        entity_profile: { degraded: false },
+        confirmed_signals: [{ notice_type: "tax_abandoned_address", is_active: true }],
+      }),
+      5000000,
+      true,
+      true,
+      false,
+      "2026-07-15",
+    ]);
+    assert.equal(difyPreNoticeWarn.decision, "WARN");
+    assert.equal(difyPreNoticeWarn.block_payment, false);
+    assert.equal(difyPreNoticeWarn.earliest_subsequent_adverse_notice_date, "2026-08-01");
+    assert.ok(difyPreNoticeWarn.explanatory_dossier_checklist_json.includes("CONTRACT"));
+    assert.ok(difyPreNoticeWarn.reason.includes("issued_before_notice"));
+    assert.ok(difyPreNoticeWarn.reason.includes("cashless_proof_required"));
+
+    // Dify upcoming_notices returns WARN (never clean ALLOW)
+    const difyUpcomingWarn = runPythonFunction(riskEvalCode, [
+      JSON.stringify({
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: { gate4_approved: true },
+        business_risk_summary: { overall_status: "no_adverse_record", upcoming_notices: [{ notice_type: "tax_invoice_suspension" }] },
+      }),
+      "",
+      JSON.stringify({ overall_status: "no_adverse_record" }),
+      5000000,
+      false,
+      true,
+      true,
+      "2026-07-15",
+    ]);
+    assert.equal(difyUpcomingWarn.decision, "WARN");
+    assert.ok(difyUpcomingWarn.reason.includes("upcoming_notices_present"));
 
     const difyTriggeringHold = runPythonFunction(riskEvalCode, [
       JSON.stringify({

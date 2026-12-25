@@ -161,7 +161,7 @@ workflow:
                 r"(?i)(?:mã\s*hs|hs\s*code)\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d+\.\d+(?:\.\d+)*)"
             )
             QUERY_CHAIN_HS_RE = re.compile(
-                r"(?i)^\s*(?:,|;|và|and)\s*(?:(?:mã\s*hs|hs\s*code|hs)\s*(?:(?:là|số)\s*)?[:#-]?\s*)?(\d{4}(?:\.\d{2}(?:\.\d{2})?)?|\d{6}|\d{8})(?![.\d])"
+                r"(?i)^\s*(?:,|;|và|and)\s*(?:(?:mã\s*hs|hs\s*code|hs)\s*(?:(?:là|số)\s*)?[:#-]?\s*)?(\d{4}(?:\.\d{2}(?:\.\d{2})?)?|\d{6}|\d{8})(?![.\d/-])(?!\s*(?:USD|VND|EUR|đồng|triệu|tỷ)\b)"
             )
             QUERY_DOTTED_8_RE = re.compile(r"(?<!\d)(\d{4}\.\d{2}\.\d{2})(?![.\d])")
             QUERY_ISO_DATE_RE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
