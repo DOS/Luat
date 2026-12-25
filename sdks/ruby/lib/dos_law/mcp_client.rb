@@ -245,9 +245,7 @@ module DosLaw
 
       args = { "period_ym" => period_ym }
       if has_profile
-        prof = Client.stringify_hash(p["entity_profile"], "MCP check_obligations.entity_profile")
-        Client.reject_tenant_org_id!(prof, "MCP check_obligations entity_profile")
-        args["entity_profile"] = prof
+        args["entity_profile"] = Client.validate_entity_profile(p["entity_profile"], "MCP check_obligations")
       end
       args["entity_profile_id"] = profile_id if profile_id
       call_tool("check_obligations", args)

@@ -121,8 +121,8 @@ module DosLaw
       if parsed.port && (parsed.port < 1 || parsed.port > 65_535)
         raise ArgumentError, "doslaw: invalid port in webhook_url"
       end
-      if loopback_host?(host) || private_ip_literal?(host)
-        raise ArgumentError, "doslaw: webhook_url must not target loopback or private IP addresses"
+      if loopback_host?(host) || private_ip_literal?(host) || obfuscated_ip_literal?(host)
+        raise ArgumentError, "doslaw: webhook_url must not target loopback, private, or non-canonical IP addresses"
       end
 
       trimmed
@@ -132,7 +132,7 @@ module DosLaw
     def loopback_host?(host)
       return false unless host.is_a?(String)
 
-      unwrapped = host.delete_prefix("[").delete_suffix("]")
+      unwrapped = host.delete_prefix("[").delete_suffix("]").sub(/\.+\z/, "")
       return true if unwrapped.casecmp?("localhost")
 
       ip = IPAddr.new(unwrapped)
@@ -145,13 +145,28 @@ module DosLaw
     def private_ip_literal?(host)
       return false unless host.is_a?(String)
 
-      unwrapped = host.delete_prefix("[").delete_suffix("]")
+      unwrapped = host.delete_prefix("[").delete_suffix("]").sub(/\.+\z/, "")
       ip = IPAddr.new(unwrapped)
       return true if ip.loopback? || ip.private? || ip.link_local?
       return true if ip == IPAddr.new("0.0.0.0") || ip == IPAddr.new("::")
 
       false
     rescue IPAddr::InvalidAddressError
+      false
+    end
+
+    # Reject non-canonical numeric/hex/octal/short-dotted IPv4 spellings (e.g. 127.1, 2130706433, 0x7f000001).
+    def obfuscated_ip_literal?(host)
+      return false unless host.is_a?(String)
+
+      unwrapped = host.delete_prefix("[").delete_suffix("]").sub(/\.+\z/, "")
+      return true if /\A(?:0x[0-9a-f]+|[0-9]+)\z/i.match?(unwrapped)
+
+      labels = unwrapped.split(".", -1)
+      if labels.length >= 2 && labels.length <= 4 && labels.all? { |l| /\A(?:0x[0-9a-f]+|[0-9]+)\z/i.match?(l) }
+        return true unless labels.length == 4 && labels.all? { |l| /\A(?:0|[1-9][0-9]*)\z/.match?(l) && l.to_i <= 255 }
+      end
+
       false
     end
 

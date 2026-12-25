@@ -241,9 +241,7 @@ module DosLaw
 
       payload = { "period_ym" => period_ym }
       if has_profile
-        prof = self.class.stringify_hash(p["entity_profile"], "check_obligations.entity_profile")
-        self.class.reject_tenant_org_id!(prof, "check_obligations entity_profile")
-        payload["entity_profile"] = prof
+        payload["entity_profile"] = self.class.validate_entity_profile(p["entity_profile"], "check_obligations")
       end
       payload["entity_profile_id"] = profile_id if profile_id
       request("POST", "/compliance/obligations", query: {}, body: payload, retryable: true)
@@ -460,9 +458,9 @@ module DosLaw
     end
 
     # 31. GET /templates/{id} — Fetch full details of an official or curated legal template.
-    def get_template_by_id(id, options = {}, as_of_date: nil)
+    def get_template_by_id(id, options = nil, as_of_date: nil)
       clean_id = self.class.validate_template_id(id, "get_template_by_id")
-      opt = options.is_a?(Hash) ? self.class.stringify_hash(options, "get_template_by_id") : {}
+      opt = options.nil? ? {} : self.class.stringify_hash(options, "get_template_by_id")
       date_val = as_of_date.nil? ? opt["as_of_date"] : as_of_date
       query = {}
       unless date_val.nil?
@@ -504,9 +502,9 @@ module DosLaw
     end
 
     # 34. GET /hs-codes/{code} — Fetch full HS code hierarchy and point-in-time tariff rates.
-    def get_hs_code_detail(code, options = {}, regime: nil, as_of: nil)
+    def get_hs_code_detail(code, options = nil, regime: nil, as_of: nil)
       clean_code = self.class.require_normalized_hs_code(code, "get_hs_code_detail")
-      opt = options.is_a?(Hash) ? self.class.stringify_hash(options, "get_hs_code_detail") : {}
+      opt = options.nil? ? {} : self.class.stringify_hash(options, "get_hs_code_detail")
       reg_val = regime.nil? ? opt["regime"] : regime
       as_of_val = as_of.nil? ? opt["as_of"] : as_of
 
@@ -531,9 +529,9 @@ module DosLaw
     end
 
     # 37. GET /procedures/{codeOrSlug} — Fetch full details of an official DVCQG administrative procedure.
-    def get_procedure(code_or_slug, options = {}, as_of_date: nil)
+    def get_procedure(code_or_slug, options = nil, as_of_date: nil)
       clean_code = self.class.validate_procedure_code_or_slug(code_or_slug, "get_procedure")
-      opt = options.is_a?(Hash) ? self.class.stringify_hash(options, "get_procedure") : {}
+      opt = options.nil? ? {} : self.class.stringify_hash(options, "get_procedure")
       date_val = as_of_date.nil? ? opt["as_of_date"] : as_of_date
 
       query = {}

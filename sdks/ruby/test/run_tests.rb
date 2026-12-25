@@ -692,7 +692,14 @@ r.test("BigDecimal/Rational numeric values serialize as JSON numbers (not string
   sent_bodies = []
   fake_transport = lambda do |_method, _url, _headers, body, _timeout|
     sent_bodies << body
-    { status: 200, headers: { "content-type" => "application/json" }, body: '{"ok":true}' }
+    parsed_req = body ? (JSON.parse(body) rescue nil) : nil
+    resp_body =
+      if parsed_req.is_a?(Hash) && parsed_req["jsonrpc"] == "2.0"
+        JSON.generate({ "jsonrpc" => "2.0", "id" => parsed_req["id"], "result" => { "ok" => true } })
+      else
+        '{"ok":true}'
+      end
+    { status: 200, headers: { "content-type" => "application/json" }, body: resp_body }
   end
 
   client = DosLaw::Client.new(api_key: "dos_sk_num_test_1234", base_url: "http://127.0.0.1:9/v1/law", max_retries: 0, transport: fake_transport)
@@ -734,9 +741,29 @@ r.test("BigDecimal/Rational numeric values serialize as JSON numbers (not string
   r.assert_raises(ArgumentError) { client.get_recent_changes(since_date: "2026-01-01", domains: "tax") }
   r.assert_raises(ArgumentError) { client.get_related_laws(doc_uri: "vn/nd/2020/123-nd-cp", relation_types: "amends") }
 
+  # check_obligations normalizes Rational/BigDecimal annual_revenue_vnd to JSON number
+  client.check_obligations(entity_profile: { entity_type: "sme", annual_revenue_vnd: Rational(5_000_000_000, 1) }, period_ym: "2026-07")
+  parsed_obl = JSON.parse(sent_bodies.last)
+  r.assert_equal 5_000_000_000, parsed_obl.dig("entity_profile", "annual_revenue_vnd")
+
+  # Non-Hash second positional argument rejected instead of silently ignored
+  r.assert_raises(ArgumentError) { client.get_procedure("1.002044", "2025-07-01") }
+  r.assert_raises(ArgumentError) { client.get_template_by_id("proc:1.000123-mau-01", "2026-12-20") }
+  r.assert_raises(ArgumentError) { client.get_hs_code_detail("84713020", "EVFTA") }
+
+  # Obfuscated loopback/private IP spellings rejected in webhook_url
+  ["https://127.1/hook", "https://2130706433/hook", "https://localhost./hook", "https://0x7f000001/hook"].each do |bad_hook|
+    r.assert_raises(ArgumentError, "Expected webhook_url rejection for #{bad_hook}") do
+      client.subscribe_changes(domains: ["tax"], webhook_url: bad_hook)
+    end
+  end
+
   mcp = DosLaw::McpClient.new(api_key: "dos_sk_num_test_1234", endpoint: "http://127.0.0.1:9/mcp/law", max_retries: 0, transport: fake_transport)
   r.assert_raises(ArgumentError) { mcp.get_recent_changes(since_date: "2026-01-01", domains: "tax") }
   r.assert_raises(ArgumentError) { mcp.get_related_laws(doc_uri: "vn/nd/2020/123-nd-cp", relation_types: "amends") }
+  mcp.check_obligations(entity_profile: { entity_type: "sme", annual_revenue_vnd: Rational(5_000_000_000, 1) }, period_ym: "2026-07")
+  parsed_mcp_obl = JSON.parse(sent_bodies.last)
+  r.assert_equal 5_000_000_000, parsed_mcp_obl.dig("params", "arguments", "entity_profile", "annual_revenue_vnd")
 end
 
 r.test("McpClient#initialize_session clears stale Mcp-Session-Id before sending initialize") do

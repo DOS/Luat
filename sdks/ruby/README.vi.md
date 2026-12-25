@@ -15,11 +15,13 @@ SDK Ruby 3.2+ chính thức **không phụ thuộc thư viện ngoài** (*zero-d
 
 ## Cài đặt
 
-### RubyGems / Bundler
+### RubyGems / Bundler / Mã nguồn
 
 ```ruby
-# Gemfile
+# Gemfile (RubyGems khi phát hành, hoặc trực tiếp từ Git):
 gem "dos-law", "~> 0.50.0"
+# Hoặc cài từ mã nguồn:
+# gem "dos-law", git: "https://github.com/DOS/Luat.git", glob: "sdks/ruby/dos-law.gemspec"
 ```
 
 ```bash
@@ -120,9 +122,12 @@ class DosLawWebhooksController < ActionController::API
       headers
     )
     event = DosLaw::Webhooks.parse_webhook_event(raw_body)
+    unless event["delivery_id"] == verified[:delivery_id]
+      return render json: { error: "WEBHOOK_SIGNATURE_INVALID", message: "delivery_id header/body mismatch" }, status: :unauthorized
+    end
 
-    # Xử lý event["event_type"] đảm bảo idempotent theo verified[:delivery_id]
-    render json: { status: "processed", delivery_id: verified[:delivery_id], event_type: event["event_type"] }
+    # Xử lý event["event_type"] đảm bảo idempotent theo event["delivery_id"] trong thân JSON đã ký
+    render json: { status: "processed", delivery_id: event["delivery_id"], event_type: event["event_type"] }
   rescue DosLaw::ApiError => e
     render json: { error: e.error_code, message: e.message }, status: :unauthorized
   rescue ArgumentError => e

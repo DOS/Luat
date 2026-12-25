@@ -15,11 +15,13 @@ Official, zero-dependency Ruby 3.2+ SDK (`Apache-2.0`) for **DOS Legal Core API 
 
 ## Installation
 
-### RubyGems / Bundler
+### RubyGems / Bundler / Source
 
 ```ruby
-# Gemfile
+# Gemfile (RubyGems once published, or directly from Git):
 gem "dos-law", "~> 0.50.0"
+# Or from source:
+# gem "dos-law", git: "https://github.com/DOS/Luat.git", glob: "sdks/ruby/dos-law.gemspec"
 ```
 
 ```bash
@@ -121,9 +123,12 @@ class DosLawWebhooksController < ActionController::API
       headers
     )
     event = DosLaw::Webhooks.parse_webhook_event(raw_body)
+    unless event["delivery_id"] == verified[:delivery_id]
+      return render json: { error: "WEBHOOK_SIGNATURE_INVALID", message: "delivery_id header/body mismatch" }, status: :unauthorized
+    end
 
-    # Process event["event_type"] idempotently keyed by verified[:delivery_id]
-    render json: { status: "processed", delivery_id: verified[:delivery_id], event_type: event["event_type"] }
+    # Process event["event_type"] idempotently keyed by the signed body event["delivery_id"]
+    render json: { status: "processed", delivery_id: event["delivery_id"], event_type: event["event_type"] }
   rescue DosLaw::ApiError => e
     render json: { error: e.error_code, message: e.message }, status: :unauthorized
   rescue ArgumentError => e
