@@ -2796,5 +2796,40 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     assert.equal(benignTechAudit.foreign_currency_warning, null);
     assert.deepEqual(benignTechAudit.extracted.hs_codes, []);
     assert.equal(benignTechAudit.overall_verdict, "ALLOW");
+
+    // 76. Table column unit headers (`Thành tiền (nghìn đồng)\nTổng cộng: 12.500`, `Đơn vị tính (nghìn đồng)\nTổng cộng: 12.500`)
+    for (const colHeaderBody of [
+      "MST: 0101234567\nNgày hóa đơn: 15/07/2025\nThành tiền (nghìn đồng)\nTổng cộng: 12.500",
+      "MST: 0101234567\nNgày hóa đơn: 15/07/2025\nĐơn vị tính (nghìn đồng)\nTổng cộng: 12.500",
+    ]) {
+      const ext = extractEmailEntities({ subject: "Bảng kê", body: colHeaderBody });
+      assert.equal(ext.maxInvoiceAmountVnd, 12_500_000, `Expected 12,500,000 from: ${colHeaderBody}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Bảng kê", body: colHeaderBody },
+        { offline: true, asOfDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN");
+      assert.equal(audit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+    }
+
+    // 77. Unlabeled phone extension `Mr. Nam 0901234567-101`, `PHP 8.2` / `try 2`, and `2.002043.Hồ sơ`
+    const unlabeledExtAudit = await auditEmailCompliance(
+      { subject: "Kỹ thuật", body: "Mr. Nam 0901234567-101 — Nâng cấp PHP 8.2, try 2 options." },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.deepEqual(unlabeledExtAudit.extracted.tax_codes, []);
+    assert.equal(unlabeledExtAudit.foreign_currency_warning, null);
+    assert.equal(unlabeledExtAudit.overall_verdict, "ALLOW");
+
+    assert.equal(
+      extractEmailEntities({ subject: "Invoice", body: "Invoice total: 12,000 TRY" }).hasForeignCurrencyAmount,
+      true
+    );
+
+    const tthcNoSpaceExt = extractEmailEntities({
+      subject: "TTHC",
+      body: "Thủ tục 2.002043.Hồ sơ gồm bản sao giấy phép.",
+    });
+    assert.deepEqual(tthcNoSpaceExt.procedureCodes, ["2.002043"]);
   });
 });
