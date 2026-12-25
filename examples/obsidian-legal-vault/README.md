@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Zero-dependency Node.js ESM CLI auditor (`Node.js >= 20`) and **Obsidian Community Plugin** starter (`manifest.json` v`0.47.0`) that scans Markdown research vaults for **Vietnamese Canonical Legal URIs (`vn/...`)**, **superseded decrees (`01/2021/NĐ-CP` → `168/2025/NĐ-CP`)**, **DVCQG Administrative Procedure / TTHC codes (`1.001193`, `1.004602`, `2.002043`)**, and **Vietnam HS/FTA tariff codes**, verifies them against **DOS Legal Core (`https://api.dos.ai/v1/law`)**, and writes safe, idempotent Obsidian callouts (`> [!danger]`, `> [!warning]`, `> [!success]`) and YAML frontmatter metadata.
+Zero-dependency Node.js ESM CLI auditor (`Node.js >= 20`) and **Obsidian Community Plugin** starter (`manifest.json` v`0.48.0`) that scans Markdown research vaults for **Vietnamese Canonical Legal URIs (`vn/...`)**, **superseded decrees (`01/2021/NĐ-CP` → `168/2025/NĐ-CP`)**, **DVCQG Administrative Procedure / TTHC codes (`1.001193`, `1.004602`, `2.002043`)**, and **Vietnam HS/FTA tariff codes**, verifies them against **DOS Legal Core (`https://api.dos.ai/v1/law`)**, and writes safe, idempotent Obsidian callouts (`> [!danger]`, `> [!warning]`, `> [!success]`) and YAML frontmatter metadata.
 
 Built strictly with Node.js built-ins (`fetch`, `node:crypto`, `node:fs`, `node:path`, `node:test`) — **zero third-party runtime dependencies**.
 

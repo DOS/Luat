@@ -5,7 +5,7 @@
  *
  * Uses Node.js built-ins only (`node:fs`, `node:path`, `node:url`).
  * Validates:
- * - `Chart.yaml` metadata & version alignment (`0.47.0`)
+ * - `Chart.yaml` metadata & version alignment (`0.48.0`)
  * - `values.yaml` against `values.schema.json` + semantic Pod/Container security invariants
  * - All 11 Helm templates (balanced Go templates, mandatory PSS restricted hardening,
  *   `/healthz` & `/readyz` probes, `/tmp` emptyDir, `secretKeyRef`, zero ConfigMap secrets,
@@ -24,7 +24,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const BLUEPRINT_VERSION = "0.47.0";
+export const BLUEPRINT_VERSION = "0.48.0";
 export const CANONICAL_UPSTREAM_MCP_URL = "https://api.dos.ai/mcp/law";
 export const CANONICAL_MCP_PROTOCOL_VERSION = "2025-03-26";
 export const EXPECTED_MCP_TOOL_COUNT = 22;

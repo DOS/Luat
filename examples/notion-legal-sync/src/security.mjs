@@ -10,7 +10,7 @@
 export const DEFAULT_DOS_LAW_BASE_URL = "https://api.dos.ai/v1/law";
 export const DEFAULT_NOTION_API_BASE_URL = "https://api.notion.com/v1";
 export const DVCQG_PORTAL_PREFIX = "https://dichvucong.gov.vn/";
-export const USER_AGENT = "dos-law-notion-legal-sync/0.47.0";
+export const USER_AGENT = "dos-law-notion-legal-sync/0.48.0";
 export const DEFAULT_TIMEOUT_MS = 15_000;
 export const DEFAULT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MiB
 export const MAX_URL_LENGTH = 2048;

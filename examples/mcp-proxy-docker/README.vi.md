@@ -33,7 +33,7 @@ Bộ khởi tạo **Enterprise MCP Gateway** tự vận hành, tinh gọn và b�
 
 | Tệp | Vai trò |
 | --- | --- |
-| [`package.json`](./package.json) | Khai báo gói ESM không phụ thuộc bên thứ ba (`0.47.0`, `Apache-2.0`, `node >= 22.0.0`) |
+| [`package.json`](./package.json) | Khai báo gói ESM không phụ thuộc bên thứ ba (`0.48.0`, `Apache-2.0`, `node >= 22.0.0`) |
 | [`Dockerfile`](./Dockerfile) | Image `node:22-alpine` cứng hóa chạy user `10001:10001`, tương thích rootfs chỉ đọc |
 | [`docker-compose.yml`](./docker-compose.yml) | Cấu hình Compose cứng hóa (`read_only`, `cap_drop: ALL`, `no-new-privileges`, bind loopback) |
 | [`src/gateway.mjs`](./src/gateway.mjs) | Gateway Streamable HTTP MCP `2025-03-26`, lớp chống SSRF/redirect/giới hạn dung lượng, che giấu bí mật và móc OTLP |

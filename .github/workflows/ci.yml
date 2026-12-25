@@ -72,6 +72,9 @@ jobs:
       - run: node --test tests/sheets-excel-hs-tthc.test.mjs
       - run: node --test examples/eval-langfuse-phoenix/test/*.test.mjs tests/eval-langfuse-phoenix.test.mjs
       - run: node --test examples/mcp-conformance-harness/test/*.test.mjs tests/mcp-conformance-harness.test.mjs
+      - run: node --test examples/vn-accounting-einvoice-bridge/test/*.test.mjs tests/vn-accounting-einvoice-bridge.test.mjs
+      - run: node --test examples/outlook-addin/test/*.test.mjs tests/outlook-addin.test.mjs
+      - run: node --test tests/workflows-n8n-dify-22tools.test.mjs
       - run: node --test examples/observability-otel-ts/test/otel-ts.test.mjs
       - run: node --test tests/erp-and-chat-bots.test.mjs
       - run: node --test tests/erp-and-bots-catalog-q.test.mjs
@@ -217,6 +220,9 @@ jobs:
       - run: deno test --config examples/deno-deploy/deno.json --allow-net=127.0.0.1 --no-prompt examples/deno-deploy/tests/app_test.ts
       - run: node --test examples/eval-langfuse-phoenix/test/*.test.mjs tests/eval-langfuse-phoenix.test.mjs
       - run: node --test examples/mcp-conformance-harness/test/*.test.mjs tests/mcp-conformance-harness.test.mjs
+      - run: node --test examples/vn-accounting-einvoice-bridge/test/*.test.mjs tests/vn-accounting-einvoice-bridge.test.mjs
+      - run: node --test examples/outlook-addin/test/*.test.mjs tests/outlook-addin.test.mjs
+      - run: node --test tests/workflows-n8n-dify-22tools.test.mjs
 
   go-sdk:
     name: Go SDK (sdks/go)

@@ -18,7 +18,7 @@ import { DEFAULT_DOS_LAW_BASE_URL, redactSecrets } from "./security.mjs";
 import { syncWatchlistToConfluence } from "./sync.mjs";
 
 function printHelp() {
-  console.log(`DOS Legal Core -> Confluence Cloud Legal Knowledge Base Sync (v0.47.0)
+  console.log(`DOS Legal Core -> Confluence Cloud Legal Knowledge Base Sync (v0.48.0)
 
 Usage:
   node src/cli.mjs [options]

@@ -1,6 +1,6 @@
 {
   "name": "dos-law-dosclaw-luat-agent-kit",
-  "version": "0.47.0",
+  "version": "0.48.0",
   "private": true,
   "description": "Zero-dependency DOS Claw / OpenClaw Legal Assistant & Multi-Channel Release Broadcaster Blueprint Kit with ready-to-import SOUL.md, AGENTS.md, Telegram/Discord/Zalo/Facebook templates, 22-MCP tool guardrails, and an offline Direct Agent Chat API loopback test harness.",
   "license": "Apache-2.0",
@@ -14,7 +14,7 @@
   "scripts": {
     "validate": "node src/cli.mjs validate",
     "harness": "node src/cli.mjs harness",
-    "render-broadcast": "node src/cli.mjs render-broadcast --tag v0.47.0 --mode draft",
+    "render-broadcast": "node src/cli.mjs render-broadcast --tag v0.48.0 --mode draft",
     "test": "node --test test/*.test.mjs"
   },
   "keywords": [
