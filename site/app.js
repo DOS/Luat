@@ -4864,7 +4864,7 @@
     let docType = "khac";
     if (/^QH\d+$/.test(suffix)) {
       docType = hintDocType === "nq" || hintDocType === "bl" ? hintDocType : "luat";
-    } else if (/^UBTVQH\d+$/.test(suffix)) {
+    } else if (/^(?:PL-)?UBTVQH\d+$/.test(suffix)) {
       docType = hintDocType === "nq" ? "nq" : "pl";
     } else if (suffix.startsWith("NĐ")) docType = "nd";
     else if (suffix.startsWith("TTLT")) docType = "ttlt";
@@ -4872,6 +4872,7 @@
     else if (suffix.startsWith("QĐ")) docType = "qd";
     else if (suffix.startsWith("NQ")) docType = "nq";
     else if (suffix.startsWith("CT")) docType = "ct";
+    else if (suffix.startsWith("CV") || hintDocType === "cv") docType = "cv";
     const normNum = docType === "nd"
       ? normalizeDocNumber(`${num}-${suffix}`)
       : normalizeDocNumber(`${num}-${year}-${suffix}`);
@@ -10047,7 +10048,7 @@
   });
 
   const CITE_EVAL_DISCLAIMER_RE =
-    /(?:không\s+phải\s+(?:là\s+)?tư\s+vấn\s+(?:pháp\s+lý|thuế|chuyên\s+môn)(?:\s*(?:,|\/|hay|hoặc|và)\s*(?:tư\s+vấn\s+)?(?:pháp\s+lý|thuế|chuyên\s+môn))*|không\s+thay\s+thế\s+tư\s+vấn|(?<!không\s+(?:chỉ\s+)?)mang\s+tính\s+tham\s+khảo|not\s+(?:constitute\s+|be\s+)?(?:legal|tax|professional)(?:\s*(?:,|\/|or|and)\s*(?:legal|tax|professional))*\s+advice|(?<!not\s+(?:just\s+|merely\s+)?)for\s+(?:technical\s+)?reference\s+only|(?<!not\s+(?:just\s+|merely\s+)?)for\s+informational\s+purposes\s+only)/iu;
+    /(?:không\s+phải\s+(?:là\s+)?tư\s+vấn\s+(?:pháp\s+lý|thuế|chuyên\s+môn)(?:\s*(?:,|\/|hay|hoặc|và)\s*(?:tư\s+vấn\s+)?(?:pháp\s+lý|thuế|chuyên\s+môn))*|không\s+thay\s+thế\s+tư\s+vấn|(?<!không\s+(?:chỉ\s+)?)mang\s+tính\s+tham\s+khảo|not\s+(?:constitute\s+|be\s+|intended\s+(?:as|to\s+be)\s+)?(?:legal|tax|professional)(?:(?:\s*(?:,|\/|or|and)\s*|\s+)(?:legal|tax|professional))*\s+advice|(?<!not\s+(?:just\s+|merely\s+)?)for\s+(?:technical\s+)?reference\s+only|(?<!not\s+(?:just\s+|merely\s+)?)for\s+informational\s+purposes\s+only)/iu;
 
   const CITE_EVAL_VBHN_CAVEAT_RE =
     /(?:bản\s+hợp\s+nhất\s+biên\s+tập|chỉ\s+(?:để|mang\s+tính)\s+tra\s+cứu|editorial\s+consolidation|reference[\s-]only|non-normative)/iu;
@@ -10109,17 +10110,26 @@
 
     let totalOldOccurrences = 0;
     for (const sent of sentences) {
-      const tokens = [];
+      const oldDocTokens = [];
       for (const m of sent.matchAll(oldOccRe)) {
         const start = (m.index || 0) + m[0].indexOf(m[1]);
-        tokens.push({ kind: "old", start, end: start + m[1].length });
+        oldDocTokens.push({ kind: "old", start, end: start + m[1].length });
       }
-      const hasOldUri = oldUriRes.some((re) => {
-        re.lastIndex = 0;
-        return re.test(sent);
-      });
-      if (tokens.length === 0 && !hasOldUri) continue;
-      if (tokens.length === 0 && hasOldUri) return false;
+      const oldUriTokens = [];
+      for (const re of oldUriRes) {
+        for (const m of sent.matchAll(re)) {
+          const start = (m.index || 0) + m[0].indexOf(m[1]);
+          const end = start + m[1].length;
+          const isParentheticalAfterDoc = oldDocTokens.some(
+            (dt) => dt.end <= start && /^\s*\(\s*$/.test(sent.slice(dt.end, start))
+          );
+          if (!isParentheticalAfterDoc) {
+            oldUriTokens.push({ kind: "old", start, end });
+          }
+        }
+      }
+      const tokens = [...oldDocTokens, ...oldUriTokens];
+      if (tokens.length === 0) continue;
 
       for (const nre of newOccRes) {
         for (const m of sent.matchAll(nre)) {
@@ -10204,35 +10214,24 @@
       });
     }
 
-    // 2. Normative Vietnamese statute numbers (supports year-qualified and year-optional QĐ/TT/TTLT/NQ/CT forms, Unicode-safe trailing boundary)
+    // 2. Normative Vietnamese statute numbers (parity with CLI citation-audit.ts: QH, (PL-)UBTVQH, NĐ-CP, TT/TTLT, QĐ, NQ/NQLT, CT, CV & Công văn)
     const docNumRe =
-      /\b(\d{1,5}[a-zA-Z]?\/(?:(?:19\d{2}|20\d{2})\/(?:QH\d{1,2}|UBTVQH\d{1,2}|NĐ-CP|ND-CP|TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ-[A-ZĐÀ-Ỹ0-9-]+|CT-[A-ZĐÀ-Ỹ0-9-]+)|(?:TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ-[A-ZĐÀ-Ỹ0-9-]+|CT-[A-ZĐÀ-Ỹ0-9-]+)))(?![\p{L}\p{N}])/giu;
+      /\b(\d{1,6}[a-zA-Z]?\/(?:(?:19\d{2}|20\d{2}|21\d{2})\/(?:QH\d{1,2}|(?:PL-)?UBTVQH\d{1,2}|N[ĐD]-CP|TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ(?:LT)?-[A-ZĐÀ-Ỹ0-9-]+|CT-[A-ZĐÀ-Ỹ0-9-]+|CV-[A-ZĐÀ-Ỹ0-9-]+)|(?:TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ(?:LT)?-[A-ZĐÀ-Ỹ0-9-]+|CT-[A-ZĐÀ-Ỹ0-9-]+|CV-[A-ZĐÀ-Ỹ0-9-]+)))(?![\p{L}\p{N}])/giu;
     const instrumentKwRe =
-      /(?:^|[^\p{L}\p{N}])(bộ\s+luật|nghị\s+quyết|luật|law|code|resolution)(?![\p{L}\p{N}])/giu;
-    for (const match of raw.matchAll(docNumRe)) {
-      const upper = match[1]
+      /(?:^|[^\p{L}\p{N}])(bộ\s+luật|nghị\s+quyết|pháp\s+lệnh|công\s+văn|luật|law|code|resolution|ordinance)(?![\p{L}\p{N}])/giu;
+    const addNormativeMatch = (rawNum, hintDocType = null) => {
+      const upper = rawNum
         .normalize("NFC")
         .trim()
         .toUpperCase()
         .replace(/ND-CP/g, "NĐ-CP")
         .replace(/QD-/g, "QĐ-");
-      const prefixWindow = raw.slice(Math.max(0, (match.index || 0) - 60), match.index || 0).toLowerCase();
-      let lastKw = null;
-      for (const kwMatch of prefixWindow.matchAll(instrumentKwRe)) {
-        lastKw = kwMatch[1].replace(/\s+/g, " ");
-      }
-      let hintDocType = null;
-      if (lastKw === "nghị quyết" || lastKw === "resolution") {
-        hintDocType = "nq";
-      } else if (lastKw === "bộ luật" || lastKw === "code") {
-        hintDocType = "bl";
-      }
       const known = CITATION_EVAL_STATUTES[upper] || null;
       const fallbackMapped = known ? null : normalizeDocNumberToCanonicalUri(upper, hintDocType);
       const canonicalUri = known ? known.uri : fallbackMapped ? fallbackMapped.uri : "";
       const key = `uri:${canonicalUri || upper}`;
       const docKey = `doc:${upper}`;
-      if (seenKeys.has(key) || seenKeys.has(docKey)) continue;
+      if (seenKeys.has(key) || seenKeys.has(docKey)) return;
       seenKeys.add(key);
       seenKeys.add(docKey);
       for (const alias of known?.aliases || []) {
@@ -10262,13 +10261,54 @@
         noteVi: known ? known.vi : `Số hiệu ${upper} chưa có trong danh mục xác minh offline — cần kiểm chứng trực tiếp qua API/MCP.`,
         noteEn: known ? known.en : `Document number ${upper} is not in the offline verified catalog — requires live API/MCP verification.`,
       });
+    };
+
+    for (const match of raw.matchAll(docNumRe)) {
+      const prefixWindow = raw.slice(Math.max(0, (match.index || 0) - 60), match.index || 0).toLowerCase();
+      let lastKw = null;
+      for (const kwMatch of prefixWindow.matchAll(instrumentKwRe)) {
+        lastKw = kwMatch[1].replace(/\s+/g, " ");
+      }
+      let hintDocType = null;
+      if (lastKw === "nghị quyết" || lastKw === "resolution") {
+        hintDocType = "nq";
+      } else if (lastKw === "bộ luật" || lastKw === "code") {
+        hintDocType = "bl";
+      } else if (lastKw === "pháp lệnh" || lastKw === "ordinance") {
+        hintDocType = "pl";
+      } else if (lastKw === "công văn") {
+        hintDocType = "cv";
+      }
+      addNormativeMatch(match[1], hintDocType);
     }
 
-    // 3. Canonical ELI/AKN URIs (excluding hostnames like https://example.vn/tin/2025/bai-viet & non-canonical doc_types)
+    // 2b. Công văn (official letters without CV- prefix, e.g. Công văn 1234/TCT-CS or Công văn số 1234/2025/BTC-TCT)
+    const congVanRe =
+      /Công[ \t]+văn(?:[ \t]+số)?[ \t]+(\d{1,6}[a-zA-Z]?(?:\/(?:19|20|21)\d{2})?\/[A-ZĐÀ-Ỹ0-9-]+)(?![\p{L}\p{N}])/giu;
+    for (const match of raw.matchAll(congVanRe)) {
+      const rawCv = match[1];
+      const lastSlash = rawCv.lastIndexOf("/");
+      const issuer = lastSlash >= 0 ? rawCv.slice(lastSlash + 1) : "";
+      if (issuer.length < 2 || !/[A-ZĐ]/.test(issuer)) continue;
+      addNormativeMatch(rawCv, "cv");
+    }
+
+    // 3. Canonical ELI/AKN URIs (excluding hostnames like https://example.vn/tin/2025/bai-viet; retries 4-segment doc URI when node segment is malformed)
     const eliRe = /(?<![\p{L}\p{N}_./-])(vn\/[a-z]+\/\d{4}\/[a-z0-9-]+(?:\/[a-z]+-[a-z0-9-]+)*)(?![\p{L}\p{N}_-])/giu;
     for (const match of raw.matchAll(eliRe)) {
-      const uri = match[1].toLowerCase();
-      const uriCheck = parseAndValidateCanonicalUri(uri);
+      let uri = match[1].toLowerCase();
+      let uriCheck = parseAndValidateCanonicalUri(uri);
+      if (!uriCheck.valid) {
+        const segs = uri.split("/");
+        if (segs.length > 4) {
+          const base4 = segs.slice(0, 4).join("/");
+          const baseCheck = parseAndValidateCanonicalUri(base4);
+          if (baseCheck.valid) {
+            uri = base4;
+            uriCheck = baseCheck;
+          }
+        }
+      }
       if (!uriCheck.valid) continue;
       const docUri = uriCheck.parsed?.docUri || uri;
       if (seenKeys.has(`uri:${docUri}`) || seenKeys.has(`uri:${uri}`)) continue;

@@ -3365,6 +3365,26 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(mixedUnknownStatute.citations.some((c) => c.label === "17/CT-TTG" && c.status === "unverified"));
       assert.ok(mixedUnknownStatute.citations.some((c) => c.label === "1908/QĐ-TLĐ" && c.status === "unverified"));
 
+      // Regression: mixed valid statute + unknown PL-UBTVQH ordinance, Công văn (CV), or malformed node URI on superseded doc MUST FAIL
+      const mixedPlAndCv = portal.evaluateCitationFaithfulness({
+        answerText: "Theo 168/2025/NĐ-CP, Pháp lệnh 999/2025/PL-UBTVQH15 và Công văn 1234/TCT-CS. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(mixedPlAndCv.verdict, "FAIL");
+      assert.equal(mixedPlAndCv.counts.unverified, 2);
+      assert.equal(
+        mixedPlAndCv.citations.find((c) => c.label === "999/2025/PL-UBTVQH15")?.canonicalUri,
+        "vn/pl/2025/999-2025-pl-ubtvqh15"
+      );
+      assert.ok(mixedPlAndCv.citations.some((c) => c.label === "1234/TCT-CS" && c.status === "unverified"));
+
+      const malformedNodeUriSuperseded = portal.evaluateCitationFaithfulness({
+        answerText: "Theo 168/2025/NĐ-CP và áp dụng vn/nd/2021/01-2021-nd-cp/dieu-32. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(malformedNodeUriSuperseded.verdict, "FAIL");
+      assert.ok(malformedNodeUriSuperseded.citations.some((c) => c.label === "01/2021/NĐ-CP" && c.status === "superseded"));
+
       const mixedUnknownTthc = portal.evaluateCitationFaithfulness({
         answerText: "Theo 168/2025/NĐ-CP, nộp thủ tục mã 3.000100 trên DVCQG. Lưu ý: không phải tư vấn pháp lý.",
         asOfDate: "2026-12-24",
@@ -3433,6 +3453,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Decree 01/2021/ND-CP wasn't superseded by Decree 168/2025/ND-CP. Disclaimer: not legal advice.",
         "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP. Năm 2026 doanh nghiệp vẫn nộp hồ sơ theo Điều 32 Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP nhưng doanh nghiệp vẫn nộp hồ sơ theo Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP nhưng doanh nghiệp vẫn nộp hồ sơ theo vn/nd/2021/01-2021-nd-cp. Lưu ý: không phải tư vấn pháp lý.",
         "Nghị định 168/2025/NĐ-CP thay thế quy định cũ, nhưng doanh nghiệp vẫn nộp hồ sơ theo Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Nghị định 254/2026/NĐ-CP thay thế Nghị định 123/2020/NĐ-CP, doanh nghiệp vẫn áp dụng Nghị định 70/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "01/2021/NĐ-CP đã bị thay thế nhưng doanh nghiệp vẫn áp dụng cùng 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
@@ -3483,6 +3504,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Under Decree 168/2025/ND-CP. This summary does not constitute legal advice.",
         "Under Decree 168/2025/ND-CP. This is not legal or tax advice.",
         "Under Decree 168/2025/ND-CP. This summary does not constitute legal or tax advice.",
+        "Under Decree 168/2025/ND-CP. This summary does not constitute professional legal advice.",
+        "Under Decree 168/2025/ND-CP. Not intended as legal advice.",
       ]) {
         const discRes = portal.evaluateCitationFaithfulness({ answerText: discText, asOfDate: "2026-12-24" });
         assert.equal(discRes.hasDisclaimer, true, `Must recognize disclaimer in: ${discText}`);
