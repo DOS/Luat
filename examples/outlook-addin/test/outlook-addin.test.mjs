@@ -2153,16 +2153,55 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     assert.equal(sentEndUnderDvtAudit.overall_verdict, "ALLOW");
     assert.equal(sentEndUnderDvtAudit.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 4_500_000);
 
-    // 39. Comma/slash/và-separated MST lists (`MST: 0101234567, 0309998888`) screen ALL listed tax codes
-    const mstListExt = extractEmailEntities({
-      subject: "Đối chiếu",
-      body: "MST: 0101234567, 0309998888",
-    });
-    assert.deepEqual(mstListExt.taxCodes, ["0101234567", "0309998888"]);
-    const mstListAudit = await auditEmailCompliance(
-      { subject: "Đối chiếu", body: "MST: 0101234567, 0309998888" },
-      { offline: true, asOfDate: "2026-07-01" }
+    // 39. Comma/slash/và/hoặc/newline/parenthesized MST lists screen ALL listed tax codes
+    for (const mstListBody of [
+      "MST: 0101234567, 0309998888",
+      "MST: 0101234567 (Công ty A), 0309998888 (Công ty B)",
+      "MST: 0101234567 hoặc 0309998888",
+      "MST:\n0101234567\n0309998888",
+    ]) {
+      const mstListExt = extractEmailEntities({ subject: "Đối chiếu", body: mstListBody });
+      assert.deepEqual(mstListExt.taxCodes, ["0101234567", "0309998888"], `Expected both MSTs from: ${mstListBody}`);
+      const mstListAudit = await auditEmailCompliance(
+        { subject: "Đối chiếu", body: mstListBody },
+        { offline: true, asOfDate: "2026-07-01" }
+      );
+      assert.equal(mstListAudit.overall_verdict, "HOLD", `Expected adverse HOLD for: ${mstListBody}`);
+    }
+
+    // 40. Icelandic Eth lookalike Ð (U+00D0) & spaced hyphens (`01/2021/NÐ-CP`, `01/2021/NĐ - CP`, `12.000.000 VNÐ`)
+    for (const decreeVariant of [
+      "Áp dụng Nghị định 01/2021/N\u00D0-CP về đăng ký doanh nghiệp.",
+      "Áp dụng Nghị định 01/2021/NĐ - CP về đăng ký doanh nghiệp.",
+    ]) {
+      const ext = extractEmailEntities({ subject: "Đăng ký DN", body: decreeVariant });
+      assert.equal(ext.citations[0]?.citedDocNumber, "01/2021/NĐ-CP");
+      const audit = await auditEmailCompliance(
+        { subject: "Đăng ký DN", body: decreeVariant },
+        { offline: true, asOfDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "HOLD");
+    }
+
+    const ethVndAudit = await auditEmailCompliance(
+      { subject: "Hóa đơn", body: "MST: 0101234567. Tổng thanh toán 12.000.000 VN\u00D0." },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
     );
-    assert.equal(mstListAudit.overall_verdict, "HOLD");
+    assert.equal(ethVndAudit.overall_verdict, "WARN");
+    assert.equal(ethVndAudit.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 12_000_000);
+
+    // 41. Spaced-digit tax codes (`Mã số thuế: 0 3 0 9 9 9 8 8 8 8`, `MST: 0309 998 888`) are extracted & screened
+    for (const spacedMstBody of [
+      "Mã số thuế: 0 3 0 9 9 9 8 8 8 8",
+      "MST: 0309 998 888",
+    ]) {
+      const ext = extractEmailEntities({ subject: "Thông tin", body: spacedMstBody });
+      assert.deepEqual(ext.taxCodes, ["0309998888"], `Expected 0309998888 from: ${spacedMstBody}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Thông tin", body: spacedMstBody },
+        { offline: true, asOfDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "HOLD");
+    }
   });
 });

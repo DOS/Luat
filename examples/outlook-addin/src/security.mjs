@@ -613,8 +613,9 @@ export function sanitizeOfficialDeepLinks(rawLinks) {
 
 /**
  * Strips unsafe ASCII control characters, normalizes Unicode non-breaking/narrow spaces
- * (`&nbsp;` / `Intl.NumberFormat`), and normalizes hyphens/en-dashes/minus (`‐`..`–`, `−`) to ASCII `-`
- * (preserving em-dash `—` as a clause punctuation separator).
+ * (`&nbsp;` / `Intl.NumberFormat`), maps Icelandic Eth lookalikes (`Ð`/`ð` U+00D0/U+00F0 -> `Đ`/`đ`),
+ * normalizes hyphens/en-dashes/minus (`‐`..`–`, `−`) to ASCII `-`, and closes spaced hyphens in
+ * Vietnamese statute suffixes (`01/2021/NĐ - CP` -> `01/2021/NĐ-CP`).
  */
 export function sanitizePlainText(value, maxChars = MAX_EMAIL_BODY_CHARS) {
   if (typeof value !== "string") return "";
@@ -623,7 +624,10 @@ export function sanitizePlainText(value, maxChars = MAX_EMAIL_BODY_CHARS) {
     .replace(ASCII_CONTROL_RE, "")
     .replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "")
     .replace(/[\u00A0\u2000-\u200A\u202F]/g, " ")
-    .replace(/[\u2010-\u2013\u2212]/g, "-");
+    .replace(/[\u2010-\u2013\u2212]/g, "-")
+    .replace(/\u00D0/g, "Đ")
+    .replace(/\u00F0/g, "đ")
+    .replace(/(\/(?:N[ĐD]|TT|TTLT|Q[ĐD]|NQ|CT|PL|VBHN))[ \t]{0,2}-[ \t]{0,2}(?=[A-ZĐ])/gi, "$1-");
   return cleaned.length > maxChars ? cleaned.slice(0, maxChars) : cleaned;
 }
 
