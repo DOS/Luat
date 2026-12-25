@@ -1716,7 +1716,11 @@ export class VnAccountingComplianceBridge {
         return renderFastAccountingResponse(normalizedBatch, []);
       }
 
-      // Accumulate same-day supplier invoice totals across batch items so split cash invoices >= 5M trigger HOLD
+      // Accumulate org-scoped same-day supplier invoice totals across batch items so split cash invoices >= 5M trigger HOLD
+      const buildSameDayKey = (item) => {
+        const orgKey = (item.org_ref_id || "__default__").trim().toLowerCase() || "__default__";
+        return JSON.stringify([orgKey, item.tax_code, item.invoice_date]);
+      };
       const sameDayTotals = new Map();
       const sameDayCounts = new Map();
       for (const item of normalizedBatch.items) {
@@ -1726,7 +1730,7 @@ export class VnAccountingComplianceBridge {
           item.invoice_date &&
           typeof item.total_amount_vnd === "number"
         ) {
-          const key = `${item.tax_code}|${item.invoice_date}`;
+          const key = buildSameDayKey(item);
           sameDayTotals.set(key, (sameDayTotals.get(key) ?? 0) + item.total_amount_vnd);
           sameDayCounts.set(key, (sameDayCounts.get(key) ?? 0) + 1);
         }
@@ -1741,7 +1745,7 @@ export class VnAccountingComplianceBridge {
           item.invoice_date &&
           typeof item.total_amount_vnd === "number"
         ) {
-          const key = `${item.tax_code}|${item.invoice_date}`;
+          const key = buildSameDayKey(item);
           if ((sameDayCounts.get(key) ?? 0) >= 2) {
             // Pass partial batch sum as a lower bound (known_same_day_min_vnd) so it triggers HOLD
             // when >= threshold without falsely treating the batch subset as an authoritative same_day_total_vnd.

@@ -402,6 +402,75 @@ describe("Platform Adapters & Offline Compliance Engine (MISA AMIS, Fast Account
     assert.equal(splitCashBatch.results[0].cashless_gate.code, "CASHLESS_THRESHOLD_VIOLATION");
     assert.equal(splitCashBatch.results[1].cashless_gate.code, "CASHLESS_THRESHOLD_VIOLATION");
 
+    // P2 regression (#628): same-day batch totals are scoped per purchasing org (org_ref_id / ma_dvcs):
+    // two 3M VND cash vouchers for DIFFERENT purchasing orgs (ORG-A vs ORG-B) MUST both return ALLOW,
+    // while two 3M VND cash vouchers for the SAME purchasing org (ORG-A / normalized case/whitespace) MUST both return HOLD.
+    const distinctOrgBatch = await bridge.handlePlatformEvent(
+      "fast_accounting",
+      {
+        batch_id: "FAST-ORG-ISOLATED-01",
+        vouchers: [
+          {
+            stt_rec: "OA-1",
+            ma_dvcs: "ORG-A",
+            ma_so_thue: "0101234567",
+            ngay_hd: "2026-07-15",
+            tong_tien: 3_000_000,
+            same_day_total_vnd: 3_000_000,
+            ht_tt: "TM",
+          },
+          {
+            stt_rec: "OB-1",
+            ma_dvcs: "ORG-B",
+            ma_so_thue: "0101234567",
+            ngay_hd: "2026-07-15",
+            tong_tien: 3_000_000,
+            same_day_total_vnd: 3_000_000,
+            ht_tt: "TM",
+          },
+        ],
+      },
+      { nowMs: FIXED_NOW_MS },
+    );
+    assert.equal(distinctOrgBatch.decision, "ALLOW");
+    assert.equal(distinctOrgBatch.results[0].decision, "ALLOW");
+    assert.equal(distinctOrgBatch.results[0].cashless_gate.code, "BELOW_CASHLESS_THRESHOLD");
+    assert.equal(distinctOrgBatch.results[1].decision, "ALLOW");
+    assert.equal(distinctOrgBatch.results[1].cashless_gate.code, "BELOW_CASHLESS_THRESHOLD");
+
+    const sameOrgBatch = await bridge.handlePlatformEvent(
+      "fast_accounting",
+      {
+        batch_id: "FAST-ORG-SAME-01",
+        vouchers: [
+          {
+            stt_rec: "OA-2",
+            ma_dvcs: "ORG-A",
+            ma_so_thue: "0101234567",
+            ngay_hd: "2026-07-15",
+            tong_tien: 3_000_000,
+            same_day_total_vnd: 3_000_000,
+            ht_tt: "TM",
+          },
+          {
+            stt_rec: "OA-3",
+            ma_dvcs: " org-a ",
+            ma_so_thue: "0101234567",
+            ngay_hd: "2026-07-15",
+            tong_tien: 3_000_000,
+            same_day_total_vnd: 3_000_000,
+            ht_tt: "TM",
+          },
+        ],
+      },
+      { nowMs: FIXED_NOW_MS },
+    );
+    assert.equal(sameOrgBatch.decision, "HOLD");
+    assert.equal(sameOrgBatch.results[0].decision, "HOLD");
+    assert.equal(sameOrgBatch.results[0].cashless_gate.code, "CASHLESS_THRESHOLD_VIOLATION");
+    assert.equal(sameOrgBatch.results[1].decision, "HOLD");
+    assert.equal(sameOrgBatch.results[1].cashless_gate.code, "CASHLESS_THRESHOLD_VIOLATION");
+
     // P1 regression: partial batch sum (2M + 2M = 4M < 5M) MUST stay WARN (not ALLOW) when caller omits same_day_total_vnd
     const partialCashBatch = await bridge.handlePlatformEvent(
       "fast_accounting",

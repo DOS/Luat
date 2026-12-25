@@ -581,7 +581,7 @@ workflow:
                             else str(lb.get("drift_message") or "Căn cứ pháp lý đã thay đổi/hết hiệu lực.")
                         )
                         drifted.append(f"- {doc_num} [{severity}]: {msg}")
-                    elif not uri or eff_status is None:
+                    if not uri or eff_status is None or (isinstance(eff_status, str) and not eff_status.strip()):
                         unverified.append(f"- {doc_num} [unverified]: Thiếu doc_uri hoặc effectiveness_status null.")
 
                 effectiveness_verified = len(unverified) == 0

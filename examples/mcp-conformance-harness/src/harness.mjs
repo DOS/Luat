@@ -777,7 +777,12 @@ const SINGLE_SUBSCHEMA_KEYWORDS = Object.freeze([
 ]);
 
 const COMBINATOR_SCHEMA_KEYWORDS = Object.freeze(["allOf", "anyOf", "oneOf"]);
-const SUBSCHEMA_MAP_KEYWORDS = Object.freeze(["patternProperties", "dependentSchemas"]);
+const SUBSCHEMA_MAP_KEYWORDS = Object.freeze([
+  "patternProperties",
+  "dependentSchemas",
+  "$defs",
+  "definitions",
+]);
 const HANDLED_SCHEMA_KEYWORDS = new Set([
   ...SCHEMA_ANNOTATION_KEYWORDS,
   ...SCALAR_VALIDATION_KEYWORDS,
@@ -826,15 +831,16 @@ function normalizeSchemaType(rawType) {
   return null;
 }
 
-function canonicalizeValidationSchema(schema, depth = 0) {
+function canonicalizeValidationSchema(schema, depth = 0, state = { depthExceeded: false }) {
   if (depth > MAX_SCHEMA_COMPARE_DEPTH) {
+    state.depthExceeded = true;
     return "__MAX_DEPTH__";
   }
   if (typeof schema === "boolean" || schema === null || typeof schema !== "object") {
     return schema;
   }
   if (Array.isArray(schema)) {
-    return schema.map((item) => canonicalizeValidationSchema(item, depth + 1));
+    return schema.map((item) => canonicalizeValidationSchema(item, depth + 1, state));
   }
   const out = {};
   for (const key of Object.keys(schema).sort()) {
@@ -853,7 +859,7 @@ function canonicalizeValidationSchema(schema, depth = 0) {
       }
     } else if (key === "additionalProperties") {
       if (val !== true) {
-        out.additionalProperties = canonicalizeValidationSchema(val, depth + 1);
+        out.additionalProperties = canonicalizeValidationSchema(val, depth + 1, state);
       }
     } else if (key === "uniqueItems") {
       if (val !== false) {
@@ -863,7 +869,7 @@ function canonicalizeValidationSchema(schema, depth = 0) {
       if (isPlainObject(val) && Object.keys(val).length > 0) {
         const propsOut = {};
         for (const pKey of Object.keys(val).sort()) {
-          propsOut[pKey] = canonicalizeValidationSchema(val[pKey], depth + 1);
+          propsOut[pKey] = canonicalizeValidationSchema(val[pKey], depth + 1, state);
         }
         out.properties = propsOut;
       } else if (!isPlainObject(val) && val !== undefined) {
@@ -872,7 +878,7 @@ function canonicalizeValidationSchema(schema, depth = 0) {
     } else if (COMBINATOR_SCHEMA_KEYWORDS.includes(key)) {
       if (Array.isArray(val)) {
         out[key] = val
-          .map((branch) => canonicalizeValidationSchema(branch, depth + 1))
+          .map((branch) => canonicalizeValidationSchema(branch, depth + 1, state))
           .sort((a, b) => canonicalJson(a).localeCompare(canonicalJson(b)));
       } else {
         out[key] = val;
@@ -881,7 +887,7 @@ function canonicalizeValidationSchema(schema, depth = 0) {
       if (isPlainObject(val)) {
         const mapOut = {};
         for (const mKey of Object.keys(val).sort()) {
-          mapOut[mKey] = canonicalizeValidationSchema(val[mKey], depth + 1);
+          mapOut[mKey] = canonicalizeValidationSchema(val[mKey], depth + 1, state);
         }
         out[key] = mapOut;
       } else {
@@ -898,7 +904,7 @@ function canonicalizeValidationSchema(schema, depth = 0) {
         out.dependentRequired = val;
       }
     } else if (key === "items" || key === "prefixItems" || SINGLE_SUBSCHEMA_KEYWORDS.includes(key)) {
-      out[key] = canonicalizeValidationSchema(val, depth + 1);
+      out[key] = canonicalizeValidationSchema(val, depth + 1, state);
     } else {
       out[key] = val;
     }
@@ -919,7 +925,7 @@ function canonicalizeValidationSchema(schema, depth = 0) {
  */
 export function compareJsonSchemas(expected, actual, path, errors = [], depth = 0) {
   if (depth > MAX_SCHEMA_COMPARE_DEPTH) {
-    errors.push(`${path}: schema nesting exceeds maximum depth (${MAX_SCHEMA_COMPARE_DEPTH})`);
+    errors.push(`${path}: schema nesting exceeds maximum comparison depth (${MAX_SCHEMA_COMPARE_DEPTH})`);
     return errors;
   }
 
@@ -1145,7 +1151,7 @@ export function compareJsonSchemas(expected, actual, path, errors = [], depth = 
     }
   }
 
-  // 12. Subschema map keywords (patternProperties, dependentSchemas)
+  // 12. Subschema map keywords (patternProperties, dependentSchemas, $defs, definitions)
   for (const kw of SUBSCHEMA_MAP_KEYWORDS) {
     if (hasOwn(expected, kw) || hasOwn(actual, kw)) {
       if (!isPlainObject(expected[kw]) || !isPlainObject(actual[kw])) {
@@ -1171,11 +1177,26 @@ export function compareJsonSchemas(expected, actual, path, errors = [], depth = 
   if (hasOwn(expected, "dependentRequired") || hasOwn(actual, "dependentRequired")) {
     if (!isPlainObject(expected.dependentRequired) || !isPlainObject(actual.dependentRequired)) {
       errors.push(`${path}.dependentRequired: constraint mismatch`);
-    } else if (
-      canonicalJson(canonicalizeValidationSchema({ dependentRequired: expected.dependentRequired })) !==
-      canonicalJson(canonicalizeValidationSchema({ dependentRequired: actual.dependentRequired }))
-    ) {
-      errors.push(`${path}.dependentRequired: constraint drifted from canonical schema`);
+    } else {
+      const expState = { depthExceeded: false };
+      const actState = { depthExceeded: false };
+      const expNorm = canonicalizeValidationSchema(
+        { dependentRequired: expected.dependentRequired },
+        depth,
+        expState
+      );
+      const actNorm = canonicalizeValidationSchema(
+        { dependentRequired: actual.dependentRequired },
+        depth,
+        actState
+      );
+      if (expState.depthExceeded || actState.depthExceeded) {
+        errors.push(
+          `${path}.dependentRequired: schema exceeds maximum comparison depth (${MAX_SCHEMA_COMPARE_DEPTH})`
+        );
+      } else if (canonicalJson(expNorm) !== canonicalJson(actNorm)) {
+        errors.push(`${path}.dependentRequired: constraint drifted from canonical schema`);
+      }
     }
   }
 
@@ -1189,13 +1210,19 @@ export function compareJsonSchemas(expected, actual, path, errors = [], depth = 
           `${path}.${kw}: branch count mismatch (expected ${expected[kw].length}, got ${actual[kw].length})`
         );
       } else {
+        const expState = { depthExceeded: false };
+        const actState = { depthExceeded: false };
         const expNorm = expected[kw]
-          .map((branch) => canonicalizeValidationSchema(branch, depth + 1))
+          .map((branch) => canonicalizeValidationSchema(branch, depth + 1, expState))
           .sort((a, b) => canonicalJson(a).localeCompare(canonicalJson(b)));
         const actNorm = actual[kw]
-          .map((branch) => canonicalizeValidationSchema(branch, depth + 1))
+          .map((branch) => canonicalizeValidationSchema(branch, depth + 1, actState))
           .sort((a, b) => canonicalJson(a).localeCompare(canonicalJson(b)));
-        if (canonicalJson(expNorm) !== canonicalJson(actNorm)) {
+        if (expState.depthExceeded || actState.depthExceeded) {
+          errors.push(
+            `${path}.${kw}: schema exceeds maximum comparison depth (${MAX_SCHEMA_COMPARE_DEPTH})`
+          );
+        } else if (canonicalJson(expNorm) !== canonicalJson(actNorm)) {
           const branchErrors = [];
           for (let i = 0; i < expected[kw].length; i += 1) {
             compareJsonSchemas(expected[kw][i], actual[kw][i], `${path}.${kw}[${i}]`, branchErrors, depth + 1);
@@ -1216,9 +1243,15 @@ export function compareJsonSchemas(expected, actual, path, errors = [], depth = 
     if (HANDLED_SCHEMA_KEYWORDS.has(kw)) continue;
     const expHas = hasOwn(expected, kw);
     const actHas = hasOwn(actual, kw);
-    const expNorm = expHas ? canonicalizeValidationSchema(expected[kw], depth + 1) : undefined;
-    const actNorm = actHas ? canonicalizeValidationSchema(actual[kw], depth + 1) : undefined;
-    if (!expHas || !actHas || canonicalJson(expNorm) !== canonicalJson(actNorm)) {
+    const expState = { depthExceeded: false };
+    const actState = { depthExceeded: false };
+    const expNorm = expHas ? canonicalizeValidationSchema(expected[kw], depth + 1, expState) : undefined;
+    const actNorm = actHas ? canonicalizeValidationSchema(actual[kw], depth + 1, actState) : undefined;
+    if (expState.depthExceeded || actState.depthExceeded) {
+      errors.push(
+        `${path}.${kw}: schema exceeds maximum comparison depth (${MAX_SCHEMA_COMPARE_DEPTH})`
+      );
+    } else if (!expHas || !actHas || canonicalJson(expNorm) !== canonicalJson(actNorm)) {
       errors.push(
         `${path}.${kw}: constraint mismatch (expected ${JSON.stringify(expected[kw])}, got ${JSON.stringify(actual[kw])})`
       );

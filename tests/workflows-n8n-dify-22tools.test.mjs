@@ -815,6 +815,41 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(effOnlyDrift.json.has_drift_alert, true);
     assert.equal(effOnlyDrift.json.drift_count, 1);
     assert.equal(effOnlyDrift.json.drifted_legal_bases[0].doc_uri, "vn/luat/2014/60-2014-qh13");
+
+    // 13. Regression (#628): Decree 01/2021/NĐ-CP with null doc_uri & effectiveness_status on >= 2025-07-01
+    //     MUST emit BOTH the #545 supersession drift warning AND keep effectiveness_verified: false
+    const proc01NullWithLinked = {
+      statusCode: 200,
+      body: {
+        procedure_code: "2.002043",
+        name: "Đăng ký thành lập doanh nghiệp",
+        as_of_date: "2025-07-01",
+        has_drift_alert: false,
+        source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+        legal_bases: [
+          { doc_number: "59/2020/QH14", doc_uri: "vn/luat/2020/59-2020-qh14", effectiveness_status: "effective", drift_alert: false },
+          { doc_number: "01/2021/NĐ-CP", doc_uri: null, effectiveness_status: null, drift_alert: false },
+        ],
+      },
+    };
+    const [sel01Null] = await runN8nCodeNode(selNode.parameters.jsCode, {
+      nodes: { "Validate DVCQG Code & Build TTHC Drift Payloads": ctx2002043.json },
+      inputItem: { json: proc01NullWithLinked },
+    });
+    const [audit01Null] = await runN8nCodeNode(auditNode.parameters.jsCode, {
+      nodes: {
+        "Validate DVCQG Code & Build TTHC Drift Payloads": ctx2002043.json,
+        "Get DVCQG Procedure (GET /v1/law/procedures/{codeOrSlug})": proc01NullWithLinked,
+        "Select Linked Legal Basis URI For Effectiveness Check": sel01Null.json,
+      },
+      inputItem: { json: { statusCode: 200, body: { uri: "vn/luat/2020/59-2020-qh14", effectiveness_status: "effective" } } },
+    });
+    assert.equal(audit01Null.json.has_drift_alert, true);
+    assert.equal(audit01Null.json.drift_count, 1);
+    assert.equal(audit01Null.json.drifted_legal_bases[0].replacement_doc_number, "168/2025/NĐ-CP");
+    assert.equal(audit01Null.json.effectiveness_verified, false);
+    assert.equal(audit01Null.json.unverified_legal_bases.length, 1);
+    assert.equal(audit01Null.json.unverified_legal_bases[0].doc_number, "01/2021/NĐ-CP");
   });
 
   it("executes E-Invoice & Supplier MST Pre-Posting Risk Gate Code nodes with strict fail-closed HOLD/WARN/ALLOW", async () => {
@@ -875,12 +910,26 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           statusCode: 200,
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
+            triggering_notices: [],
             applicable_regime: { gate4_approved: true, cashless_threshold_vnd: 5000000 },
-            business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
+            business_risk_summary: {
+              overall_status: "no_adverse_record",
+              entity_profile: { degraded: false },
+              confirmed_signals: [],
+            },
           },
         },
       },
-      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record", entity_profile: { degraded: false } } } },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            overall_status: "no_adverse_record",
+            entity_profile: { degraded: false },
+            confirmed_signals: [],
+          },
+        },
+      },
     });
     assert.equal(warnRes.json.decision, "WARN");
 
@@ -964,12 +1013,26 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           statusCode: 200,
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
+            triggering_notices: [],
             applicable_regime: { gate4_approved: true },
-            business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
+            business_risk_summary: {
+              overall_status: "no_adverse_record",
+              entity_profile: { degraded: false },
+              confirmed_signals: [],
+            },
           },
         },
       },
-      inputItem: { json: { statusCode: 200, body: { overall_status: "adverse_bulletin_recorded", entity_profile: { degraded: false } } } },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            overall_status: "adverse_bulletin_recorded",
+            entity_profile: { degraded: false },
+            confirmed_signals: [],
+          },
+        },
+      },
     });
     assert.equal(lookupAdverseWarn.json.decision, "WARN");
 
@@ -981,15 +1044,17 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           statusCode: 200,
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
+            triggering_notices: [],
             applicable_regime: { gate4_approved: true, cashless_threshold_vnd: 5000000 },
-            business_risk_summary: { overall_status: "no_adverse_record" },
+            business_risk_summary: { overall_status: "no_adverse_record", confirmed_signals: [] },
           },
         },
       },
-      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record", confirmed_signals: [] } } },
     });
     assert.equal(missingDegradedHold.json.decision, "HOLD");
     assert.equal(missingDegradedHold.json.block_payment, true);
+    assert.deepEqual(Array.from(missingDegradedHold.json.reasons), ["entity_profile_degraded"]);
 
     const [allowRes] = await runN8nCodeNode(evalNode.parameters.jsCode, {
       nodes: {
@@ -998,12 +1063,26 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           statusCode: 200,
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
+            triggering_notices: [],
             applicable_regime: { gate4_approved: true, cashless_threshold_vnd: 5000000 },
-            business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
+            business_risk_summary: {
+              overall_status: "no_adverse_record",
+              entity_profile: { degraded: false },
+              confirmed_signals: [],
+            },
           },
         },
       },
-      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record", entity_profile: { degraded: false } } } },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            overall_status: "no_adverse_record",
+            entity_profile: { degraded: false },
+            confirmed_signals: [],
+          },
+        },
+      },
     });
     assert.equal(allowRes.json.decision, "ALLOW");
     assert.equal(allowRes.json.block_payment, false);
@@ -1032,16 +1111,30 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           statusCode: 200,
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
+            triggering_notices: [],
             applicable_regime: {
               gate4_approved: true,
               cashless_threshold_vnd: 5000000,
               cashless_proof_required: "conditional_on_same_day_total",
             },
-            business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
+            business_risk_summary: {
+              overall_status: "no_adverse_record",
+              entity_profile: { degraded: false },
+              confirmed_signals: [],
+            },
           },
         },
       },
-      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record", entity_profile: { degraded: false } } } },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            overall_status: "no_adverse_record",
+            entity_profile: { degraded: false },
+            confirmed_signals: [],
+          },
+        },
+      },
     });
     assert.equal(omittedSdtWarn.json.decision, "WARN");
 
@@ -1099,16 +1192,30 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           statusCode: 200,
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
+            triggering_notices: [],
             applicable_regime: {
               gate4_approved: true,
               cashless_threshold_vnd: 5000000,
               cashless_proof_required: "recommended",
             },
-            business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
+            business_risk_summary: {
+              overall_status: "no_adverse_record",
+              entity_profile: { degraded: false },
+              confirmed_signals: [],
+            },
           },
         },
       },
-      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record", entity_profile: { degraded: false } } } },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            overall_status: "no_adverse_record",
+            entity_profile: { degraded: false },
+            confirmed_signals: [],
+          },
+        },
+      },
     });
     assert.equal(confirmedSmallAllow.json.decision, "ALLOW");
 
@@ -1133,12 +1240,26 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           statusCode: 200,
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
+            triggering_notices: [],
             applicable_regime: { gate4_approved: true, cashless_threshold_vnd: 20000000, cashless_proof_required: "mandatory" },
-            business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
+            business_risk_summary: {
+              overall_status: "no_adverse_record",
+              entity_profile: { degraded: false },
+              confirmed_signals: [],
+            },
           },
         },
       },
-      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record", entity_profile: { degraded: false } } } },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            overall_status: "no_adverse_record",
+            entity_profile: { degraded: false },
+            confirmed_signals: [],
+          },
+        },
+      },
     });
     assert.equal(pre2025Warn.json.decision, "WARN");
     assert.ok(pre2025Warn.json.reasons.includes("cashless_proof_required_gte_20000000_vnd_pre_2025_07_01_vat_regime"));
@@ -1152,15 +1273,30 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           statusCode: 200,
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
+            triggering_notices: [],
             applicable_regime: { gate4_approved: true },
-            business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: true } },
+            business_risk_summary: {
+              overall_status: "no_adverse_record",
+              entity_profile: { degraded: true },
+              confirmed_signals: [],
+            },
           },
         },
       },
-      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record", entity_profile: { degraded: false } } } },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            overall_status: "no_adverse_record",
+            entity_profile: { degraded: false },
+            confirmed_signals: [],
+          },
+        },
+      },
     });
     assert.equal(degradedHold.json.decision, "HOLD");
     assert.equal(degradedHold.json.block_payment, true);
+    assert.deepEqual(Array.from(degradedHold.json.reasons), ["entity_profile_degraded"]);
 
     const [nestedSignalHold] = await runN8nCodeNode(evalNode.parameters.jsCode, {
       nodes: {
@@ -1169,17 +1305,29 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           statusCode: 200,
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
+            triggering_notices: [],
             applicable_regime: { gate4_approved: true },
             business_risk_summary: {
               overall_status: "no_adverse_record",
+              entity_profile: { degraded: false },
               confirmed_signals: [{ notice_type: "tax_abandoned_address", is_active: true }],
             },
           },
         },
       },
-      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            overall_status: "no_adverse_record",
+            entity_profile: { degraded: false },
+            confirmed_signals: [],
+          },
+        },
+      },
     });
     assert.equal(nestedSignalHold.json.decision, "HOLD");
+    assert.deepEqual(Array.from(nestedSignalHold.json.reasons), ["active_confirmed_signals_present"]);
 
     // 11. issued_before_notice returns WARN (ALLOW_WITH_DOSSIER) even when current-state /risk/lookup has subsequent active adverse notice
     const [preNoticeWarn] = await runN8nCodeNode(evalNode.parameters.jsCode, {
@@ -1244,19 +1392,61 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           statusCode: 200,
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
+            triggering_notices: [],
             applicable_regime: { gate4_approved: true },
             business_risk_summary: {
               overall_status: "no_adverse_record",
               entity_profile: { degraded: false },
+              confirmed_signals: [],
               upcoming_notices: [{ notice_type: "tax_invoice_suspension" }],
             },
           },
         },
       },
-      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record", entity_profile: { degraded: false } } } },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            overall_status: "no_adverse_record",
+            entity_profile: { degraded: false },
+            confirmed_signals: [],
+          },
+        },
+      },
     });
     assert.equal(upcomingWarn.json.decision, "WARN");
     assert.ok(upcomingWarn.json.reasons.includes("upcoming_notices_present"));
+
+    // 13. Isolated triggering_notices & confirmed_signals HOLD vs ALLOW control (#628)
+    const [triggeringControlAllow] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+      nodes: {
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
+        "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+          statusCode: 200,
+          body: {
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: { gate4_approved: true },
+            business_risk_summary: {
+              overall_status: "no_adverse_record",
+              entity_profile: { degraded: false },
+              confirmed_signals: [],
+            },
+            triggering_notices: [],
+          },
+        },
+      },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            overall_status: "no_adverse_record",
+            entity_profile: { degraded: false },
+            confirmed_signals: [],
+          },
+        },
+      },
+    });
+    assert.equal(triggeringControlAllow.json.decision, "ALLOW");
 
     const [triggeringHold] = await runN8nCodeNode(evalNode.parameters.jsCode, {
       nodes: {
@@ -1266,14 +1456,28 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
             applicable_regime: { gate4_approved: true },
-            business_risk_summary: { overall_status: "no_adverse_record" },
+            business_risk_summary: {
+              overall_status: "no_adverse_record",
+              entity_profile: { degraded: false },
+              confirmed_signals: [],
+            },
             triggering_notices: [{ notice_type: "tax_invoice_suspension" }],
           },
         },
       },
-      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            overall_status: "no_adverse_record",
+            entity_profile: { degraded: false },
+            confirmed_signals: [],
+          },
+        },
+      },
     });
     assert.equal(triggeringHold.json.decision, "HOLD");
+    assert.deepEqual(Array.from(triggeringHold.json.reasons), ["adverse_triggering_notices_present"]);
 
     const [activeSignalHold] = await runN8nCodeNode(evalNode.parameters.jsCode, {
       nodes: {
@@ -1283,7 +1487,12 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
             applicable_regime: { gate4_approved: true },
-            business_risk_summary: { overall_status: "no_adverse_record" },
+            triggering_notices: [],
+            business_risk_summary: {
+              overall_status: "no_adverse_record",
+              entity_profile: { degraded: false },
+              confirmed_signals: [],
+            },
           },
         },
       },
@@ -1292,12 +1501,78 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           statusCode: 200,
           body: {
             overall_status: "no_adverse_record",
+            entity_profile: { degraded: false },
             confirmed_signals: [{ notice_type: "tax_abandoned_address", is_active: true }],
           },
         },
       },
     });
     assert.equal(activeSignalHold.json.decision, "HOLD");
+    assert.deepEqual(Array.from(activeSignalHold.json.reasons), ["active_confirmed_signals_present"]);
+
+    // 14. Regression (#628): missing or non-array triggering_notices / confirmed_signals fail closed to HOLD
+    for (const badCase of [
+      {
+        label: "missing triggering_notices",
+        invExtra: {},
+        invSummarySignals: [],
+        bizSignals: [],
+        expectedReason: "missing_or_malformed_triggering_notices",
+      },
+      {
+        label: "non-array triggering_notices",
+        invExtra: { triggering_notices: "none" },
+        invSummarySignals: [],
+        bizSignals: [],
+        expectedReason: "missing_or_malformed_triggering_notices",
+      },
+      {
+        label: "missing invoice confirmed_signals",
+        invExtra: { triggering_notices: [] },
+        invSummarySignals: undefined,
+        bizSignals: [],
+        expectedReason: "missing_or_malformed_invoice_confirmed_signals",
+      },
+      {
+        label: "non-array lookup confirmed_signals",
+        invExtra: { triggering_notices: [] },
+        invSummarySignals: [],
+        bizSignals: { invalid: true },
+        expectedReason: "missing_or_malformed_lookup_confirmed_signals",
+      },
+    ]) {
+      const invSummaryObj = {
+        overall_status: "no_adverse_record",
+        entity_profile: { degraded: false },
+        ...(badCase.invSummarySignals !== undefined ? { confirmed_signals: badCase.invSummarySignals } : {}),
+      };
+      const bizBodyObj = {
+        overall_status: "no_adverse_record",
+        entity_profile: { degraded: false },
+        ...(badCase.bizSignals !== undefined ? { confirmed_signals: badCase.bizSignals } : {}),
+      };
+      const [badCollRes] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+        nodes: {
+          "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
+          "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+            statusCode: 200,
+            body: {
+              temporal_verdict: "no_notice_recorded_verify_directly",
+              applicable_regime: { gate4_approved: true },
+              business_risk_summary: invSummaryObj,
+              ...badCase.invExtra,
+            },
+          },
+        },
+        inputItem: { json: { statusCode: 200, body: bizBodyObj } },
+      });
+      assert.equal(badCollRes.json.decision, "HOLD", `Expected HOLD for ${badCase.label}`);
+      assert.equal(badCollRes.json.block_payment, true);
+      assert.ok(
+        badCollRes.json.reasons.includes(badCase.expectedReason),
+        `Expected reason ${badCase.expectedReason} for ${badCase.label}, got ${JSON.stringify(badCollRes.json.reasons)}`
+      );
+    }
 
     const [liftedNoticeAllow] = await runN8nCodeNode(evalNode.parameters.jsCode, {
       nodes: {
@@ -1307,7 +1582,11 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
             applicable_regime: { gate4_approved: true },
-            business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
+            business_risk_summary: {
+              overall_status: "no_adverse_record",
+              entity_profile: { degraded: false },
+              confirmed_signals: [],
+            },
             triggering_notices: [{ notice_type: "tax_invoice_suspension_lifted" }],
           },
         },
@@ -2174,6 +2453,25 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(tthcBadUrlDify.source_url_verified, false);
     assert.equal(tthcBadUrlDify.has_drift_alert, true);
 
+    // Regression (#628): Decree 01/2021/NĐ-CP with null doc_uri & effectiveness_status on >= 2025-07-01
+    // MUST emit BOTH the #545 supersession drift warning AND keep effectiveness_verified: false
+    const tthc01NullDify = runPythonFunction(tthcAuditCode, [
+      JSON.stringify({
+        source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+        has_drift_alert: false,
+        legal_bases: [
+          { doc_number: "59/2020/QH14", doc_uri: "vn/luat/2020/59-2020-qh14", effectiveness_status: "effective", drift_alert: false },
+          { doc_number: "01/2021/NĐ-CP", doc_uri: null, effectiveness_status: null, drift_alert: false },
+        ],
+      }),
+      [JSON.stringify({ uri: "vn/luat/2020/59-2020-qh14", effectiveness_status: "effective" })],
+      "2025-07-01",
+    ]);
+    assert.equal(tthc01NullDify.has_drift_alert, true);
+    assert.equal(tthc01NullDify.effectiveness_verified, false);
+    assert.ok(tthc01NullDify.drift_summary.includes("168/2025/NĐ-CP"));
+    assert.ok(tthc01NullDify.drift_summary.includes("[unverified]"));
+
     // 3. E-Invoice 5M VND & strict fail-closed HOLD/WARN/ALLOW gate (including same_day_total_vnd split-invoice rules & fail-branch)
     const riskRaw = readFileSync(join(DIFY_DIR, "einvoice-mst-risk-gate.dsl.yml"), "utf8");
     const riskValCode = extractDifyPythonCodeByNodeId(riskRaw, "1738000001002");
@@ -2207,11 +2505,20 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     const warnDecision = runPythonFunction(riskEvalCode, [
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
+        triggering_notices: [],
         applicable_regime: { gate4_approved: true, cashless_proof_required: "mandatory" },
-        business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
+        business_risk_summary: {
+          overall_status: "no_adverse_record",
+          entity_profile: { degraded: false },
+          confirmed_signals: [],
+        },
       }),
       "",
-      JSON.stringify({ overall_status: "no_adverse_record", entity_profile: { degraded: false } }),
+      JSON.stringify({
+        overall_status: "no_adverse_record",
+        entity_profile: { degraded: false },
+        confirmed_signals: [],
+      }),
       5000000,
       true,
       true,
@@ -2223,10 +2530,19 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       "",
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
+        triggering_notices: [],
         applicable_regime: { gate4_approved: true, cashless_proof_required: "conditional_on_same_day_total" },
-        business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
+        business_risk_summary: {
+          overall_status: "no_adverse_record",
+          entity_profile: { degraded: false },
+          confirmed_signals: [],
+        },
       }),
-      JSON.stringify({ overall_status: "no_adverse_record", entity_profile: { degraded: false } }),
+      JSON.stringify({
+        overall_status: "no_adverse_record",
+        entity_profile: { degraded: false },
+        confirmed_signals: [],
+      }),
       5000000,
       false,
       false,
@@ -2237,11 +2553,20 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     const confirmedSmallAllowDify = runPythonFunction(riskEvalCode, [
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
+        triggering_notices: [],
         applicable_regime: { gate4_approved: true, cashless_proof_required: "recommended" },
-        business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
+        business_risk_summary: {
+          overall_status: "no_adverse_record",
+          entity_profile: { degraded: false },
+          confirmed_signals: [],
+        },
       }),
       "",
-      JSON.stringify({ overall_status: "no_adverse_record", entity_profile: { degraded: false } }),
+      JSON.stringify({
+        overall_status: "no_adverse_record",
+        entity_profile: { degraded: false },
+        confirmed_signals: [],
+      }),
       5000000,
       false,
       true,
@@ -2253,26 +2578,37 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     const missingDegradedDifyHold = runPythonFunction(riskEvalCode, [
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
+        triggering_notices: [],
         applicable_regime: { gate4_approved: true, cashless_proof_required: "recommended" },
-        business_risk_summary: { overall_status: "no_adverse_record" },
+        business_risk_summary: { overall_status: "no_adverse_record", confirmed_signals: [] },
       }),
       "",
-      JSON.stringify({ overall_status: "no_adverse_record" }),
+      JSON.stringify({ overall_status: "no_adverse_record", confirmed_signals: [] }),
       5000000,
       false,
       true,
       true,
     ]);
     assert.equal(missingDegradedDifyHold.decision, "HOLD");
+    assert.ok(missingDegradedDifyHold.reason.includes("degraded=True"));
 
     const nullRegimeHold = runPythonFunction(riskEvalCode, [
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
+        triggering_notices: [],
         applicable_regime: null,
-        business_risk_summary: { overall_status: "no_adverse_record" },
+        business_risk_summary: {
+          overall_status: "no_adverse_record",
+          entity_profile: { degraded: false },
+          confirmed_signals: [],
+        },
       }),
       "",
-      JSON.stringify({ overall_status: "no_adverse_record" }),
+      JSON.stringify({
+        overall_status: "no_adverse_record",
+        entity_profile: { degraded: false },
+        confirmed_signals: [],
+      }),
       5000000,
       true,
       true,
@@ -2283,11 +2619,20 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     const unverifiedBizHold = runPythonFunction(riskEvalCode, [
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
+        triggering_notices: [],
         applicable_regime: { gate4_approved: true },
-        business_risk_summary: { overall_status: "no_adverse_record" },
+        business_risk_summary: {
+          overall_status: "no_adverse_record",
+          entity_profile: { degraded: false },
+          confirmed_signals: [],
+        },
       }),
       "",
-      JSON.stringify({ overall_status: "status_unverified" }),
+      JSON.stringify({
+        overall_status: "status_unverified",
+        entity_profile: { degraded: false },
+        confirmed_signals: [],
+      }),
       5000000,
       true,
       true,
@@ -2298,11 +2643,20 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     const allowDecision = runPythonFunction(riskEvalCode, [
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
+        triggering_notices: [],
         applicable_regime: { gate4_approved: true, cashless_proof_required: "mandatory" },
-        business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
+        business_risk_summary: {
+          overall_status: "no_adverse_record",
+          entity_profile: { degraded: false },
+          confirmed_signals: [],
+        },
       }),
       "",
-      JSON.stringify({ overall_status: "no_adverse_record", entity_profile: { degraded: false } }),
+      JSON.stringify({
+        overall_status: "no_adverse_record",
+        entity_profile: { degraded: false },
+        confirmed_signals: [],
+      }),
       5000000,
       true,
       true,
@@ -2315,11 +2669,20 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     const pre2025DifyWarn = runPythonFunction(riskEvalCode, [
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
+        triggering_notices: [],
         applicable_regime: { gate4_approved: true, cashless_proof_required: "mandatory" },
-        business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
+        business_risk_summary: {
+          overall_status: "no_adverse_record",
+          entity_profile: { degraded: false },
+          confirmed_signals: [],
+        },
       }),
       "",
-      JSON.stringify({ overall_status: "no_adverse_record", entity_profile: { degraded: false } }),
+      JSON.stringify({
+        overall_status: "no_adverse_record",
+        entity_profile: { degraded: false },
+        confirmed_signals: [],
+      }),
       20000000,
       true,
       true,
@@ -2340,11 +2703,20 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     const difyDegradedHold = runPythonFunction(riskEvalCode, [
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
+        triggering_notices: [],
         applicable_regime: { gate4_approved: true },
-        business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: true } },
+        business_risk_summary: {
+          overall_status: "no_adverse_record",
+          entity_profile: { degraded: true },
+          confirmed_signals: [],
+        },
       }),
       "",
-      JSON.stringify({ overall_status: "no_adverse_record", entity_profile: { degraded: false } }),
+      JSON.stringify({
+        overall_status: "no_adverse_record",
+        entity_profile: { degraded: false },
+        confirmed_signals: [],
+      }),
       5000000,
       true,
       true,
@@ -2352,18 +2724,25 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       "2026-07-15",
     ]);
     assert.equal(difyDegradedHold.decision, "HOLD");
+    assert.ok(difyDegradedHold.reason.includes("degraded=True:collections_invalid=False"));
 
     const difyNestedSignalHold = runPythonFunction(riskEvalCode, [
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
+        triggering_notices: [],
         applicable_regime: { gate4_approved: true },
         business_risk_summary: {
           overall_status: "no_adverse_record",
+          entity_profile: { degraded: false },
           confirmed_signals: [{ notice_type: "tax_abandoned_address", is_active: true }],
         },
       }),
       "",
-      JSON.stringify({ overall_status: "no_adverse_record" }),
+      JSON.stringify({
+        overall_status: "no_adverse_record",
+        entity_profile: { degraded: false },
+        confirmed_signals: [],
+      }),
       5000000,
       true,
       true,
@@ -2371,6 +2750,7 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       "2026-07-15",
     ]);
     assert.equal(difyNestedSignalHold.decision, "HOLD");
+    assert.ok(difyNestedSignalHold.reason.includes("degraded=False:collections_invalid=False:notices=False:signals=True"));
 
     // Dify issued_before_notice returns WARN with dossier checklist + combines both vendor risk and cashless reasons
     const difyPreNoticeWarn = runPythonFunction(riskEvalCode, [
@@ -2428,15 +2808,21 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     const difyUpcomingWarn = runPythonFunction(riskEvalCode, [
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
+        triggering_notices: [],
         applicable_regime: { gate4_approved: true },
         business_risk_summary: {
           overall_status: "no_adverse_record",
           entity_profile: { degraded: false },
+          confirmed_signals: [],
           upcoming_notices: [{ notice_type: "tax_invoice_suspension" }],
         },
       }),
       "",
-      JSON.stringify({ overall_status: "no_adverse_record", entity_profile: { degraded: false } }),
+      JSON.stringify({
+        overall_status: "no_adverse_record",
+        entity_profile: { degraded: false },
+        confirmed_signals: [],
+      }),
       5000000,
       false,
       true,
@@ -2446,15 +2832,49 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(difyUpcomingWarn.decision, "WARN");
     assert.ok(difyUpcomingWarn.reason.includes("upcoming_notices_present"));
 
+    // Dify isolated triggering_notices & confirmed_signals HOLD vs ALLOW control (#628)
+    const difyTriggeringControlAllow = runPythonFunction(riskEvalCode, [
+      JSON.stringify({
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: { gate4_approved: true },
+        business_risk_summary: {
+          overall_status: "no_adverse_record",
+          entity_profile: { degraded: false },
+          confirmed_signals: [],
+        },
+        triggering_notices: [],
+      }),
+      "",
+      JSON.stringify({
+        overall_status: "no_adverse_record",
+        entity_profile: { degraded: false },
+        confirmed_signals: [],
+      }),
+      5000000,
+      true,
+      true,
+      true,
+      "2026-07-15",
+    ]);
+    assert.equal(difyTriggeringControlAllow.decision, "ALLOW");
+
     const difyTriggeringHold = runPythonFunction(riskEvalCode, [
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
         applicable_regime: { gate4_approved: true },
-        business_risk_summary: { overall_status: "no_adverse_record" },
+        business_risk_summary: {
+          overall_status: "no_adverse_record",
+          entity_profile: { degraded: false },
+          confirmed_signals: [],
+        },
         triggering_notices: [{ notice_type: "tax_high_risk_invoice" }],
       }),
       "",
-      JSON.stringify({ overall_status: "no_adverse_record" }),
+      JSON.stringify({
+        overall_status: "no_adverse_record",
+        entity_profile: { degraded: false },
+        confirmed_signals: [],
+      }),
       5000000,
       true,
       true,
@@ -2462,16 +2882,23 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       "2026-07-15",
     ]);
     assert.equal(difyTriggeringHold.decision, "HOLD");
+    assert.ok(difyTriggeringHold.reason.includes("degraded=False:collections_invalid=False:notices=True:signals=False"));
 
     const difyActiveSignalHold = runPythonFunction(riskEvalCode, [
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
         applicable_regime: { gate4_approved: true },
-        business_risk_summary: { overall_status: "no_adverse_record" },
+        triggering_notices: [],
+        business_risk_summary: {
+          overall_status: "no_adverse_record",
+          entity_profile: { degraded: false },
+          confirmed_signals: [],
+        },
       }),
       "",
       JSON.stringify({
         overall_status: "no_adverse_record",
+        entity_profile: { degraded: false },
         confirmed_signals: [{ notice_type: "tax_abandoned_address", is_active: true }],
       }),
       5000000,
@@ -2481,12 +2908,57 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       "2026-07-15",
     ]);
     assert.equal(difyActiveSignalHold.decision, "HOLD");
+    assert.ok(difyActiveSignalHold.reason.includes("degraded=False:collections_invalid=False:notices=False:signals=True"));
+
+    // Regression (#628): missing or non-array triggering_notices / confirmed_signals fail closed to HOLD in Dify
+    for (const badCase of [
+      { label: "missing triggering_notices", invExtra: {}, invSignals: [], bizSignals: [] },
+      { label: "non-array triggering_notices", invExtra: { triggering_notices: "none" }, invSignals: [], bizSignals: [] },
+      { label: "missing invoice confirmed_signals", invExtra: { triggering_notices: [] }, invSignals: undefined, bizSignals: [] },
+      { label: "non-array lookup confirmed_signals", invExtra: { triggering_notices: [] }, invSignals: [], bizSignals: { broken: true } },
+    ]) {
+      const invSummaryObj = {
+        overall_status: "no_adverse_record",
+        entity_profile: { degraded: false },
+        ...(badCase.invSignals !== undefined ? { confirmed_signals: badCase.invSignals } : {}),
+      };
+      const bizObj = {
+        overall_status: "no_adverse_record",
+        entity_profile: { degraded: false },
+        ...(badCase.bizSignals !== undefined ? { confirmed_signals: badCase.bizSignals } : {}),
+      };
+      const difyBadCollHold = runPythonFunction(riskEvalCode, [
+        JSON.stringify({
+          temporal_verdict: "no_notice_recorded_verify_directly",
+          applicable_regime: { gate4_approved: true },
+          business_risk_summary: invSummaryObj,
+          ...badCase.invExtra,
+        }),
+        "",
+        JSON.stringify(bizObj),
+        5000000,
+        true,
+        true,
+        true,
+        "2026-07-15",
+      ]);
+      assert.equal(difyBadCollHold.decision, "HOLD", `Expected Dify HOLD for ${badCase.label}`);
+      assert.equal(difyBadCollHold.block_payment, true);
+      assert.ok(
+        difyBadCollHold.reason.includes("degraded=False:collections_invalid=True"),
+        `Expected collections_invalid=True for ${badCase.label}, got ${difyBadCollHold.reason}`
+      );
+    }
 
     const difyLiftedAllow = runPythonFunction(riskEvalCode, [
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
         applicable_regime: { gate4_approved: true },
-        business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
+        business_risk_summary: {
+          overall_status: "no_adverse_record",
+          entity_profile: { degraded: false },
+          confirmed_signals: [],
+        },
         triggering_notices: [{ notice_type: "tax_invoice_suspension_lifted" }],
       }),
       "",
