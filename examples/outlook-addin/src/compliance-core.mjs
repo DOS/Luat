@@ -227,36 +227,45 @@ export function extractEmailEntities(email, options = {}) {
     taxCodes.push(valid);
   };
 
-  // 1a. Labeled MST / CCCD (10-digit, 10-3 branch, or 12-digit CCCD HKD), capturing buyer vs supplier role
+  // 1a. Labeled MST / CCCD (10-digit, 10-3 branch, or 12-digit CCCD HKD), supporting bilingual labels (`Mã số thuế/Tax code:`)
+  // and optional single line break between label and value.
   const labeledMstRe =
-    /(?:^|[\s([,;:|])(?:MST(?:\/CCCD)?|CCCD(?:\/MST)?|M[ãa][ \t]{1,4}s[ốo][ \t]{1,4}thu[ếe]|Tax(?:[ \t]{1,4}(?:ID|Code|No\.?))|VAT(?:[ \t]{1,4}(?:ID|No\.?))|TIN)(?:[ \t]{1,4}((?:bên|người)[ \t]{1,4}(?:bán|mua)(?:[ \t]{1,4}hàng)?|khách[ \t]{1,4}hàng|NCC|nhà[ \t]{1,4}cung[ \t]{1,4}cấp|DN|doanh[ \t]{1,4}nghiệp|HKD))?(?:[ \t]{0,4}\([^)\n]{1,32}\))?[ \t]{0,8}(?:[:#—–-][ \t]{0,8})?(\d{12}|\d{10}(?:-\d{3})?)(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:MST|CCCD|M[ãa][ \t]{1,4}s[ốo][ \t]{1,4}thu[ếe]|Tax(?:[ \t]{1,4}(?:ID|Code|No\.?))|VAT(?:[ \t]{1,4}(?:ID|No\.?))|TIN)(?:[ \t]{0,4}\/[ \t]{0,4}(?:MST|CCCD|M[ãa][ \t]{1,4}s[ốo][ \t]{1,4}thu[ếe]|Tax(?:[ \t]{1,4}(?:ID|Code|No\.?))|VAT(?:[ \t]{1,4}(?:ID|No\.?))|TIN))?(?:[ \t]{1,4}((?:bên|người)[ \t]{1,4}(?:bán|mua)(?:[ \t]{1,4}hàng)?|khách[ \t]{1,4}hàng|NCC|nhà[ \t]{1,4}cung[ \t]{1,4}cấp|DN|doanh[ \t]{1,4}nghiệp|HKD))?(?:[ \t]{0,4}\([^)\n]{1,32}\))?[ \t]{0,8}(?:[:#—–-](?:[ \t]{0,8}|\r?\n[ \t]{0,8}))?(\d{12}|\d{10}(?:-\d{3})?)(?!\d)/gi;
+  const claimedBuyerHeadingPositions = new Set();
   let m;
   while ((m = labeledMstRe.exec(combined)) !== null) {
     const roleText = (m[1] || "").trim().toLowerCase();
     let isBuyer = /^(?:(?:bên|người)[ \t]+mua(?:[ \t]+hàng)?|khách[ \t]+hàng)$/.test(roleText);
     if (!roleText) {
-      // Enter buyer role ONLY from a real line-start buyer heading (`Bên mua:`, `Người mua:`, `Khách hàng:`)
-      // in the current paragraph block. Exit buyer role on ANY subsequent seller marker anywhere between
-      // the buyer heading and the MST (even on the same line or without a colon) or any other party heading.
-      const headingWindow = combined.slice(Math.max(0, m.index - 260), m.index);
+      // Enter buyer role ONLY from a real line-start buyer heading (including `BÊN A (BÊN MUA):` or `Bên A - Bên mua:`)
+      // in the current paragraph block (up to 1,500 chars back). Exit on ANY subsequent seller/other-party marker
+      // or line-start party heading (`Bên B:`, `Seller:`, `Supplier:`, `Vendor:`, `Nhà thầu:`, `Đơn vị thụ hưởng:`).
+      // Each buyer heading claims at most ONE unlabeled MST; any later MST is screened as supplier.
+      const windowStart = Math.max(0, m.index - 1500);
+      const headingWindow = combined.slice(windowStart, m.index);
       const blocks = headingWindow.split(/\r?\n[ \t]*\r?\n/);
       const blockText = blocks[blocks.length - 1] || "";
+      const blockStartAbs = m.index - blockText.length;
 
       const buyerHeadingRe =
-        /(?:^|\r?\n)[ \t]{0,4}(?:(?:bên|người|đơn[ \t]+vị)[ \t]+mua(?:[ \t]+hàng)?|khách[ \t]+hàng)(?:[ \t]{0,4}\([^)\r\n]{1,32}\))?[ \t]{0,4}:/gi;
-      let lastBuyerEnd = -1;
+        /(?:^|\r?\n)[ \t]{0,4}(?:(?:bên|người|đơn[ \t]+vị)[ \t]+mua(?:[ \t]+hàng)?|khách[ \t]+hàng|(?:bên|party)[ \t]+[A-Z][ \t]{0,4}(?:\([ \t]{0,4}(?:bên[ \t]+mua|người[ \t]+mua|đơn[ \t]+vị[ \t]+mua|khách[ \t]+hàng|buyer)[^)\r\n]{0,24}\)|-[ \t]{0,4}(?:bên[ \t]+mua|người[ \t]+mua|khách[ \t]+hàng|buyer)))(?:[ \t]{0,4}\([^)\r\n]{1,32}\))?[ \t]{0,4}:/gi;
+      let lastBuyerAbsPos = -1;
+      let lastBuyerEndInBlock = -1;
       let hm;
       while ((hm = buyerHeadingRe.exec(blockText)) !== null) {
-        lastBuyerEnd = hm.index + hm[0].length;
+        lastBuyerAbsPos = blockStartAbs + hm.index;
+        lastBuyerEndInBlock = hm.index + hm[0].length;
       }
-      if (lastBuyerEnd >= 0) {
-        const afterBuyer = blockText.slice(lastBuyerEnd);
-        const hasLaterSellerMarker =
-          /(?:(?:bên|người|đơn[ \t]+vị)[ \t]+bán|(?:bên|nhà)[ \t]+cung[ \t]+cấp|\bncc\b)/i.test(
+      if (lastBuyerEndInBlock >= 0 && !claimedBuyerHeadingPositions.has(lastBuyerAbsPos)) {
+        const afterBuyer = blockText.slice(lastBuyerEndInBlock);
+        const hasLaterOtherParty =
+          /(?:(?:bên|người|đơn[ \t]+vị)[ \t]+bán|(?:bên|nhà)[ \t]+cung[ \t]+cấp|\bncc\b|\bseller\b|\bsupplier\b|\bvendor\b|nhà[ \t]+thầu|đơn[ \t]+vị[ \t]+thụ[ \t]+hưởng)/i.test(
             afterBuyer
-          );
-        if (!hasLaterSellerMarker) {
+          ) ||
+          /(?:^|\r?\n)[ \t]{0,4}(?:bên|party)[ \t]+[A-Z]\b/i.test(afterBuyer);
+        if (!hasLaterOtherParty) {
           isBuyer = true;
+          claimedBuyerHeadingPositions.add(lastBuyerAbsPos);
         }
       }
     }
@@ -407,9 +416,9 @@ export function extractEmailEntities(email, options = {}) {
     }
   }
 
-  // 5b. Labeled 4/6/8-digit HS codes (accepts `:`, `#`, `-`, `–`, `—` separators and dot or space grouping)
+  // 5b. Labeled 4/6/8-digit HS codes (space grouping ONLY for exact 8-digit `\d{4} \d{2} \d{2}` so quantities like `8517 12 chiếc` stay 4-digit)
   const labeledHsRe =
-    /(?:^|[\s([,;:|])(?:M[ãa][ \t]{1,4}HS|HS(?:[ \t]{1,4}(?:code|tariff))?)[ \t]{0,8}(?:[:#—–-][ \t]{0,8})?(\d{4}(?:[. ]?\d{2}){0,2})(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:M[ãa][ \t]{1,4}HS|HS(?:[ \t]{1,4}(?:code|tariff))?)[ \t]{0,8}(?:[:#—–-][ \t]{0,8})?(\d{4} \d{2} \d{2}|\d{4}(?:\.?\d{2}){0,2})(?!\d)/gi;
   while ((m = labeledHsRe.exec(combined)) !== null) {
     pushHs(m[1]);
   }
@@ -463,9 +472,9 @@ export function extractEmailEntities(email, options = {}) {
     if (parsed !== null) pushAmount(parsed);
   }
 
-  // 7b-2. Currency-less labeled totals (`Tổng tiền thanh toán: 12.000.000`, `Tổng cộng 12.000.000`, `Số tiền: 6,500,000`), excluding foreign currencies
+  // 7b-2. Currency-less labeled totals (`Tổng số tiền thanh toán:`, `Tổng giá trị hợp đồng:`, `Tổng cộng 12.000.000`), excluding foreign currencies
   const labeledTotalVndRe =
-    /(?:^|[\s([,;:|])(?:Tổng[ \t]{1,4}cộng(?:[ \t]{1,4}tiền(?:[ \t]{1,4}thanh[ \t]{1,4}toán)?)?|Tổng[ \t]{1,4}(?:tiền(?:[ \t]{1,4}thanh[ \t]{1,4}toán)?|thanh[ \t]{1,4}toán|giá[ \t]{1,4}trị)|Số[ \t]{1,4}tiền|Thành[ \t]{1,4}tiền|Invoice[ \t]{1,4}(?:total|amount))(?:[ \t]{0,4}\(([^)\n]{1,24})\))?(?:[ \t]{0,4}:[ \t]{0,4}|[ \t]{1,4})(\d{1,3}(?:[., ]\d{3})+|\d{5,15})(?:[.,]\d{2})?(?![., ]?\d)(?![ \t]{0,4}(?:USD|EUR|JPY|CNY|GBP|SGD|KRW|\$|€|£|¥))/gi;
+    /(?:^|[\s([,;:|])(?:Tổng[ \t]{1,4}cộng(?:[ \t]{1,4}(?:số[ \t]{1,4})?tiền(?:[ \t]{1,4}thanh[ \t]{1,4}toán)?)?|Tổng[ \t]{1,4}(?:(?:số[ \t]{1,4})?tiền|giá[ \t]{1,4}trị)(?:[ \t]{1,4}(?:thanh[ \t]{1,4}toán|hợp[ \t]{1,4}đồng|đơn[ \t]{1,4}hàng|hóa[ \t]{1,4}đơn))?|Tổng[ \t]{1,4}thanh[ \t]{1,4}toán|Số[ \t]{1,4}tiền(?:[ \t]{1,4}thanh[ \t]{1,4}toán)?|Thành[ \t]{1,4}tiền|Invoice[ \t]{1,4}(?:total|amount))(?:[ \t]{0,4}\(([^)\n]{1,24})\))?(?:[ \t]{0,4}:[ \t]{0,4}|[ \t]{1,4})(\d{1,3}(?:[., ]\d{3})+|\d{5,15})(?:[.,]\d{2})?(?![., ]?\d)(?![ \t]{0,4}(?:USD|EUR|JPY|CNY|GBP|SGD|KRW|\$|€|£|¥))/gi;
   while ((m = labeledTotalVndRe.exec(combined)) !== null) {
     const unitNote = (m[1] || "").toUpperCase();
     if (/(?:USD|EUR|JPY|CNY|GBP|SGD|KRW|\$|€|£|¥)/.test(unitNote)) continue;

@@ -450,10 +450,15 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     assert.deepEqual(inlineSeller.ftaRegimes, ["EVFTA", "ATIGA"]);
 
     const colonlessSeller = extractEmailEntities({
-      body: "Bên mua: Công ty A\nMST: 0101234567\nBên bán Công ty B\nMST: 0309998888",
+      body:
+        "Bên mua: Công ty A\nMST: 0101234567\n" +
+        "Bên B: Công ty B\nMã số thuế/Tax code:\n0309998888\n" +
+        "Mã HS 8517 12 chiếc. Phí 500.000 VNĐ. Tổng số tiền thanh toán: 12.000.000.",
     });
     assert.deepEqual(colonlessSeller.buyerTaxCodes, ["0101234567"]);
     assert.deepEqual(colonlessSeller.taxCodes, ["0309998888"]);
+    assert.deepEqual(colonlessSeller.hsCodes, [{ code: "8517", formatted: "8517" }]);
+    assert.equal(colonlessSeller.maxInvoiceAmountVnd, 12_000_000);
 
     // Regression (P2): compound labeled totals with optional colon (`Tổng tiền thanh toán:`, `Tổng cộng 12.000.000`)
     const compoundTotals = extractEmailEntities({
@@ -591,6 +596,29 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     );
     assert.equal(buyerOnlyLow.overall_verdict, "WARN");
     assert.equal(buyerOnlyLow.invoice_results[0].tax_code, null);
+
+    // Regression (P1): `BÊN A (BÊN MUA):` buyer-only contract yields HOLD >= 5M and WARN < 5M; `Bên B:` vendor yields HOLD
+    const benABuyerHigh = await auditEmailCompliance(
+      { subject: "Hợp đồng", body: "BÊN A (BÊN MUA): Công ty A\nMST: 0101234567\nThanh toán 12.000.000 VNĐ." },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(benABuyerHigh.overall_verdict, "HOLD");
+    assert.deepEqual(benABuyerHigh.extracted.buyer_tax_codes, ["0101234567"]);
+    assert.deepEqual(benABuyerHigh.extracted.tax_codes, []);
+
+    const benABuyerLow = await auditEmailCompliance(
+      { subject: "Hợp đồng", body: "BÊN A (BÊN MUA): Công ty A\nMST: 0101234567\nThanh toán 3.000.000 VNĐ." },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(benABuyerLow.overall_verdict, "WARN");
+    assert.deepEqual(benABuyerLow.extracted.tax_codes, []);
+
+    const benBPartyAudit = await auditEmailCompliance(
+      { subject: "Hợp đồng", body: "Bên mua: Công ty A\nMST: 0101234567\nBên B: Công ty B\nMST: 0309998888" },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(benBPartyAudit.overall_verdict, "HOLD");
+    assert.equal(benBPartyAudit.supplier_results[0].tax_code, "0309998888");
 
     // Regression (P1/P2): inline/colonless seller triggers HOLD on adverse MST & multi-FTA builds both C/O reminders
     const inlineSellerAudit = await auditEmailCompliance(
