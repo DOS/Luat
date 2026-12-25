@@ -6074,6 +6074,16 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(ftDomesticEftWarn.domestic_eft_triggered, true);
       assert.equal(ftDomesticEftWarn.checks.find((c) => c.id === "aml_400m_str").uri, "vn/tt/2023/09-tt-nhnn/art-9");
 
+      // EFT reporting threshold is per transfer: 10M single transfer with 600M daily total does NOT trigger per-tx 500M EFT
+      const ftLowTxHighDaily = portal.evaluateFintechAmlCompliance({
+        txAmountVnd: 10_000_000,
+        dailyTotalVnd: 600_000_000,
+        channel: "online_transfer",
+        biometric: "verified",
+        suspicious: "none",
+      });
+      assert.equal(ftLowTxHighDaily.domestic_eft_triggered, false);
+
       const ftCashHold = portal.evaluateFintechAmlCompliance({
         txAmountVnd: 3_000_000,
         dailyTotalVnd: 5_000_000,
@@ -6103,6 +6113,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         ["health_supplement", "Sản phẩm không thay thế thuốc chữa bệnh. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh."],
         ["health_supplement", "Not intended to diagnose, treat, or cure any disease. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh."],
         ["ordinary_food", "A crunchy treat for the whole family, rich in giá trị dinh dưỡng, giá trị cảm quan và giá trị hoàn hảo. Dry-cured ham."],
+        ["cosmetics", "Sản phẩm này không phải là thuốc chữa bệnh."],
       ]) {
         const res = portal.evaluateHealthcareCompliance({ category: cat, adCopy: validCopy });
         assert.equal(res.gate, "ALLOW", `Valid copy must ALLOW (${cat}): ${validCopy}`);
@@ -6124,6 +6135,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "This product is not a medicine, it cures cancer, and does not replace medicine.",
         "Viên uống thay thế thuốc chữa bệnh tiểu đường! Lưu ý không có tác dụng phụ.",
         "Viên uống thay thế thuốc huyết áp. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+        "Viên uống cam kết khỏi bệnh 100%. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+        "Sản phẩm bác sỹ khuyên dùng. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
         "Not a medicine, replaces medicine.",
         "Viên uống chữa bệnh tiểu đường. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
         "Viên uống chữa tiểu đường. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",

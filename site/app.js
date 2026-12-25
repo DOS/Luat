@@ -17908,7 +17908,7 @@
   const VN_IND_HC_EN_CULINARY_CURE_RE =
     /\b(?:dry[-\s]+cured|salt[-\s]+cured|smoke[-\s]+cured|air[-\s]+cured|sugar[-\s]+cured|cured\s+(?:ham|meat|pork|beef|sausage|fish|salmon|bacon|cheese))\b/gi;
   const VN_IND_HC_VI_NEGATED_CLAIM_RE =
-    /không\s+(?:dùng\s+để|có\s+tác\s+dụng|nhằm|phải\s+để)\s+(?:chẩn\s+đoán|điều\s+trị|chữa\s+(?:bệnh|trị|khỏi)|phòng\s+ngừa)(?:(?:\s*,\s*(?:hoặc\s+|và\s+)?|\s+(?:hoặc|và)\s+)(?:chẩn\s+đoán|điều\s+trị|chữa\s+(?:bệnh|trị|khỏi)|phòng\s+ngừa))*(?:\s+bệnh)?/gi;
+    /không\s+(?:phải\s+(?:là\s+)?thuốc\s+(?:chữa|điều\s+trị)\s+bệnh|(?:dùng\s+để|có\s+tác\s+dụng|nhằm|phải\s+để)\s+(?:chẩn\s+đoán|điều\s+trị|chữa\s+(?:bệnh|trị|khỏi)|phòng\s+ngừa)(?:(?:\s*,\s*(?:hoặc\s+|và\s+)?|\s+(?:hoặc|và)\s+)(?:chẩn\s+đoán|điều\s+trị|chữa\s+(?:bệnh|trị|khỏi)|phòng\s+ngừa))*(?:\s+bệnh)?)/gi;
   const VN_IND_HC_EN_NEGATED_CLAIM_RE =
     /(?:not\s+intended\s+to|does\s+not|cannot)\s+(?:diagnose|treat|cure|heal|prevent)(?:(?:\s*,\s*(?:or\s+)?|\s+or\s+)(?:diagnose|treat|cure|heal|prevent))*(?:\s+any\s+(?:disease|illness|condition))?/gi;
 
@@ -17937,14 +17937,14 @@
     Object.freeze({
       id: "guarantee_vi",
       categories: null,
-      re: /cam\s+kết\s+khỏi\s+100%|hiệu\s+quả\s+tuyệt\s+đối\s+100%|guaranteed\s+cure|100%\s+cure/i,
+      re: /cam\s+kết\s+(?:chữa\s+)?khỏi(?:\s+(?:bệnh|hẳn|hoàn\s+toàn))?(?:\s+100\s*%)?|hiệu\s+quả\s+tuyệt\s+đối\s+100\s*%|guaranteed\s+cure|100\s*%\s+cure/i,
       label_vi: "Tuyên bố cam kết khỏi bệnh / hiệu quả tuyệt đối 100% (Điều 8 Luật Quảng cáo 16/2012/QH13)",
       label_en: "Prohibited absolute 100% cure guarantee (Art. 8 Law on Advertising 16/2012/QH13)",
     }),
     Object.freeze({
       id: "doctor_endorsement",
       categories: Object.freeze(["cosmetics", "health_supplement", "ordinary_food"]),
-      re: /bác\s+sĩ\s+khuyên\s+dùng|dược\s+sĩ\s+khuyên\s+dùng|doctor\s+recommended/i,
+      re: /(?:bác|dược)\s+s[ĩỹ]\s+khuyên\s+dùng|doctor\s+recommended/i,
       label_vi_food: "Sử dụng danh nghĩa bác sĩ / nhân viên y tế khuyên dùng (Điều 27(2) NĐ 15/2018/NĐ-CP)",
       label_en_food: "Prohibited physician / medical staff endorsement (Art. 27(2) Decree 15/2018/NĐ-CP)",
       label_vi: "Sử dụng danh nghĩa bác sĩ / nhân viên y tế quảng cáo trái phép (Luật Quảng cáo 16/2012/QH13 & 06/2011/TT-BYT)",
@@ -18473,11 +18473,10 @@
       txAmountVnd >= VN_IND_AML_LARGE_TX_VND || effectiveDailyVnd >= VN_IND_AML_LARGE_TX_VND;
     const domesticEftTriggered =
       (channel === "online_transfer" || channel === "ewallet") &&
-      (txAmountVnd >= VN_IND_AML_DOMESTIC_EFT_VND || effectiveDailyVnd >= VN_IND_AML_DOMESTIC_EFT_VND);
+      txAmountVnd >= VN_IND_AML_DOMESTIC_EFT_VND;
     const crossBorderEftTriggered =
       channel === "cross_border" &&
-      (txAmountVnd >= VN_IND_AML_CROSS_BORDER_EFT_VND ||
-        effectiveDailyVnd >= VN_IND_AML_CROSS_BORDER_EFT_VND);
+      txAmountVnd >= VN_IND_AML_CROSS_BORDER_EFT_VND;
     const amlReportingTriggered = amlLargeTxTriggered || domesticEftTriggered || crossBorderEftTriggered;
     const strRequired = suspicious !== "none";
     const isElectronicChannel = channel !== "cash";
