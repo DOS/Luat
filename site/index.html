@@ -1873,6 +1873,207 @@
               </div>
             </article>
 
+            <article id="einvoice-risk-playground" class="track-card">
+              <div class="track-header">
+                <h3 data-i18n="einvTitle">Sân chơi Đánh giá Rủi ro Hóa đơn Điện tử &amp; Ngưỡng Không dùng tiền mặt 5 Triệu VND (#einvoice-risk-playground)</h3>
+                <span class="badge badge-free" data-i18n="badgeClientOnly">● 100% Trình duyệt</span>
+              </div>
+              <p class="track-desc" data-i18n="einvDesc">
+                Đánh giá rủi ro hóa đơn điện tử đầu vào trước khi hạch toán ERP hoàn toàn offline (0 kết nối mạng): kiểm tra cú pháp &amp; số kiểm tra Mã số thuế (MST 10 số / chi nhánh 10-3 theo quy chuẩn Tổng cục Thuế), đối chiếu tình trạng nhà cung cấp, thực thi ngưỡng thanh toán không dùng tiền mặt bắt buộc <code>5.000.000 VND</code> theo Luật Thuế GTGT <code>48/2024/QH15</code> (hiệu lực từ <code>01/07/2025</code>), xác định Nghị định điều chỉnh theo ngày lập hóa đơn (<code>123/2020/NĐ-CP</code> → <code>70/2025/NĐ-CP</code> → <code>254/2026/NĐ-CP</code>) và sinh đoạn mã POSIX shell-escaped cho REST, MCP, CLI và payload JSON MISA / Base.vn.
+              </p>
+
+              <div id="einvoice-risk-disclaimer" class="callout callout-warn" role="note">
+                <strong data-i18n="einvDisclaimerTitle">Miễn trừ trách nhiệm pháp lý &amp; thuế:</strong>
+                <span data-i18n="einvDisclaimerBody">
+                  Lưu ý: Sân chơi đánh giá rủi ro hóa đơn điện tử offline này chỉ nhằm mục đích mô phỏng kỹ thuật và tích hợp ERP — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn kiểm chứng trạng thái MST trực tiếp qua api.dos.ai (POST /v1/law/risk/invoice-check, MCP check_invoice_vendor_risk) và cổng Tổng cục Thuế (tracuunnt.gdt.gov.vn, hoadondientu.gdt.gov.vn) trước khi kê khai khấu trừ thuế GTGT hoặc hạch toán chi phí được trừ.
+                </span>
+              </div>
+
+              <div class="playground-presets">
+                <span class="preset-label" data-i18n="einvPresetsLabel">4 kịch bản kiểm tra hóa đơn điện tử đầu vào mẫu:</span>
+                <div class="filter-pills" role="group" aria-label="Chọn kịch bản rủi ro hóa đơn điện tử" data-i18n-aria="einvPresetsAria">
+                  <button type="button" class="pill-btn einv-preset-btn" data-einv-preset="valid_b2b" aria-pressed="true" data-i18n="einvPresetValidB2b">1. B2B chuyển khoản ≥ 5 triệu (ALLOW)</button>
+                  <button type="button" class="pill-btn einv-preset-btn" data-einv-preset="cash_over_5m" aria-pressed="false" data-i18n="einvPresetCash5m">2. Tiền mặt ≥ 5 triệu · Luật 48/2024 (HOLD)</button>
+                  <button type="button" class="pill-btn einv-preset-btn" data-einv-preset="risk_supplier" aria-pressed="false" data-i18n="einvPresetRiskSupplier">3. MST NCC cảnh báo rủi ro / tạm ngừng (HOLD)</button>
+                  <button type="button" class="pill-btn einv-preset-btn" data-einv-preset="decree_254_transition" aria-pressed="false" data-i18n="einvPresetDecree254">4. Chuyển tiếp NĐ 254/2026 từ 01/07/2026 (WARN)</button>
+                </div>
+              </div>
+
+              <div class="composer-grid einvoice-controls-grid">
+                <div class="playground-field">
+                  <label for="einvoice-risk-mst-input" data-i18n="einvMstLabel">Mã số thuế người bán (MST 10 số, chi nhánh 10-3 hoặc CCCD HKD 12 số)</label>
+                  <input
+                    id="einvoice-risk-mst-input"
+                    class="search-input mono-input"
+                    type="text"
+                    inputmode="text"
+                    autocorrect="off"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    aria-describedby="einvoice-risk-mst-hint"
+                    value="0101234565"
+                    placeholder="0101234565, 0101234565-001 hoặc 001090012345"
+                    data-i18n-placeholder="einvMstPlaceholder"
+                  />
+                  <span id="einvoice-risk-mst-hint" class="field-hint" data-i18n="einvMstHint">Kiểm tra MST 10 số / 10-3 (có số kiểm tra MST Việt Nam) hoặc mã CCCD hộ kinh doanh 12 số.</span>
+                </div>
+
+                <div class="playground-field">
+                  <label for="einvoice-risk-status-select" data-i18n="einvStatusLabel">Tình trạng MST nhà cung cấp (mô phỏng tra cứu thuế)</label>
+                  <select id="einvoice-risk-status-select" class="search-input">
+                    <option value="active" data-i18n="einvStatusActive">active · Đang hoạt động (mã 00)</option>
+                    <option value="suspended" data-i18n="einvStatusSuspended">suspended · Tạm ngừng kinh doanh / dừng hóa đơn</option>
+                    <option value="risk_flag" data-i18n="einvStatusRiskFlag">risk_flag · Cảnh báo rủi ro hóa đơn / bỏ địa chỉ</option>
+                    <option value="dissolved" data-i18n="einvStatusDissolved">dissolved · Đã chấm dứt hiệu lực MST / giải thể</option>
+                  </select>
+                </div>
+
+                <div class="playground-field">
+                  <label for="einvoice-risk-amount-input" data-i18n="einvAmountLabel">Tổng tiền thanh toán hóa đơn (VND)</label>
+                  <input
+                    id="einvoice-risk-amount-input"
+                    class="search-input mono-input"
+                    type="text"
+                    inputmode="numeric"
+                    autocorrect="off"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    aria-describedby="einvoice-risk-amount-hint"
+                    value="15000000"
+                    placeholder="5000000"
+                  />
+                  <span id="einvoice-risk-amount-hint" class="field-hint" data-i18n="einvAmountHint">Ngưỡng không dùng tiền mặt: 5.000.000 VND từ 01/07/2025 (20.000.000 VND trước đó).</span>
+                </div>
+
+                <div class="playground-field">
+                  <label for="einvoice-risk-payment-select" data-i18n="einvPaymentLabel">Phương thức thanh toán</label>
+                  <select id="einvoice-risk-payment-select" class="search-input">
+                    <option value="bank_transfer" data-i18n="einvPaymentBank">bank_transfer · Chuyển khoản ngân hàng (không dùng tiền mặt)</option>
+                    <option value="cash" data-i18n="einvPaymentCash">cash · Tiền mặt (chịu ngưỡng 5 triệu từ 01/07/2025)</option>
+                  </select>
+                </div>
+
+                <div class="playground-field">
+                  <label for="einvoice-risk-date-input" data-i18n="einvDateLabel">Ngày lập hóa đơn (invoice_date, YYYY-MM-DD)</label>
+                  <input
+                    id="einvoice-risk-date-input"
+                    class="search-input mono-input"
+                    type="text"
+                    autocorrect="off"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    aria-describedby="einvoice-risk-date-hint"
+                    value="2026-03-15"
+                    placeholder="2026-03-15"
+                  />
+                  <span id="einvoice-risk-date-hint" class="field-hint" data-i18n="einvDateHint">Mốc chuyển tiếp: 2025-06-01 (NĐ 70), 2025-07-01 (Luật 48 · 5M), 2026-07-01 (NĐ 254).</span>
+                </div>
+
+                <div class="playground-field">
+                  <label for="einvoice-risk-type-select" data-i18n="einvTypeLabel">Loại hóa đơn điện tử (invoice_type)</label>
+                  <select id="einvoice-risk-type-select" class="search-input mono-input">
+                    <option value="vat_einvoice" data-i18n="einvTypeVat">vat_einvoice · Hóa đơn GTGT điện tử</option>
+                    <option value="sales_einvoice" data-i18n="einvTypeSales">sales_einvoice · Hóa đơn bán hàng điện tử</option>
+                    <option value="pos_cash_register" data-i18n="einvTypePos">pos_cash_register · Hóa đơn khởi tạo từ máy tính tiền</option>
+                  </select>
+                </div>
+
+                <div class="playground-field">
+                  <label for="einvoice-risk-env-select" data-i18n="einvEnvLabel">Môi trường Gateway cho đoạn mã tích hợp</label>
+                  <select id="einvoice-risk-env-select" class="search-input mono-input">
+                    <option value="prod" data-i18n="einvEnvProd">Production (api.dos.ai)</option>
+                    <option value="beta" data-i18n="einvEnvBeta">Beta (beta-api.dos.ai)</option>
+                  </select>
+                </div>
+              </div>
+
+              <p id="einvoice-risk-status-announcer" class="visually-hidden" role="status" aria-live="polite"></p>
+
+              <div class="playground-split">
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="einvGateHeading">1. Quyết định Cổng Hạch toán (ALLOW / WARN / HOLD) &amp; Quy tắc Áp dụng</h4>
+                  <div id="einvoice-risk-gate-output" class="playground-output"></div>
+                </div>
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="einvCitationsHeading">2. Căn cứ Pháp lý Chuẩn (Canonical URIs), Mốc Nghị định &amp; Hồ sơ Giải trình</h4>
+                  <div id="einvoice-risk-citations-output" class="playground-output"></div>
+                </div>
+              </div>
+
+              <div class="inspector-subpanel einvoice-snippets-panel">
+                <h4 data-i18n="einvSnippetsHeading">3. Đoạn mã Tích hợp Sẵn sàng Sao chép (REST, MCP, CLI &amp; MISA / Base.vn JSON)</h4>
+                <div
+                  id="einvoice-risk-snippet-tabs"
+                  class="tabs-bar einvoice-tabs-bar"
+                  role="tablist"
+                  aria-label="Chọn định dạng đoạn mã kiểm tra rủi ro hóa đơn"
+                  data-i18n-aria="einvSnippetTabsAria"
+                >
+                  <button
+                    type="button"
+                    id="einvoice-risk-tab-rest"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="true"
+                    tabindex="0"
+                    data-tab-key="rest"
+                    data-i18n="einvTabRest"
+                  >
+                    REST (POST /v1/law/risk/invoice-check)
+                  </button>
+                  <button
+                    type="button"
+                    id="einvoice-risk-tab-mcp"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="false"
+                    tabindex="-1"
+                    data-tab-key="mcp"
+                    data-i18n="einvTabMcp"
+                  >
+                    MCP (check_invoice_vendor_risk)
+                  </button>
+                  <button
+                    type="button"
+                    id="einvoice-risk-tab-cli"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="false"
+                    tabindex="-1"
+                    data-tab-key="cli"
+                    data-i18n="einvTabCli"
+                  >
+                    CLI (dos-law-check)
+                  </button>
+                  <button
+                    type="button"
+                    id="einvoice-risk-tab-erp"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="false"
+                    tabindex="-1"
+                    data-tab-key="erp"
+                    data-i18n="einvTabErp"
+                  >
+                    MISA / Base.vn JSON
+                  </button>
+                </div>
+                <div
+                  id="einvoice-risk-snippets-output"
+                  class="playground-output"
+                  role="tabpanel"
+                  aria-labelledby="einvoice-risk-tab-rest"
+                  tabindex="0"
+                ></div>
+              </div>
+            </article>
+
             <article id="webhook-playground" class="track-card">
               <div class="track-header">
                 <h3 data-i18n="whToolTitle">Trình ký &amp; kiểm chứng Webhook HMAC-SHA256 (Web Crypto)</h3>

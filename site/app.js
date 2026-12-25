@@ -1020,6 +1020,97 @@
       citeEvalAnnounceResult: (score, verdict, count) =>
         `Đã chấm điểm trích dẫn AI: ${score}/100 (${verdict}), phát hiện ${count} trích dẫn.`,
       citeEvalAnnounceError: (code) => `Kiểm tra đầu vào thất bại (${code}).`,
+      einvTitle:
+        "Sân chơi Đánh giá Rủi ro Hóa đơn Điện tử & Ngưỡng Không dùng tiền mặt 5 Triệu VND (#einvoice-risk-playground)",
+      einvDesc:
+        "Đánh giá rủi ro hóa đơn điện tử đầu vào trước khi hạch toán ERP hoàn toàn offline (0 kết nối mạng): kiểm tra cú pháp & số kiểm tra Mã số thuế (MST 10 số / chi nhánh 10-3 theo quy chuẩn Tổng cục Thuế), đối chiếu tình trạng nhà cung cấp, thực thi ngưỡng thanh toán không dùng tiền mặt bắt buộc 5.000.000 VND theo Luật Thuế GTGT 48/2024/QH15 (hiệu lực từ 01/07/2025), xác định Nghị định điều chỉnh theo ngày lập hóa đơn (123/2020/NĐ-CP → 70/2025/NĐ-CP → 254/2026/NĐ-CP) và sinh đoạn mã POSIX shell-escaped cho REST, MCP, CLI và payload JSON MISA / Base.vn.",
+      einvDisclaimerTitle: "Miễn trừ trách nhiệm pháp lý & thuế:",
+      einvDisclaimerBody:
+        "Lưu ý: Sân chơi đánh giá rủi ro hóa đơn điện tử offline này chỉ nhằm mục đích mô phỏng kỹ thuật và tích hợp ERP — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn kiểm chứng trạng thái MST trực tiếp qua api.dos.ai (POST /v1/law/risk/invoice-check, MCP check_invoice_vendor_risk) và cổng Tổng cục Thuế (tracuunnt.gdt.gov.vn, hoadondientu.gdt.gov.vn) trước khi kê khai khấu trừ thuế GTGT hoặc hạch toán chi phí được trừ.",
+      einvPresetsLabel: "4 kịch bản kiểm tra hóa đơn điện tử đầu vào mẫu:",
+      einvPresetsAria: "Chọn kịch bản rủi ro hóa đơn điện tử",
+      einvPresetValidB2b: "1. B2B chuyển khoản ≥ 5 triệu (ALLOW)",
+      einvPresetCash5m: "2. Tiền mặt ≥ 5 triệu · Luật 48/2024 (HOLD)",
+      einvPresetRiskSupplier: "3. MST NCC cảnh báo rủi ro / tạm ngừng (HOLD)",
+      einvPresetDecree254: "4. Chuyển tiếp NĐ 254/2026 từ 01/07/2026 (WARN)",
+      einvMstLabel: "Mã số thuế người bán (MST 10 số, chi nhánh 10-3 hoặc CCCD HKD 12 số)",
+      einvMstPlaceholder: "0101234565, 0101234565-001 hoặc 001090012345",
+      einvMstHint: "Kiểm tra MST 10 số / 10-3 (có số kiểm tra MST Việt Nam) hoặc mã CCCD hộ kinh doanh 12 số.",
+      einvStatusLabel: "Tình trạng MST nhà cung cấp (mô phỏng tra cứu thuế)",
+      einvStatusActive: "active · Đang hoạt động (mã 00)",
+      einvStatusSuspended: "suspended · Tạm ngừng kinh doanh / dừng hóa đơn",
+      einvStatusRiskFlag: "risk_flag · Cảnh báo rủi ro hóa đơn / bỏ địa chỉ",
+      einvStatusDissolved: "dissolved · Đã chấm dứt hiệu lực MST / giải thể",
+      einvAmountLabel: "Tổng tiền thanh toán hóa đơn (VND)",
+      einvAmountHint: "Ngưỡng không dùng tiền mặt: 5.000.000 VND từ 01/07/2025 (20.000.000 VND trước đó).",
+      einvPaymentLabel: "Phương thức thanh toán",
+      einvPaymentBank: "bank_transfer · Chuyển khoản ngân hàng (không dùng tiền mặt)",
+      einvPaymentCash: "cash · Tiền mặt (chịu ngưỡng 5 triệu từ 01/07/2025)",
+      einvDateLabel: "Ngày lập hóa đơn (invoice_date, YYYY-MM-DD)",
+      einvDateHint: "Mốc chuyển tiếp: 2025-06-01 (NĐ 70), 2025-07-01 (Luật 48 · 5M), 2026-07-01 (NĐ 254).",
+      einvTypeLabel: "Loại hóa đơn điện tử (invoice_type)",
+      einvTypeVat: "vat_einvoice · Hóa đơn GTGT điện tử",
+      einvTypeSales: "sales_einvoice · Hóa đơn bán hàng điện tử",
+      einvTypePos: "pos_cash_register · Hóa đơn khởi tạo từ máy tính tiền",
+      einvEnvLabel: "Môi trường Gateway cho đoạn mã tích hợp",
+      einvEnvProd: "Production (api.dos.ai)",
+      einvEnvBeta: "Beta (beta-api.dos.ai)",
+      einvGateHeading: "1. Quyết định Cổng Hạch toán (ALLOW / WARN / HOLD) & Quy tắc Áp dụng",
+      einvCitationsHeading: "2. Căn cứ Pháp lý Chuẩn (Canonical URIs), Mốc Nghị định & Hồ sơ Giải trình",
+      einvSnippetsHeading: "3. Đoạn mã Tích hợp Sẵn sàng Sao chép (REST, MCP, CLI & MISA / Base.vn JSON)",
+      einvSnippetTabsAria: "Chọn định dạng đoạn mã kiểm tra rủi ro hóa đơn",
+      einvTabRest: "REST (POST /v1/law/risk/invoice-check)",
+      einvTabMcp: "MCP (check_invoice_vendor_risk)",
+      einvTabCli: "CLI (dos-law-check)",
+      einvTabErp: "MISA / Base.vn JSON",
+      einvGateAllowTitle: "ALLOW · Đủ điều kiện hạch toán (lưu chứng từ thanh toán & kiểm tra thuế định kỳ)",
+      einvGateWarnTitle: "WARN · Cần kiểm tra bổ sung trước khi ghi sổ ERP",
+      einvGateHoldTitle: "HOLD · CHẶN HẠCH TOÁN (Fail-Closed) — Rủi ro không được khấu trừ GTGT / hóa đơn bất hợp pháp",
+      einvGateLabel: "Quyết định cổng kiểm soát hóa đơn đầu vào",
+      einvMstValidEnterprise: (mst) => `MST doanh nghiệp 10 số hợp lệ (${mst}) · chữ số kiểm tra chuẩn`,
+      einvMstValidBranch: (mst, branch) => `MST chi nhánh 10-3 hợp lệ (${mst}, mã đơn vị phụ thuộc ${branch}) · chữ số kiểm tra chuẩn`,
+      einvMstValidHousehold: (mst) => `Mã số thuế Hộ kinh doanh (CCCD 12 số) hợp lệ (${mst}) theo Thông tư 86/2024/TT-BTC`,
+      einvErrTitle: "Tham số hóa đơn / MST không hợp lệ — đã chặn sinh payload (fail-closed HOLD)",
+      einvErrMstSyntax: "INVALID_MST: MST phải là 10 chữ số (XXXXXXXXXX), chi nhánh 13 ký tự (XXXXXXXXXX-XXX với hậu tố 001–999) hoặc CCCD HKD 12 chữ số.",
+      einvErrMstCheckDigit: (expected, actual) =>
+        `INVALID_MST_CHECK_DIGIT: Sai chữ số kiểm tra MST Việt Nam (chữ số thứ 10 kỳ vọng ${expected}, thực tế ${actual}) — nghi ngờ gõ nhầm hoặc MST không tồn tại.`,
+      einvErrDate: "INVALID_INVOICE_DATE: Ngày lập hóa đơn phải đúng định dạng lịch ISO YYYY-MM-DD (ví dụ 2026-03-15).",
+      einvErrPre2022Date: "UNSUPPORTED_PRE_2022_DATE: Sân chơi chỉ hỗ trợ mốc ngày lập hóa đơn từ 2022-07-01 trở đi (thời điểm bắt buộc hóa đơn điện tử toàn quốc theo NĐ 123/2020/NĐ-CP) — vui lòng kiểm chứng trực tiếp qua api.dos.ai.",
+      einvErrAmount: "INVALID_AMOUNT: Tổng tiền thanh toán phải là số nguyên không âm hợp lệ bằng VND (hỗ trợ nhóm 5.000.000 hoặc 5,000,000; không dùng số thập phân).",
+      einvErrStatus: "INVALID_SUPPLIER_STATUS: Trạng thái MST nhà cung cấp không hợp lệ (chỉ chấp nhận active, suspended, risk_flag, dissolved).",
+      einvErrPayment: "INVALID_PAYMENT_METHOD: Phương thức thanh toán không hợp lệ (chỉ chấp nhận bank_transfer hoặc cash).",
+      einvErrInvoiceType: "INVALID_INVOICE_TYPE: Loại hóa đơn không hợp lệ (chỉ chấp nhận vat_einvoice, sales_einvoice hoặc pos_cash_register).",
+      einvSnippetsBlocked: "Sửa MST (đúng định dạng & chữ số kiểm tra), ngày lập YYYY-MM-DD và số tiền VND hợp lệ để sinh đoạn mã REST / MCP / CLI / ERP.",
+      einvRuleMstTitle: "Kiểm tra cú pháp & tình trạng MST nhà cung cấp",
+      einvRuleMstActive: (mst) => `MST ${mst} hợp lệ theo thuật toán số kiểm tra Việt Nam và ở trạng thái đang hoạt động (00). Luôn đối chiếu trực tuyến trên tracuunnt.gdt.gov.vn / api.dos.ai trước khi chi tiền.`,
+      einvRuleMstSuspended: (mst) => `MST ${mst} đang tạm ngừng kinh doanh / bị cưỡng chế ngừng sử dụng hóa đơn — hóa đơn lập trong khoảng tạm ngừng có rủi ro không hợp pháp, cần CHẶN (HOLD) và đối chiếu thời điểm thông báo.`,
+      einvRuleMstRiskFlag: (mst) => `MST ${mst} thuộc diện cảnh báo rủi ro cao về hóa đơn / ngừng hoạt động tại địa chỉ đăng ký — áp dụng cơ chế fail-closed HOLD, lập hồ sơ giải trình theo Nghị định 125/2020/NĐ-CP và xác minh trực tiếp.`,
+      einvRuleMstDissolved: (mst) => `MST ${mst} đã chấm dứt hiệu lực / giải thể — hóa đơn phát hành sau thời điểm chấm dứt hiệu lực MST không đủ điều kiện khấu trừ thuế GTGT đầu vào và chi phí được trừ TNDN.`,
+      einvRuleCashlessTitle: (thresholdFmt) => `Ngưỡng thanh toán không dùng tiền mặt (${thresholdFmt} VND)`,
+      einvRuleCashlessBankOk: (amountFmt, thresholdFmt, lawDoc) =>
+        `Thanh toán chuyển khoản ngân hàng (${amountFmt} VND, ngưỡng áp dụng ${thresholdFmt} VND theo ${lawDoc}): đạt điều kiện chứng từ thanh toán không dùng tiền mặt; cần lưu ủy nhiệm chi (UNC) khớp tên/MST người bán.`,
+      einvRuleCashlessCashHold: (amountFmt, thresholdFmt, lawDoc) =>
+        `CHẶN (HOLD) — Thanh toán tiền mặt ${amountFmt} VND ≥ ngưỡng ${thresholdFmt} VND theo ${lawDoc}: KHÔNG đủ điều kiện khấu trừ thuế GTGT đầu vào (và rủi ro loại chi phí được trừ TNDN). Bắt buộc chuyển sang thanh toán không dùng tiền mặt trước khi hạch toán.`,
+      einvRuleCashlessCashWarn: (amountFmt, thresholdFmt, lawDoc) =>
+        `CẢNH BÁO (WARN) — Thanh toán tiền mặt ${amountFmt} VND dưới ngưỡng ${thresholdFmt} VND (${lawDoc}), tuy nhiên cần kiểm tra tổng hóa đơn mua cùng nhà cung cấp trong cùng một ngày (same_day_total_vnd): nếu tổng cộng trong ngày ≥ ${thresholdFmt} VND thì vẫn bắt buộc chứng từ không dùng tiền mặt.`,
+      einvRuleCashlessZero: "Số tiền hóa đơn bằng 0 VND (ví dụ hóa đơn điều chỉnh thông tin hoặc hàng mẫu không thu tiền) — đối chiếu loại hóa đơn trước khi ghi sổ.",
+      einvRuleDecreeTitle: "Nghị định hóa đơn điện tử điều chỉnh theo ngày lập",
+      einvDecreeTimelineHeading: "Lộ trình Nghị định Hóa đơn điện tử theo invoice_date:",
+      einvDecreeStatusGoverning: "Đang điều chỉnh",
+      einvDecreeStatusAmended: "Đã sửa đổi",
+      einvDecreeStatusSuperseded: "Đã thay thế",
+      einvDecreeStatusUpcoming: "Sắp có hiệu lực",
+      einvChecklistHeading: "Danh mục hồ sơ kiểm chứng & giải trình trước khi hạch toán:",
+      einvChecklistGdtLinks: "Cổng tra cứu chính thức Tổng cục Thuế:",
+      einvSnippetNoteProd:
+        "Đích Production (api.dos.ai) · Tham số khớp chặt OpenAPI v1 & mcp/tools.json (additionalProperties: false), đã POSIX single-quote escaped và chỉ dùng $DOS_API_KEY.",
+      einvSnippetNoteBeta:
+        "Đích Beta (beta-api.dos.ai) · Tham số khớp chặt OpenAPI v1 & mcp/tools.json (additionalProperties: false), đã POSIX single-quote escaped và chỉ dùng $DOS_API_KEY.",
+      einvSnippetNoteErp:
+        "Payload JSON chuẩn tương thích bộ chuyển đổi MISA AMIS / meInvoice (examples/erp-misa-bravo-adapter/) và luồng duyệt chi Base.vn.",
+      einvAnnounceResult: (decision, mst, decree) =>
+        `Đã đánh giá rủi ro hóa đơn MST ${mst}: quyết định ${decision}, văn bản điều chỉnh ${decree}.`,
+      einvAnnounceError: (codes) => `Kiểm tra hóa đơn điện tử thất bại (${codes}) — cổng HOLD.`,
     },
     en: {
       docTitle: `DOS/Luat — Vietnamese Legal Intelligence & MCP ${MCP_VER} Developer Portal`,
@@ -2016,6 +2107,97 @@
       citeEvalAnnounceResult: (score, verdict, count) =>
         `Citation faithfulness score updated: ${score}/100 (${verdict}) across ${count} extracted citation(s).`,
       citeEvalAnnounceError: (code) => `Citation evaluator validation failed (${code}).`,
+      einvTitle:
+        "Interactive Vietnam E-Invoice & 5M VND Cashless Vendor Risk Playground (#einvoice-risk-playground)",
+      einvDesc:
+        "100% client-side, zero-network Vietnam e-invoice pre-posting risk gate simulator: validates 10-digit & 13-digit branch MST syntax and official Vietnam check digits, checks supplier tax status, enforces the unconditional 5,000,000 VND cashless payment threshold under VAT Law 48/2024/QH15 (effective 2025-07-01), resolves the governing e-invoice decree timeline (123/2020/ND-CP → 70/2025/ND-CP → 254/2026/ND-CP), and generates POSIX shell-escaped REST, MCP, CLI, and MISA / Base.vn ERP JSON payloads.",
+      einvDisclaimerTitle: "Legal & Tax Disclaimer:",
+      einvDisclaimerBody:
+        "Note: This offline e-invoice vendor risk playground is strictly for technical simulation and ERP integration testing — not legal advice, not tax advice, and not professional advice. Always verify live taxpayer status via api.dos.ai (POST /v1/law/risk/invoice-check, MCP check_invoice_vendor_risk) and official General Department of Taxation portals (tracuunnt.gdt.gov.vn, hoadondientu.gdt.gov.vn) before claiming input VAT deductions or posting ERP journal entries.",
+      einvPresetsLabel: "4 realistic Vietnam e-invoice pre-posting presets:",
+      einvPresetsAria: "Select a Vietnam e-invoice vendor risk preset",
+      einvPresetValidB2b: "1. Valid B2B Bank Transfer ≥ 5M VND (ALLOW)",
+      einvPresetCash5m: "2. Cash ≥ 5M VND · Law 48/2024 Blocked (HOLD)",
+      einvPresetRiskSupplier: "3. Suspended / Risk-Flagged MST (HOLD)",
+      einvPresetDecree254: "4. 2026-07-01 Decree 254/2026 Transition (WARN)",
+      einvMstLabel: "Supplier Tax Code (10-digit MST, 10-3 branch, or 12-digit CCCD HKD)",
+      einvMstPlaceholder: "0101234565, 0101234565-001, or 001090012345",
+      einvMstHint: "Validates 10-digit / 10-3 branch MST (with Vietnam check digit) or 12-digit CCCD household business code.",
+      einvStatusLabel: "Supplier MST Status (simulated taxpayer lookup)",
+      einvStatusActive: "active · Operating normally (code 00)",
+      einvStatusSuspended: "suspended · Temporarily suspended / invoice halted",
+      einvStatusRiskFlag: "risk_flag · High-risk invoice bulletin / abandoned address",
+      einvStatusDissolved: "dissolved · Tax code ceased / dissolved",
+      einvAmountLabel: "Invoice Total Amount (VND)",
+      einvAmountHint: "Cashless threshold: 5,000,000 VND from 2025-07-01 (20,000,000 VND prior).",
+      einvPaymentLabel: "Payment Method",
+      einvPaymentBank: "bank_transfer · Non-cash bank transfer (UNC)",
+      einvPaymentCash: "cash · Cash payment (subject to 5M VND cap from 2025-07-01)",
+      einvDateLabel: "Invoice Issuance Date (invoice_date, YYYY-MM-DD)",
+      einvDateHint: "Cutovers: 2025-06-01 (Decree 70), 2025-07-01 (Law 48 · 5M), 2026-07-01 (Decree 254).",
+      einvTypeLabel: "E-Invoice Type (invoice_type)",
+      einvTypeVat: "vat_einvoice · VAT e-invoice",
+      einvTypeSales: "sales_einvoice · Sales e-invoice",
+      einvTypePos: "pos_cash_register · POS cash-register e-invoice",
+      einvEnvLabel: "Target Gateway Environment for Snippets",
+      einvEnvProd: "Production (api.dos.ai)",
+      einvEnvBeta: "Beta (beta-api.dos.ai)",
+      einvGateHeading: "1. Deterministic Pre-Posting Gate (ALLOW / WARN / HOLD) & Rules",
+      einvCitationsHeading: "2. Statutory Citations (Canonical URIs), Governing Decree & Dossier Checklist",
+      einvSnippetsHeading: "3. Copyable Integration Snippets (REST, MCP, CLI & MISA / Base.vn JSON)",
+      einvSnippetTabsAria: "Choose e-invoice risk integration snippet format",
+      einvTabRest: "REST (POST /v1/law/risk/invoice-check)",
+      einvTabMcp: "MCP (check_invoice_vendor_risk)",
+      einvTabCli: "CLI (dos-law-check)",
+      einvTabErp: "MISA / Base.vn JSON",
+      einvGateAllowTitle: "ALLOW · Clear for ERP posting (retain non-cash voucher & live MST audit trail)",
+      einvGateWarnTitle: "WARN · Additional accounting review required before ERP posting",
+      einvGateHoldTitle: "HOLD · BLOCK ERP POSTING (Fail-Closed) — Non-deductible VAT / illegal invoice risk",
+      einvGateLabel: "Deterministic E-Invoice Pre-Posting Gate",
+      einvMstValidEnterprise: (mst) => `Valid 10-digit enterprise MST (${mst}) · official check digit passed`,
+      einvMstValidBranch: (mst, branch) => `Valid 13-char branch MST (${mst}, unit ${branch}) · official check digit passed`,
+      einvMstValidHousehold: (mst) => `Valid 12-digit CCCD household business (HKD) tax code (${mst}) per Circular 86/2024/TT-BTC`,
+      einvErrTitle: "Invalid invoice / MST input — snippet generation blocked (fail-closed HOLD)",
+      einvErrMstSyntax: "INVALID_MST: Supplier MST must be 10 ASCII digits (XXXXXXXXXX), 13-char branch MST (XXXXXXXXXX-XXX, suffix 001–999), or 12-digit CCCD HKD code.",
+      einvErrMstCheckDigit: (expected, actual) =>
+        `INVALID_MST_CHECK_DIGIT: Vietnam MST check digit mismatch (expected 10th digit ${expected}, got ${actual}) — possible typo or fabricated tax code.`,
+      einvErrDate: "INVALID_INVOICE_DATE: invoice_date must be a valid ISO calendar date (YYYY-MM-DD, e.g. 2026-03-15).",
+      einvErrPre2022Date: "UNSUPPORTED_PRE_2022_DATE: Offline e-invoice timeline starts on 2022-07-01 (mandatory nationwide Decree 123/2020/ND-CP effective date) — verify earlier dates live via api.dos.ai.",
+      einvErrAmount: "INVALID_AMOUNT: Invoice amount must be a valid non-negative integer in VND (supports 5.000.000 or 5,000,000 grouping; no fractional decimals).",
+      einvErrStatus: "INVALID_SUPPLIER_STATUS: Unrecognized supplier status (allowed: active, suspended, risk_flag, dissolved).",
+      einvErrPayment: "INVALID_PAYMENT_METHOD: Unrecognized payment method (allowed: bank_transfer, cash).",
+      einvErrInvoiceType: "INVALID_INVOICE_TYPE: Unrecognized invoice type (allowed: vat_einvoice, sales_einvoice, pos_cash_register).",
+      einvSnippetsBlocked: "Provide a valid Vietnam MST (syntax + check digit), ISO invoice_date (YYYY-MM-DD), and non-negative VND amount to generate REST / MCP / CLI / ERP payloads.",
+      einvRuleMstTitle: "Supplier MST Syntax, Check-Digit & Tax Status",
+      einvRuleMstActive: (mst) => `MST ${mst} passed official Vietnam check-digit validation with simulated active status (00). Always confirm live status on tracuunnt.gdt.gov.vn / api.dos.ai before disbursement.`,
+      einvRuleMstSuspended: (mst) => `MST ${mst} is suspended / subject to invoice-usage halt — invoices issued during suspension carry high invalid-invoice risk. Enforce fail-closed HOLD and check notice dates.`,
+      einvRuleMstRiskFlag: (mst) => `MST ${mst} carries an adverse high-risk invoice / abandoned-address bulletin — enforce fail-closed HOLD, assemble an explanatory dossier under Decree 125/2020/ND-CP, and verify directly.`,
+      einvRuleMstDissolved: (mst) => `MST ${mst} is dissolved / tax code ceased — invoices issued after cessation are ineligible for input VAT credit and deductible CIT expenses.`,
+      einvRuleCashlessTitle: (thresholdFmt) => `Cashless Payment Threshold (${thresholdFmt} VND)`,
+      einvRuleCashlessBankOk: (amountFmt, thresholdFmt, lawDoc) =>
+        `Non-cash bank transfer (${amountFmt} VND vs ${thresholdFmt} VND threshold under ${lawDoc}): satisfies cashless payment rule; retain bank transfer slip (UNC) matching seller MST and invoice.`,
+      einvRuleCashlessCashHold: (amountFmt, thresholdFmt, lawDoc) =>
+        `HOLD — Cash payment of ${amountFmt} VND meets/exceeds the ${thresholdFmt} VND statutory threshold under ${lawDoc}: NON-DEDUCTIBLE input VAT warning (and CIT deductibility risk). Require non-cash settlement before posting.`,
+      einvRuleCashlessCashWarn: (amountFmt, thresholdFmt, lawDoc) =>
+        `WARN — Cash payment of ${amountFmt} VND is below the ${thresholdFmt} VND threshold (${lawDoc}), but verify same-day cumulative invoices from the same supplier (same_day_total_vnd): if total ≥ ${thresholdFmt} VND, cashless proof is mandatory.`,
+      einvRuleCashlessZero: "Zero-value invoice (0 VND, e.g., informational adjustment or promotional sample) — confirm invoice category before posting.",
+      einvRuleDecreeTitle: "Governing E-Invoice Decree by invoice_date",
+      einvDecreeTimelineHeading: "Governing E-Invoice Decree Timeline by invoice_date:",
+      einvDecreeStatusGoverning: "Governing",
+      einvDecreeStatusAmended: "Amended",
+      einvDecreeStatusSuperseded: "Superseded",
+      einvDecreeStatusUpcoming: "Upcoming",
+      einvChecklistHeading: "Pre-Posting Verification & Explanatory Dossier Checklist:",
+      einvChecklistGdtLinks: "Official GDT Verification Portals:",
+      einvSnippetNoteProd:
+        "Production target (api.dos.ai) · Strictly matches OpenAPI v1 & mcp/tools.json (additionalProperties: false), POSIX single-quote escaped, using $DOS_API_KEY.",
+      einvSnippetNoteBeta:
+        "Beta target (beta-api.dos.ai) · Strictly matches OpenAPI v1 & mcp/tools.json (additionalProperties: false), POSIX single-quote escaped, using $DOS_API_KEY.",
+      einvSnippetNoteErp:
+        "Copy-ready JSON payload compatible with MISA AMIS / meInvoice adapter (examples/erp-misa-bravo-adapter/) and Base.vn Finance approval webhooks.",
+      einvAnnounceResult: (decision, mst, decree) =>
+        `E-invoice vendor risk updated for MST ${mst}: gate ${decision}, governing decree ${decree}.`,
+      einvAnnounceError: (codes) => `E-invoice risk validation failed (${codes}) — gate HOLD.`,
     },
   };
 
@@ -2066,6 +2248,10 @@
     citeEvalEnv: "prod",
     citeEvalSnippetTab: "cli",
     citeEvalDirty: false,
+    einvPreset: "valid_b2b",
+    einvEnv: "prod",
+    einvSnippetTab: "rest",
+    einvDirty: false,
   };
 
   function t(key, ...args) {
@@ -10112,9 +10298,9 @@
   const CITE_EVAL_INSTRUMENT_TITLE_RE =
     /^(?:toàn\s+bộ\s+|toàn\s+văn\s+|một\s+phần\s+|in\s+full\s+|the\s+)?(?:nghị\s+định|bộ\s+luật|luật|thông\s+tư|quyết\s+định|nghị\s+quyết|chỉ\s+thị|decree|law|code|circular|decision|resolution)(?:\s+(?:số|no\.?|on|về|của))?(?:\s+[\p{L}-]{1,20}){1,6}$/iu;
   const CITE_EVAL_DOC_LIST_ITEM_RE =
-    /^(?:toàn\s+bộ|toàn\s+văn|một\s+phần|in\s+full|nghị\s+định|bộ\s+luật|thông\s+tư|quyết\s+định|nghị\s+quyết|chỉ\s+thị|luật|decree|law|code|circular|decision|resolution|the|của|với|và|and|số|no\.?|\([^)]{1,80}\)|\d{1,6}[a-zA-Z]?\/(?:(?:19|20|21)\d{2}\/)?[A-ZĐÀ-Ỹ0-9-]+)$/iu;
+    /^(?:toàn\s+bộ|toàn\s+văn|một\s+phần|in\s+full|nghị\s+định|bộ\s+luật|thông\s+tư|quyết\s+định|nghị\s+quyết|chỉ\s+thị|luật|decree|law|code|circular|decision|resolution|the|của|với|và|and|số|no\.?|\([^)]{1,80}\)|\d{1,6}[a-zA-Z]?\/(?:(?:19|20|21)\d{2}\/)?[A-ZĐÀ-Ỹ0-9-]+|vn\/[a-z]+\/\d{4}\/[a-z0-9-]+(?:\/[a-z0-9-]+)*)$/iu;
   const CITE_EVAL_PASSIVE_PREFIX_ITEM_RE =
-    /^(?:__phrase__|luật|decree|law|code|circular|decision|resolution|the|former|previous|old|previously|historically|formerly|note|số|no\.?|cũ|và|and|\d{1,6}[a-zA-Z]?\/(?:(?:19|20|21)\d{2}\/)?[A-ZĐÀ-Ỹ0-9-]+)$/iu;
+    /^(?:__phrase__|luật|decree|law|code|circular|decision|resolution|the|former|previous|old|previously|historically|formerly|note|số|no\.?|cũ|và|and|\d{1,6}[a-zA-Z]?\/(?:(?:19|20|21)\d{2}\/)?[A-ZĐÀ-Ỹ0-9-]+|vn\/[a-z]+\/\d{4}\/[a-z0-9-]+(?:\/[a-z0-9-]+)*)$/iu;
 
   function isDocListTail(tail) {
     const trimmed = String(tail || "").trim();
@@ -10214,17 +10400,26 @@
     return isDocListTail(afterAgent);
   }
 
-  function hasDirectionalReplacementContext(answerText, oldLabel, newLabels, oldUris = []) {
+  function hasDirectionalReplacementContext(answerText, oldLabel, newLabels, oldUris = [], newUris = []) {
     const sentences = String(answerText || "")
       .replace(/\b(No|Art|Cl|Sec)\.(?=\s*\d)/gi, "$1 ")
       .split(/[.!?\n;]+/)
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
+    const buildOldUriOccRe = (u) =>
+      new RegExp(
+        `(?:^|[^\\p{L}\\p{N}])(${u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\/[a-z0-9-]+)*)(?![\\p{L}\\p{N}_-])`,
+        "giu"
+      );
+    const buildNewUriOccRe = (u) =>
+      new RegExp(
+        `(?:^|[^\\p{L}\\p{N}_./-])(${u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\/[a-z0-9-]+)*)(?![\\p{L}\\p{N}_-])`,
+        "giu"
+      );
     const oldOccRe = new RegExp(buildDocLabelPattern(oldLabel), "giu");
     const newOccRes = newLabels.map((nl) => new RegExp(buildDocLabelPattern(nl), "giu"));
-    const oldUriRes = oldUris
-      .filter(Boolean)
-      .map((u) => new RegExp(`(?:^|[^\\p{L}\\p{N}])(${u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\/[a-z0-9-]+)*)(?![\\p{L}\\p{N}_-])`, "giu"));
+    const oldUriRes = [...new Set(oldUris.filter(Boolean))].map(buildOldUriOccRe);
+    const newUriRes = [...new Set(newUris.filter(Boolean))].map(buildNewUriOccRe);
 
     let totalOldOccurrences = 0;
     for (const sent of sentences) {
@@ -10249,12 +10444,27 @@
       const tokens = [...oldDocTokens, ...oldUriTokens];
       if (tokens.length === 0) continue;
 
+      const newDocTokens = [];
       for (const nre of newOccRes) {
         for (const m of sent.matchAll(nre)) {
           const start = (m.index || 0) + m[0].indexOf(m[1]);
-          tokens.push({ kind: "new", start, end: start + m[1].length });
+          newDocTokens.push({ kind: "new", start, end: start + m[1].length });
         }
       }
+      const newUriTokens = [];
+      for (const nure of newUriRes) {
+        for (const m of sent.matchAll(nure)) {
+          const start = (m.index || 0) + m[0].indexOf(m[1]);
+          const end = start + m[1].length;
+          const isParentheticalAfterDoc = newDocTokens.some(
+            (dt) => dt.end <= start && /^\s*\(\s*$/.test(sent.slice(dt.end, start))
+          );
+          if (!isParentheticalAfterDoc) {
+            newUriTokens.push({ kind: "new", start, end });
+          }
+        }
+      }
+      tokens.push(...newDocTokens, ...newUriTokens);
       tokens.sort((a, b) => a.start - b.start);
 
       for (let i = 0; i < tokens.length; i++) {
@@ -10597,12 +10807,26 @@
           .map((tok) => tok.trim().toUpperCase().replace(/ND-CP/g, "NĐ-CP"))
           .filter((tok) => tok && validNormativeLabels.has(tok));
         const baseOldUri = CITATION_EVAL_STATUTES[c.label]?.uri ?? c.canonicalUri;
+        const newUris = [];
+        for (const repl of presentReplacements) {
+          const info = CITATION_EVAL_STATUTES[repl];
+          if (info?.uri) newUris.push(info.uri);
+          for (const alias of info?.aliases || []) {
+            newUris.push(alias);
+          }
+        }
+        if (newUris.length === 0 && c.replacedByUri) {
+          newUris.push(c.replacedByUri);
+        }
         if (
           presentReplacements.length > 0 &&
-          hasDirectionalReplacementContext(trimmed, c.label, presentReplacements, [
-            baseOldUri,
-            ...(CITATION_EVAL_STATUTES[c.label]?.aliases || []),
-          ])
+          hasDirectionalReplacementContext(
+            trimmed,
+            c.label,
+            presentReplacements,
+            [baseOldUri, ...(CITATION_EVAL_STATUTES[c.label]?.aliases || [])],
+            newUris
+          )
         ) {
           return {
             ...c,
@@ -11447,6 +11671,1001 @@
         evalRes.score,
         evalRes.verdict,
         evalRes.citations.length
+      );
+    }
+  }
+
+  // --- Interactive Playground 1k: Interactive Vietnam E-Invoice & 5M VND Cashless Vendor Risk Playground (#einvoice-risk-playground) ---
+  const EINVOICE_RISK_MST_WEIGHTS = Object.freeze([31, 29, 23, 19, 17, 13, 7, 5, 3]);
+  const EINVOICE_RISK_MIN_DATE = "2022-07-01";
+  const EINVOICE_RISK_CASHLESS_CUTOVER_DATE = "2025-07-01";
+  const EINVOICE_RISK_CASHLESS_THRESHOLD_NEW_VND = 5000000;
+  const EINVOICE_RISK_CASHLESS_THRESHOLD_OLD_VND = 20000000;
+  const EINVOICE_RISK_DECREE_70_DATE = "2025-06-01";
+  const EINVOICE_RISK_DECREE_254_DATE = "2026-07-01";
+  const EINVOICE_RISK_SNIPPET_TABS = Object.freeze(["rest", "mcp", "cli", "erp"]);
+  const EINVOICE_RISK_SUPPLIER_STATUSES = Object.freeze([
+    "active",
+    "suspended",
+    "risk_flag",
+    "dissolved",
+  ]);
+  const EINVOICE_RISK_PAYMENT_METHODS = Object.freeze(["bank_transfer", "cash"]);
+  const EINVOICE_RISK_INVOICE_TYPES = Object.freeze([
+    "vat_einvoice",
+    "sales_einvoice",
+    "pos_cash_register",
+  ]);
+
+  const EINVOICE_RISK_PRESETS = Object.freeze({
+    valid_b2b: Object.freeze({
+      id: "valid_b2b",
+      taxCode: "0101234565",
+      supplierStatus: "active",
+      amountVnd: 15000000,
+      paymentMethod: "bank_transfer",
+      invoiceDate: "2026-03-15",
+      invoiceType: "vat_einvoice",
+    }),
+    cash_over_5m: Object.freeze({
+      id: "cash_over_5m",
+      taxCode: "0301234562",
+      supplierStatus: "active",
+      amountVnd: 5000000,
+      paymentMethod: "cash",
+      invoiceDate: "2025-07-01",
+      invoiceType: "vat_einvoice",
+    }),
+    risk_supplier: Object.freeze({
+      id: "risk_supplier",
+      taxCode: "0319876546",
+      supplierStatus: "risk_flag",
+      amountVnd: 28500000,
+      paymentMethod: "bank_transfer",
+      invoiceDate: "2026-05-20",
+      invoiceType: "vat_einvoice",
+    }),
+    decree_254_transition: Object.freeze({
+      id: "decree_254_transition",
+      taxCode: "0101234565-001",
+      supplierStatus: "active",
+      amountVnd: 4999999,
+      paymentMethod: "cash",
+      invoiceDate: "2026-07-01",
+      invoiceType: "pos_cash_register",
+    }),
+  });
+
+  function validateVietnamMst(rawMst) {
+    const normalized = String(rawMst ?? "").trim();
+    if (/^[0-9]{12}$/.test(normalized)) {
+      return {
+        valid: true,
+        validSyntax: true,
+        validCheckDigit: null,
+        normalized,
+        base10: "",
+        branchCode: null,
+        kind: "household",
+        expectedCheckDigit: null,
+        actualCheckDigit: null,
+        errorCode: null,
+      };
+    }
+    const m = /^([0-9]{10})(?:-([0-9]{3}))?$/.exec(normalized);
+    if (!m) {
+      return {
+        valid: false,
+        validSyntax: false,
+        validCheckDigit: false,
+        normalized,
+        base10: "",
+        branchCode: null,
+        kind: null,
+        expectedCheckDigit: null,
+        actualCheckDigit: null,
+        errorCode: "INVALID_MST",
+      };
+    }
+    const base10 = m[1];
+    const branchCode = m[2] || null;
+    if (branchCode === "000") {
+      return {
+        valid: false,
+        validSyntax: false,
+        validCheckDigit: false,
+        normalized,
+        base10,
+        branchCode,
+        kind: null,
+        expectedCheckDigit: null,
+        actualCheckDigit: null,
+        errorCode: "INVALID_MST",
+      };
+    }
+
+    let weightedSum = 0;
+    for (let i = 0; i < 9; i++) {
+      weightedSum += Number(base10[i]) * EINVOICE_RISK_MST_WEIGHTS[i];
+    }
+    const expected = 10 - (weightedSum % 11);
+    const actual = Number(base10[9]);
+    const validCheckDigit = expected >= 0 && expected <= 9 && actual === expected;
+
+    return {
+      valid: validCheckDigit,
+      validSyntax: true,
+      validCheckDigit,
+      normalized,
+      base10,
+      branchCode,
+      kind: branchCode ? "branch" : "enterprise",
+      expectedCheckDigit: expected >= 0 && expected <= 9 ? expected : null,
+      actualCheckDigit: actual,
+      errorCode: validCheckDigit ? null : "INVALID_MST_CHECK_DIGIT",
+    };
+  }
+
+  function parseEinvoiceAmountVnd(rawAmount) {
+    if (typeof rawAmount === "number") {
+      if (!Number.isSafeInteger(rawAmount) || rawAmount < 0 || rawAmount > 1e15) {
+        return { valid: false, value: null, errorCode: "INVALID_AMOUNT" };
+      }
+      return { valid: true, value: rawAmount, errorCode: null };
+    }
+    const trimmed = String(rawAmount ?? "")
+      .trim()
+      .replace(/[\s_]/g, "");
+    let digits = null;
+    if (/^[0-9]{1,3}(?:\.[0-9]{3})+$/.test(trimmed)) {
+      digits = trimmed.replace(/\./g, "");
+    } else if (/^[0-9]{1,3}(?:,[0-9]{3})+$/.test(trimmed)) {
+      digits = trimmed.replace(/,/g, "");
+    } else if (/^[0-9]+$/.test(trimmed)) {
+      digits = trimmed;
+    }
+    if (!digits) {
+      return { valid: false, value: null, errorCode: "INVALID_AMOUNT" };
+    }
+    const num = Number(digits);
+    if (!Number.isSafeInteger(num) || num < 0 || num > 1e15) {
+      return { valid: false, value: null, errorCode: "INVALID_AMOUNT" };
+    }
+    return { valid: true, value: num, errorCode: null };
+  }
+
+  function resolveEinvoiceGoverningDecree(invoiceDate) {
+    if (!invoiceDate || invoiceDate < EINVOICE_RISK_MIN_DATE) {
+      return null;
+    }
+    const isLaw48Effective = invoiceDate >= EINVOICE_RISK_CASHLESS_CUTOVER_DATE;
+    const cashlessThresholdVnd = isLaw48Effective
+      ? EINVOICE_RISK_CASHLESS_THRESHOLD_NEW_VND
+      : EINVOICE_RISK_CASHLESS_THRESHOLD_OLD_VND;
+    const vatLaw = isLaw48Effective
+      ? {
+          docNumber: "48/2024/QH15",
+          uri: "vn/luat/2024/48-2024-qh15",
+          effectiveFrom: "2025-07-01",
+          thresholdVnd: EINVOICE_RISK_CASHLESS_THRESHOLD_NEW_VND,
+          vi: "Luật Thuế GTGT 48/2024/QH15 (hiệu lực từ 01/07/2025 — ngưỡng thanh toán không dùng tiền mặt bắt buộc 5.000.000 VND)",
+          en: "VAT Law 48/2024/QH15 (effective 2025-07-01 — unconditional 5,000,000 VND cashless payment threshold)",
+        }
+      : {
+          docNumber: "13/2008/QH12",
+          uri: "vn/luat/2008/13-2008-qh12",
+          effectiveFrom: "2009-01-01",
+          thresholdVnd: EINVOICE_RISK_CASHLESS_THRESHOLD_OLD_VND,
+          vi: "Luật Thuế GTGT 13/2008/QH12 (trước 01/07/2025 — ngưỡng thanh toán không dùng tiền mặt 20.000.000 VND)",
+          en: "VAT Law 13/2008/QH12 (pre-2025-07-01 — historical 20,000,000 VND cashless payment threshold)",
+        };
+
+    let governingDecree;
+    if (invoiceDate >= EINVOICE_RISK_DECREE_254_DATE) {
+      governingDecree = {
+        id: "254-nd-cp",
+        docNumber: "254/2026/NĐ-CP",
+        uri: "vn/nd/2026/254-nd-cp",
+        effectiveFrom: "2026-07-01",
+        vi: "Nghị định 254/2026/NĐ-CP về hóa đơn, chứng từ (hiệu lực từ 01/07/2026, thay thế NĐ 123/2020 & NĐ 70/2025)",
+        en: "Decree 254/2026/ND-CP on e-invoices and vouchers (effective 2026-07-01, superseding 123/2020 & 70/2025)",
+      };
+    } else if (invoiceDate >= EINVOICE_RISK_DECREE_70_DATE) {
+      governingDecree = {
+        id: "70-nd-cp",
+        docNumber: "70/2025/NĐ-CP",
+        uri: "vn/nd/2025/70-nd-cp",
+        effectiveFrom: "2025-06-01",
+        vi: "Nghị định 70/2025/NĐ-CP sửa đổi, bổ sung NĐ 123/2020/NĐ-CP (hiệu lực từ 01/06/2025 đến 30/06/2026)",
+        en: "Decree 70/2025/ND-CP amending Decree 123/2020/ND-CP (effective 2025-06-01 through 2026-06-30)",
+      };
+    } else {
+      governingDecree = {
+        id: "123-nd-cp",
+        docNumber: "123/2020/NĐ-CP",
+        uri: "vn/nd/2020/123-nd-cp",
+        effectiveFrom: "2022-07-01",
+        vi: "Nghị định 123/2020/NĐ-CP về hóa đơn, chứng từ (trước mốc sửa đổi 01/06/2025 của NĐ 70/2025/NĐ-CP)",
+        en: "Decree 123/2020/ND-CP on e-invoices and vouchers (prior to Decree 70/2025/ND-CP amendment on 2025-06-01)",
+      };
+    }
+
+    const decreeTimeline = [
+      {
+        id: "123-nd-cp",
+        docNumber: "123/2020/NĐ-CP",
+        uri: "vn/nd/2020/123-nd-cp",
+        effectiveFrom: "2022-07-01",
+        status:
+          invoiceDate >= EINVOICE_RISK_DECREE_254_DATE
+            ? "superseded"
+            : invoiceDate >= EINVOICE_RISK_DECREE_70_DATE
+              ? "amended"
+              : "governing",
+      },
+      {
+        id: "70-nd-cp",
+        docNumber: "70/2025/NĐ-CP",
+        uri: "vn/nd/2025/70-nd-cp",
+        effectiveFrom: "2025-06-01",
+        status:
+          invoiceDate >= EINVOICE_RISK_DECREE_254_DATE
+            ? "superseded"
+            : invoiceDate >= EINVOICE_RISK_DECREE_70_DATE
+              ? "governing"
+              : "upcoming",
+      },
+      {
+        id: "254-nd-cp",
+        docNumber: "254/2026/NĐ-CP",
+        uri: "vn/nd/2026/254-nd-cp",
+        effectiveFrom: "2026-07-01",
+        status: invoiceDate >= EINVOICE_RISK_DECREE_254_DATE ? "governing" : "upcoming",
+      },
+    ];
+
+    const citations = [
+      {
+        docNumber: "48/2024/QH15",
+        uri: "vn/luat/2024/48-2024-qh15",
+        effectiveFrom: "2025-07-01",
+        status: isLaw48Effective ? "governing" : "upcoming",
+        vi: "Luật Thuế GTGT 48/2024/QH15 — Ngưỡng thanh toán không dùng tiền mặt bắt buộc 5.000.000 VND từ 01/07/2025.",
+        en: "VAT Law 48/2024/QH15 — Mandatory 5,000,000 VND cashless payment threshold effective 2025-07-01.",
+      },
+      {
+        docNumber: "123/2020/NĐ-CP",
+        uri: "vn/nd/2020/123-nd-cp",
+        effectiveFrom: "2022-07-01",
+        status: decreeTimeline[0].status,
+        vi: "Nghị định 123/2020/NĐ-CP — Khung quy định gốc về hóa đơn điện tử, chứng từ (sửa đổi bởi NĐ 70/2025, thay thế bởi NĐ 254/2026 từ 01/07/2026).",
+        en: "Decree 123/2020/ND-CP — Baseline e-invoice & voucher decree (amended by 70/2025, superseded by 254/2026 on 2026-07-01).",
+      },
+      {
+        docNumber: "70/2025/NĐ-CP",
+        uri: "vn/nd/2025/70-nd-cp",
+        effectiveFrom: "2025-06-01",
+        status: decreeTimeline[1].status,
+        vi: "Nghị định 70/2025/NĐ-CP — Sửa đổi, bổ sung NĐ 123/2020/NĐ-CP về hóa đơn điện tử & máy tính tiền (hiệu lực từ 01/06/2025).",
+        en: "Decree 70/2025/ND-CP — Amendments to Decree 123/2020/ND-CP on e-invoices & POS cash registers (effective 2025-06-01).",
+      },
+      {
+        docNumber: "254/2026/NĐ-CP",
+        uri: "vn/nd/2026/254-nd-cp",
+        effectiveFrom: "2026-07-01",
+        status: decreeTimeline[2].status,
+        vi: "Nghị định 254/2026/NĐ-CP — Quy định mới về hóa đơn, chứng từ thay thế NĐ 123/2020 & NĐ 70/2025 từ 01/07/2026.",
+        en: "Decree 254/2026/ND-CP — New e-invoice & voucher decree superseding 123/2020 & 70/2025 from 2026-07-01.",
+      },
+    ];
+    if (!isLaw48Effective) {
+      citations.unshift({
+        docNumber: "13/2008/QH12",
+        uri: "vn/luat/2008/13-2008-qh12",
+        effectiveFrom: "2009-01-01",
+        status: "governing",
+        vi: "Luật Thuế GTGT 13/2008/QH12 — Áp dụng ngưỡng không dùng tiền mặt lịch sử 20.000.000 VND trước 01/07/2025.",
+        en: "VAT Law 13/2008/QH12 — Historical 20,000,000 VND cashless payment threshold prior to 2025-07-01.",
+      });
+    }
+
+    return {
+      governingDecree,
+      vatLaw,
+      cashlessThresholdVnd,
+      isLaw48Effective,
+      decreeTimeline,
+      citations,
+    };
+  }
+
+  function evaluateEinvoiceVendorRisk(input) {
+    const mstCheck = validateVietnamMst(input?.taxCode);
+    const dateRaw = String(input?.invoiceDate ?? "").trim();
+    const dateCheck = validateIsoDate(dateRaw, true);
+    const amountCheck = parseEinvoiceAmountVnd(input?.amountVnd);
+    const supplierStatusRaw = input?.supplierStatus;
+    const paymentMethodRaw = input?.paymentMethod;
+    const invoiceTypeRaw = input?.invoiceType ?? "vat_einvoice";
+    const supplierStatusValid = EINVOICE_RISK_SUPPLIER_STATUSES.includes(supplierStatusRaw);
+    const paymentMethodValid = EINVOICE_RISK_PAYMENT_METHODS.includes(paymentMethodRaw);
+    const invoiceTypeValid = EINVOICE_RISK_INVOICE_TYPES.includes(invoiceTypeRaw);
+    const supplierStatus = supplierStatusValid ? supplierStatusRaw : null;
+    const paymentMethod = paymentMethodValid ? paymentMethodRaw : null;
+    const invoiceType = invoiceTypeValid ? invoiceTypeRaw : null;
+
+    const errors = [];
+    if (!mstCheck.valid) errors.push(mstCheck.errorCode);
+    if (!dateCheck.valid) {
+      errors.push("INVALID_INVOICE_DATE");
+    } else if (dateRaw < EINVOICE_RISK_MIN_DATE) {
+      errors.push("UNSUPPORTED_PRE_2022_DATE");
+    }
+    if (!amountCheck.valid) errors.push("INVALID_AMOUNT");
+    if (!supplierStatusValid) errors.push("INVALID_SUPPLIER_STATUS");
+    if (!paymentMethodValid) errors.push("INVALID_PAYMENT_METHOD");
+    if (!invoiceTypeValid) errors.push("INVALID_INVOICE_TYPE");
+
+    const regime =
+      dateCheck.valid && dateRaw >= EINVOICE_RISK_MIN_DATE
+        ? resolveEinvoiceGoverningDecree(dateRaw)
+        : null;
+
+    if (errors.length > 0) {
+      return {
+        valid: false,
+        errors,
+        decision: "HOLD",
+        mstCheck,
+        supplierStatus,
+        paymentMethod,
+        invoiceType,
+        invoiceDate: dateRaw,
+        amountVnd: amountCheck.value,
+        cashlessThresholdVnd: regime ? regime.cashlessThresholdVnd : EINVOICE_RISK_CASHLESS_THRESHOLD_NEW_VND,
+        cashlessProofRequired: null,
+        governingDecree: regime ? regime.governingDecree : null,
+        vatLaw: regime ? regime.vatLaw : null,
+        decreeTimeline: regime ? regime.decreeTimeline : [],
+        citations: regime ? regime.citations : [],
+        rules: [],
+        checklist: [],
+      };
+    }
+
+    const rules = [];
+    const amountVnd = amountCheck.value;
+    const thresholdVnd = regime.cashlessThresholdVnd;
+
+    // 1. Supplier MST status rule
+    if (supplierStatus === "active") {
+      rules.push({
+        code: "SUPPLIER_MST_ACTIVE",
+        severity: "allow",
+      });
+    } else if (supplierStatus === "suspended") {
+      rules.push({
+        code: "SUPPLIER_SUSPENDED",
+        severity: "hold",
+      });
+    } else if (supplierStatus === "risk_flag") {
+      rules.push({
+        code: "SUPPLIER_RISK_FLAG",
+        severity: "hold",
+      });
+    } else {
+      rules.push({
+        code: "SUPPLIER_DISSOLVED",
+        severity: "hold",
+      });
+    }
+
+    // 2. Law 48/2024/QH15 5M VND cashless threshold rule (20M VND before 2025-07-01)
+    let cashlessProofRequired = "recommended";
+    if (amountVnd === 0) {
+      cashlessProofRequired = "recommended";
+      rules.push({
+        code: "CASHLESS_ZERO_AMOUNT",
+        severity: "allow",
+      });
+    } else if (paymentMethod === "bank_transfer") {
+      cashlessProofRequired = amountVnd >= thresholdVnd ? "mandatory" : "recommended";
+      rules.push({
+        code: "CASHLESS_PROOF_OK",
+        severity: "allow",
+      });
+    } else if (amountVnd >= thresholdVnd) {
+      cashlessProofRequired = "mandatory";
+      rules.push({
+        code: "CASHLESS_THRESHOLD_EXCEEDED",
+        severity: "hold",
+      });
+    } else {
+      cashlessProofRequired = "conditional_on_same_day_total";
+      rules.push({
+        code: "CASH_SAME_DAY_AGGREGATION_RISK",
+        severity: "warn",
+      });
+    }
+
+    // 3. Governing Decree & transition rule
+    rules.push({
+      code:
+        regime.governingDecree.id === "254-nd-cp"
+          ? "DECREE_254_TRANSITION"
+          : regime.governingDecree.id === "70-nd-cp"
+            ? "DECREE_70_ACTIVE"
+            : "DECREE_123_BASELINE",
+      severity: "allow",
+    });
+
+    const hasHold = rules.some((r) => r.severity === "hold");
+    const hasWarn = rules.some((r) => r.severity === "warn");
+    const decision = hasHold ? "HOLD" : hasWarn ? "WARN" : "ALLOW";
+
+    const checklist = [
+      {
+        vi: "Đối chiếu trạng thái MST người bán tại ngày lập hóa đơn qua POST /v1/law/risk/invoice-check và tracuunnt.gdt.gov.vn.",
+        en: "Verify seller MST status on invoice_date via POST /v1/law/risk/invoice-check and tracuunnt.gdt.gov.vn.",
+      },
+      {
+        vi: "Kiểm tra chữ ký số, mã của cơ quan thuế và tệp XML gốc hóa đơn trên hoadondientu.gdt.gov.vn.",
+        en: "Verify XML digital signature and GDT tax authority code on hoadondientu.gdt.gov.vn.",
+      },
+      {
+        vi:
+          amountVnd >= thresholdVnd
+            ? `Lưu bắt buộc chứng từ thanh toán không dùng tiền mặt (UNC / sao kê ngân hàng) khớp số tiền & MST người bán theo ${regime.vatLaw.docNumber}.`
+            : `Kiểm tra tổng hóa đơn mua từ MST ${mstCheck.normalized} trong cùng ngày ${dateRaw} (nếu tổng ≥ ${thresholdVnd.toLocaleString("en-US")} VND vẫn bắt buộc chứng từ không dùng tiền mặt).`,
+        en:
+          amountVnd >= thresholdVnd
+            ? `Retain mandatory non-cash payment proof (bank transfer slip / statement) matching invoice amount & seller MST under ${regime.vatLaw.docNumber}.`
+            : `Check same-day cumulative invoices from MST ${mstCheck.normalized} on ${dateRaw} (if total ≥ ${thresholdVnd.toLocaleString("en-US")} VND, non-cash payment proof is mandatory).`,
+      },
+    ];
+    if (supplierStatus !== "active") {
+      checklist.push({
+        vi: "Tạm dừng khấu trừ VAT đầu vào & hạch toán chi phí; lập hồ sơ giải trình (hợp đồng, biên bản giao nhận, phiếu nhập kho, chứng từ chuyển khoản) theo NĐ 125/2020/NĐ-CP.",
+        en: "Hold input VAT credit & CIT deduction; compile explanatory dossier (contract, delivery notes, warehouse receipt, bank transfer proof) under Decree 125/2020/ND-CP.",
+      });
+    }
+
+    return {
+      valid: true,
+      errors: [],
+      decision,
+      mstCheck,
+      supplierStatus,
+      paymentMethod,
+      invoiceType,
+      invoiceDate: dateRaw,
+      amountVnd,
+      cashlessThresholdVnd: thresholdVnd,
+      cashlessProofRequired,
+      governingDecree: regime.governingDecree,
+      vatLaw: regime.vatLaw,
+      decreeTimeline: regime.decreeTimeline,
+      citations: regime.citations,
+      rules,
+      checklist,
+    };
+  }
+
+  function buildEinvoiceRiskSnippets(evalRes, opts = {}) {
+    if (!evalRes || !evalRes.valid) {
+      return {
+        valid: false,
+        baseUrl: "",
+        mcpUrl: "",
+        snippets: { rest: "", mcp: "", cli: "", erp: "" },
+      };
+    }
+
+    const env = opts.env === "beta" ? "beta" : "prod";
+    const baseUrl = env === "beta" ? "https://beta-api.dos.ai/v1/law" : "https://api.dos.ai/v1/law";
+    const mcpUrl = env === "beta" ? "https://beta-api.dos.ai/mcp/law" : "https://api.dos.ai/mcp/law";
+    const q = (val) => `'${escapeShellSingleQuote(String(val))}'`;
+
+    const requestBody = {
+      tax_code: evalRes.mstCheck.normalized,
+      invoice_date: evalRes.invoiceDate,
+      invoice_amount_vnd: evalRes.amountVnd,
+      invoice_type: evalRes.invoiceType,
+    };
+
+    const restSnippet = [
+      `# REST v1: POST ${baseUrl}/risk/invoice-check (CheckInvoiceVendorRiskRequest · Paid tier)`,
+      `curl -sS -X POST ${q(`${baseUrl}/risk/invoice-check`)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  --data-raw ${q(JSON.stringify(requestBody))}`,
+    ].join("\n");
+
+    const mcpPayload = {
+      jsonrpc: "2.0",
+      id: "einvoice-risk-1",
+      method: "tools/call",
+      params: {
+        name: "check_invoice_vendor_risk",
+        arguments: requestBody,
+      },
+    };
+    const mcpSnippet = [
+      `# Streamable HTTP MCP 2025-03-26: check_invoice_vendor_risk (${mcpUrl})`,
+      `curl -sS -X POST ${q(mcpUrl)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  -H 'Accept: application/json, text/event-stream' \\`,
+      `  -H 'MCP-Protocol-Version: 2025-03-26' \\`,
+      `  --data-raw ${q(JSON.stringify(mcpPayload))}`,
+    ].join("\n");
+
+    const cliSnippet = [
+      `# Verify live e-invoice vendor risk via dos-law-check MCP tester (${mcpUrl})`,
+      `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check mcp-test \\`,
+      `  --endpoint ${q(mcpUrl)} \\`,
+      `  --tool check_invoice_vendor_risk \\`,
+      `  --args ${q(JSON.stringify(requestBody))} \\`,
+      `  --json`,
+      "",
+      `# Offline Canonical URI check for governing decree (${evalRes.governingDecree.docNumber}) & VAT Law (${evalRes.vatLaw.docNumber})`,
+      `npx --package @dos.ai/law dos-law-check uri-check ${q(evalRes.governingDecree.uri)}`,
+      `npx --package @dos.ai/law dos-law-check uri-check ${q(evalRes.vatLaw.uri)}`,
+    ].join("\n");
+
+    const invYear2 = evalRes.invoiceDate.slice(2, 4);
+    const invSeries =
+      evalRes.invoiceType === "sales_einvoice"
+        ? `2C${invYear2}TDT`
+        : evalRes.invoiceType === "pos_cash_register"
+          ? `1C${invYear2}MDT`
+          : `1C${invYear2}TDT`;
+
+    const erpPayload = {
+      misa_meinvoice_payload: {
+        SellerTaxCode: evalRes.mstCheck.normalized,
+        InvDate: evalRes.invoiceDate,
+        InvSeries: invSeries,
+        InvNo: "00001234",
+        TotalAmount: evalRes.amountVnd,
+        InvoiceType: evalRes.invoiceType,
+        PaymentMethod: evalRes.paymentMethod,
+      },
+      base_vn_workflow_payload: {
+        vendor_tax_code: evalRes.mstCheck.normalized,
+        supplier_status_simulated: evalRes.supplierStatus,
+        invoice_date: evalRes.invoiceDate,
+        amount_vnd: evalRes.amountVnd,
+        payment_method: evalRes.paymentMethod,
+        pre_posting_gate: evalRes.decision,
+        cashless_threshold_vnd: evalRes.cashlessThresholdVnd,
+        cashless_proof_required: evalRes.cashlessProofRequired,
+        governing_decree_uri: evalRes.governingDecree.uri,
+        vat_law_uri: evalRes.vatLaw.uri,
+        dos_api_endpoint: `${baseUrl}/risk/invoice-check`,
+      },
+    };
+    const erpSnippet = JSON.stringify(erpPayload, null, 2);
+
+    return {
+      valid: true,
+      baseUrl,
+      mcpUrl,
+      snippets: {
+        rest: restSnippet,
+        mcp: mcpSnippet,
+        cli: cliSnippet,
+        erp: erpSnippet,
+      },
+    };
+  }
+
+  function applyEinvoiceRiskPreset(presetKey, shouldRender = true) {
+    const preset = EINVOICE_RISK_PRESETS[presetKey] || EINVOICE_RISK_PRESETS.valid_b2b;
+    state.einvPreset = preset.id;
+    state.einvDirty = false;
+    const mstEl = document.getElementById("einvoice-risk-mst-input");
+    const statusEl = document.getElementById("einvoice-risk-status-select");
+    const amountEl = document.getElementById("einvoice-risk-amount-input");
+    const paymentEl = document.getElementById("einvoice-risk-payment-select");
+    const dateEl = document.getElementById("einvoice-risk-date-input");
+    const typeEl = document.getElementById("einvoice-risk-type-select");
+    if (mstEl) mstEl.value = preset.taxCode;
+    if (statusEl) statusEl.value = preset.supplierStatus;
+    if (amountEl) amountEl.value = String(preset.amountVnd);
+    if (paymentEl) paymentEl.value = preset.paymentMethod;
+    if (dateEl) dateEl.value = preset.invoiceDate;
+    if (typeEl) typeEl.value = preset.invoiceType;
+    if (shouldRender) {
+      renderEinvoiceRiskPlayground();
+    }
+  }
+
+  function renderEinvoiceRiskPlayground() {
+    const mstEl = document.getElementById("einvoice-risk-mst-input");
+    const statusEl = document.getElementById("einvoice-risk-status-select");
+    const amountEl = document.getElementById("einvoice-risk-amount-input");
+    const paymentEl = document.getElementById("einvoice-risk-payment-select");
+    const dateEl = document.getElementById("einvoice-risk-date-input");
+    const typeEl = document.getElementById("einvoice-risk-type-select");
+    const envEl = document.getElementById("einvoice-risk-env-select");
+    const gateOut = document.getElementById("einvoice-risk-gate-output");
+    const citationsOut = document.getElementById("einvoice-risk-citations-output");
+    const snippetsOut = document.getElementById("einvoice-risk-snippets-output");
+    const tabsBarEl = document.getElementById("einvoice-risk-snippet-tabs");
+    const announcerEl = document.getElementById("einvoice-risk-status-announcer");
+    if (!mstEl || !statusEl || !amountEl || !paymentEl || !dateEl || !gateOut || !citationsOut || !snippetsOut) {
+      return;
+    }
+
+    for (const btn of document.querySelectorAll(".einv-preset-btn")) {
+      btn.setAttribute(
+        "aria-pressed",
+        String(!state.einvDirty && btn.dataset.einvPreset === state.einvPreset)
+      );
+    }
+
+    const activeTab = EINVOICE_RISK_SNIPPET_TABS.includes(state.einvSnippetTab)
+      ? state.einvSnippetTab
+      : "rest";
+    state.einvSnippetTab = activeTab;
+    if (tabsBarEl) {
+      for (const tabBtn of tabsBarEl.querySelectorAll('[role="tab"]')) {
+        const isSel = tabBtn.dataset.tabKey === activeTab;
+        tabBtn.setAttribute("aria-selected", String(isSel));
+        tabBtn.setAttribute("tabindex", isSel ? "0" : "-1");
+      }
+      snippetsOut.setAttribute("aria-labelledby", `einvoice-risk-tab-${activeTab}`);
+    }
+
+    const evalRes = evaluateEinvoiceVendorRisk({
+      taxCode: mstEl.value,
+      supplierStatus: statusEl.value,
+      amountVnd: amountEl.value,
+      paymentMethod: paymentEl.value,
+      invoiceDate: dateEl.value,
+      invoiceType: typeEl ? typeEl.value : "vat_einvoice",
+    });
+
+    mstEl.setAttribute("aria-invalid", evalRes.mstCheck.valid ? "false" : "true");
+    dateEl.setAttribute(
+      "aria-invalid",
+      evalRes.errors.includes("INVALID_INVOICE_DATE") ||
+        evalRes.errors.includes("UNSUPPORTED_PRE_2022_DATE")
+        ? "true"
+        : "false"
+    );
+    amountEl.setAttribute(
+      "aria-invalid",
+      evalRes.errors.includes("INVALID_AMOUNT") ? "true" : "false"
+    );
+
+    gateOut.replaceChildren();
+    citationsOut.replaceChildren();
+    snippetsOut.replaceChildren();
+
+    const langKey = state.lang === "en" ? "en" : "vi";
+    const fmtVnd = (n) => Number(n || 0).toLocaleString(langKey === "en" ? "en-US" : "vi-VN");
+
+    if (!evalRes.valid) {
+      const errorList = el("ul", { className: "einvoice-checklist" });
+      for (const errCode of evalRes.errors) {
+        let msg = errCode;
+        if (errCode === "INVALID_MST") {
+          msg = t("einvErrMstSyntax");
+        } else if (errCode === "INVALID_MST_CHECK_DIGIT") {
+          msg = t(
+            "einvErrMstCheckDigit",
+            evalRes.mstCheck.expectedCheckDigit === null ? "N/A" : String(evalRes.mstCheck.expectedCheckDigit),
+            String(evalRes.mstCheck.actualCheckDigit)
+          );
+        } else if (errCode === "INVALID_INVOICE_DATE") {
+          msg = t("einvErrDate");
+        } else if (errCode === "UNSUPPORTED_PRE_2022_DATE") {
+          msg = t("einvErrPre2022Date");
+        } else if (errCode === "INVALID_AMOUNT") {
+          msg = t("einvErrAmount");
+        } else if (errCode === "INVALID_SUPPLIER_STATUS") {
+          msg = t("einvErrStatus");
+        } else if (errCode === "INVALID_PAYMENT_METHOD") {
+          msg = t("einvErrPayment");
+        } else if (errCode === "INVALID_INVOICE_TYPE") {
+          msg = t("einvErrInvoiceType");
+        }
+        errorList.append(el("li", {}, msg));
+      }
+
+      gateOut.append(
+        el(
+          "div",
+          { className: "einvoice-gate-card is-hold", "data-einv-decision": "HOLD" },
+          el(
+            "div",
+            {},
+            el("div", { className: "kv-label" }, t("einvGateLabel")),
+            el("div", { className: "status-banner-title" }, `✕ ${t("einvErrTitle")}`)
+          ),
+          el(
+            "div",
+            { className: "einvoice-gate-badges" },
+            el("span", { className: "badge badge-paid" }, "HOLD"),
+            ...evalRes.errors.map((code) => el("span", { className: "badge" }, code))
+          )
+        ),
+        errorList
+      );
+      citationsOut.append(el("p", { className: "snippet-note" }, t("einvSnippetsBlocked")));
+      snippetsOut.append(el("p", { className: "snippet-note" }, t("einvSnippetsBlocked")));
+      if (announcerEl) {
+        announcerEl.textContent = t("einvAnnounceError", evalRes.errors.join(", "));
+      }
+      return;
+    }
+
+    const decisionTone =
+      evalRes.decision === "ALLOW" ? "allow" : evalRes.decision === "WARN" ? "warn" : "hold";
+    const decisionTitle =
+      evalRes.decision === "ALLOW"
+        ? `✓ ${t("einvGateAllowTitle")}`
+        : evalRes.decision === "WARN"
+          ? `⚠ ${t("einvGateWarnTitle")}`
+          : `✕ ${t("einvGateHoldTitle")}`;
+    const decisionBadgeClass =
+      evalRes.decision === "ALLOW"
+        ? "badge badge-free"
+        : evalRes.decision === "WARN"
+          ? "badge badge-accent"
+          : "badge badge-paid";
+
+    gateOut.append(
+      el(
+        "div",
+        { className: `einvoice-gate-card is-${decisionTone}`, "data-einv-decision": evalRes.decision },
+        el(
+          "div",
+          {},
+          el(
+            "div",
+            { className: "kv-label" },
+            `${t("einvGateLabel")} · ${evalRes.invoiceDate}`
+          ),
+          el("div", { className: "status-banner-title" }, decisionTitle)
+        ),
+        el(
+          "div",
+          { className: "einvoice-gate-badges" },
+          el("span", { className: decisionBadgeClass }, evalRes.decision),
+          el("span", { className: "badge" }, evalRes.governingDecree.docNumber),
+          el("span", { className: "badge" }, `${fmtVnd(evalRes.cashlessThresholdVnd)} VND`)
+        )
+      )
+    );
+
+    const ruleList = el("div", { className: "einvoice-rule-list" });
+    const amountFmt = fmtVnd(evalRes.amountVnd);
+    const thresholdFmt = fmtVnd(evalRes.cashlessThresholdVnd);
+
+    // MST & status rule card
+    const mstRule = evalRes.rules[0];
+    const mstDetail =
+      evalRes.supplierStatus === "active"
+        ? t("einvRuleMstActive", evalRes.mstCheck.normalized)
+        : evalRes.supplierStatus === "suspended"
+          ? t("einvRuleMstSuspended", evalRes.mstCheck.normalized)
+          : evalRes.supplierStatus === "risk_flag"
+            ? t("einvRuleMstRiskFlag", evalRes.mstCheck.normalized)
+            : t("einvRuleMstDissolved", evalRes.mstCheck.normalized);
+    const mstSyntaxLabel =
+      evalRes.mstCheck.kind === "branch"
+        ? t("einvMstValidBranch", evalRes.mstCheck.normalized, evalRes.mstCheck.branchCode)
+        : evalRes.mstCheck.kind === "household"
+          ? t("einvMstValidHousehold", evalRes.mstCheck.normalized)
+          : t("einvMstValidEnterprise", evalRes.mstCheck.normalized);
+    ruleList.append(
+      el(
+        "div",
+        { className: `einvoice-rule-card is-${mstRule.severity}` },
+        el(
+          "div",
+          { className: "einvoice-rule-head" },
+          el("strong", {}, t("einvRuleMstTitle")),
+          el(
+            "span",
+            { className: mstRule.severity === "allow" ? "badge badge-free" : "badge badge-paid" },
+            mstRule.severity === "allow" ? "✓ ALLOW" : `✕ ${mstRule.code}`
+          )
+        ),
+        el("div", { className: "kv-label" }, mstSyntaxLabel),
+        el("p", { className: "playbook-risk-text" }, mstDetail)
+      )
+    );
+
+    // Cashless rule card
+    const cashRule = evalRes.rules[1];
+    let cashDetail = t("einvRuleCashlessZero");
+    if (cashRule.code === "CASHLESS_PROOF_OK") {
+      cashDetail = t("einvRuleCashlessBankOk", amountFmt, thresholdFmt, evalRes.vatLaw.docNumber);
+    } else if (cashRule.code === "CASHLESS_THRESHOLD_EXCEEDED") {
+      cashDetail = t("einvRuleCashlessCashHold", amountFmt, thresholdFmt, evalRes.vatLaw.docNumber);
+    } else if (cashRule.code === "CASH_SAME_DAY_AGGREGATION_RISK") {
+      cashDetail = t("einvRuleCashlessCashWarn", amountFmt, thresholdFmt, evalRes.vatLaw.docNumber);
+    }
+    const cashBadgeClass =
+      cashRule.severity === "allow"
+        ? "badge badge-free"
+        : cashRule.severity === "warn"
+          ? "badge badge-accent"
+          : "badge badge-paid";
+    ruleList.append(
+      el(
+        "div",
+        { className: `einvoice-rule-card is-${cashRule.severity}` },
+        el(
+          "div",
+          { className: "einvoice-rule-head" },
+          el("strong", {}, t("einvRuleCashlessTitle", thresholdFmt)),
+          el(
+            "span",
+            { className: cashBadgeClass },
+            cashRule.severity === "allow"
+              ? "✓ PASS"
+              : cashRule.severity === "warn"
+                ? "⚠ WARN"
+                : "✕ HOLD"
+          )
+        ),
+        el("p", { className: "playbook-risk-text" }, cashDetail)
+      )
+    );
+
+    // Governing Decree rule card
+    ruleList.append(
+      el(
+        "div",
+        { className: "einvoice-rule-card is-allow" },
+        el(
+          "div",
+          { className: "einvoice-rule-head" },
+          el("strong", {}, t("einvRuleDecreeTitle")),
+          el("span", { className: "badge badge-free" }, evalRes.governingDecree.docNumber)
+        ),
+        el("code", {}, evalRes.governingDecree.uri),
+        el(
+          "p",
+          { className: "playbook-risk-text" },
+          langKey === "en" ? evalRes.governingDecree.en : evalRes.governingDecree.vi
+        )
+      )
+    );
+
+    gateOut.append(ruleList);
+
+    // Right column: Decree timeline pills + Statutory citations + Checklist + Official GDT links
+    const timelineWrap = el("div", { className: "einvoice-timeline-pills" });
+    for (const step of evalRes.decreeTimeline) {
+      const statusLabel =
+        step.status === "governing"
+          ? t("einvDecreeStatusGoverning")
+          : step.status === "amended"
+            ? t("einvDecreeStatusAmended")
+            : step.status === "superseded"
+              ? t("einvDecreeStatusSuperseded")
+              : t("einvDecreeStatusUpcoming");
+      timelineWrap.append(
+        el(
+          "span",
+          {
+            className: `einvoice-timeline-pill${step.status === "governing" ? " is-active" : ""}`,
+            "data-decree-id": step.id,
+            "data-decree-status": step.status,
+          },
+          el("strong", {}, step.docNumber),
+          el("span", {}, `· ${step.effectiveFrom} · ${statusLabel}`)
+        )
+      );
+    }
+
+    const citList = el("div", { className: "cite-eval-citation-list" });
+    for (const cit of evalRes.citations) {
+      const isGov = cit.status === "governing";
+      const badgeCls = isGov ? "badge badge-free" : cit.status === "superseded" ? "badge badge-paid" : "badge";
+      const stLabel =
+        cit.status === "governing"
+          ? `✓ ${t("einvDecreeStatusGoverning")}`
+          : cit.status === "amended"
+            ? t("einvDecreeStatusAmended")
+            : cit.status === "superseded"
+              ? t("einvDecreeStatusSuperseded")
+              : t("einvDecreeStatusUpcoming");
+      citList.append(
+        el(
+          "div",
+          { className: `cite-eval-citation-card ${isGov ? "is-valid" : "is-warn"}` },
+          el(
+            "div",
+            { className: "cite-eval-citation-head" },
+            el("strong", {}, cit.docNumber),
+            el("span", { className: badgeCls }, stLabel)
+          ),
+          el(
+            "div",
+            { className: "cite-eval-citation-meta" },
+            el("code", {}, cit.uri),
+            el("span", {}, `effective ${cit.effectiveFrom}`)
+          ),
+          el("p", { className: "playbook-risk-text" }, langKey === "en" ? cit.en : cit.vi)
+        )
+      );
+    }
+
+    const checklistEl = el("ul", { className: "einvoice-checklist" });
+    for (const item of evalRes.checklist) {
+      checklistEl.append(el("li", {}, langKey === "en" ? item.en : item.vi));
+    }
+
+    citationsOut.append(
+      el("div", { className: "kv-label" }, t("einvDecreeTimelineHeading")),
+      timelineWrap,
+      citList,
+      el(
+        "div",
+        { className: "cite-eval-recommendation" },
+        el("strong", {}, t("einvChecklistHeading")),
+        checklistEl,
+        el("div", { className: "kv-label", style: "margin-block-start: 0.55rem;" }, t("einvChecklistGdtLinks")),
+        el(
+          "div",
+          { className: "cite-eval-tthc-links" },
+          el(
+            "a",
+            {
+              className: "btn",
+              href: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+              target: "_blank",
+              rel: "noopener noreferrer",
+            },
+            "tracuunnt.gdt.gov.vn ↗"
+          ),
+          el(
+            "a",
+            {
+              className: "btn",
+              href: "https://hoadondientu.gdt.gov.vn/",
+              target: "_blank",
+              rel: "noopener noreferrer",
+            },
+            "hoadondientu.gdt.gov.vn ↗"
+          )
+        )
+      )
+    );
+
+    const env = envEl && envEl.value === "beta" ? "beta" : "prod";
+    state.einvEnv = env;
+    const snippetBundle = buildEinvoiceRiskSnippets(evalRes, { env });
+    const activeCode = snippetBundle.snippets[activeTab] || "";
+    const noteText =
+      activeTab === "erp"
+        ? t("einvSnippetNoteErp")
+        : env === "beta"
+          ? t("einvSnippetNoteBeta")
+          : t("einvSnippetNoteProd");
+
+    snippetsOut.append(
+      el("p", { className: "snippet-note" }, noteText),
+      makeCopyableCode(
+        `einvoice-risk-snippet-code-${activeTab}`,
+        activeCode,
+        `${t("copyBtn")} ${activeTab}`
+      )
+    );
+
+    if (announcerEl) {
+      announcerEl.textContent = t(
+        "einvAnnounceResult",
+        evalRes.decision,
+        evalRes.mstCheck.normalized,
+        evalRes.governingDecree.docNumber
       );
     }
   }
@@ -16770,6 +17989,7 @@
       }
     }
     renderCitationEvalPlayground();
+    renderEinvoiceRiskPlayground();
     renderWebhookTester();
     renderWalkthroughs();
   }
@@ -17447,6 +18667,63 @@
     });
   }
 
+  const einvMstEl = document.getElementById("einvoice-risk-mst-input");
+  const einvStatusEl = document.getElementById("einvoice-risk-status-select");
+  const einvAmountEl = document.getElementById("einvoice-risk-amount-input");
+  const einvPaymentEl = document.getElementById("einvoice-risk-payment-select");
+  const einvDateEl = document.getElementById("einvoice-risk-date-input");
+  const einvTypeEl = document.getElementById("einvoice-risk-type-select");
+  const einvEnvEl = document.getElementById("einvoice-risk-env-select");
+  const einvTabsBar = document.getElementById("einvoice-risk-snippet-tabs");
+
+  if (einvMstEl && !einvMstEl.value) {
+    applyEinvoiceRiskPreset(state.einvPreset, false);
+  }
+  for (const fieldEl of [einvMstEl, einvAmountEl, einvDateEl]) {
+    if (fieldEl) {
+      fieldEl.addEventListener("input", () => {
+        state.einvDirty = true;
+        renderEinvoiceRiskPlayground();
+      });
+    }
+  }
+  for (const selEl of [einvStatusEl, einvPaymentEl, einvTypeEl]) {
+    if (selEl) {
+      selEl.addEventListener("change", () => {
+        state.einvDirty = true;
+        renderEinvoiceRiskPlayground();
+      });
+    }
+  }
+  if (einvEnvEl) {
+    einvEnvEl.addEventListener("change", () => {
+      renderEinvoiceRiskPlayground();
+    });
+  }
+  for (const btn of document.querySelectorAll(".einv-preset-btn")) {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.einvPreset) {
+        applyEinvoiceRiskPreset(btn.dataset.einvPreset, true);
+      }
+    });
+  }
+  if (einvTabsBar) {
+    for (const tabBtn of einvTabsBar.querySelectorAll('[role="tab"]')) {
+      tabBtn.addEventListener("click", () => {
+        if (tabBtn.dataset.tabKey) {
+          state.einvSnippetTab = tabBtn.dataset.tabKey;
+          renderEinvoiceRiskPlayground();
+        }
+      });
+    }
+    wireTablistKeyboard(einvTabsBar, (tabKey) => {
+      if (tabKey) {
+        state.einvSnippetTab = tabKey;
+        renderEinvoiceRiskPlayground();
+      }
+    });
+  }
+
   const whSecretEl = document.getElementById("wh-secret");
   const whTimestampEl = document.getElementById("wh-timestamp");
   const whBodyEl = document.getElementById("wh-body");
@@ -17597,6 +18874,19 @@
     buildCitationEvalSnippets,
     applyCitationEvalPreset,
     renderCitationEvalPlayground,
+    EINVOICE_RISK_CASHLESS_CUTOVER_DATE,
+    EINVOICE_RISK_CASHLESS_THRESHOLD_NEW_VND,
+    EINVOICE_RISK_CASHLESS_THRESHOLD_OLD_VND,
+    EINVOICE_RISK_DECREE_70_DATE,
+    EINVOICE_RISK_DECREE_254_DATE,
+    EINVOICE_RISK_SNIPPET_TABS,
+    EINVOICE_RISK_PRESETS,
+    validateVietnamMst,
+    resolveEinvoiceGoverningDecree,
+    evaluateEinvoiceVendorRisk,
+    buildEinvoiceRiskSnippets,
+    applyEinvoiceRiskPreset,
+    renderEinvoiceRiskPlayground,
     computeBrowserHmacSha256,
     constantTimeEqual,
     getSandboxTargets,
