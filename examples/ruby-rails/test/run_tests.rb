@@ -827,9 +827,10 @@ class DosLawRailsTest < Minitest::Test
     assert_equal "HOLD", mismatched_cite["decision"]
     assert_includes mismatched_cite["reasons"], "CITATION_RESPONSE_MISMATCH"
 
-    # Matching operative primary citation & query_as_of_date -> ALLOW
+    # Matching operative gold primary citation & query_as_of_date & doc_uri -> ALLOW
     valid_cite = guard.evaluate_citation(
       cited_doc_number: "59/2020/QH14",
+      doc_uri: "vn/luat/2020/59-2020-qh14",
       as_of_date: "2026-07-15",
       verify_response: {
         "verdict" => "supported",
@@ -837,12 +838,43 @@ class DosLawRailsTest < Minitest::Test
         "effective_on_date" => true,
         "evidence_pack" => {
           "query_as_of_date" => "2026-07-15",
-          "evidence" => [{ "doc_number" => "59/2020/QH14", "doc_uri" => "vn/luat/2020/59-2020-qh14" }]
+          "confidence" => "high",
+          "evidence" => [{
+            "doc_number" => "59/2020/QH14",
+            "doc_uri" => "vn/luat/2020/59-2020-qh14",
+            "node_uri" => "vn/luat/2020/59-2020-qh14/art-1",
+            "effectiveness_at_date" => "effective",
+            "quality_tier" => "gold"
+          }]
         }
       }
     )
     assert_equal "ALLOW", valid_cite["decision"]
     assert_equal "primary_operative_law", valid_cite["binding_authority"]
+
+    # Fail-closed HOLD on insufficient_evidence, missing confidence, expired, not_yet_effective, bronze, or doc_uri mismatch
+    [
+      { pack: { "query_as_of_date" => "2026-07-15", "confidence" => "insufficient_evidence", "evidence" => [{ "doc_number" => "59/2020/QH14", "doc_uri" => "vn/luat/2020/59-2020-qh14", "effectiveness_at_date" => "effective", "quality_tier" => "gold" }] }, reason: "INSUFFICIENT_EVIDENCE" },
+      { pack: { "query_as_of_date" => "2026-07-15", "evidence" => [{ "doc_number" => "59/2020/QH14", "doc_uri" => "vn/luat/2020/59-2020-qh14", "effectiveness_at_date" => "effective", "quality_tier" => "gold" }] }, reason: "INSUFFICIENT_EVIDENCE" },
+      { pack: { "query_as_of_date" => "2026-07-15", "confidence" => "high", "evidence" => [{ "doc_number" => "59/2020/QH14", "doc_uri" => "vn/luat/2020/59-2020-qh14", "effectiveness_at_date" => "expired", "quality_tier" => "gold" }] }, reason: "EVIDENCE_NOT_OPERATIVE" },
+      { pack: { "query_as_of_date" => "2026-07-15", "confidence" => "high", "evidence" => [{ "doc_number" => "59/2020/QH14", "doc_uri" => "vn/luat/2020/59-2020-qh14", "effectiveness_at_date" => "not_yet_effective", "quality_tier" => "gold" }] }, reason: "EVIDENCE_NOT_OPERATIVE" },
+      { pack: { "query_as_of_date" => "2026-07-15", "confidence" => "high", "evidence" => [{ "doc_number" => "59/2020/QH14", "doc_uri" => "vn/luat/2020/59-2020-qh14", "effectiveness_at_date" => "effective", "quality_tier" => "bronze" }] }, reason: "INSUFFICIENT_EVIDENCE" },
+      { doc_uri: "vn/luat/2020/59-2020-qh14", pack: { "query_as_of_date" => "2026-07-15", "confidence" => "high", "evidence" => [{ "doc_number" => "59/2020/QH14", "doc_uri" => "vn/luat/2024/48-2024-qh15", "effectiveness_at_date" => "effective", "quality_tier" => "gold" }] }, reason: "CITATION_RESPONSE_MISMATCH" }
+    ].each do |tc|
+      hold_cite = guard.evaluate_citation(
+        cited_doc_number: "59/2020/QH14",
+        doc_uri: tc[:doc_uri],
+        as_of_date: "2026-07-15",
+        verify_response: {
+          "verdict" => "supported",
+          "citation_exists" => true,
+          "effective_on_date" => true,
+          "evidence_pack" => tc[:pack]
+        }
+      )
+      assert_equal "HOLD", hold_cite["decision"], "Expected HOLD for #{tc[:reason]}"
+      assert_includes hold_cite["reasons"], tc[:reason]
+    end
 
     # Missing procedure_code in procedure_response -> HOLD (never falls back to catalog URL)
     missing_proc_code = guard.evaluate_procedure_drift(

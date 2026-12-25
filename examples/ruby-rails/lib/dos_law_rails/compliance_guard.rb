@@ -49,6 +49,9 @@ module DosLawRails
 
     REGULATORY_IMPACT_LEVELS = %w[none low medium high critical].freeze
     ELEVATED_IMPACT_LEVELS = %w[medium high critical].freeze
+    BINDING_CONFIDENCE_LEVELS = %w[high medium].freeze
+    OPERATIVE_EFFECTIVENESS_STATUSES = %w[effective amended].freeze
+    BINDING_QUALITY_TIERS = %w[gold].freeze
 
     # Canonical DVCQG TTHC procedure catalog — exact titles strictly bound to codes.
     CANONICAL_TTHC_PROCEDURES = {
@@ -562,7 +565,10 @@ module DosLawRails
       effective_on_date = false
       doc_matched = false
       as_of_matched = false
+      confidence_ok = false
+      saw_doc_number_match = false
       norm_cited = normalize_doc_number_key(cited_doc_number)
+      clean_doc_uri = doc_uri.is_a?(String) ? doc_uri.strip.downcase : ""
 
       if !verify_response.nil? && !verify_response.is_a?(Hash)
         reasons << "INVALID_PAYLOAD"
@@ -583,6 +589,13 @@ module DosLawRails
             reasons << "CITATION_RESPONSE_MISMATCH"
             warnings << "evidence_pack.query_as_of_date '#{evidence_pack['query_as_of_date']}' is missing or does not match requested as_of_date '#{clean_date}'."
           end
+
+          pack_confidence = evidence_pack["confidence"].is_a?(String) ? evidence_pack["confidence"].strip.downcase : ""
+          confidence_ok = BINDING_CONFIDENCE_LEVELS.include?(pack_confidence)
+          unless confidence_ok
+            reasons << "INSUFFICIENT_EVIDENCE"
+            warnings << "evidence_pack.confidence '#{pack_confidence}' is insufficient for binding legal decisions (expected high or medium)."
+          end
         end
         evidence_items = evidence_pack.is_a?(Hash) ? evidence_pack["evidence"] : nil
         if evidence_items.is_a?(Array)
@@ -595,9 +608,36 @@ module DosLawRails
               vbhn_citations << item
             else
               primary_citations << item
-              if item_num.is_a?(String) && normalize_doc_number_key(item_num) == norm_cited
-                doc_matched = true
+              next unless item_num.is_a?(String) && normalize_doc_number_key(item_num) == norm_cited
+
+              saw_doc_number_match = true
+              uri_ok =
+                if clean_doc_uri.empty?
+                  true
+                else
+                  cand_uris = [item["doc_uri"], item["node_uri"]].select { |u| u.is_a?(String) }.map { |u| u.strip.downcase }
+                  cand_uris.any? { |u| u == clean_doc_uri || u.start_with?("#{clean_doc_uri}/") }
+                end
+
+              eff_status = item["effectiveness_at_date"].is_a?(String) ? item["effectiveness_at_date"].strip.downcase : ""
+              tier = item["quality_tier"].is_a?(String) ? item["quality_tier"].strip.downcase : ""
+              eff_ok = OPERATIVE_EFFECTIVENESS_STATUSES.include?(eff_status)
+              tier_ok = BINDING_QUALITY_TIERS.include?(tier)
+
+              unless uri_ok
+                reasons << "CITATION_RESPONSE_MISMATCH"
+                warnings << "Evidence URI '#{item_uri}' does not match caller-supplied doc_uri '#{doc_uri}'."
               end
+              unless eff_ok
+                reasons << "EVIDENCE_NOT_OPERATIVE"
+                warnings << "Matched evidence item has non-operative effectiveness_at_date '#{eff_status}'."
+              end
+              unless tier_ok
+                reasons << "INSUFFICIENT_EVIDENCE"
+                warnings << "Matched evidence item quality_tier '#{tier}' is not gold; binding execution requires gold-verified evidence."
+              end
+
+              doc_matched = true if uri_ok && eff_ok && tier_ok
             end
           end
         end
@@ -608,7 +648,7 @@ module DosLawRails
         warnings << "Evidence pack contains only consolidated VBHN references; verify operative primary legislation before execution."
       end
 
-      if verify_response.is_a?(Hash) && !primary_citations.empty? && !doc_matched
+      if verify_response.is_a?(Hash) && !primary_citations.empty? && !saw_doc_number_match
         reasons << "CITATION_RESPONSE_MISMATCH"
         warnings << "No primary evidence item matched cited_doc_number '#{cited_doc_number}'; fail-closed HOLD."
       end
@@ -618,6 +658,7 @@ module DosLawRails
                    verdict == "supported" &&
                    citation_exists &&
                    effective_on_date &&
+                   confidence_ok &&
                    as_of_matched &&
                    doc_matched &&
                    !primary_citations.empty?
