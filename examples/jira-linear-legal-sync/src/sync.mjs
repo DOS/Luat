@@ -205,7 +205,10 @@ function handleStandardLegalEvent(event, { asOfDate }) {
 
 function handleObligationImpactedEvent(event, { asOfDate }) {
   const canonicalUri = event.node_uri ?? event.doc_uri ?? null;
-  const target = canonicalUri ?? event.doc_number ?? event.domains.slice().sort().join(",");
+  const target =
+    canonicalUri ??
+    event.doc_number ??
+    `delivery:${String(event.delivery_id).toLowerCase()}`;
   const externalKey = `obligation:${target}`;
   const docLabel = event.doc_number ?? canonicalUri ?? event.domains.join(", ");
   const isVbhnReference = typeof canonicalUri === "string" && canonicalUri.startsWith("vn/vbhn/");

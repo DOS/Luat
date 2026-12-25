@@ -1235,4 +1235,249 @@ describe("Issue #603 hardening regressions: concurrency, deadline clearing, fall
       await closeServer(server);
     }
   });
+
+  it("handles Jira /search/jql index lag via reconcileIssues and preserves manual due dates on both Jira & Linear", async () => {
+    const jiraStore = new Map();
+    const indexedJiraIds = new Set(); // Simulates eventual consistency: created issues are NOT indexed yet
+    const observedReconcileLists = [];
+    const jiraPutBodies = [];
+    let jiraCreateCount = 0;
+    let jiraSeq = 5000;
+
+    const jiraServer = http.createServer(async (req, res) => {
+      const body = await readHttpJsonBody(req);
+      if (req.method === "POST" && req.url === "/rest/api/3/search/jql") {
+        observedReconcileLists.push(body.reconcileIssues ?? []);
+        const labelMatch = /labels = "(dos-law-key-[0-9a-f]{16})"/.exec(body.jql || "");
+        const targetLabel = labelMatch ? labelMatch[1] : null;
+        const reconcileSet = new Set((body.reconcileIssues ?? []).map(Number));
+        const matched = Array.from(jiraStore.values()).filter(
+          (i) =>
+            (i.fields.labels || []).includes(targetLabel) &&
+            (indexedJiraIds.has(Number(i.id)) || reconcileSet.has(Number(i.id))),
+        );
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ issues: matched }));
+        return;
+      }
+      if (req.method === "POST" && req.url === "/rest/api/3/issue") {
+        jiraCreateCount += 1;
+        const numericId = jiraSeq++;
+        const key = `LEGAL-${numericId}`;
+        const issue = { id: String(numericId), key, fields: body.fields };
+        jiraStore.set(key, issue);
+        res.writeHead(201, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ id: issue.id, key: issue.key }));
+        return;
+      }
+      if (req.method === "PUT" && req.url?.startsWith("/rest/api/3/issue/")) {
+        jiraPutBodies.push(body);
+        const key = decodeURIComponent(req.url.slice("/rest/api/3/issue/".length));
+        const existing = jiraStore.get(key);
+        existing.fields = { ...existing.fields, ...body.fields };
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const jiraOrigin = await startServer(jiraServer);
+    try {
+      const opts = {
+        provider: "jira",
+        allowLoopback: true,
+        asOfDate: "2026-12-24",
+        jira: {
+          baseUrl: `${jiraOrigin}/rest/api/3/`,
+          email: "compliance-bot@acme.vn",
+          apiToken: "jira_loopback_valid_tok_8f3a2b1c9d",
+          projectKey: "LEGAL",
+        },
+      };
+
+      // Event with no statutory deadline so we can also test manual due-date preservation
+      const baseEv = {
+        event_type: "legal.document.published",
+        delivery_id: "01950000-0000-7000-8000-000000006061",
+        occurred_at: "2026-12-24T01:00:00Z",
+        doc_uri: "vn/tt/2026/99-tt-btc",
+        doc_number: "99/2026/TT-BTC",
+        summary: "Initial circular summary",
+      };
+      const concurrentEv = {
+        ...baseEv,
+        delivery_id: "01950000-0000-7000-8000-000000006062",
+      };
+
+      // Despite lagging search index (indexedJiraIds empty), reconcileIssues prevents duplicate creation
+      const [r1, r2] = await Promise.all([
+        syncWebhookEvent(baseEv, opts),
+        syncWebhookEvent(concurrentEv, opts),
+      ]);
+      assert.equal(jiraCreateCount, 1);
+      assert.equal(r1.providers[0].action, "created");
+      assert.equal(r2.providers[0].action, "unchanged");
+      assert.deepEqual(observedReconcileLists[1], [5000]);
+
+      // Simulate a human manually adding a duedate on the issue that had no statutory deadline
+      jiraStore.get("LEGAL-5000").fields.duedate = "2027-02-01";
+      const updatedEv = {
+        ...baseEv,
+        delivery_id: "01950000-0000-7000-8000-000000006063",
+        summary: "Updated circular summary (still no statutory deadline)",
+      };
+      const r3 = await syncWebhookEvent(updatedEv, opts);
+      assert.equal(r3.providers[0].action, "updated");
+      assert.equal(Object.hasOwn(jiraPutBodies[0].fields, "duedate"), false);
+      assert.equal(jiraStore.get("LEGAL-5000").fields.duedate, "2027-02-01");
+    } finally {
+      await closeServer(jiraServer);
+    }
+  });
+
+  it("matches Linear re-serialized `* ` bullets without backticks, paginates past noise issues, preserves manual dueDate, and isolates identifier-less obligation events", async () => {
+    // 1. Identifier-less legal.obligation.impacted events use delivery-specific external keys
+    const oblA = normalizeWebhookEventToTicket(
+      {
+        event_type: "legal.obligation.impacted",
+        delivery_id: "01950000-0000-7000-8000-000000006071",
+        occurred_at: "2026-12-24T01:00:00Z",
+        domains: ["tax"],
+        effective_from: "2026-07-01",
+        affected_entity_profiles: ["sme"],
+        gold_verified: true,
+      },
+      { asOfDate: "2026-12-24" },
+    );
+    const oblB = normalizeWebhookEventToTicket(
+      {
+        event_type: "legal.obligation.impacted",
+        delivery_id: "01950000-0000-7000-8000-000000006072",
+        occurred_at: "2026-12-24T01:05:00Z",
+        domains: ["tax"],
+        effective_from: "2026-07-01",
+        affected_entity_profiles: ["sme"],
+        gold_verified: true,
+      },
+      { asOfDate: "2026-12-24" },
+    );
+    assert.notEqual(oblA.externalKey, oblB.externalKey);
+
+    // 2. Linear `* ` re-serialization, pagination past 5+ noise issues, and manual dueDate preservation
+    const baseEvent = {
+      event_type: "legal.document.published",
+      delivery_id: "01950000-0000-7000-8000-000000006073",
+      occurred_at: "2026-12-24T01:00:00Z",
+      doc_uri: "vn/tt/2026/88-tt-btc",
+      doc_number: "88/2026/TT-BTC",
+      summary: "Initial circular 88",
+    };
+    const ticket = normalizeWebhookEventToTicket(baseEvent, { asOfDate: "2026-12-24" });
+
+    // Page 1: 6 unrelated prose issues mentioning externalLabel
+    const noiseNodes = Array.from({ length: 6 }, (_, i) => ({
+      id: `lin_noise_${String(i + 1).padStart(4, "0")}`,
+      identifier: `LEG-N${i + 1}`,
+      title: `Noise discussion #${i + 1}`,
+      description: `Referenced ${ticket.externalLabel} in a comment.`,
+      dueDate: null,
+      priority: 3,
+      url: `https://linear.app/acme/issue/LEG-N${i + 1}`,
+    }));
+    // Page 2: the real ticket, re-serialized by Linear with `* ` bullets, no backticks, and a manual dueDate
+    const reserializedRealNode = {
+      id: "lin_reserialized_0001",
+      identifier: "LEG-88",
+      title: ticket.title,
+      description: buildLinearDescription(ticket)
+        .replace(/^- /gm, "* ")
+        .replace(new RegExp("`" + ticket.externalLabel + "`", "g"), ticket.externalLabel),
+      dueDate: "2027-03-15",
+      priority: 3,
+      url: "https://linear.app/acme/issue/LEG-88",
+    };
+
+    const linearUpdateInputs = [];
+    let createCalls = 0;
+
+    const linearServer = http.createServer(async (req, res) => {
+      const body = await readHttpJsonBody(req);
+      if (body.query === FIND_ISSUE_BY_EXTERNAL_MARKER_QUERY) {
+        if (!body.variables.after) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              data: {
+                issues: {
+                  nodes: noiseNodes,
+                  pageInfo: { hasNextPage: true, endCursor: "cursor_page_2" },
+                },
+              },
+            }),
+          );
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            data: {
+              issues: {
+                nodes: [reserializedRealNode],
+                pageInfo: { hasNextPage: false, endCursor: null },
+              },
+            },
+          }),
+        );
+        return;
+      }
+      if (body.query === CREATE_ISSUE_MUTATION) {
+        createCalls += 1;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { issueCreate: { success: true, issue: { id: "unexpected" } } } }));
+        return;
+      }
+      if (body.query === UPDATE_ISSUE_MUTATION) {
+        linearUpdateInputs.push(body.variables.input);
+        Object.assign(reserializedRealNode, body.variables.input);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { issueUpdate: { success: true, issue: reserializedRealNode } } }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const linearOrigin = await startServer(linearServer);
+    try {
+      // Unchanged sync must paginate to page 2 and match `* ` re-serialized marker cleanly
+      const unchangedRes = await upsertLinearIssue(ticket, {
+        apiUrl: `${linearOrigin}/graphql`,
+        apiKey: "lin_api_loopback_valid_9c4e7a2b5d",
+        teamId: "11111111-2222-4333-8444-555555555555",
+        allowLoopback: true,
+      });
+      assert.equal(unchangedRes.action, "unchanged");
+      assert.equal(unchangedRes.issueId, "lin_reserialized_0001");
+      assert.equal(createCalls, 0);
+
+      // Content update without statutory deadline must preserve the user's manual dueDate (2027-03-15)
+      const updatedTicket = normalizeWebhookEventToTicket(
+        { ...baseEvent, delivery_id: "01950000-0000-7000-8000-000000006074", summary: "Updated circular 88" },
+        { asOfDate: "2026-12-24" },
+      );
+      const updatedRes = await upsertLinearIssue(updatedTicket, {
+        apiUrl: `${linearOrigin}/graphql`,
+        apiKey: "lin_api_loopback_valid_9c4e7a2b5d",
+        teamId: "11111111-2222-4333-8444-555555555555",
+        allowLoopback: true,
+      });
+      assert.equal(updatedRes.action, "updated");
+      assert.equal(Object.hasOwn(linearUpdateInputs[0], "dueDate"), false);
+      assert.equal(reserializedRealNode.dueDate, "2027-03-15");
+    } finally {
+      await closeServer(linearServer);
+    }
+  });
 });

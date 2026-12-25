@@ -22,6 +22,46 @@ const EXTERNAL_LABEL_RE = /^dos-law-key-[0-9a-f]{16}$/;
 const SAFE_ISSUE_TYPE_RE = /^[^\u0000-\u001F\u007F]{1,64}$/;
 const SAFE_EMAIL_RE = /^[^\s\u0000-\u001F\u007F@]+@[^\s\u0000-\u001F\u007F@]+\.[^\s\u0000-\u001F\u007F@]+$/;
 const SYNC_HASH_LINE_RE = /Sync Hash:\s*([0-9a-f]{64})/i;
+const STATUTORY_DEADLINE_LINE_RE = /Statutory Deadline \(Asia\/Ho_Chi_Minh\):\s*(\d{4}-\d{2}-\d{2})/i;
+const POSITIVE_NUMERIC_ID_RE = /^[1-9]\d*$/;
+const RECENT_CREATED_ISSUE_TTL_MS = 5 * 60 * 1000;
+const MAX_RECENT_CREATED_ISSUES = 1000;
+
+const recentlyCreatedJiraIssues = new Map();
+
+function pruneRecentJiraIssues(nowMs) {
+  for (const [key, entry] of recentlyCreatedJiraIssues.entries()) {
+    if (entry.expiresAt <= nowMs) {
+      recentlyCreatedJiraIssues.delete(key);
+    }
+  }
+}
+
+function getReconcileIssueIds(cacheKey, nowMs = Date.now()) {
+  pruneRecentJiraIssues(nowMs);
+  const entry = recentlyCreatedJiraIssues.get(cacheKey);
+  return entry && entry.expiresAt > nowMs ? [entry.issueIdNum] : [];
+}
+
+function rememberCreatedJiraIssue(cacheKey, rawIssueId, nowMs = Date.now()) {
+  const idStr = String(rawIssueId ?? "").trim();
+  if (!POSITIVE_NUMERIC_ID_RE.test(idStr)) return;
+  const issueIdNum = Number(idStr);
+  if (!Number.isSafeInteger(issueIdNum)) return;
+  pruneRecentJiraIssues(nowMs);
+  if (recentlyCreatedJiraIssues.has(cacheKey)) {
+    recentlyCreatedJiraIssues.delete(cacheKey);
+  } else if (recentlyCreatedJiraIssues.size >= MAX_RECENT_CREATED_ISSUES) {
+    const oldestKey = recentlyCreatedJiraIssues.keys().next().value;
+    if (oldestKey !== undefined) {
+      recentlyCreatedJiraIssues.delete(oldestKey);
+    }
+  }
+  recentlyCreatedJiraIssues.set(cacheKey, {
+    issueIdNum,
+    expiresAt: nowMs + RECENT_CREATED_ISSUE_TTL_MS,
+  });
+}
 
 export function validateJiraProjectKey(projectKey) {
   if (typeof projectKey !== "string" || !JIRA_PROJECT_KEY_RE.test(projectKey.trim())) {
@@ -233,6 +273,14 @@ export function extractSyncHashFromAdf(description) {
   return match ? match[1].toLowerCase() : null;
 }
 
+export function extractStatutoryDeadlineFromAdf(description) {
+  if (!description) return null;
+  const text =
+    typeof description === "string" ? description : collectAdfText(description).join("\n");
+  const match = STATUTORY_DEADLINE_LINE_RE.exec(text);
+  return match ? match[1] : null;
+}
+
 function buildJiraLabels(ticket, existingLabels = []) {
   const safeExisting = Array.isArray(existingLabels)
     ? existingLabels.filter((l) => typeof l === "string" && l.trim() !== "")
@@ -330,6 +378,8 @@ export async function upsertJiraIssue(
 
   // Safe JQL: projectKey matches /^[A-Z][A-Z0-9_]{1,19}$/ and validLabel matches /^dos-law-key-[0-9a-f]{16}$/
   const jql = `project = "${validProject}" AND labels = "${validLabel}" ORDER BY updated DESC`;
+  const reconcileCacheKey = `${normalizedBaseUrl}|${validProject}|${validLabel}`;
+  const reconcileIssues = getReconcileIssueIds(reconcileCacheKey);
 
   const searchRes = await fetchJsonStrict(`${normalizedBaseUrl}/search/jql`, {
     method: "POST",
@@ -338,6 +388,7 @@ export async function upsertJiraIssue(
       jql,
       maxResults: 2,
       fields: ["summary", "description", "labels", "duedate"],
+      ...(reconcileIssues.length > 0 ? { reconcileIssues } : {}),
     },
     timeoutMs,
     maxResponseBytes,
@@ -372,9 +423,12 @@ export async function upsertJiraIssue(
       issueType: validType,
       existingLabels: existing.fields?.labels,
     });
-    // Explicitly clear stale statutory deadline when removed from the normalized ticket
+    // Explicitly clear stale sync-managed statutory deadline when removed, without clobbering manual due dates
     if (!ticket.statutoryDeadline && existing.fields?.duedate) {
-      updateFields.duedate = null;
+      const previousStatutoryDeadline = extractStatutoryDeadlineFromAdf(existing.fields?.description);
+      if (previousStatutoryDeadline === existing.fields.duedate) {
+        updateFields.duedate = null;
+      }
     }
     // Jira PUT /issue/:key updates editable fields without re-sending immutable project/issuetype
     delete updateFields.project;
@@ -410,6 +464,8 @@ export async function upsertJiraIssue(
     secretsToRedact,
     fetchImpl,
   });
+
+  rememberCreatedJiraIssue(reconcileCacheKey, created?.id);
 
   return {
     provider: "jira",
