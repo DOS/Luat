@@ -5,7 +5,10 @@ app:
     2.002043; Decree 01/2021/NĐ-CP replaced by Decree 168/2025/NĐ-CP effective
     2025-07-01) calling search_procedures, get_procedure, and check_effectiveness
     via https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law
-    (MCP-Protocol-Version: 2025-03-26). Not legal or tax advice. Không phải tư
+    (MCP-Protocol-Version: 2025-03-26). Import note: provider_id
+    'dos-law-api-22tools' is a placeholder — rebind Tool nodes in Dify Studio
+    to your workspace's persisted Custom Tool provider (ApiToolProvider.id)
+    after import. Not legal or tax advice. Không phải tư
     vấn pháp lý hoặc thuế.
   icon: "🏛️"
   icon_background: "#FFF3E0"

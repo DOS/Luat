@@ -5,7 +5,10 @@ app:
     assess_regulatory_impact, search_precedents, get_precedent, search_templates,
     and get_template via https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law
     (MCP-Protocol-Version: 2025-03-26). Strictly server-bound tenant isolation
-    and VBHN primary-source separation. Not legal or tax advice. Không phải tư
+    and VBHN primary-source separation. Import note: provider_id
+    'dos-law-api-22tools' is a placeholder — rebind Tool nodes in Dify Studio
+    to your workspace's persisted Custom Tool provider (ApiToolProvider.id)
+    after import. Not legal or tax advice. Không phải tư
     vấn pháp lý hoặc thuế.
   icon: "📚"
   icon_background: "#EDE7F6"

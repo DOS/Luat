@@ -24,7 +24,7 @@ Import **DOS Legal Core (`https://api.dos.ai/v1/law`, `v0.40.0+` — 37 REST / 2
 ## Step 1: Import the DOS Law Custom Tool (`dos-law-openapi-tool.yaml`)
 
 1. Open your Dify workspace and go to **Tools → Custom → Create Custom Tool**.
-2. Set **Name** to `dos-law-api` (matching `provider_id` / `provider_name` in the DSL template).
+2. Set **Name** to `dos-law-api` (display name for your workspace's Custom Tool; note that Dify resolves Custom API Tools by persisted `ApiToolProvider.id`, so after importing a DSL you should rebind Tool nodes in Dify Studio to this provider).
 3. Under **Schema**, click **Import from URL** or paste the entire contents of [`dos-law-openapi-tool.yaml`](./dos-law-openapi-tool.yaml) (Schema format: `OpenAPI 3.0.3`).
 4. Verify all **14 available tools** appear in the table below:
    - **Legal Search & Verification (10):** `searchLaws`, `getArticle`, `getLawAsOf`, `checkEffectiveness`, `compareVersions`, `getRelatedLaws`, `getRecentChanges`, `browseCatalog`, `getWikiTopic`, `verifyCitation`
@@ -54,14 +54,14 @@ Import **DOS Legal Core (`https://api.dos.ai/v1/law`, `v0.40.0+` — 37 REST / 2
 
 ## Step 3: 22-Tool MCP Parity Setup (`dos-law-api-22tools` & 4 Domain DSLs)
 
-The 4 full **22-Tool MCP Parity** DSL templates (`hs-fta-customs-co-workflow.dsl.yml`, `tthc-dvcqg-drift-monitor.dsl.yml`, `einvoice-mst-risk-gate.dsl.yml`, and `regulatory-impact-precedents-templates.dsl.yml`) bind their tool nodes to a separate Custom Tool provider named **`dos-law-api-22tools`**:
+The 4 full **22-Tool MCP Parity** DSL templates (`hs-fta-customs-co-workflow.dsl.yml`, `tthc-dvcqg-drift-monitor.dsl.yml`, `einvoice-mst-risk-gate.dsl.yml`, and `regulatory-impact-precedents-templates.dsl.yml`) ship with `provider_id: dos-law-api-22tools` as a **placeholder**. Because Dify resolves Custom API Tools by each workspace's persisted **`ApiToolProvider.id`** (not by display `provider_name`), matching the display name alone does **not** bind the tool nodes automatically:
 
 1. Go to **Tools → Custom → Create Custom Tool**.
-2. Set **Name** to **`dos-law-api-22tools`** *(exact match required by `provider_id` / `provider_name` in all 4 new DSLs)*.
+2. Set **Name** to **`dos-law-api-22tools`** (recommended display label).
 3. Paste [`dos-law-openapi-22tools.yaml`](./dos-law-openapi-22tools.yaml) (`OpenAPI 3.0.3`, all 22 MCP-parity operations: 17 Free + 5 Paid + `/hs-codes/calculate`).
 4. Configure **Authentication Method:** `API Key` → `Bearer` → Header `Authorization` → your `dos_sk_...` key from [`app.dos.ai`](https://app.dos.ai), then click **Save**.
 5. For direct Streamable HTTP MCP clients (`MCP-Protocol-Version: 2025-03-26`), import [`dos-law-mcp-22tools-connector.yaml`](./dos-law-mcp-22tools-connector.yaml) targeting `https://api.dos.ai/mcp/law` and set the Dify secret environment variable `DOS_API_KEY`.
-6. Import any of the 4 domain DSLs via **Studio → Import DSL File**, verify its secret `DOS_API_KEY` environment variable is configured, and click **Preview** or **Publish**.
+6. Import any of the 4 domain DSLs via **Studio → Import DSL File**, **rebind every Tool node in Dify Studio to your newly created `dos-law-api-22tools` Custom Tool provider** *(or replace `provider_id: dos-law-api-22tools` with your workspace's persisted `ApiToolProvider.id` before import)*, verify its secret `DOS_API_KEY` environment variable is configured, and click **Preview** or **Publish**.
 
 ---
 

@@ -1624,6 +1624,7 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       assertCommonHygiene(raw, file);
       assert.ok(raw.includes("https://api.dos.ai/mcp/law"), `${file} missing MCP endpoint`);
       assert.ok(raw.includes("2025-03-26"), `${file} missing MCP protocol version 2025-03-26`);
+      assert.ok(raw.includes("ApiToolProvider.id"), `${file} must document rebinding placeholder provider_id to persisted ApiToolProvider.id`);
 
       const dsl = parseSimpleYaml(raw);
       assert.equal(dsl.kind, "app");
@@ -2762,11 +2763,19 @@ describe("Bilingual READMEs for n8n & Dify 22-Tool Parity", () => {
       assert.ok(raw.includes("01/2021/NĐ-CP") && raw.includes("168/2025/NĐ-CP"), `${rel} missing #545 Decree replacement rule`);
       assert.ok(raw.includes("48/2024/QH15"), `${rel} missing Law 48/2024/QH15 5M VND rule`);
       if (rel.startsWith("workflows/dify/")) {
-        assert.ok(raw.includes("dos-law-api-22tools"), `${rel} must document dos-law-api-22tools provider name`);
+        assert.ok(raw.includes("dos-law-api-22tools"), `${rel} must document dos-law-api-22tools placeholder`);
+        assert.ok(raw.includes("ApiToolProvider.id"), `${rel} must document persisted ApiToolProvider.id rebinding requirement`);
+        assert.ok(/rebind/i.test(raw), `${rel} must instruct users to rebind Tool nodes in Dify Studio after import`);
       }
       if (rel.startsWith("workflows/n8n/")) {
-        assert.ok(raw.includes("`DOS_API_KEY`"), `${rel} must document DOS_API_KEY env var for mcp-22tools/`);
-        assert.ok(raw.includes("N8N_BLOCK_ENV_ACCESS_IN_NODE"), `${rel} must document N8N_BLOCK_ENV_ACCESS_IN_NODE for n8n 2.x`);
+        assert.ok(raw.includes("`DOS_API_KEY`"), `${rel} must document DOS_API_KEY placeholder for mcp-22tools/`);
+        assert.ok(raw.includes("httpHeaderAuth"), `${rel} must recommend scoped httpHeaderAuth credential for production/n8n 2.x`);
+        assert.ok(raw.includes("N8N_BLOCK_ENV_ACCESS_IN_NODE"), `${rel} must explain keeping N8N_BLOCK_ENV_ACCESS_IN_NODE enabled`);
+        assert.equal(
+          raw.includes("N8N_BLOCK_ENV_ACCESS_IN_NODE=false"),
+          false,
+          `${rel} must NOT instruct disabling N8N_BLOCK_ENV_ACCESS_IN_NODE on shared/multi-user n8n 2.x instances`
+        );
       }
     }
   });

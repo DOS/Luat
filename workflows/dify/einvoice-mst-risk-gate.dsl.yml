@@ -6,6 +6,9 @@ app:
     https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law
     (MCP-Protocol-Version: 2025-03-26). Enforces Law 48/2024/QH15 5,000,000 VND
     cashless payment threshold from 2025-07-01 and HOLD / WARN / ALLOW routing.
+    Import note: provider_id 'dos-law-api-22tools' is a placeholder — rebind
+    Tool nodes in Dify Studio to your workspace's persisted Custom Tool
+    provider (ApiToolProvider.id) after import.
     Not legal or tax advice. Không phải tư vấn pháp lý hoặc thuế.
   icon: "🛡️"
   icon_background: "#FFEBEE"
