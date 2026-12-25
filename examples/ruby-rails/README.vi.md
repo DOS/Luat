@@ -24,6 +24,7 @@ Bộ khởi tạo doanh nghiệp **không phụ thuộc gem ngoài** viết bằ
 | `lib/dos_law_rails/compliance_guard.rb` | `LegalComplianceGuard`: động cơ quyết định fail-closed `HOLD`/`WARN`/`ALLOW` xử lý `EXECUTION_GATE_BLOCKED`, ngưỡng thanh toán không dùng tiền mặt `5,000,000 VND` theo Luật `48/2024/QH15`, `#11148` `impact_basis` & `operative_amending_acts`, tách bạch `VBHN` tham khảo, `#545` Nghị định `01/2021/NĐ-CP` → `168/2025/NĐ-CP`, mã TTHC DVCQG chuẩn và kiểm soát HS/FTA C/O |
 | `lib/dos_law_rails/rack_webhook_middleware.rb` | Rack middleware chuẩn `call(env)` áp dụng `405`/`413`/`401`/`400`/`409`/`500` và gắn sự kiện đã xác thực vào `env["dos_law.webhook_event"]` |
 | `lib/dos_law_rails/demo_server.rb` | Máy chủ HTTP/1.1 loopback `127.0.0.1` viết thuần `TCPServer` (`GET /healthz`, `POST /webhooks/dos-legal`, `POST /compliance/evaluate`) có giới hạn `Content-Length` và luồng byte nghiêm ngặt (`413`) |
+| `bin/demo_server` | Tệp khởi chạy máy chủ demo loopback đọc `DOS_LEGAL_WEBHOOK_SECRET`, `DOS_DEMO_HOST` và `DOS_DEMO_PORT` từ ENV |
 | `templates/config/initializers/dos_law.rb` | Mẫu Rails initializer gắn `RackWebhookMiddleware` và đọc khóa từ biến môi trường `ENV` |
 | `templates/app/controllers/dos_legal_webhooks_controller.rb` | Mẫu Rails `ActionController::API` controller xử lý đủ 4 nhánh `WebhookEvent` + kiểm tra tuân thủ `/compliance/evaluate` |
 | `test/run_tests.rb` | Bộ kiểm thử Minitest Ruby thuần 100% ngoại tuyến (không cần gem ngoài, kèm kiểm thử HTTP loopback thực) |
@@ -51,16 +52,30 @@ DOS_LAW_BASE_URL="https://api.dos.ai/v1/law"
 DOS_LEGAL_WEBHOOK_SECRET="whsec_replace_with_at_least_16_chars"
 ```
 
-### 3. Tích hợp vào ứng dụng Rails
+### 3. Tích hợp vào ứng dụng Rails (An toàn với Zeitwerk)
 
 1. Sao chép `examples/ruby-rails/lib/dos_law_rails.rb` và thư mục `examples/ruby-rails/lib/dos_law_rails/` vào thư mục `lib/` của dự án Rails.
-2. Sao chép `examples/ruby-rails/templates/config/initializers/dos_law.rb` vào `config/initializers/dos_law.rb`.
-3. Sao chép `examples/ruby-rails/templates/app/controllers/dos_legal_webhooks_controller.rb` vào `app/controllers/dos_legal_webhooks_controller.rb`.
-4. Khai báo route trong `config/routes.rb`:
+2. **Loại trừ khỏi Zeitwerk autoload** trong `config/application.rb` (Rails 7.1+):
+
+```ruby
+config.autoload_lib(ignore: %w[assets tasks dos_law_rails dos_law_rails.rb])
+```
+
+3. Sao chép `examples/ruby-rails/templates/config/initializers/dos_law.rb` vào `config/initializers/dos_law.rb` (nạp tường minh bằng `require`).
+4. Sao chép `examples/ruby-rails/templates/app/controllers/dos_legal_webhooks_controller.rb` vào `app/controllers/dos_legal_webhooks_controller.rb`.
+5. Khai báo route trong `config/routes.rb`:
 
 ```ruby
 post "/webhooks/dos-legal", to: "dos_legal_webhooks#create"
 post "/compliance/evaluate", to: "dos_legal_webhooks#evaluate"
+```
+
+### 4. Chạy máy chủ Demo Loopback (Tùy chọn)
+
+```bash
+DOS_LEGAL_WEBHOOK_SECRET="whsec_your_random_32_char_secret_9a8b7c" \
+DOS_DEMO_PORT=4567 \
+  ruby examples/ruby-rails/bin/demo_server
 ```
 
 > **Lưu ý triển khai Production (Puma nhiều tiến trình / Kubernetes / Sidekiq):** `WebhookReplayCache` bảo vệ an toàn trong một tiến trình Ruby (bao gồm đa luồng Puma qua `Mutex`). Khi triển khai nhiều tiến trình hoặc nhiều máy chủ, hãy dùng khóa nguyên tử Redis `SET NX EX` (`dos_law:delivery:<lowercase_uuid>`) hoặc bảng PostgreSQL có ràng buộc `UNIQUE(delivery_id)`.

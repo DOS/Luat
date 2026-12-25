@@ -24,6 +24,7 @@ Zero-dependency enterprise **Ruby 3.2–4.0+** starter (`VERSION = "0.50.0"`, `A
 | `lib/dos_law_rails/compliance_guard.rb` | `LegalComplianceGuard`: fail-closed `HOLD`/`WARN`/`ALLOW` engine for `EXECUTION_GATE_BLOCKED`, Law `48/2024/QH15` `5,000,000 VND` cashless threshold, `#11148` `impact_basis` & `operative_amending_acts`, `VBHN` non-operative reference separation, `#545` Decree `01/2021/NĐ-CP` → `168/2025/NĐ-CP`, canonical DVCQG TTHC codes, and HS/FTA tariff C/O guard |
 | `lib/dos_law_rails/rack_webhook_middleware.rb` | Drop-in Rack middleware `call(env)` enforcing `405`/`413`/`401`/`400`/`409`/`500` and forwarding verified event in `env["dos_law.webhook_event"]` |
 | `lib/dos_law_rails/demo_server.rb` | Hardened pure-`TCPServer` loopback `127.0.0.1` HTTP/1.1 demo server (`GET /healthz`, `POST /webhooks/dos-legal`, `POST /compliance/evaluate`) with strict `Content-Length` & streaming byte cap (`413`) |
+| `bin/demo_server` | Loopback demo server CLI launcher reading `DOS_LEGAL_WEBHOOK_SECRET`, `DOS_DEMO_HOST`, and `DOS_DEMO_PORT` from ENV |
 | `templates/config/initializers/dos_law.rb` | Drop-in Ruby on Rails initializer wiring `RackWebhookMiddleware` and ENV-backed credentials |
 | `templates/app/controllers/dos_legal_webhooks_controller.rb` | Drop-in Rails `ActionController::API` controller handling all 4 `WebhookEvent` union branches + `/compliance/evaluate` |
 | `test/run_tests.rb` | 100% offline pure-Ruby Minitest suite (zero external gems, live loopback HTTP tests) |
@@ -51,16 +52,30 @@ DOS_LAW_BASE_URL="https://api.dos.ai/v1/law"
 DOS_LEGAL_WEBHOOK_SECRET="whsec_replace_with_at_least_16_chars"
 ```
 
-### 3. Rails Drop-in Integration
+### 3. Rails Drop-in Integration (Zeitwerk-Safe)
 
 1. Copy `examples/ruby-rails/lib/dos_law_rails.rb` and `examples/ruby-rails/lib/dos_law_rails/` into your Rails app's `lib/` directory.
-2. Copy `examples/ruby-rails/templates/config/initializers/dos_law.rb` to `config/initializers/dos_law.rb`.
-3. Copy `examples/ruby-rails/templates/app/controllers/dos_legal_webhooks_controller.rb` to `app/controllers/dos_legal_webhooks_controller.rb`.
-4. Add routes in `config/routes.rb`:
+2. **Exclude from Zeitwerk autoloading** in `config/application.rb` (Rails 7.1+):
+
+```ruby
+config.autoload_lib(ignore: %w[assets tasks dos_law_rails dos_law_rails.rb])
+```
+
+3. Copy `examples/ruby-rails/templates/config/initializers/dos_law.rb` to `config/initializers/dos_law.rb` (loads the library explicitly via `require`).
+4. Copy `examples/ruby-rails/templates/app/controllers/dos_legal_webhooks_controller.rb` to `app/controllers/dos_legal_webhooks_controller.rb`.
+5. Add routes in `config/routes.rb`:
 
 ```ruby
 post "/webhooks/dos-legal", to: "dos_legal_webhooks#create"
 post "/compliance/evaluate", to: "dos_legal_webhooks#evaluate"
+```
+
+### 4. Run Loopback Demo Server (Optional)
+
+```bash
+DOS_LEGAL_WEBHOOK_SECRET="whsec_your_random_32_char_secret_9a8b7c" \
+DOS_DEMO_PORT=4567 \
+  ruby examples/ruby-rails/bin/demo_server
 ```
 
 > **Production Note (Multi-Process Puma / Kubernetes / Sidekiq):** `WebhookReplayCache` protects a single Ruby process (including multi-threaded Puma workers via `Mutex`). In multi-process or multi-node deployments, back `delivery_id` deduplication with an atomic Redis `SET NX EX` lock (`dos_law:delivery:<lowercase_uuid>`) or a PostgreSQL table with `UNIQUE(delivery_id)`.

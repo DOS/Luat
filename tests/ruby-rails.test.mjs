@@ -27,6 +27,7 @@ const REQUIRED_FILES = [
   ".env.example",
   "README.md",
   "README.vi.md",
+  "bin/demo_server",
   "lib/dos_law_rails.rb",
   "lib/dos_law_rails/version.rb",
   "lib/dos_law_rails/security.rb",
@@ -158,7 +159,7 @@ describe("examples/ruby-rails repo-level contract & hygiene (Issue #651)", () =>
       return;
     }
 
-    const rbFiles = collectFiles(STARTER_DIR).filter((f) => f.endsWith(".rb"));
+    const rbFiles = collectFiles(STARTER_DIR).filter((f) => f.endsWith(".rb") || f.endsWith("/bin/demo_server"));
     assert.ok(rbFiles.length >= 10, `Expected >= 10 Ruby files, found ${rbFiles.length}`);
     for (const file of rbFiles) {
       const check = spawnSync(ruby.bin, ["-c", file], { encoding: "utf8" });

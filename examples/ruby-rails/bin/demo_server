@@ -1,0 +1,37 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Apache-2.0 — Loopback Demo Server Launcher for examples/ruby-rails
+#
+# Usage:
+#   DOS_LEGAL_WEBHOOK_SECRET="whsec_your_32_char_random_secret_here" \
+#     ruby examples/ruby-rails/bin/demo_server
+
+require_relative "../lib/dos_law_rails"
+
+host = ENV.fetch("DOS_DEMO_HOST", "127.0.0.1")
+port = Integer(ENV.fetch("DOS_DEMO_PORT", "4567"))
+secret = ENV["DOS_LEGAL_WEBHOOK_SECRET"]
+max_bytes = Integer(ENV.fetch("DOS_WEBHOOK_MAX_PAYLOAD_BYTES", DosLawRails::Security::DEFAULT_MAX_PAYLOAD_BYTES.to_s))
+tolerance = Integer(ENV.fetch("DOS_WEBHOOK_TOLERANCE_SECONDS", DosLawRails::DosLawWebhookVerifier::DEFAULT_TOLERANCE_SECONDS.to_s))
+
+server = DosLawRails::DemoServer.new(
+  webhook_secret: secret,
+  host: host,
+  port: port,
+  max_payload_bytes: max_bytes,
+  tolerance_seconds: tolerance
+)
+
+stop_requested = false
+%w[INT TERM].each do |sig|
+  Signal.trap(sig) { stop_requested = true }
+end
+
+server.start
+$stdout.puts "DosLawRails::DemoServer v#{DosLawRails::VERSION} listening on #{server.base_url}"
+$stdout.puts "Endpoints: GET /healthz | POST /webhooks/dos-legal | POST /compliance/evaluate"
+$stdout.flush
+
+sleep 0.2 until stop_requested
+server.stop

@@ -77,6 +77,21 @@ module DosLawRails
 
     DECREE_01_2021_RE = /(?:\b01\/2021\/N[ĐD]-CP\b|\bvn\/nd\/2021\/01-nd-cp\b)/i
 
+    # Vietnamese e-invoice & accounting cash payment method aliases (always HOLD >= threshold).
+    CASH_PAYMENT_METHODS = [
+      "cash", "tm", "tiền mặt", "tien mat", "tien_mat", "tien-mat",
+      "tm/ck", "ck/tm", "petty_cash", "petty cash", "petty-cash", "cod"
+    ].freeze
+
+    # Strictly allowlisted verified non-cash payment methods (ALLOW >= threshold).
+    VERIFIED_CASHLESS_METHODS = [
+      "bank_transfer", "bank transfer", "bank-transfer",
+      "ck", "chuyển khoản", "chuyen khoan", "chuyen_khoan", "chuyen-khoan",
+      "wire", "wire_transfer", "ach", "napas", "qr_bank",
+      "card", "credit_card", "debit_card", "e_wallet", "ewallet",
+      "non_cash", "non-cash", "cashless", "offset", "clearing", "bu_tru", "bù trừ"
+    ].freeze
+
     # 1. E-Invoice Vendor Risk & Law 48/2024/QH15 5,000,000 VND Cashless Gate
     def evaluate_invoice_vendor_risk(
       tax_code:,
@@ -117,6 +132,15 @@ module DosLawRails
       )
 
       if api_error
+        unless api_error.is_a?(Hash)
+          return hold_invoice_result(
+            tax_code: tax_code.strip,
+            invoice_date: clean_date,
+            execution_gate_blocked: false,
+            reasons: ["INVALID_PAYLOAD"],
+            warnings: ["Malformed api_error field; expected JSON object."]
+          )
+        end
         err_code = (api_error["code"] || api_error[:code] || "INTERNAL_ERROR").to_s
         err_msg = Security.redact_secrets((api_error["message"] || api_error[:message] || "Upstream API error").to_s)
         is_gate_blocked = (err_code == "EXECUTION_GATE_BLOCKED")
@@ -136,6 +160,16 @@ module DosLawRails
           "warnings" => warnings.uniq,
           "disclaimer" => DosLawRails::BILINGUAL_DISCLAIMER
         }
+      end
+
+      if !api_response.nil? && !api_response.is_a?(Hash)
+        return hold_invoice_result(
+          tax_code: tax_code.strip,
+          invoice_date: clean_date,
+          execution_gate_blocked: false,
+          reasons: ["INVALID_PAYLOAD"],
+          warnings: ["Malformed api_response field; expected JSON object."]
+        )
       end
 
       decision = "ALLOW"
@@ -191,8 +225,13 @@ module DosLawRails
     # 2. #11148 Regulatory Impact Assessment (`impact_basis` + `operative_amending_acts` vs `VBHN`)
     def evaluate_regulatory_impact(impact_response:, api_error: nil)
       if api_error
-        err_code = (api_error["code"] || api_error[:code] || "INTERNAL_ERROR").to_s
-        err_msg = Security.redact_secrets((api_error["message"] || api_error[:message] || "Upstream error").to_s)
+        if api_error.is_a?(Hash)
+          err_code = (api_error["code"] || api_error[:code] || "INTERNAL_ERROR").to_s
+          err_msg = Security.redact_secrets((api_error["message"] || api_error[:message] || "Upstream error").to_s)
+        else
+          err_code = "INVALID_PAYLOAD"
+          err_msg = "Malformed api_error field; expected JSON object."
+        end
         return {
           "decision" => "HOLD",
           "audit_status" => "FAIL_CLOSED_API_ERROR",
@@ -205,6 +244,23 @@ module DosLawRails
           "unexpected_vbhn_in_operative_acts" => [],
           "reasons" => [err_code],
           "warnings" => [err_msg],
+          "disclaimer" => DosLawRails::BILINGUAL_DISCLAIMER
+        }
+      end
+
+      if !impact_response.nil? && !impact_response.is_a?(Hash)
+        return {
+          "decision" => "HOLD",
+          "audit_status" => "FAIL_CLOSED_INVALID_PAYLOAD",
+          "fail_closed" => true,
+          "human_review_required" => true,
+          "impact_basis" => nil,
+          "impact_level" => nil,
+          "operative_amending_acts" => [],
+          "consolidated_vbhn_reference" => nil,
+          "unexpected_vbhn_in_operative_acts" => [],
+          "reasons" => ["INVALID_PAYLOAD"],
+          "warnings" => ["Malformed impact_response field; expected JSON object."],
           "disclaimer" => DosLawRails::BILINGUAL_DISCLAIMER
         }
       end
@@ -372,11 +428,19 @@ module DosLawRails
       citation_exists = false
       effective_on_date = false
 
-      if verify_response.is_a?(Hash)
+      if !verify_response.nil? && !verify_response.is_a?(Hash)
+        reasons << "INVALID_PAYLOAD"
+        warnings << "Malformed verify_response field; expected JSON object."
+      elsif verify_response.is_a?(Hash)
         verdict = verify_response["verdict"].is_a?(String) ? verify_response["verdict"].strip : "unknown"
         citation_exists = (verify_response["citation_exists"] == true)
         effective_on_date = (verify_response["effective_on_date"] == true)
-        evidence_items = verify_response.dig("evidence_pack", "evidence")
+        evidence_pack = verify_response["evidence_pack"]
+        if !evidence_pack.nil? && !evidence_pack.is_a?(Hash)
+          reasons << "INVALID_PAYLOAD"
+          warnings << "Malformed verify_response.evidence_pack; expected JSON object."
+        end
+        evidence_items = evidence_pack.is_a?(Hash) ? evidence_pack["evidence"] : nil
         if evidence_items.is_a?(Array)
           evidence_items.each do |item|
             next unless item.is_a?(Hash)
@@ -482,9 +546,51 @@ module DosLawRails
         }
       end
       canonical = resolve_canonical_procedure(trimmed)
-      resp = procedure_response.is_a?(Hash) ? procedure_response : {}
+      if !procedure_response.nil? && !procedure_response.is_a?(Hash)
+        return {
+          "decision" => "HOLD",
+          "gate_status" => "HOLD_INVALID_INPUT",
+          "allowed" => false,
+          "fail_closed" => true,
+          "human_review_required" => true,
+          "procedure_code" => trimmed,
+          "canonical_procedure" => canonical,
+          "source_url" => nil,
+          "source_url_verified" => false,
+          "has_drift_alert" => false,
+          "unlinked_legal_basis_count" => 0,
+          "drift_alerts" => [],
+          "error_code" => "INVALID_PAYLOAD",
+          "reasons" => ["INVALID_PAYLOAD"],
+          "warnings" => ["Malformed procedure_response field; expected JSON object."],
+          "disclaimer" => DosLawRails::BILINGUAL_DISCLAIMER
+        }
+      end
 
-      proc_code = resp["procedure_code"].is_a?(String) && !resp["procedure_code"].strip.empty? ? resp["procedure_code"].strip : trimmed
+      resp = procedure_response.is_a?(Hash) ? procedure_response : {}
+      resp_code = resp["procedure_code"].is_a?(String) ? resp["procedure_code"].strip : ""
+      if !resp_code.empty? && procedure_code_like?(trimmed) && !procedure_codes_compatible?(trimmed, resp_code)
+        return {
+          "decision" => "HOLD",
+          "gate_status" => "HOLD_PROCEDURE_CODE_MISMATCH",
+          "allowed" => false,
+          "fail_closed" => true,
+          "human_review_required" => true,
+          "procedure_code" => trimmed,
+          "canonical_procedure" => canonical,
+          "source_url" => nil,
+          "source_url_verified" => false,
+          "has_drift_alert" => false,
+          "unlinked_legal_basis_count" => 0,
+          "drift_alerts" => [],
+          "error_code" => "PROCEDURE_CODE_MISMATCH",
+          "reasons" => ["PROCEDURE_CODE_MISMATCH"],
+          "warnings" => ["Response procedure_code '#{resp_code}' does not match requested code '#{trimmed}'; fail-closed hold."],
+          "disclaimer" => DosLawRails::BILINGUAL_DISCLAIMER
+        }
+      end
+
+      proc_code = resp_code.empty? ? trimmed : resp_code
       raw_source_url = resp["source_url"].is_a?(String) ? resp["source_url"] : canonical&.fetch("source_url", nil)
       safe_source_url = Security.sanitize_dvcqg_source_url(raw_source_url)
       source_verified = !safe_source_url.nil?
@@ -810,11 +916,21 @@ module DosLawRails
       nil
     end
 
+    def procedure_code_like?(value)
+      /\A\d+\.\d+(?:\.[A-Za-z0-9]+)*\z/.match?(value)
+    end
+
+    def procedure_codes_compatible?(requested, returned)
+      req = requested.downcase
+      ret = returned.downcase
+      req == ret || ret.start_with?("#{req}.") || req.start_with?("#{ret}.")
+    end
+
     def evaluate_cashless_threshold(invoice_date:, invoice_amount_vnd:, payment_method:)
       is_post_law_48 = invoice_date >= LAW_48_2024_EFFECTIVE_DATE
       threshold = is_post_law_48 ? LAW_48_2024_CASHLESS_THRESHOLD_VND : PRE_2025_CASHLESS_THRESHOLD_VND
       legal_basis = is_post_law_48 ? "48/2024/QH15" : "13/2008/QH12"
-      method_norm = payment_method.is_a?(String) ? payment_method.strip.downcase : nil
+      method_norm = payment_method.is_a?(String) ? payment_method.strip.downcase.gsub(/\s+/, " ") : nil
 
       if invoice_amount_vnd.nil?
         return {
@@ -844,19 +960,7 @@ module DosLawRails
       end
 
       if invoice_amount_vnd >= threshold
-        if method_norm == "cash"
-          return {
-            "decision" => "HOLD",
-            "threshold_vnd" => threshold,
-            "legal_basis" => legal_basis,
-            "cashless_proof_required" => true,
-            "cashless_proof_requirement" => "mandatory",
-            "reasons" => ["CASHLESS_PROOF_REQUIRED_LAW_48_2024"],
-            "warnings" => [
-              "Invoice amount #{invoice_amount_vnd.to_i} VND meets/exceeds the #{threshold} VND cashless threshold under Law #{legal_basis}; cash payment is blocked (HOLD)."
-            ]
-          }
-        elsif method_norm.nil? || method_norm.empty?
+        if method_norm.nil? || method_norm.empty?
           return {
             "decision" => "WARN",
             "threshold_vnd" => threshold,
@@ -868,7 +972,19 @@ module DosLawRails
               "Invoice amount #{invoice_amount_vnd.to_i} VND meets/exceeds #{threshold} VND under Law #{legal_basis}; attach non-cash payment voucher before VAT deduction."
             ]
           }
-        else
+        elsif CASH_PAYMENT_METHODS.include?(method_norm)
+          return {
+            "decision" => "HOLD",
+            "threshold_vnd" => threshold,
+            "legal_basis" => legal_basis,
+            "cashless_proof_required" => true,
+            "cashless_proof_requirement" => "mandatory",
+            "reasons" => ["CASHLESS_PROOF_REQUIRED_LAW_48_2024"],
+            "warnings" => [
+              "Invoice amount #{invoice_amount_vnd.to_i} VND meets/exceeds the #{threshold} VND cashless threshold under Law #{legal_basis}; cash/mixed payment method '#{payment_method}' is blocked (HOLD)."
+            ]
+          }
+        elsif VERIFIED_CASHLESS_METHODS.include?(method_norm)
           return {
             "decision" => "ALLOW",
             "threshold_vnd" => threshold,
@@ -877,6 +993,18 @@ module DosLawRails
             "cashless_proof_requirement" => "mandatory",
             "reasons" => [],
             "warnings" => []
+          }
+        else
+          return {
+            "decision" => "HOLD",
+            "threshold_vnd" => threshold,
+            "legal_basis" => legal_basis,
+            "cashless_proof_required" => true,
+            "cashless_proof_requirement" => "mandatory",
+            "reasons" => ["UNVERIFIED_CASHLESS_PAYMENT_METHOD"],
+            "warnings" => [
+              "Invoice amount #{invoice_amount_vnd.to_i} VND meets/exceeds #{threshold} VND under Law #{legal_basis}, and payment method '#{payment_method}' is not an allowlisted non-cash method; fail-closed HOLD."
+            ]
           }
         end
       end

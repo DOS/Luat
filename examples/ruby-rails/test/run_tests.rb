@@ -141,8 +141,18 @@ class DosLawRailsTest < Minitest::Test
     assert_equal "PAYLOAD_TOO_LARGE", err.code
 
     hdrs = DosLawRails::Security.security_headers
-    assert_equal "no-store", hdrs["Cache-Control"]
-    assert_equal "nosniff", hdrs["X-Content-Type-Options"]
+    assert_equal "no-store", hdrs["cache-control"]
+    assert_equal "nosniff", hdrs["x-content-type-options"]
+    assert hdrs.keys.all? { |k| k == k.downcase }, "Rack 3 requires lowercase header names"
+
+    # SecurityError in http_json_request preserves SSRF_BLOCKED code (not masked as UPSTREAM_NETWORK_ERROR)
+    ssrf_res = DosLawRails::Security.http_json_request(
+      path: "/citations/verify",
+      api_key: "dos_sk_mock_test_12345",
+      base_url: "https://evil.example.com/v1/law"
+    )
+    refute ssrf_res["ok"]
+    assert_equal "SSRF_BLOCKED", ssrf_res.dig("error", "code")
   end
 
   # ---------------------------------------------------------------------------
@@ -321,18 +331,40 @@ class DosLawRailsTest < Minitest::Test
     assert_equal "HOLD_PAYMENT", blocked["payment_action"]
     assert_equal true, blocked["execution_gate_blocked"]
 
-    # Law 48/2024/QH15 >= 5,000,000 VND paid in cash -> HOLD
-    cash_hold = guard.evaluate_invoice_vendor_risk(
+    # Law 48/2024/QH15 >= 5,000,000 VND paid in cash or VN cash aliases -> HOLD
+    ["cash", "TM", "Tiền mặt", "tien_mat", "TM/CK", "petty_cash"].each do |cash_method|
+      cash_hold = guard.evaluate_invoice_vendor_risk(
+        tax_code: "0101234567",
+        invoice_date: "2025-07-01",
+        invoice_amount_vnd: 5_000_000,
+        payment_method: cash_method,
+        api_response: { "temporal_verdict" => "no_notice_recorded_verify_directly", "triggering_notices" => [] }
+      )
+      assert_equal "HOLD", cash_hold["decision"], "Expected HOLD for payment_method=#{cash_method.inspect}"
+      assert_includes cash_hold["reasons"], "CASHLESS_PROOF_REQUIRED_LAW_48_2024"
+      assert_equal 5_000_000, cash_hold.dig("cashless_gate", "threshold_vnd")
+      assert_equal "48/2024/QH15", cash_hold.dig("cashless_gate", "legal_basis")
+    end
+
+    # Unknown / unverified non-empty payment_method >= 5,000,000 VND -> fail-closed HOLD
+    unknown_pm = guard.evaluate_invoice_vendor_risk(
       tax_code: "0101234567",
-      invoice_date: "2025-07-01",
+      invoice_date: "2026-07-15",
       invoice_amount_vnd: 5_000_000,
-      payment_method: "cash",
+      payment_method: "unknown",
       api_response: { "temporal_verdict" => "no_notice_recorded_verify_directly", "triggering_notices" => [] }
     )
-    assert_equal "HOLD", cash_hold["decision"]
-    assert_includes cash_hold["reasons"], "CASHLESS_PROOF_REQUIRED_LAW_48_2024"
-    assert_equal 5_000_000, cash_hold.dig("cashless_gate", "threshold_vnd")
-    assert_equal "48/2024/QH15", cash_hold.dig("cashless_gate", "legal_basis")
+    assert_equal "HOLD", unknown_pm["decision"]
+    assert_includes unknown_pm["reasons"], "UNVERIFIED_CASHLESS_PAYMENT_METHOD"
+
+    # Malformed non-Hash api_error returns structured HOLD (never raises TypeError)
+    malformed_err = guard.evaluate_invoice_vendor_risk(
+      tax_code: "0101234567",
+      invoice_date: "2026-07-15",
+      api_error: "bad_string_error"
+    )
+    assert_equal "HOLD", malformed_err["decision"]
+    assert_includes malformed_err["reasons"], "INVALID_PAYLOAD"
 
     # >= 5,000,000 VND with nil payment_method -> WARN
     unverified_pm = guard.evaluate_invoice_vendor_risk(
@@ -508,6 +540,28 @@ class DosLawRailsTest < Minitest::Test
     assert_equal "HOLD", bad_date["decision"]
     assert_equal "INVALID_AS_OF_DATE", bad_date["error_code"]
 
+    # Mismatched procedure_code in response (1.001193 returned for 2.002043 request) -> fail-closed HOLD
+    mismatch_proc = guard.evaluate_procedure_drift(
+      code_or_slug: "2.002043",
+      as_of_date: "2026-07-15",
+      procedure_response: {
+        "procedure_code" => "1.001193",
+        "source_url" => "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+        "legal_bases" => [{ "doc_number" => "60/2014/QH13", "doc_uri" => "vn/luat/2014/60-2014-qh13", "effectiveness_status" => "effective" }]
+      }
+    )
+    assert_equal "HOLD", mismatch_proc["decision"]
+    assert_equal "PROCEDURE_CODE_MISMATCH", mismatch_proc["error_code"]
+
+    # Malformed evidence_pack string in verify_response -> structured HOLD (no TypeError)
+    malformed_cite = guard.evaluate_citation(
+      cited_doc_number: "59/2020/QH14",
+      as_of_date: "2026-07-15",
+      verify_response: { "verdict" => "supported", "citation_exists" => true, "effective_on_date" => true, "evidence_pack" => "not_a_hash" }
+    )
+    assert_equal "HOLD", malformed_cite["decision"]
+    assert_includes malformed_cite["reasons"], "INVALID_PAYLOAD"
+
     # HS tariff EVFTA C/O warning -> WARN
     hs_evfta = guard.evaluate_hs_tariff(
       hs_code: "8471.30.20",
@@ -528,21 +582,32 @@ class DosLawRailsTest < Minitest::Test
 
   def test_rack_middleware_status_codes_and_error_rollback
     received_events = []
-    should_fail = false
+    failure_mode = nil
+    logged_errors = []
 
     inner_app = lambda do |env|
-      raise "boom with #{TEST_SECRET}" if should_fail
+      case failure_mode
+      when :standard_error
+        raise "boom with #{TEST_SECRET}"
+      when :non_standard_exception
+        raise NotImplementedError, "timeout-like Exception subclass"
+      when :throw_warden
+        throw :warden, :unauthorized
+      end
 
       event = env[DosLawRails::RackWebhookMiddleware::ENV_EVENT_KEY]
       received_events << event if event
-      [200, { "Content-Type" => "application/json" }, [JSON.generate({ "ok" => true, "event_type" => event&.fetch("event_type", nil) })]]
+      # Mixed-case downstream headers should be normalized to Rack 3 lowercase
+      [200, { "Content-Type" => "application/json", "Cache-Control" => "public, max-age=60" },
+       [JSON.generate({ "ok" => true, "event_type" => event&.fetch("event_type", nil) })]]
     end
 
     mw = DosLawRails::RackWebhookMiddleware.new(
       inner_app,
       webhook_secret: TEST_SECRET,
       max_payload_bytes: 512,
-      clock: -> { BASE_NOW }
+      clock: -> { BASE_NOW },
+      on_error: ->(_err, meta) { logged_errors << meta }
     )
 
     # Pass-through on non-webhook path
@@ -552,7 +617,8 @@ class DosLawRailsTest < Minitest::Test
     # 405 on GET /webhooks/dos-legal
     st, hdrs, _body = mw.call("REQUEST_METHOD" => "GET", "PATH_INFO" => "/webhooks/dos-legal")
     assert_equal 405, st
-    assert_equal "POST", hdrs["Allow"]
+    assert_equal "POST", hdrs["allow"]
+    assert hdrs.keys.all? { |k| k == k.downcase }
 
     # 413 on oversized payload
     big_body = "x" * 600
@@ -576,7 +642,7 @@ class DosLawRailsTest < Minitest::Test
     )
     assert_equal 401, st
 
-    # Valid signed request -> 200 + forwards env["dos_law.webhook_event"]
+    # Valid signed request -> 200 + forwards env["dos_law.webhook_event"] + Rack 3 lowercase headers
     signed = DosLawRails::DosLawWebhookVerifier.sign_payload(TEST_SECRET, raw, timestamp: BASE_NOW, delivery_id: delivery_id)
     valid_env = {
       "REQUEST_METHOD" => "POST",
@@ -590,8 +656,9 @@ class DosLawRailsTest < Minitest::Test
 
     st, hdrs, _body = mw.call(valid_env.merge("rack.input" => StringIO.new(raw)))
     assert_equal 200, st
-    assert_equal "no-store", hdrs["Cache-Control"]
-    assert_equal "nosniff", hdrs["X-Content-Type-Options"]
+    assert_equal "no-store", hdrs["cache-control"]
+    assert_equal "nosniff", hdrs["x-content-type-options"]
+    assert hdrs.keys.all? { |k| k == k.downcase }, "Expected Rack 3 lowercase headers, got #{hdrs.keys.inspect}"
     assert_equal 1, received_events.length
     assert_equal delivery_id, received_events[0]["delivery_id"]
 
@@ -600,7 +667,7 @@ class DosLawRailsTest < Minitest::Test
     assert_equal 409, st
     assert_equal "DUPLICATE_DELIVERY", JSON.parse(body.join).dig("error", "code")
 
-    # Downstream failure (500) rolls back replay lock & redacts secret so retry succeeds!
+    # Downstream StandardError (500) rolls back replay lock, logs redacted error, and allows retry!
     retry_id = "01950000-0000-7000-8000-000000000202"
     retry_raw = JSON.generate({ "event_type" => "legal.wiki.stale", "delivery_id" => retry_id, "occurred_at" => "2026-07-15T10:20:00Z" })
     retry_signed = DosLawRails::DosLawWebhookVerifier.sign_payload(TEST_SECRET, retry_raw, timestamp: BASE_NOW, delivery_id: retry_id)
@@ -613,12 +680,31 @@ class DosLawRailsTest < Minitest::Test
       "HTTP_X_DOS_LEGAL_SIGNATURE" => retry_signed[:headers]["X-DOS-Legal-Signature"]
     }
 
-    should_fail = true
+    failure_mode = :standard_error
     st, _hdrs, body = mw.call(retry_env.merge("rack.input" => StringIO.new(retry_raw)))
     assert_equal 500, st
     refute_includes body.join, TEST_SECRET
+    assert_equal 1, logged_errors.length
+    refute_includes logged_errors[0][:redacted_message], TEST_SECRET
 
-    should_fail = false
+    # Non-StandardError Exception subclass propagates AND releases in-flight lock!
+    failure_mode = :non_standard_exception
+    assert_raises(NotImplementedError) do
+      mw.call(retry_env.merge("rack.input" => StringIO.new(retry_raw)))
+    end
+    refute mw.replay_cache.duplicate?(retry_id), "In-flight lock must be released on Exception subclass"
+
+    # Non-local `throw :warden` propagates AND releases in-flight lock!
+    failure_mode = :throw_warden
+    caught = catch(:warden) do
+      mw.call(retry_env.merge("rack.input" => StringIO.new(retry_raw)))
+      :not_thrown
+    end
+    assert_equal :unauthorized, caught
+    refute mw.replay_cache.duplicate?(retry_id), "In-flight lock must be released on throw"
+
+    # Subsequent retry now succeeds with 200!
+    failure_mode = nil
     st, _hdrs, _body = mw.call(retry_env.merge("rack.input" => StringIO.new(retry_raw)))
     assert_equal 200, st
   end

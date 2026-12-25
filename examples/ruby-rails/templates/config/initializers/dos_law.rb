@@ -2,9 +2,13 @@
 
 # Apache-2.0 — Drop-in Ruby on Rails Initializer for DOS Legal Core
 #
-# Copy into `config/initializers/dos_law.rb` in your Rails 7/8 application and
-# add `lib/dos_law_rails` to your autoload path (or copy `lib/dos_law_rails*`
-# into your Rails app's `lib/` directory).
+# Installation (Rails 7.1+ Zeitwerk-safe):
+# 1. Copy `lib/dos_law_rails.rb` and `lib/dos_law_rails/` into your Rails app's `lib/`.
+# 2. Exclude `dos_law_rails` from Zeitwerk autoloading in `config/application.rb` so
+#    Zeitwerk does not expect a `DosLawRails::Version` class from `version.rb`:
+#      config.autoload_lib(ignore: %w[assets tasks dos_law_rails dos_law_rails.rb])
+# 3. Copy this file into `config/initializers/dos_law.rb` so the library is loaded
+#    explicitly via `require` at boot.
 #
 # IMPORTANT:
 # - Never hardcode `DOS_API_KEY` or `DOS_LEGAL_WEBHOOK_SECRET` in source control.
@@ -13,7 +17,8 @@
 #   deduplication with an atomic Redis `SET NX EX` key (`dos_law:delivery:<uuid>`)
 #   or a PostgreSQL table with `UNIQUE(delivery_id)`.
 
-require "dos_law_rails"
+require Rails.root.join("lib/dos_law_rails") if defined?(Rails) && Rails.respond_to?(:root) && Rails.root
+require "dos_law_rails" unless defined?(DosLawRails)
 
 DosLawRails.api_base_url = DosLawRails::Security.validate_api_base_url(
   ENV.fetch("DOS_LAW_BASE_URL", DosLawRails::Security::DEFAULT_API_BASE_URL)

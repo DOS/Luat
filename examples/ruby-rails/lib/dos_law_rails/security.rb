@@ -118,14 +118,15 @@ module DosLawRails
     module_function
 
     def security_headers(content_type: "application/json; charset=utf-8", no_store: true)
+      # Rack 3 requires lowercase response header keys (`Rack::Lint` compliant).
       headers = {
-        "X-Content-Type-Options" => "nosniff",
-        "Referrer-Policy" => "no-referrer",
-        "X-Frame-Options" => "DENY",
-        "Cross-Origin-Resource-Policy" => "same-origin",
-        "Cache-Control" => no_store ? "no-store" : "no-cache"
+        "x-content-type-options" => "nosniff",
+        "referrer-policy" => "no-referrer",
+        "x-frame-options" => "DENY",
+        "cross-origin-resource-policy" => "same-origin",
+        "cache-control" => no_store ? "no-store" : "no-cache"
       }
-      headers["Content-Type"] = content_type if content_type && !content_type.empty?
+      headers["content-type"] = content_type if content_type && !content_type.empty?
       headers
     end
 
@@ -667,8 +668,21 @@ module DosLawRails
         end
 
       if status_code < 200 || status_code >= 300
-        err_code = parsed.is_a?(Hash) && parsed.dig("error", "code").is_a?(String) ? parsed.dig("error", "code") : "UPSTREAM_HTTP_#{status_code}"
-        err_msg = parsed.is_a?(Hash) ? (parsed.dig("error", "message") || parsed["message"]) : nil
+        raw_err = parsed.is_a?(Hash) ? parsed["error"] : nil
+        err_code =
+          if raw_err.is_a?(Hash) && raw_err["code"].is_a?(String)
+            raw_err["code"]
+          else
+            "UPSTREAM_HTTP_#{status_code}"
+          end
+        err_msg =
+          if raw_err.is_a?(Hash)
+            raw_err["message"]
+          elsif raw_err.is_a?(String)
+            raw_err
+          elsif parsed.is_a?(Hash)
+            parsed["message"]
+          end
         return {
           "ok" => false,
           "status" => status_code,
@@ -693,6 +707,16 @@ module DosLawRails
       end
 
       { "ok" => true, "status" => status_code, "error" => nil, "data" => parsed }
+    rescue SecurityError => e
+      {
+        "ok" => false,
+        "status" => status_code,
+        "error" => {
+          "code" => e.code,
+          "message" => redact_secrets(e.message.to_s, extra_secrets: [api_key])
+        },
+        "data" => nil
+      }
     rescue StandardError => e
       {
         "ok" => false,

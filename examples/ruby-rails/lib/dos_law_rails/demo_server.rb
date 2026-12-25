@@ -386,8 +386,8 @@ module DosLawRails
 
     def json_response(status, payload, extra_headers = {})
       body = JSON.generate(payload)
-      headers = Security.security_headers.merge(extra_headers)
-      headers["Content-Length"] = body.bytesize.to_s
+      headers = Security.security_headers.merge(extra_headers.transform_keys { |k| k.to_s.downcase })
+      headers["content-length"] = body.bytesize.to_s
       [status, headers, [body]]
     end
 
@@ -400,9 +400,11 @@ module DosLawRails
       body_bytes = +"".b
       body_enum.each { |chunk| body_bytes << chunk.to_s.b }
 
-      final_headers = Security.security_headers(content_type: nil).merge(headers || {})
-      final_headers["Content-Length"] = body_bytes.bytesize.to_s
-      final_headers["Connection"] = "close"
+      normalized = {}
+      (headers || {}).each { |k, v| normalized[k.to_s.downcase] = v }
+      final_headers = normalized.merge(Security.security_headers(content_type: nil))
+      final_headers["content-length"] = body_bytes.bytesize.to_s
+      final_headers["connection"] = "close"
 
       reason = STATUS_TEXT.fetch(status.to_i, "OK")
       head = +"HTTP/1.1 #{status.to_i} #{reason}\r\n"

@@ -40,10 +40,12 @@ module DosLawRails
       tolerance_seconds: DosLawWebhookVerifier::DEFAULT_TOLERANCE_SECONDS,
       max_payload_bytes: DEFAULT_MAX_PAYLOAD_BYTES,
       allowed_event_types: DosLawWebhookVerifier::WEBHOOK_EVENT_TYPES,
-      clock: nil
+      clock: nil,
+      on_error: nil
     )
       @app = app
       @path = path.to_s
+      @on_error = on_error
       @webhook_secret = Security.assert_strong_secret(webhook_secret, label: "DOS Legal Watch webhook secret")
 
       unless max_payload_bytes.is_a?(Integer) && max_payload_bytes >= 1
@@ -84,7 +86,7 @@ module DosLawRails
           405,
           "METHOD_NOT_ALLOWED",
           "Webhook endpoint requires HTTP POST.",
-          extra_headers: { "Allow" => "POST" }
+          extra_headers: { "allow" => "POST" }
         )
       end
 
@@ -158,31 +160,54 @@ module DosLawRails
       env[ENV_RAW_BODY_KEY] = raw_body
       env["rack.input"] = StringIO.new(raw_body)
 
-      completed = false
-      status = 500
+      marked_done = false
       begin
         status, headers, body = @app.call(env)
-        completed = true
-        if status.to_i >= 500
-          @replay_cache.release(delivery_id)
-        else
+        if status.to_i < 500
           @replay_cache.mark_done(delivery_id)
+          marked_done = true
         end
 
-        merged_headers = (headers || {}).merge(Security.security_headers(content_type: nil))
-        [status, merged_headers, body]
-      rescue StandardError
-        @replay_cache.release(delivery_id) unless completed
+        [status, normalize_and_merge_security_headers(headers), body]
+      rescue StandardError => e
+        log_downstream_error(env, e, delivery_id, verification[:event_type])
         json_error(
           500,
           "WEBHOOK_HANDLER_ERROR",
           "Internal webhook handler failure.",
           details: { "delivery_id" => delivery_id, "event_type" => verification[:event_type] }
         )
+      ensure
+        # Always release in-flight lock on 5xx, StandardError, non-StandardError
+        # Exception subclasses (e.g., Rack::Timeout::RequestTimeoutException),
+        # or non-local throw (e.g., `throw :warden`).
+        @replay_cache.release(delivery_id) unless marked_done
       end
     end
 
     private
+
+    def normalize_and_merge_security_headers(headers)
+      normalized = {}
+      (headers || {}).each do |k, v|
+        normalized[k.to_s.downcase] = v
+      end
+      normalized.merge(Security.security_headers(content_type: nil))
+    end
+
+    def log_downstream_error(env, error, delivery_id, event_type)
+      redacted_msg = Security.redact_secrets("#{error.class.name}: #{error.message}", extra_secrets: [@webhook_secret])
+      line = "[DosLawRails::RackWebhookMiddleware] handler error delivery_id=#{delivery_id} event_type=#{event_type} #{redacted_msg}"
+      if @on_error.respond_to?(:call)
+        @on_error.call(error, { delivery_id: delivery_id, event_type: event_type, redacted_message: redacted_msg })
+      elsif env["rack.logger"].respond_to?(:error)
+        env["rack.logger"].error(line)
+      elsif env["rack.errors"].respond_to?(:puts)
+        env["rack.errors"].puts(line)
+      end
+    rescue StandardError
+      nil
+    end
 
     def matching_path?(path_info)
       clean = path_info.to_s.sub(/\/+\z/, "")
@@ -194,8 +219,8 @@ module DosLawRails
       err = { "code" => code, "message" => Security.redact_secrets(message, extra_secrets: [@webhook_secret]) }
       err["details"] = Security.redact_secrets(details, extra_secrets: [@webhook_secret]) if details && !details.empty?
       payload = JSON.generate({ "ok" => false, "error" => err })
-      headers = Security.security_headers.merge(extra_headers)
-      headers["Content-Length"] = payload.bytesize.to_s
+      headers = Security.security_headers.merge(extra_headers.transform_keys { |k| k.to_s.downcase })
+      headers["content-length"] = payload.bytesize.to_s
       [status, headers, [payload]]
     end
   end
