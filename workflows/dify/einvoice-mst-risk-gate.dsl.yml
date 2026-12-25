@@ -503,9 +503,9 @@ workflow:
                 inv_ep = inv_summary.get("entity_profile") if isinstance(inv_summary.get("entity_profile"), dict) else {}
                 biz_ep = biz.get("entity_profile") if isinstance(biz.get("entity_profile"), dict) else {}
                 is_degraded = (
-                    inv_ep.get("degraded") is True
+                    inv_ep.get("degraded") is not False
                     or inv_summary.get("degraded") is True
-                    or biz_ep.get("degraded") is True
+                    or biz_ep.get("degraded") is not False
                     or biz.get("degraded") is True
                 )
                 has_triggering = has_adverse_triggering(inv.get("triggering_notices"))

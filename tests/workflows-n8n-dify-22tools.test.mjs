@@ -876,11 +876,11 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
             applicable_regime: { gate4_approved: true, cashless_threshold_vnd: 5000000 },
-            business_risk_summary: { overall_status: "no_adverse_record" },
+            business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
           },
         },
       },
-      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record", entity_profile: { degraded: false } } } },
     });
     assert.equal(warnRes.json.decision, "WARN");
 
@@ -965,16 +965,16 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
             applicable_regime: { gate4_approved: true },
-            business_risk_summary: { overall_status: "no_adverse_record" },
+            business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
           },
         },
       },
-      inputItem: { json: { statusCode: 200, body: { overall_status: "adverse_bulletin_recorded" } } },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "adverse_bulletin_recorded", entity_profile: { degraded: false } } } },
     });
     assert.equal(lookupAdverseWarn.json.decision, "WARN");
 
-    // 7. Clean verified ALLOW
-    const [allowRes] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+    // 7. Clean verified ALLOW (and missing entity_profile.degraded fails closed to HOLD)
+    const [missingDegradedHold] = await runN8nCodeNode(evalNode.parameters.jsCode, {
       nodes: {
         "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
         "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
@@ -987,6 +987,23 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
         },
       },
       inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+    });
+    assert.equal(missingDegradedHold.json.decision, "HOLD");
+    assert.equal(missingDegradedHold.json.block_payment, true);
+
+    const [allowRes] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+      nodes: {
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
+        "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+          statusCode: 200,
+          body: {
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: { gate4_approved: true, cashless_threshold_vnd: 5000000 },
+            business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
+          },
+        },
+      },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record", entity_profile: { degraded: false } } } },
     });
     assert.equal(allowRes.json.decision, "ALLOW");
     assert.equal(allowRes.json.block_payment, false);
@@ -1020,11 +1037,11 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
               cashless_threshold_vnd: 5000000,
               cashless_proof_required: "conditional_on_same_day_total",
             },
-            business_risk_summary: { overall_status: "no_adverse_record" },
+            business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
           },
         },
       },
-      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record", entity_profile: { degraded: false } } } },
     });
     assert.equal(omittedSdtWarn.json.decision, "WARN");
 
@@ -1087,11 +1104,11 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
               cashless_threshold_vnd: 5000000,
               cashless_proof_required: "recommended",
             },
-            business_risk_summary: { overall_status: "no_adverse_record" },
+            business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
           },
         },
       },
-      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record", entity_profile: { degraded: false } } } },
     });
     assert.equal(confirmedSmallAllow.json.decision, "ALLOW");
 
@@ -1117,11 +1134,11 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
             applicable_regime: { gate4_approved: true, cashless_threshold_vnd: 20000000, cashless_proof_required: "mandatory" },
-            business_risk_summary: { overall_status: "no_adverse_record" },
+            business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
           },
         },
       },
-      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record", entity_profile: { degraded: false } } } },
     });
     assert.equal(pre2025Warn.json.decision, "WARN");
     assert.ok(pre2025Warn.json.reasons.includes("cashless_proof_required_gte_20000000_vnd_pre_2025_07_01_vat_regime"));
@@ -1228,11 +1245,15 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
             applicable_regime: { gate4_approved: true },
-            business_risk_summary: { overall_status: "no_adverse_record", upcoming_notices: [{ notice_type: "tax_invoice_suspension" }] },
+            business_risk_summary: {
+              overall_status: "no_adverse_record",
+              entity_profile: { degraded: false },
+              upcoming_notices: [{ notice_type: "tax_invoice_suspension" }],
+            },
           },
         },
       },
-      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record", entity_profile: { degraded: false } } } },
     });
     assert.equal(upcomingWarn.json.decision, "WARN");
     assert.ok(upcomingWarn.json.reasons.includes("upcoming_notices_present"));
@@ -1286,7 +1307,7 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           body: {
             temporal_verdict: "no_notice_recorded_verify_directly",
             applicable_regime: { gate4_approved: true },
-            business_risk_summary: { overall_status: "no_adverse_record" },
+            business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
             triggering_notices: [{ notice_type: "tax_invoice_suspension_lifted" }],
           },
         },
@@ -1296,6 +1317,7 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           statusCode: 200,
           body: {
             overall_status: "no_adverse_record",
+            entity_profile: { degraded: false },
             confirmed_signals: [{ notice_type: "tax_invoice_suspension_lifted", is_active: true }],
           },
         },
@@ -1684,6 +1706,10 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       (e) => String(e.source) === "1736000001008" && String(e.sourceHandle) === "false"
     );
     assert.equal(String(hsInvalidEdge?.target), "1736000001013");
+    const hsTariffFailEdge = hsDsl.workflow.graph.edges.find(
+      (e) => String(e.source) === "1736000001004" && String(e.sourceHandle) === "fail-branch"
+    );
+    assert.equal(String(hsTariffFailEdge?.target), "1736000001014");
 
     // Verify tthc-dvcqg-drift-monitor Start procedure_code & as_of_date have no stale hardcoded defaults and uses an Iteration node for check_effectiveness
     const tthcDsl = parseSimpleYaml(readFileSync(join(DIFY_DIR, "tthc-dvcqg-drift-monitor.dsl.yml"), "utf8"));
@@ -1855,6 +1881,18 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     const hsAmbiguousDottedDate = runPythonFunction(hsNormCode, ["thuế nhập khẩu 2008.11.10", "", "", "1000000000"]);
     assert.equal(hsAmbiguousDottedDate.valid_input, false);
 
+    // Wrong undotted digit lengths after label (5/7/9 digits) are refused; 6- & 8-digit VNĐ / quantity units are NOT mistaken for HS codes
+    for (const badLen of ["mã HS 12345", "thuế máy tính xách tay mã HS 8471302", "mã HS 123456789"]) {
+      const r = runPythonFunction(hsNormCode, [badLen, "", "", "1000000000"]);
+      assert.equal(r.valid_input, false, `Expected refusal for malformed labeled HS: ${badLen}`);
+    }
+    const hsVnd8 = runPythonFunction(hsNormCode, ["mã HS 84713020, 50000000 VNĐ", "", "", "1000000000"]);
+    assert.equal(hsVnd8.valid_input, true);
+    assert.equal(hsVnd8.hs_code, "84713020");
+    const hsQty6 = runPythonFunction(hsNormCode, ["mã HS 84713020, 100000 chiếc", "", "", "1000000000"]);
+    assert.equal(hsQty6.valid_input, true);
+    assert.equal(hsQty6.hs_code, "84713020");
+
     const badHsNorm = runPythonFunction(hsNormCode, ["", "ABC-999", "2026-07-01", "1000000000"]);
     assert.equal(badHsNorm.valid_input, false);
 
@@ -1867,6 +1905,11 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
 
     const unresolvedSearch = runPythonFunction(hsResolveCode, ["", JSON.stringify({ items: [] })]);
     assert.equal(unresolvedSearch.resolved, false);
+    assert.equal(unresolvedSearch.upstream_error, false);
+
+    const searchUpstreamFail = runPythonFunction(hsResolveCode, ["", ""]);
+    assert.equal(searchUpstreamFail.resolved, false);
+    assert.equal(searchUpstreamFail.upstream_error, true);
 
     const pref8Dify = runPythonFunction(hsResolveCode, [
       "",
@@ -2155,10 +2198,10 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
         applicable_regime: { gate4_approved: true, cashless_proof_required: "mandatory" },
-        business_risk_summary: { overall_status: "no_adverse_record" },
+        business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
       }),
       "",
-      JSON.stringify({ overall_status: "no_adverse_record" }),
+      JSON.stringify({ overall_status: "no_adverse_record", entity_profile: { degraded: false } }),
       5000000,
       true,
       true,
@@ -2171,9 +2214,9 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
         applicable_regime: { gate4_approved: true, cashless_proof_required: "conditional_on_same_day_total" },
-        business_risk_summary: { overall_status: "no_adverse_record" },
+        business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
       }),
-      JSON.stringify({ overall_status: "no_adverse_record" }),
+      JSON.stringify({ overall_status: "no_adverse_record", entity_profile: { degraded: false } }),
       5000000,
       false,
       false,
@@ -2185,6 +2228,22 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
         applicable_regime: { gate4_approved: true, cashless_proof_required: "recommended" },
+        business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
+      }),
+      "",
+      JSON.stringify({ overall_status: "no_adverse_record", entity_profile: { degraded: false } }),
+      5000000,
+      false,
+      true,
+      false,
+    ]);
+    assert.equal(confirmedSmallAllowDify.decision, "ALLOW");
+
+    // Missing entity_profile.degraded fails closed to HOLD in Dify
+    const missingDegradedDifyHold = runPythonFunction(riskEvalCode, [
+      JSON.stringify({
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: { gate4_approved: true, cashless_proof_required: "recommended" },
         business_risk_summary: { overall_status: "no_adverse_record" },
       }),
       "",
@@ -2192,9 +2251,9 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       5000000,
       false,
       true,
-      false,
+      true,
     ]);
-    assert.equal(confirmedSmallAllowDify.decision, "ALLOW");
+    assert.equal(missingDegradedDifyHold.decision, "HOLD");
 
     const nullRegimeHold = runPythonFunction(riskEvalCode, [
       JSON.stringify({
@@ -2230,10 +2289,10 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
         applicable_regime: { gate4_approved: true, cashless_proof_required: "mandatory" },
-        business_risk_summary: { overall_status: "no_adverse_record" },
+        business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
       }),
       "",
-      JSON.stringify({ overall_status: "no_adverse_record" }),
+      JSON.stringify({ overall_status: "no_adverse_record", entity_profile: { degraded: false } }),
       5000000,
       true,
       true,
@@ -2247,10 +2306,10 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
         applicable_regime: { gate4_approved: true, cashless_proof_required: "mandatory" },
-        business_risk_summary: { overall_status: "no_adverse_record" },
+        business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
       }),
       "",
-      JSON.stringify({ overall_status: "no_adverse_record" }),
+      JSON.stringify({ overall_status: "no_adverse_record", entity_profile: { degraded: false } }),
       20000000,
       true,
       true,
@@ -2360,10 +2419,14 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
         applicable_regime: { gate4_approved: true },
-        business_risk_summary: { overall_status: "no_adverse_record", upcoming_notices: [{ notice_type: "tax_invoice_suspension" }] },
+        business_risk_summary: {
+          overall_status: "no_adverse_record",
+          entity_profile: { degraded: false },
+          upcoming_notices: [{ notice_type: "tax_invoice_suspension" }],
+        },
       }),
       "",
-      JSON.stringify({ overall_status: "no_adverse_record" }),
+      JSON.stringify({ overall_status: "no_adverse_record", entity_profile: { degraded: false } }),
       5000000,
       false,
       true,
@@ -2413,12 +2476,13 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
         applicable_regime: { gate4_approved: true },
-        business_risk_summary: { overall_status: "no_adverse_record" },
+        business_risk_summary: { overall_status: "no_adverse_record", entity_profile: { degraded: false } },
         triggering_notices: [{ notice_type: "tax_invoice_suspension_lifted" }],
       }),
       "",
       JSON.stringify({
         overall_status: "no_adverse_record",
+        entity_profile: { degraded: false },
         confirmed_signals: [{ notice_type: "tax_invoice_suspension_lifted", is_active: true }],
       }),
       5000000,

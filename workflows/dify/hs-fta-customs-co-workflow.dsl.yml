@@ -80,6 +80,12 @@ workflow:
         type: custom
       - id: hs-e8
         source: "1736000001010"
+        sourceHandle: upstream_error
+        target: "1736000001014"
+        targetHandle: target
+        type: custom
+      - id: hs-e8b
+        source: "1736000001010"
         sourceHandle: "false"
         target: "1736000001011"
         targetHandle: target
@@ -93,7 +99,7 @@ workflow:
       - id: hs-e9-fail
         source: "1736000001004"
         sourceHandle: fail-branch
-        target: "1736000001011"
+        target: "1736000001014"
         targetHandle: target
         type: custom
       - id: hs-e10
@@ -158,10 +164,10 @@ workflow:
                 r"(?i)\bhs\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d{4}\.\d{2}(?:\.\d{2})?|\d{6}|\d{8})(?!\.?\d)"
             )
             QUERY_MALFORMED_LABELED_HS_RE = re.compile(
-                r"(?i)(?:mã\s*hs|hs\s*code)\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d+\.\d+(?:\.\d+)*)"
+                r"(?i)(?:mã\s*hs|hs\s*code)\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d+(?:\.\d+)*)"
             )
             QUERY_CHAIN_HS_RE = re.compile(
-                r"(?i)^\s*(?:,|;|\/|\bvà\b|\bvới\b|\bhoặc\b|\band\b|\bor\b)\s*(?:(?:(?:mã\s*hs|hs\s*code)\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d{4}(?:\.\d{2}(?:\.\d{2})?)?|\d{6}|\d{8}))|(?:(?:\bhs\s*(?:(?:là|số)\s*)?[:#-]?\s*)?(\d{4}\.\d{2}(?:\.\d{2})?|\d{6}|\d{8})))(?!\.?\d|[/-])(?!\s*(?:USD|VND|EUR|đồng|triệu|tỷ)\b)"
+                r"(?i)^\s*(?:,|;|\/|\bvà\b|\bvới\b|\bhoặc\b|\band\b|\bor\b)\s*(?:(?:(?:mã\s*hs|hs\s*code)\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d{4}(?:\.\d{2}(?:\.\d{2})?)?|\d{6}|\d{8}))|(?:(?:\bhs\s*(?:(?:là|số)\s*)?[:#-]?\s*)?(\d{4}\.\d{2}(?:\.\d{2})?|\d{6}|\d{8})))(?!\.?\d|[/-])(?!\s*(?:USD|VND|VNĐ|EUR|đồng|triệu|tỷ|chiếc|cái|bộ|kg|tấn|hộp|thùng)\b)"
             )
             QUERY_DOTTED_8_RE = re.compile(r"(?<!\d)(\d{4}\.\d{2}\.\d{2})(?!\.?\d)")
             DATE_CUE_BEFORE_RE = re.compile(r"(?i)(?:ngày|tại|tính\s*đến|as\s*of|date)\s*[:#-]?\s*$")
@@ -466,20 +472,23 @@ workflow:
                     alts = [f"{c} ({d})" if d else c for c, d in candidates if c != chosen]
                     return {
                         "resolved": True,
+                        "upstream_error": False,
                         "resolved_hs_code": chosen,
                         "alternative_candidates_text": ", ".join(alts[:4]) if alts else "None",
                         "error_message": "",
                     }
-                if data is None:
+                if data is None or not isinstance(data, dict) or data.get("error"):
                     return {
                         "resolved": False,
+                        "upstream_error": True,
                         "resolved_hs_code": "",
                         "alternative_candidates_text": "None",
-                        "error_message": "Không phân tích được kết quả tìm kiếm mã HS.",
+                        "error_message": "Lỗi kết nối hoặc phân tích phản hồi từ API search_hs_codes.",
                     }
                 if not candidates:
                     return {
                         "resolved": False,
+                        "upstream_error": False,
                         "resolved_hs_code": "",
                         "alternative_candidates_text": "None",
                         "error_message": "Không tìm thấy mã HS phù hợp từ truy vấn. Vui lòng cung cấp mã HS cụ thể (2/4/6/8 chữ số).",
@@ -489,6 +498,7 @@ workflow:
                 alts = [f"{c} ({d})" if d else c for c, d in candidates if c != chosen]
                 return {
                     "resolved": True,
+                    "upstream_error": False,
                     "resolved_hs_code": chosen,
                     "alternative_candidates_text": ", ".join(alts[:4]) if alts else "None",
                     "error_message": "",
@@ -504,6 +514,8 @@ workflow:
               type: boolean
             resolved_hs_code:
               type: string
+            upstream_error:
+              type: boolean
           title: Resolve HS Code From Search
           type: code
           variables:
@@ -531,6 +543,16 @@ workflow:
                   variable_selector:
                     - "1736000001009"
                     - resolved
+              logical_operator: and
+            - case_id: upstream_error
+              conditions:
+                - comparison_operator: is
+                  id: cond-hs-upstream-err
+                  value: true
+                  varType: boolean
+                  variable_selector:
+                    - "1736000001009"
+                    - upstream_error
               logical_operator: and
           title: HS Code Resolved?
           type: if-else
@@ -761,5 +783,20 @@ workflow:
         id: "1736000001013"
         position:
           x: 780
+          y: 380
+        type: custom
+      - data:
+          answer: >-
+            ⚠️ Lỗi kết nối tới DOS Legal Core API (https://api.dos.ai/v1/law) khi tra cứu mã HS hoặc biểu thuế.
+            Vui lòng thử lại sau hoặc kiểm tra khóa API DOS_API_KEY / hạn mức sử dụng.
+
+            - VI: Không phải tư vấn pháp lý hoặc thuế.
+            - EN: Not legal or tax advice.
+          title: Refusal — Upstream API Error
+          type: answer
+          variables: []
+        id: "1736000001014"
+        position:
+          x: 1640
           y: 380
         type: custom
