@@ -2123,5 +2123,46 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     );
     assert.equal(missingSecondFta.decision, "WARN");
     assert.equal(missingSecondFta.requested_regime_missing, true);
+
+    // 38. Sentence-ending `12.000.000đ. <Word>` works cleanly for cashless WARN, missing-MST HOLD, and explicit VND under ĐVT header
+    const sentEndWarnAudit = await auditEmailCompliance(
+      {
+        subject: "Xác nhận",
+        body: "MST: 0101234567. Lô hàng trị giá 12.000.000đ. Kính mong quý công ty xác nhận.",
+      },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(sentEndWarnAudit.overall_verdict, "WARN");
+    assert.equal(sentEndWarnAudit.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 12_000_000);
+    assert.equal(sentEndWarnAudit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+
+    const sentEndHoldAudit = await auditEmailCompliance(
+      { subject: "Thanh toán", body: "Vui lòng thanh toán hóa đơn 12.000.000đ. Trân trọng" },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(sentEndHoldAudit.overall_verdict, "HOLD");
+    assert.equal(sentEndHoldAudit.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 12_000_000);
+
+    const sentEndUnderDvtAudit = await auditEmailCompliance(
+      {
+        subject: "Hóa đơn",
+        body: "MST: 0101234567\nĐVT: nghìn đồng\nTổng cộng: 4.500.000đ. Kính gửi Quý khách.",
+      },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(sentEndUnderDvtAudit.overall_verdict, "ALLOW");
+    assert.equal(sentEndUnderDvtAudit.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 4_500_000);
+
+    // 39. Comma/slash/và-separated MST lists (`MST: 0101234567, 0309998888`) screen ALL listed tax codes
+    const mstListExt = extractEmailEntities({
+      subject: "Đối chiếu",
+      body: "MST: 0101234567, 0309998888",
+    });
+    assert.deepEqual(mstListExt.taxCodes, ["0101234567", "0309998888"]);
+    const mstListAudit = await auditEmailCompliance(
+      { subject: "Đối chiếu", body: "MST: 0101234567, 0309998888" },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(mstListAudit.overall_verdict, "HOLD");
   });
 });
