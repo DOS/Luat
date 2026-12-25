@@ -78,6 +78,10 @@ jobs:
       - run: DOS_SKIP_CLI_PARITY=1 node --test tests/mcp-17-clients.test.mjs
       - run: node --test examples/otel-grafana-datadog-dashboards/test/*.test.mjs tests/otel-grafana-datadog-dashboards.test.mjs
       - run: node --test tests/workflows-make-flowise-22tools.test.mjs
+      - run: node --test examples/vn-customs-logistics-co-checker/test/*.test.mjs tests/vn-customs-logistics-co-checker.test.mjs
+      - run: node --test examples/vn-hr-labor-bhxh-compliance/test/*.test.mjs tests/vn-hr-labor-bhxh-compliance.test.mjs
+      - run: node --test examples/cloud-drive-legal-folder-auditor/test/*.test.mjs tests/cloud-drive-legal-folder-auditor.test.mjs
+      - run: node --test examples/vn-statutory-deadline-calendar/test/*.test.mjs tests/vn-statutory-deadline-calendar.test.mjs
       - run: node --test examples/observability-otel-ts/test/otel-ts.test.mjs
       - run: node --test tests/erp-and-chat-bots.test.mjs
       - run: node --test tests/erp-and-bots-catalog-q.test.mjs
@@ -229,6 +233,10 @@ jobs:
       - run: node --test tests/mcp-17-clients.test.mjs
       - run: node --test examples/otel-grafana-datadog-dashboards/test/*.test.mjs tests/otel-grafana-datadog-dashboards.test.mjs
       - run: node --test tests/workflows-make-flowise-22tools.test.mjs
+      - run: node --test examples/vn-customs-logistics-co-checker/test/*.test.mjs tests/vn-customs-logistics-co-checker.test.mjs
+      - run: node --test examples/vn-hr-labor-bhxh-compliance/test/*.test.mjs tests/vn-hr-labor-bhxh-compliance.test.mjs
+      - run: node --test examples/cloud-drive-legal-folder-auditor/test/*.test.mjs tests/cloud-drive-legal-folder-auditor.test.mjs
+      - run: node --test examples/vn-statutory-deadline-calendar/test/*.test.mjs tests/vn-statutory-deadline-calendar.test.mjs
 
   go-sdk:
     name: Go SDK (sdks/go)

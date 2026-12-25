@@ -3,7 +3,7 @@
  * `examples/otel-grafana-datadog-dashboards/` (Issue #626).
  *
  * Verifies:
- * 1. Exact required file layout and zero-dependency `package.json` @ `0.49.0`
+ * 1. Exact required file layout and zero-dependency `package.json` @ `0.50.0`
  *    (matching `sdks/typescript/package.json`), `Apache-2.0`, Node.js >= 20 ESM.
  * 2. Zero retired `law.dos.ai` hosts, zero `tenant_org_id`, zero real
  *    `dos_sk_*` / `dos_ag_*` keys, zero obsolete TTHC codes (`1.007410`,
@@ -88,7 +88,7 @@ function collectFiles(dir) {
 }
 
 describe("OpenTelemetry GenAI, Grafana & Datadog MCP Observability Pack — Repo Contract (Issue #626)", () => {
-  it("ships all required files and zero-dependency package.json at 0.49.0 (Node.js >= 20 ESM)", () => {
+  it("ships all required files and zero-dependency package.json at 0.50.0 (Node.js >= 20 ESM)", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(
         existsSync(join(PACK_DIR, rel)),
@@ -100,7 +100,7 @@ describe("OpenTelemetry GenAI, Grafana & Datadog MCP Observability Pack — Repo
     const pkg = JSON.parse(readFileSync(join(PACK_DIR, "package.json"), "utf8"));
 
     assert.equal(pkg.version, tsPkg.version);
-    assert.equal(pkg.version, "0.49.0");
+    assert.equal(pkg.version, "0.50.0");
     assert.equal(pkg.license, "Apache-2.0");
     assert.equal(pkg.private, true);
     assert.equal(pkg.type, "module");

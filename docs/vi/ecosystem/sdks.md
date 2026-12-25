@@ -1,6 +1,6 @@
 # 7 SDK chính thức & CLI `dos-law-check`
 
-Toàn bộ **7 SDK chính thức** trong `DOS/Luat` (`v0.49.0`, giấy phép `Apache-2.0`) đều được thiết kế theo triết lý **Zero-Dependency (0 thư viện phụ thuộc runtime bên thứ ba)**, sử dụng hoàn toàn thư viện chuẩn của từng ngôn ngữ và vượt qua bộ kiểm thử đồng nhất đa ngôn ngữ (**7-SDK Cross-Conformance**).
+Toàn bộ **7 SDK chính thức** trong `DOS/Luat` (`v0.50.0`, giấy phép `Apache-2.0`) đều được thiết kế theo triết lý **Zero-Dependency (0 thư viện phụ thuộc runtime bên thứ ba)**, sử dụng hoàn toàn thư viện chuẩn của từng ngôn ngữ và vượt qua bộ kiểm thử đồng nhất đa ngôn ngữ (**7-SDK Cross-Conformance**).
 
 ---
 

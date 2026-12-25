@@ -4,7 +4,7 @@
 # (Repository settings -> Pipelines -> Repository variables -> Secured = ON).
 # Never print or expose `$DOS_API_KEY` in pipeline scripts.
 #
-# Canonical API: https://api.dos.ai/v1/law | Pinned CLI reference: @dos.ai/law@0.49.0
+# Canonical API: https://api.dos.ai/v1/law | Pinned CLI reference: @dos.ai/law@0.50.0
 
 image: node:22-alpine
 

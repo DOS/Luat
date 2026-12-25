@@ -681,6 +681,13 @@ describe("observability-otel-ts: zero-dep OTLP/HTTP + W3C Traceparent starter", 
     assert.equal(safeHeaders["X-Webhook-Secret"], "[REDACTED]");
     assert.match(safeHeaders.traceparent, TRACEPARENT_RE);
 
+    // Regression: W3C traceparent whose hex traceId embeds a 10-digit 0[35789]... sequence must stay intact,
+    // while Vietnamese phone numbers adjacent to letters (e.g. phone0912345678) remain strictly redacted.
+    const hexPhoneTraceparent = "00-2c97931784b9d0912345678d79980559-97dbd9dc46985751-01";
+    assert.equal(redactSensitiveString(hexPhoneTraceparent), hexPhoneTraceparent);
+    assert.equal(redactHeaders({ traceparent: hexPhoneTraceparent }).traceparent, hexPhoneTraceparent);
+    assert.equal(redactSensitiveString("phone0912345678").includes("0912345678"), false);
+
     const redacted = redactSensitiveString(
       `Bearer ${FAKE_API_KEY} Basic dXNlcjpwYXNz mst=${FAKE_TAX_CODE} email=${FAKE_EMAIL} tel=0912-345-678 wh=${FAKE_WEBHOOK_SECRET} cif_value=250000000 applicant_name=NguyenVanA`
     );

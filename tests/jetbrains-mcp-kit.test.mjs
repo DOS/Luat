@@ -65,7 +65,7 @@ function collectFiles(dir) {
 // and `tests/jetbrains-mcp-kit.test.mjs`; `.github/workflows/ci.yml`, `examples/README.md`,
 // `CHANGELOG.md`, and portal/GitBook sync are wired in Stage B release-wave Issue #570).
 describe("examples/jetbrains-mcp-kit repo-level contract (Issue #568)", () => {
-  it("contains all required starter files and valid zero-dependency package.json pinned at 0.49.0", () => {
+  it("contains all required starter files and valid zero-dependency package.json pinned at 0.50.0", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(
         existsSync(join(STARTER_DIR, rel)),
@@ -75,7 +75,7 @@ describe("examples/jetbrains-mcp-kit repo-level contract (Issue #568)", () => {
 
     const pkg = JSON.parse(readFileSync(join(STARTER_DIR, "package.json"), "utf8"));
     assert.equal(pkg.name, "dos-law-jetbrains-mcp-kit");
-    assert.equal(pkg.version, "0.49.0");
+    assert.equal(pkg.version, "0.50.0");
     assert.equal(pkg.type, "module");
     assert.equal(pkg.license, "Apache-2.0");
     assert.equal(
