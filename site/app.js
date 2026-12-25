@@ -1033,9 +1033,9 @@
       einvPresetCash5m: "2. Tiền mặt ≥ 5 triệu · Luật 48/2024 (HOLD)",
       einvPresetRiskSupplier: "3. MST NCC cảnh báo rủi ro / tạm ngừng (HOLD)",
       einvPresetDecree254: "4. Chuyển tiếp NĐ 254/2026 từ 01/07/2026 (WARN)",
-      einvMstLabel: "Mã số thuế người bán (MST 10 số hoặc chi nhánh 10-3)",
-      einvMstPlaceholder: "0101234565 hoặc 0101234565-001",
-      einvMstHint: "Kiểm tra định dạng 10 số / XXXXXXXXXX-XXX và chữ số kiểm tra MST Việt Nam.",
+      einvMstLabel: "Mã số thuế người bán (MST 10 số, chi nhánh 10-3 hoặc CCCD HKD 12 số)",
+      einvMstPlaceholder: "0101234565, 0101234565-001 hoặc 001090012345",
+      einvMstHint: "Kiểm tra MST 10 số / 10-3 (có số kiểm tra MST Việt Nam) hoặc mã CCCD hộ kinh doanh 12 số.",
       einvStatusLabel: "Tình trạng MST nhà cung cấp (mô phỏng tra cứu thuế)",
       einvStatusActive: "active · Đang hoạt động (mã 00)",
       einvStatusSuspended: "suspended · Tạm ngừng kinh doanh / dừng hóa đơn",
@@ -1069,12 +1069,14 @@
       einvGateLabel: "Quyết định cổng kiểm soát hóa đơn đầu vào",
       einvMstValidEnterprise: (mst) => `MST doanh nghiệp 10 số hợp lệ (${mst}) · chữ số kiểm tra chuẩn`,
       einvMstValidBranch: (mst, branch) => `MST chi nhánh 10-3 hợp lệ (${mst}, mã đơn vị phụ thuộc ${branch}) · chữ số kiểm tra chuẩn`,
+      einvMstValidHousehold: (mst) => `Mã số thuế Hộ kinh doanh (CCCD 12 số) hợp lệ (${mst}) theo Thông tư 86/2024/TT-BTC`,
       einvErrTitle: "Tham số hóa đơn / MST không hợp lệ — đã chặn sinh payload (fail-closed HOLD)",
-      einvErrMstSyntax: "INVALID_MST: MST phải là 10 chữ số (XXXXXXXXXX) hoặc chi nhánh 13 ký tự (XXXXXXXXXX-XXX với hậu tố 001–999).",
+      einvErrMstSyntax: "INVALID_MST: MST phải là 10 chữ số (XXXXXXXXXX), chi nhánh 13 ký tự (XXXXXXXXXX-XXX với hậu tố 001–999) hoặc CCCD HKD 12 chữ số.",
       einvErrMstCheckDigit: (expected, actual) =>
         `INVALID_MST_CHECK_DIGIT: Sai chữ số kiểm tra MST Việt Nam (chữ số thứ 10 kỳ vọng ${expected}, thực tế ${actual}) — nghi ngờ gõ nhầm hoặc MST không tồn tại.`,
       einvErrDate: "INVALID_INVOICE_DATE: Ngày lập hóa đơn phải đúng định dạng lịch ISO YYYY-MM-DD (ví dụ 2026-03-15).",
-      einvErrAmount: "INVALID_AMOUNT: Tổng tiền thanh toán phải là số không âm hợp lệ bằng VND (0 đến 1.000.000 tỷ VND).",
+      einvErrPre2022Date: "UNSUPPORTED_PRE_2022_DATE: Sân chơi chỉ hỗ trợ mốc ngày lập hóa đơn từ 2022-07-01 trở đi (thời điểm bắt buộc hóa đơn điện tử toàn quốc theo NĐ 123/2020/NĐ-CP) — vui lòng kiểm chứng trực tiếp qua api.dos.ai.",
+      einvErrAmount: "INVALID_AMOUNT: Tổng tiền thanh toán phải là số nguyên không âm hợp lệ bằng VND (hỗ trợ nhóm 5.000.000 hoặc 5,000,000; không dùng số thập phân).",
       einvSnippetsBlocked: "Sửa MST (đúng định dạng & chữ số kiểm tra), ngày lập YYYY-MM-DD và số tiền VND hợp lệ để sinh đoạn mã REST / MCP / CLI / ERP.",
       einvRuleMstTitle: "Kiểm tra cú pháp & tình trạng MST nhà cung cấp",
       einvRuleMstActive: (mst) => `MST ${mst} hợp lệ theo thuật toán số kiểm tra Việt Nam và ở trạng thái đang hoạt động (00). Luôn đối chiếu trực tuyến trên tracuunnt.gdt.gov.vn / api.dos.ai trước khi chi tiền.`,
@@ -2115,9 +2117,9 @@
       einvPresetCash5m: "2. Cash ≥ 5M VND · Law 48/2024 Blocked (HOLD)",
       einvPresetRiskSupplier: "3. Suspended / Risk-Flagged MST (HOLD)",
       einvPresetDecree254: "4. 2026-07-01 Decree 254/2026 Transition (WARN)",
-      einvMstLabel: "Supplier Tax Code (10-digit MST or 10-3 branch MST)",
-      einvMstPlaceholder: "0101234565 or 0101234565-001",
-      einvMstHint: "Validates 10-digit / XXXXXXXXXX-XXX format and official Vietnam MST check digit.",
+      einvMstLabel: "Supplier Tax Code (10-digit MST, 10-3 branch, or 12-digit CCCD HKD)",
+      einvMstPlaceholder: "0101234565, 0101234565-001, or 001090012345",
+      einvMstHint: "Validates 10-digit / 10-3 branch MST (with Vietnam check digit) or 12-digit CCCD household business code.",
       einvStatusLabel: "Supplier MST Status (simulated taxpayer lookup)",
       einvStatusActive: "active · Operating normally (code 00)",
       einvStatusSuspended: "suspended · Temporarily suspended / invoice halted",
@@ -2151,12 +2153,14 @@
       einvGateLabel: "Deterministic E-Invoice Pre-Posting Gate",
       einvMstValidEnterprise: (mst) => `Valid 10-digit enterprise MST (${mst}) · official check digit passed`,
       einvMstValidBranch: (mst, branch) => `Valid 13-char branch MST (${mst}, unit ${branch}) · official check digit passed`,
+      einvMstValidHousehold: (mst) => `Valid 12-digit CCCD household business (HKD) tax code (${mst}) per Circular 86/2024/TT-BTC`,
       einvErrTitle: "Invalid invoice / MST input — snippet generation blocked (fail-closed HOLD)",
-      einvErrMstSyntax: "INVALID_MST: Supplier MST must be 10 ASCII digits (XXXXXXXXXX) or 13-char branch MST (XXXXXXXXXX-XXX, suffix 001–999).",
+      einvErrMstSyntax: "INVALID_MST: Supplier MST must be 10 ASCII digits (XXXXXXXXXX), 13-char branch MST (XXXXXXXXXX-XXX, suffix 001–999), or 12-digit CCCD HKD code.",
       einvErrMstCheckDigit: (expected, actual) =>
         `INVALID_MST_CHECK_DIGIT: Vietnam MST check digit mismatch (expected 10th digit ${expected}, got ${actual}) — possible typo or fabricated tax code.`,
       einvErrDate: "INVALID_INVOICE_DATE: invoice_date must be a valid ISO calendar date (YYYY-MM-DD, e.g. 2026-03-15).",
-      einvErrAmount: "INVALID_AMOUNT: Invoice amount must be a valid non-negative number in VND (0 to 1e15).",
+      einvErrPre2022Date: "UNSUPPORTED_PRE_2022_DATE: Offline e-invoice timeline starts on 2022-07-01 (mandatory nationwide Decree 123/2020/ND-CP effective date) — verify earlier dates live via api.dos.ai.",
+      einvErrAmount: "INVALID_AMOUNT: Invoice amount must be a valid non-negative integer in VND (supports 5.000.000 or 5,000,000 grouping; no fractional decimals).",
       einvSnippetsBlocked: "Provide a valid Vietnam MST (syntax + check digit), ISO invoice_date (YYYY-MM-DD), and non-negative VND amount to generate REST / MCP / CLI / ERP payloads.",
       einvRuleMstTitle: "Supplier MST Syntax, Check-Digit & Tax Status",
       einvRuleMstActive: (mst) => `MST ${mst} passed official Vietnam check-digit validation with simulated active status (00). Always confirm live status on tracuunnt.gdt.gov.vn / api.dos.ai before disbursement.`,
@@ -10396,15 +10400,20 @@
       .split(/[.!?\n;]+/)
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
-    const buildUriOccRe = (u) =>
+    const buildOldUriOccRe = (u) =>
+      new RegExp(
+        `(?:^|[^\\p{L}\\p{N}])(${u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\/[a-z0-9-]+)*)(?![\\p{L}\\p{N}_-])`,
+        "giu"
+      );
+    const buildNewUriOccRe = (u) =>
       new RegExp(
         `(?:^|[^\\p{L}\\p{N}_./-])(${u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\/[a-z0-9-]+)*)(?![\\p{L}\\p{N}_-])`,
         "giu"
       );
     const oldOccRe = new RegExp(buildDocLabelPattern(oldLabel), "giu");
     const newOccRes = newLabels.map((nl) => new RegExp(buildDocLabelPattern(nl), "giu"));
-    const oldUriRes = [...new Set(oldUris.filter(Boolean))].map(buildUriOccRe);
-    const newUriRes = [...new Set(newUris.filter(Boolean))].map(buildUriOccRe);
+    const oldUriRes = [...new Set(oldUris.filter(Boolean))].map(buildOldUriOccRe);
+    const newUriRes = [...new Set(newUris.filter(Boolean))].map(buildNewUriOccRe);
 
     let totalOldOccurrences = 0;
     for (const sent of sentences) {
@@ -11662,6 +11671,7 @@
 
   // --- Interactive Playground 1k: Interactive Vietnam E-Invoice & 5M VND Cashless Vendor Risk Playground (#einvoice-risk-playground) ---
   const EINVOICE_RISK_MST_WEIGHTS = Object.freeze([31, 29, 23, 19, 17, 13, 7, 5, 3]);
+  const EINVOICE_RISK_MIN_DATE = "2022-07-01";
   const EINVOICE_RISK_CASHLESS_CUTOVER_DATE = "2025-07-01";
   const EINVOICE_RISK_CASHLESS_THRESHOLD_NEW_VND = 5000000;
   const EINVOICE_RISK_CASHLESS_THRESHOLD_OLD_VND = 20000000;
@@ -11722,6 +11732,20 @@
 
   function validateVietnamMst(rawMst) {
     const normalized = String(rawMst ?? "").trim();
+    if (/^[0-9]{12}$/.test(normalized)) {
+      return {
+        valid: true,
+        validSyntax: true,
+        validCheckDigit: null,
+        normalized,
+        base10: "",
+        branchCode: null,
+        kind: "household",
+        expectedCheckDigit: null,
+        actualCheckDigit: null,
+        errorCode: null,
+      };
+    }
     const m = /^([0-9]{10})(?:-([0-9]{3}))?$/.exec(normalized);
     if (!m) {
       return {
@@ -11778,25 +11802,36 @@
 
   function parseEinvoiceAmountVnd(rawAmount) {
     if (typeof rawAmount === "number") {
-      if (!Number.isFinite(rawAmount) || rawAmount < 0 || rawAmount > 1e15) {
+      if (!Number.isSafeInteger(rawAmount) || rawAmount < 0 || rawAmount > 1e15) {
         return { valid: false, value: null, errorCode: "INVALID_AMOUNT" };
       }
-      return { valid: true, value: Math.round(rawAmount), errorCode: null };
+      return { valid: true, value: rawAmount, errorCode: null };
     }
-    const cleaned = String(rawAmount ?? "")
+    const trimmed = String(rawAmount ?? "")
       .trim()
-      .replace(/[,_\s]/g, "");
-    if (!/^[0-9]+(?:\.[0-9]+)?$/.test(cleaned)) {
+      .replace(/[\s_]/g, "");
+    let digits = null;
+    if (/^[0-9]{1,3}(?:\.[0-9]{3})+$/.test(trimmed)) {
+      digits = trimmed.replace(/\./g, "");
+    } else if (/^[0-9]{1,3}(?:,[0-9]{3})+$/.test(trimmed)) {
+      digits = trimmed.replace(/,/g, "");
+    } else if (/^[0-9]+$/.test(trimmed)) {
+      digits = trimmed;
+    }
+    if (!digits) {
       return { valid: false, value: null, errorCode: "INVALID_AMOUNT" };
     }
-    const num = Number(cleaned);
-    if (!Number.isFinite(num) || num < 0 || num > 1e15) {
+    const num = Number(digits);
+    if (!Number.isSafeInteger(num) || num < 0 || num > 1e15) {
       return { valid: false, value: null, errorCode: "INVALID_AMOUNT" };
     }
-    return { valid: true, value: Math.round(num), errorCode: null };
+    return { valid: true, value: num, errorCode: null };
   }
 
   function resolveEinvoiceGoverningDecree(invoiceDate) {
+    if (!invoiceDate || invoiceDate < EINVOICE_RISK_MIN_DATE) {
+      return null;
+    }
     const isLaw48Effective = invoiceDate >= EINVOICE_RISK_CASHLESS_CUTOVER_DATE;
     const cashlessThresholdVnd = isLaw48Effective
       ? EINVOICE_RISK_CASHLESS_THRESHOLD_NEW_VND
@@ -11955,10 +11990,17 @@
 
     const errors = [];
     if (!mstCheck.valid) errors.push(mstCheck.errorCode);
-    if (!dateCheck.valid) errors.push("INVALID_INVOICE_DATE");
+    if (!dateCheck.valid) {
+      errors.push("INVALID_INVOICE_DATE");
+    } else if (dateRaw < EINVOICE_RISK_MIN_DATE) {
+      errors.push("UNSUPPORTED_PRE_2022_DATE");
+    }
     if (!amountCheck.valid) errors.push("INVALID_AMOUNT");
 
-    const regime = dateCheck.valid ? resolveEinvoiceGoverningDecree(dateRaw) : null;
+    const regime =
+      dateCheck.valid && dateRaw >= EINVOICE_RISK_MIN_DATE
+        ? resolveEinvoiceGoverningDecree(dateRaw)
+        : null;
 
     if (errors.length > 0) {
       return {
@@ -12166,7 +12208,7 @@
       misa_meinvoice_payload: {
         SellerTaxCode: evalRes.mstCheck.normalized,
         InvDate: evalRes.invoiceDate,
-        InvSeries: evalRes.invoiceDate >= EINVOICE_RISK_DECREE_254_DATE ? "1C26TDT" : "1C25TDT",
+        InvSeries: `1C${evalRes.invoiceDate.slice(2, 4)}TDT`,
         InvNo: "00001234",
         TotalAmount: evalRes.amountVnd,
         InvoiceType: evalRes.invoiceType,
@@ -12271,7 +12313,10 @@
     mstEl.setAttribute("aria-invalid", evalRes.mstCheck.valid ? "false" : "true");
     dateEl.setAttribute(
       "aria-invalid",
-      evalRes.errors.includes("INVALID_INVOICE_DATE") ? "true" : "false"
+      evalRes.errors.includes("INVALID_INVOICE_DATE") ||
+        evalRes.errors.includes("UNSUPPORTED_PRE_2022_DATE")
+        ? "true"
+        : "false"
     );
     amountEl.setAttribute(
       "aria-invalid",
@@ -12299,6 +12344,8 @@
           );
         } else if (errCode === "INVALID_INVOICE_DATE") {
           msg = t("einvErrDate");
+        } else if (errCode === "UNSUPPORTED_PRE_2022_DATE") {
+          msg = t("einvErrPre2022Date");
         } else if (errCode === "INVALID_AMOUNT") {
           msg = t("einvErrAmount");
         }
@@ -12388,7 +12435,9 @@
     const mstSyntaxLabel =
       evalRes.mstCheck.kind === "branch"
         ? t("einvMstValidBranch", evalRes.mstCheck.normalized, evalRes.mstCheck.branchCode)
-        : t("einvMstValidEnterprise", evalRes.mstCheck.normalized);
+        : evalRes.mstCheck.kind === "household"
+          ? t("einvMstValidHousehold", evalRes.mstCheck.normalized)
+          : t("einvMstValidEnterprise", evalRes.mstCheck.normalized);
     ruleList.append(
       el(
         "div",

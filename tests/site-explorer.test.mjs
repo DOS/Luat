@@ -3539,6 +3539,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "vn/nd/2021/01-2021-nd-cp replaces vn/nd/2025/168-nd-cp. Not legal advice.",
         "vn/nd/2025/168-nd-cp does not replace vn/nd/2021/01-2021-nd-cp. Not legal advice.",
         "vn/nd/2021/01-2021-nd-cp was not replaced by vn/nd/2025/168-nd-cp. Not legal advice.",
+        "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP. Nộp hồ sơ theo https://luat.app/vn/nd/2021/01-2021-nd-cp. Lưu ý: không phải tư vấn pháp lý.",
       ]) {
         const resBad = portal.evaluateCitationFaithfulness({
           answerText: badReplacementText,
@@ -3812,6 +3813,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(portal.validateVietnamMst("0101234565-001").valid, true);
       assert.equal(portal.validateVietnamMst("0101234565-001").kind, "branch");
       assert.equal(portal.validateVietnamMst("0101234565-001").branchCode, "001");
+      assert.equal(portal.validateVietnamMst("001090012345").valid, true);
+      assert.equal(portal.validateVietnamMst("001090012345").kind, "household");
 
       const badCheckDigit = portal.validateVietnamMst("0101234567");
       assert.equal(badCheckDigit.valid, false);
@@ -3825,6 +3828,83 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(portal.validateVietnamMst("0101234565-000").errorCode, "INVALID_MST");
       assert.equal(portal.validateVietnamMst("12345").valid, false);
       assert.equal(portal.validateVietnamMst("abc").valid, false);
+
+      // Vietnamese dot-grouped & English comma-grouped VND integer parsing (rejects decimals)
+      const dot500k = portal.evaluateEinvoiceVendorRisk({
+        taxCode: "0101234565",
+        supplierStatus: "active",
+        amountVnd: "500.000",
+        paymentMethod: "bank_transfer",
+        invoiceDate: "2026-03-15",
+        invoiceType: "vat_einvoice",
+      });
+      assert.equal(dot500k.valid, true);
+      assert.equal(dot500k.amountVnd, 500000);
+      assert.equal(dot500k.decision, "ALLOW");
+
+      const dot5mCash = portal.evaluateEinvoiceVendorRisk({
+        taxCode: "0101234565",
+        supplierStatus: "active",
+        amountVnd: "5.000.000",
+        paymentMethod: "cash",
+        invoiceDate: "2025-07-01",
+        invoiceType: "vat_einvoice",
+      });
+      assert.equal(dot5mCash.valid, true);
+      assert.equal(dot5mCash.amountVnd, 5000000);
+      assert.equal(dot5mCash.decision, "HOLD");
+
+      const comma5mCash = portal.evaluateEinvoiceVendorRisk({
+        taxCode: "0101234565",
+        supplierStatus: "active",
+        amountVnd: "5,000,000",
+        paymentMethod: "cash",
+        invoiceDate: "2025-07-01",
+        invoiceType: "vat_einvoice",
+      });
+      assert.equal(comma5mCash.valid, true);
+      assert.equal(comma5mCash.amountVnd, 5000000);
+      assert.equal(comma5mCash.decision, "HOLD");
+
+      const fractionalVnd = portal.evaluateEinvoiceVendorRisk({
+        taxCode: "0101234565",
+        supplierStatus: "active",
+        amountVnd: "500.5",
+        paymentMethod: "bank_transfer",
+        invoiceDate: "2026-03-15",
+        invoiceType: "vat_einvoice",
+      });
+      assert.equal(fractionalVnd.valid, false);
+      assert.ok(fractionalVnd.errors.includes("INVALID_AMOUNT"));
+      assert.equal(fractionalVnd.decision, "HOLD");
+
+      // Lower bound 2022-07-01 (pre-mandatory e-invoice dates fail closed)
+      const pre2022 = portal.evaluateEinvoiceVendorRisk({
+        taxCode: "0101234565",
+        supplierStatus: "active",
+        amountVnd: 15000000,
+        paymentMethod: "bank_transfer",
+        invoiceDate: "2022-06-30",
+        invoiceType: "vat_einvoice",
+      });
+      assert.equal(pre2022.valid, false);
+      assert.ok(pre2022.errors.includes("UNSUPPORTED_PRE_2022_DATE"));
+      assert.equal(pre2022.decision, "HOLD");
+      assert.equal(portal.buildEinvoiceRiskSnippets(pre2022).valid, false);
+      assert.equal(portal.resolveEinvoiceGoverningDecree("2022-06-30"), null);
+
+      const on20220701 = portal.evaluateEinvoiceVendorRisk({
+        taxCode: "0101234565",
+        supplierStatus: "active",
+        amountVnd: 15000000,
+        paymentMethod: "bank_transfer",
+        invoiceDate: "2022-07-01",
+        invoiceType: "vat_einvoice",
+      });
+      assert.equal(on20220701.valid, true);
+      assert.equal(on20220701.decision, "ALLOW");
+      assert.equal(on20220701.governingDecree.uri, "vn/nd/2020/123-nd-cp");
+      assert.equal(on20220701.cashlessThresholdVnd, 20000000);
 
       // Exact 5,000,000 VND cashless boundary under Law 48/2024/QH15 (effective 2025-07-01)
       const cashBelow5m = portal.evaluateEinvoiceVendorRisk({
@@ -3995,12 +4075,16 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(restPayload.invoice_amount_vnd, 15000000);
       assert.equal(restPayload.invoice_type, "vat_einvoice");
 
-      // Parse MISA / Base.vn ERP JSON payload
+      // Parse MISA / Base.vn ERP JSON payload (including calendar-year InvSeries)
       const erpObj = JSON.parse(prodSnips.snippets.erp);
       assert.equal(erpObj.misa_meinvoice_payload.SellerTaxCode, "0101234565");
+      assert.equal(erpObj.misa_meinvoice_payload.InvSeries, "1C26TDT");
       assert.equal(erpObj.misa_meinvoice_payload.TotalAmount, 15000000);
       assert.equal(erpObj.base_vn_workflow_payload.pre_posting_gate, "ALLOW");
       assert.equal(erpObj.base_vn_workflow_payload.vat_law_uri, "vn/luat/2024/48-2024-qh15");
+
+      const cash5mSnips = portal.buildEinvoiceRiskSnippets(cashAt5m, { env: "prod" });
+      assert.equal(JSON.parse(cash5mSnips.snippets.erp).misa_meinvoice_payload.InvSeries, "1C25TDT");
 
       // Click all 4 tabs + Beta gateway switch + zero secret leaks
       document.querySelector('.einv-preset-btn[data-einv-preset="valid_b2b"]').click();
