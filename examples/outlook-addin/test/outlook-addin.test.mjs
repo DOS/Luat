@@ -2484,6 +2484,10 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       resetFnMatch[0].includes('invoiceDateInput.value = ""'),
       "resetAuditState must clear invoiceDateInput on email switch"
     );
+    assert.ok(
+      resetFnMatch[0].includes("asOfInput.value = formatVietnamTodayIso()"),
+      "resetAuditState must reset asOfInput to today's VN date on email switch"
+    );
 
     // 61. POST /api/outlook/invoice-check returns 400 VALIDATION_ERROR when invoice_date is omitted
     const invCheckServer = createBffServer({ offline: true, quiet: true });
@@ -2500,5 +2504,37 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     } finally {
       await closeServer(invCheckServer);
     }
+
+    // 62. Contract date `hợp đồng số 12, Ngày HĐ: 01/03/2025` must NOT relax Law 48/2024 5M threshold
+    const contractHdAudit = await auditEmailCompliance(
+      {
+        subject: "Thanh toán",
+        body: "MST: 0101234567. Căn cứ hợp đồng số 12, Ngày HĐ: 01/03/2025. Đề nghị thanh toán hóa đơn 10.000.000 VNĐ.",
+      },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(contractHdAudit.invoice_date, "2026-02-01");
+    assert.equal(contractHdAudit.overall_verdict, "WARN");
+    assert.equal(contractHdAudit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+    assert.ok(contractHdAudit.invoice_date_warning);
+
+    // 63. Malformed mixed-separator amount `6.500,000 VNĐ` fails closed to WARN (never truncated to 500,000 ALLOW)
+    const mixedMalformedAudit = await auditEmailCompliance(
+      { subject: "Hóa đơn", body: "MST: 0101234567. Giá trị 6.500,000 VNĐ." },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(mixedMalformedAudit.overall_verdict, "WARN");
+    assert.equal(mixedMalformedAudit.unclassified_amount_warning?.amount_vnd, 6_500_000);
+
+    // 64. International phone `+84901234567` in signature must NOT trigger false unclassified-amount WARN
+    const intlPhoneAudit = await auditEmailCompliance(
+      {
+        subject: "Hóa đơn",
+        body: "MST: 0101234567. Giá trị hóa đơn: 2.000.000 VNĐ.\nSĐT: +84901234567\nLiên hệ: +84987654321",
+      },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(intlPhoneAudit.unclassified_amount_warning, null);
+    assert.equal(intlPhoneAudit.overall_verdict, "ALLOW");
   });
 });

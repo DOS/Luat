@@ -864,6 +864,15 @@ export function extractEmailEntities(email, options = {}) {
   const allScaleSuffixesPat =
     "(?:k|thousand|nghìn|ngàn|nghin|ngan|triệu|trieu|tr|million|mn|m|tỷ|tỉ|ty|ti|billion|bn|b)";
 
+  let maxAmbiguousScaledAmountVnd = null;
+  const recordAmbiguousAmount = (upperVnd) => {
+    if (typeof upperVnd === "number" && Number.isFinite(upperVnd) && upperVnd > 0) {
+      if (maxAmbiguousScaledAmountVnd === null || upperVnd > maxAmbiguousScaledAmountVnd) {
+        maxAmbiguousScaledAmountVnd = upperVnd;
+      }
+    }
+  };
+
   // 7a. Suffix currency (`6.500.000 VNĐ`, `12 000 000 VNĐ`, `6,500,000.00 VND`, `6.500.000đ`, `12.000.000 đồng`, `12.000.000 dong`),
   // excluding compound words like `đồng thời` / `đồng ý`, address abbreviations (`Đ/c`, ungrouped + ` Đ. <Street>`),
   // leading-zero phone numbers, ungrouped bank account numbers, and matched MST tax codes.
@@ -873,6 +882,16 @@ export function extractEmailEntities(email, options = {}) {
     "gi"
   );
   while ((m = fullVndRe.exec(textForAmountScan)) !== null) {
+    const leadingNonDigitLen = /^[^\d]/.test(m[0]) ? 1 : 0;
+    const numStart = m.index + leadingNonDigitLen;
+    // Guard against starting mid-number on malformed mixed separators (`6.500,000 VNĐ` -> fail-closed WARN, never 500,000)
+    if (numStart >= 2 && /\d[.,]$/.test(textForAmountScan.slice(numStart - 2, numStart))) {
+      const mixedPrefix = textForAmountScan.slice(Math.max(0, numStart - 16), numStart);
+      const mixedHead = /(\d{1,3}(?:[.,]\d{3})*[.,])$/.exec(mixedPrefix);
+      const fullMixedVal = parseVndAmountNumber((mixedHead ? mixedHead[1] : "") + m[1]);
+      if (fullMixedVal !== null) recordAmbiguousAmount(fullMixedVal);
+      continue;
+    }
     if (/^0\d+$/.test(m[1])) continue;
     // Skip ungrouped number followed by uppercase ` Đ. <Street>` address abbreviation (e.g. `12345678 Đ. Lê Lợi`),
     // while ALWAYS accepting sentence-ending `12.000.000đ. Kính mong...`
@@ -883,7 +902,7 @@ export function extractEmailEntities(email, options = {}) {
     const rawDigitsOnly = m[1].replace(/\D/g, "");
     if (matchedTaxDigitSpans.has(rawDigitsOnly)) continue;
     const lineStart = textForAmountScan.lastIndexOf("\n", m.index) + 1;
-    const prefixBefore = textForAmountScan.slice(Math.max(lineStart, m.index - 48), m.index + (/^[^\d]/.test(m[0]) ? 1 : 0));
+    const prefixBefore = textForAmountScan.slice(Math.max(lineStart, m.index - 48), numStart);
     if (/^\d+$/.test(m[1]) && bankAccountPrefixRe.test(prefixBefore)) continue;
     const parsed = parseVndAmountNumber(m[1]);
     if (parsed !== null) pushAmount(parsed);
@@ -993,15 +1012,11 @@ export function extractEmailEntities(email, options = {}) {
     if (u === "thousand" || u === "k") return 1_000;
     return 1_000_000;
   };
-  let maxAmbiguousScaledAmountVnd = null;
   const recordAmbiguousDotThousands = (rawNum, mult) => {
     if (mult >= 1_000_000 && /^\d{1,3}(?:\.\d{3}){1,5}$/.test(rawNum)) {
       const vnVal = parseScaledVietnameseNumber(rawNum);
       if (vnVal !== null) {
-        const upperVnd = Math.round(vnVal * mult);
-        if (maxAmbiguousScaledAmountVnd === null || upperVnd > maxAmbiguousScaledAmountVnd) {
-          maxAmbiguousScaledAmountVnd = upperVnd;
-        }
+        recordAmbiguousAmount(Math.round(vnVal * mult));
       }
     }
   };
@@ -1160,7 +1175,7 @@ export function extractEmailEntities(email, options = {}) {
   let maxUnclassifiedGroupedAmountVnd = null;
   if (hasInvoiceContext) {
     const nonAmountIdPrefixRe =
-      /(?:số[ \t]{1,4}hóa[ \t]{1,4}đơn|hóa[ \t]{1,4}đơn[ \t]{1,4}số|số[ \t]{1,4}hđ|\binvoice[ \t]{1,4}(?:no\.?|number|id|#)|mã[ \t]{1,4}đơn|\border[ \t]{1,4}(?:no\.?|id|#)|\bpo[ \t]{0,4}#?|\bref(?:erence)?|\bsđt\b|số[ \t]{1,4}điện[ \t]{1,4}thoại|điện[ \t]{1,4}thoại|\btel\b|\bphone\b|\bhotline\b|\bfax\b|mã[ \t]{1,4}tra[ \t]{1,4}cứu|mã[ \t]{1,4}cơ[ \t]{1,4}quan[ \t]{1,4}thuế|mã[ \t]{1,4}cqt|mã[ \t]{1,4}hs|\bhs(?:[ \t]{1,4}(?:codes?|tariff))?)[ \t]{0,8}[:#—–-]?[ \t]{0,4}$/i;
+      /(?:số[ \t]{1,4}hóa[ \t]{1,4}đơn|hóa[ \t]{1,4}đơn[ \t]{1,4}số|số[ \t]{1,4}hđ|\binvoice[ \t]{1,4}(?:no\.?|number|id|#)|mã[ \t]{1,4}đơn|\border[ \t]{1,4}(?:no\.?|id|#)|\bpo[ \t]{0,4}#?|\bref(?:erence)?|\bsđt\b|số[ \t]{1,4}điện[ \t]{1,4}thoại|điện[ \t]{1,4}thoại|\btel\b|\bphone\b|\bmobile\b|\bhotline\b|\bfax\b|\bzalo\b|mã[ \t]{1,4}tra[ \t]{1,4}cứu|mã[ \t]{1,4}cơ[ \t]{1,4}quan[ \t]{1,4}thuế|mã[ \t]{1,4}cqt|mã[ \t]{1,4}hs|\bhs(?:[ \t]{1,4}(?:codes?|tariff))?)[ \t]{0,8}[:#—–-]?[ \t]{0,4}\+?$/i;
     const unclassifiedNumRe = new RegExp(
       `(?:^|[^\\d.,])(\\d{1,3}(?:(?:\\.\\d{3}){2,5}|(?:,\\d{3}){2,5})|[1-9]\\d{6,11})(?:[.,]\\d{2})?(?![.,]?\\d)(?![ \\t]{0,4}${allScaleSuffixesPat}(?![A-Za-z0-9À-ỹĐđ]))${fxLookahead}(?![ \\t]{0,4}(?:sản[ \\t]+phẩm|chiếc|cái|hộp|thùng|kg|tấn|lít|mét|m2|bộ|đơn[ \\t]+vị|pcs|units|items|files|pages|days|months|years|records|rows|employees|users|seats))`,
       "gi"
@@ -1175,6 +1190,8 @@ export function extractEmailEntities(email, options = {}) {
       if (/^\d+$/.test(m[1]) && bankAccountPrefixRe.test(beforeSlice)) continue;
       const rawDigitsOnly = m[1].replace(/\D/g, "");
       if (matchedTaxDigitSpans.has(rawDigitsOnly)) continue;
+      // Skip international Vietnam phone numbers (`+84901234567`) even without an explicit phone label
+      if (beforeSlice.endsWith("+") && /^84\d{9,10}$/.test(rawDigitsOnly)) continue;
       // Skip bare 8-digit YYYYMMDD dates (`20260701`) and 10-digit ungrouped numbers that look like tax/phone IDs when leading zero
       if (/^(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/.test(rawDigitsOnly)) continue;
       const val = parseVndAmountNumber(m[1]);
@@ -1274,13 +1291,25 @@ export function extractEmailEntities(email, options = {}) {
   }
 
   // 8. Labeled invoice issue dates (`Ngày hóa đơn: 15/06/2021`, `Ngày HĐ: 05/07/2025`, `Invoice date: 2026-02-01`)
-  // Collects all distinct valid dates, flags multi-date emails & ambiguous English slash dates (`Invoice date: 07/01/2025`).
+  // Collects all distinct valid dates, skips abbreviated `Ngày HĐ` when near `hợp đồng` (contract), marks remaining `Ngày HĐ`
+  // as ambiguous, and flags multi-date emails & ambiguous English slash dates (`Invoice date: 07/01/2025`).
   const extractedInvoiceDates = [];
   const seenInvDates = new Set();
   let invoiceDateAmbiguous = false;
+  let hasExplicitNonAbbreviatedInvDate = false;
   const labeledInvDateRe =
     /(?:^|[\s([,;:|])(?:Ngày[ \t]{1,4}(?:lập[ \t]{1,4}|phát[ \t]{1,4}hành[ \t]{1,4})?(?:hóa[ \t]{1,4}đơn|HĐ)|Invoice[ \t]{1,4}(?:issue[ \t]{1,4})?date)[ \t]{0,4}(?::[ \t]{0,4}|[ \t]{1,4})(?:(\d{4}-\d{2}-\d{2})|(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4}))(?!\d)/gi;
   while ((m = labeledInvDateRe.exec(combined)) !== null) {
+    const isAbbreviatedHdLabel = /ngày[ \t]+(?:lập[ \t]+|phát[ \t]+hành[ \t]+)?hđ(?![A-Za-zÀ-ỹĐđ])/i.test(m[0]);
+    if (isAbbreviatedHdLabel) {
+      const nearbyBefore = combined.slice(Math.max(0, m.index - 64), m.index);
+      if (/hợp[ \t]+đồng/i.test(nearbyBefore)) {
+        continue;
+      }
+      invoiceDateAmbiguous = true;
+    } else {
+      hasExplicitNonAbbreviatedInvDate = true;
+    }
     const isEnglishInvLabel = /^[\s([,;:|]*invoice[ \t]+/i.test(m[0]);
     if (m[1]) {
       if (isValidIsoDate(m[1]) && !seenInvDates.has(m[1])) {
@@ -1320,6 +1349,8 @@ export function extractEmailEntities(email, options = {}) {
   if (extractedInvoiceDates.length > 1) {
     invoiceDateAmbiguous = true;
   }
+  const invoiceDateOnlyFromAbbreviatedHd =
+    extractedInvoiceDates.length > 0 && !hasExplicitNonAbbreviatedInvDate;
   // Pick the strictest date when multiple/ambiguous dates exist:
   // pre-modern (< 2022-07-01) triggers HOLD first; otherwise latest date applies the stricter Law 48/2024 5M threshold.
   let extractedInvoiceDate = null;
@@ -1346,6 +1377,7 @@ export function extractEmailEntities(email, options = {}) {
     extractedInvoiceDate,
     extractedInvoiceDates,
     invoiceDateAmbiguous,
+    invoiceDateOnlyFromAbbreviatedHd,
     ambiguousTableUnitScale,
     hasUnparsedTaxCode,
     hasInvoiceContext,
@@ -2979,9 +3011,20 @@ export async function auditEmailCompliance(emailInput, options = {}) {
     : formatVietnamIsoDate(options.now ? options.now() : new Date());
   const extracted = extractEmailEntities(emailInput);
   const callerProvidedInvoiceDate = Boolean(options.invoiceDate);
-  const explicitInvoiceDate = options.invoiceDate
+  let explicitInvoiceDate = options.invoiceDate
     ? validateIsoDate(options.invoiceDate, "invoice_date")
     : extracted.extractedInvoiceDate || null;
+  // When an invoice date came ONLY from abbreviated `Ngày HĐ`, evaluate against the stricter of that date and `asOfDate`:
+  // keep `< 2022-07-01` (pre-modern HOLD), otherwise take the later date so an ambiguous contract date never relaxes Law 48/2024 5M.
+  if (
+    !callerProvidedInvoiceDate &&
+    explicitInvoiceDate &&
+    extracted.invoiceDateOnlyFromAbbreviatedHd &&
+    explicitInvoiceDate >= MODERN_EINVOICE_START_DATE &&
+    asOfDate > explicitInvoiceDate
+  ) {
+    explicitInvoiceDate = asOfDate;
+  }
   const invoiceDate = explicitInvoiceDate || asOfDate;
   const invoiceDateProvided = explicitInvoiceDate !== null;
   const invoiceDateAmbiguous = !callerProvidedInvoiceDate && Boolean(extracted.invoiceDateAmbiguous);

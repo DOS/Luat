@@ -748,6 +748,7 @@ function initTaskpaneUi() {
       subjectInput.value = "";
       senderInput.value = "";
       bodyInput.value = "";
+      asOfInput.value = formatVietnamTodayIso();
     }
     invoiceAmountInput.value = "";
     if (invoiceDateInput) invoiceDateInput.value = "";
