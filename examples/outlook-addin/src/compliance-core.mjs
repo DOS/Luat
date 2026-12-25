@@ -392,8 +392,23 @@ export function extractEmailEntities(email, options = {}) {
     return false;
   };
 
+  const isFalseVietnameseTinMatch = (matchIndex, matchText) => {
+    const tinMatch =
+      /^[\s([,;:|]*(?:(?:buyer|customer|seller|supplier|vendor)[ \t]+)?(tin)(?![A-Za-zÀ-ỹĐđ])/i.exec(
+        matchText
+      );
+    if (!tinMatch) return false;
+    // Lowercase/mixed-case `tin` / `Tin` in Vietnamese prose (`nhắn tin`, `Thông tin:`) is never English `TIN`
+    if (tinMatch[1] !== "TIN") return true;
+    const lineStart = combined.lastIndexOf("\n", matchIndex) + 1;
+    const leadingSepLen = /^[\s([,;:|]/.test(matchText) ? 1 : 0;
+    const beforeTin = combined.slice(Math.max(lineStart, matchIndex + leadingSepLen - 24), matchIndex + leadingSepLen);
+    return /(?:thông|nhắn|bản|đưa|báo|nhận|gửi|tổng|cổng|mẩu|nguồn)[ \t]+$/i.test(beforeTin);
+  };
+
   let m;
   while ((m = labeledMstRe.exec(combined)) !== null) {
+    if (isFalseVietnameseTinMatch(m.index, m[0])) continue;
     const preRole = (m[1] || "").trim().toLowerCase();
     const postRole = (m[2] || "").trim().toLowerCase();
     const rawCodeTokens = m[3].match(mstSingleTokenRe) || [];
@@ -402,10 +417,10 @@ export function extractEmailEntities(email, options = {}) {
       const rawCode = rawCodeTokens[ti];
       // For continuation tokens after the first MST (e.g. across a newline/comma in a signature block):
       // - `07x`/`08x`/`09x` are strictly Vietnamese phone numbers (province MST prefixes stop at 64) -> ignore
-      // - `03[2-9]`/`05[2689]` overlap mobile & province 03/05 MST -> route to `hasUnparsedTaxCode` WARN (never false HOLD)
+      // - `03[2-9]`/`05[2689]` (10 digits = 3-digit prefix + 7 digits) overlap mobile & province 03/05 MST -> route to `hasUnparsedTaxCode` WARN (never false HOLD)
       if (ti > 0) {
         if (/^0[789]\d{8}$/.test(rawCode)) continue;
-        if (/^0(?:3[2-9]|5[2689])\d{8}$/.test(rawCode)) {
+        if (/^0(?:3[2-9]|5[2689])\d{7}$/.test(rawCode)) {
           hasAmbiguousMstContinuation = true;
           continue;
         }
@@ -473,6 +488,7 @@ export function extractEmailEntities(email, options = {}) {
     "gi"
   );
   while ((m = spacedMstRe.exec(combined)) !== null) {
+    if (isFalseVietnameseTinMatch(m.index, m[0])) continue;
     const startIdx = m.index;
     const endIdx = m.index + m[0].length;
     if (matchedTaxRanges.some(([s, e]) => startIdx < e && endIdx > s)) continue;

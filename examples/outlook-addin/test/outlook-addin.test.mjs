@@ -2341,5 +2341,42 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     );
     assert.deepEqual(signatoryCccdAudit.extracted.tax_codes, ["0101234567"]);
     assert.equal(signatoryCccdAudit.overall_verdict, "ALLOW");
+
+    // 52. Bare 03[2-9]/05[2689] 10-digit continuation after newline routes to WARN (never false HOLD)
+    for (const ambigPhoneSig of [
+      "MST: 0101234567\n0356789012",
+      "MST: 0101234567\n0561234567",
+    ]) {
+      const ext = extractEmailEntities({ subject: "Chữ ký", body: ambigPhoneSig });
+      assert.deepEqual(ext.taxCodes, ["0101234567"], `Expected only 0101234567 from: ${ambigPhoneSig}`);
+      assert.equal(ext.hasUnparsedTaxCode, true);
+      const audit = await auditEmailCompliance(
+        { subject: "Chữ ký", body: ambigPhoneSig },
+        { offline: true, asOfDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN");
+    }
+
+    // 53. Vietnamese word `tin` (`nhắn tin`, `Thông tin:`, `THÔNG TIN:`, spaced) must NOT match English `TIN`, while `TIN: 0309998888` works
+    for (const vnTinBody of [
+      "Vui lòng nhắn tin 0901234567 để xác nhận lịch họp.",
+      "Thông tin: 0987654321",
+      "THÔNG TIN: 0987654321",
+      "Vui lòng nhắn tin 0901 234 567 trước 17h.",
+    ]) {
+      const ext = extractEmailEntities({ subject: "Liên hệ", body: vnTinBody });
+      assert.deepEqual(ext.taxCodes, [], `Expected zero MSTs from: ${vnTinBody}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Liên hệ", body: vnTinBody },
+        { offline: true, asOfDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "ALLOW", `Expected ALLOW for: ${vnTinBody}`);
+    }
+    const realTinAudit = await auditEmailCompliance(
+      { subject: "Vendor", body: "Supplier TIN: 0309998888" },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.deepEqual(realTinAudit.extracted.tax_codes, ["0309998888"]);
+    assert.equal(realTinAudit.overall_verdict, "HOLD");
   });
 });
