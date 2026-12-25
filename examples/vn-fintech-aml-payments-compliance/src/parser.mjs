@@ -153,16 +153,6 @@ const BIOMETRIC_AUTH_INFER_METHODS = new Set([
   "vneid_l2",
 ]);
 
-const EXPLICIT_NON_BIOMETRIC_AUTH_METHODS = new Set([
-  "otp_sms",
-  "sms_otp",
-  "soft_otp",
-  "otp",
-  "pin",
-  "password",
-  "none",
-]);
-
 export function normalizeAsciiSlug(raw) {
   return String(raw ?? "")
     .replace(/^\uFEFF/, "")
@@ -408,7 +398,7 @@ function normalizeRawTransactionRecord(rawObj, index, { defaultTxDate = null, so
   }
 
   const biometricAuthContradiction =
-    parsedBio.value === true && EXPLICIT_NON_BIOMETRIC_AUTH_METHODS.has(authMethod);
+    parsedBio.value === true && !BIOMETRIC_AUTH_INFER_METHODS.has(authMethod);
 
   // Only infer biometric_verified from auth_method when the explicit flag was omitted (not false or invalid)
   const biometricVerified =

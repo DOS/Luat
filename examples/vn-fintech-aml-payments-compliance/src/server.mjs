@@ -246,7 +246,21 @@ async function parseJsonRequestBody(req, res, { maxBodyBytes, sendJson }) {
   }
 
   // Re-check decoded JSON values to block \uXXXX unicode-escape dos_sk_ bypasses
-  if (containsDosApiKey(parsed)) {
+  let hasLeakedKey = false;
+  try {
+    hasLeakedKey = containsDosApiKey(parsed);
+  } catch {
+    sendJson(400, {
+      ok: false,
+      error: {
+        code: "INVALID_PAYLOAD",
+        message: "Request JSON nesting depth exceeded safe inspection limits.",
+      },
+      disclaimer: BILINGUAL_DISCLAIMER,
+    });
+    return null;
+  }
+  if (hasLeakedKey) {
     sendJson(400, {
       ok: false,
       error: {
@@ -492,7 +506,8 @@ export async function handleFintechHttpRequest(config, req, res) {
         input: rawText,
         format: inputFormat,
         filename: inputFormat === "csv" ? "inline-batch.csv" : "inline-batch.json",
-        asOfDate: queryAsOf ?? defaultAsOfDate ?? null,
+        asOfDate: queryAsOf ?? null,
+        fallbackAsOfDate: defaultAsOfDate ?? null,
         checkCounterpartyRisk: !skipRisk,
         offline,
         apiKey,

@@ -423,6 +423,24 @@ function normalizeCitationText(text) {
     .replace(/\u00F0/g, "đ");
 }
 
+const REPLACEMENT_CONTEXT_RE =
+  /(?:replaces?|replaced\s+by|superseded\s+by|supersedes?|repealed\s+by|thay\s+thế|bãi\s+bỏ)/i;
+
+function isHistoricalReplacementContext(claimText, expiredIdentifier, knownReplacementDoc = null) {
+  const claimNorm = normalizeCitationText(claimText || "");
+  if (!REPLACEMENT_CONTEXT_RE.test(claimNorm)) {
+    return false;
+  }
+  if (knownReplacementDoc) {
+    return claimNorm.toUpperCase().includes(knownReplacementDoc.toUpperCase());
+  }
+  const normalizedExpired = normalizeDocNumber(expiredIdentifier || "").toUpperCase();
+  const extracted = extractLegalCitations([claimNorm]).all;
+  return extracted.some((c) => {
+    const id = normalizeDocNumber(c.citedDocNumber || c.canonicalUri || c.raw).toUpperCase();
+    return id && id !== normalizedExpired;
+  });
+}
 function lookupOfflineFixture(citation) {
   if (citation.canonicalUri) {
     const rawUri = citation.canonicalUri.trim().toLowerCase();
@@ -683,13 +701,13 @@ export function verifyCitationOffline(citation, asOfDate) {
       const replacementText = fixture.replaced_by_doc_number
         ? ` (replaced by ${fixture.replaced_by_doc_number} effective ${fixture.expired_on})`
         : ` (expired on ${fixture.expired_on})`;
-      const claimNorm = normalizeCitationText(citation.claimText || "");
-      const replacementContextRe =
-        /(?:replaces?|replaced\s+by|superseded\s+by|supersedes?|repealed\s+by|thay\s+thế|bãi\s+bỏ)/i;
       const citesReplacementInContext =
         Boolean(fixture.replaced_by_doc_number) &&
-        replacementContextRe.test(claimNorm) &&
-        claimNorm.toUpperCase().includes(fixture.replaced_by_doc_number.toUpperCase());
+        isHistoricalReplacementContext(
+          citation.claimText || "",
+          fixture.doc_number,
+          fixture.replaced_by_doc_number
+        );
 
       if (citesReplacementInContext) {
         return {
@@ -1021,31 +1039,40 @@ export class DosLawFintechClient {
     let finding = null;
 
     if (verdict === "expired" || verdict === "contradicted") {
-      status = verdict === "expired" ? "EXPIRED_SUPERSEDED" : "CONTRADICTED";
-      severity = "critical";
-      finding = {
-        source: "citation",
-        ruleId: verdict === "expired" ? "citation-expired-superseded" : "citation-contradicted",
-        category: "citation_verification",
-        severity: "critical",
-        line: citation.line || 1,
-        txId: citation.txId || null,
-        customerId: citation.customerId || null,
-        excerpt: claimText,
-        title: {
-          en: `Citation ${docNumber} verdict: ${verdict}`,
-          vi: `Trích dẫn ${docNumber} có kết luận: ${verdict}`,
-        },
-        riskSummary: {
-          en: `DOS Legal API reported verdict "${verdict}" for ${docNumber} as of ${validDate}.`,
-          vi: `DOS Legal API xác định trích dẫn ${docNumber} có trạng thái "${verdict}" tại ngày ${validDate}.`,
-        },
-        remediation: {
-          en: `Update or remove citation ${docNumber} based on official primary text effective on ${validDate}.`,
-          vi: `Cập nhật hoặc loại bỏ trích dẫn ${docNumber} theo văn bản quy phạm đang có hiệu lực tại ngày ${validDate}.`,
-        },
-        statutoryRefs: [docNumber],
-      };
+      if (verdict === "expired" && isHistoricalReplacementContext(claimText, docNumber)) {
+        status = "HISTORICAL_SUPERSEDED_REFERENCE";
+        severity = null;
+        finding = null;
+        warnings.push(
+          `Historical replacement reference: ${docNumber} is acknowledged alongside its replacement statute.`
+        );
+      } else {
+        status = verdict === "expired" ? "EXPIRED_SUPERSEDED" : "CONTRADICTED";
+        severity = "critical";
+        finding = {
+          source: "citation",
+          ruleId: verdict === "expired" ? "citation-expired-superseded" : "citation-contradicted",
+          category: "citation_verification",
+          severity: "critical",
+          line: citation.line || 1,
+          txId: citation.txId || null,
+          customerId: citation.customerId || null,
+          excerpt: claimText,
+          title: {
+            en: `Citation ${docNumber} verdict: ${verdict}`,
+            vi: `Trích dẫn ${docNumber} có kết luận: ${verdict}`,
+          },
+          riskSummary: {
+            en: `DOS Legal API reported verdict "${verdict}" for ${docNumber} as of ${validDate}.`,
+            vi: `DOS Legal API xác định trích dẫn ${docNumber} có trạng thái "${verdict}" tại ngày ${validDate}.`,
+          },
+          remediation: {
+            en: `Update or remove citation ${docNumber} based on official primary text effective on ${validDate}.`,
+            vi: `Cập nhật hoặc loại bỏ trích dẫn ${docNumber} theo văn bản quy phạm đang có hiệu lực tại ngày ${validDate}.`,
+          },
+          statutoryRefs: [docNumber],
+        };
+      }
     } else if (verdict === "not_found" || apiData.citation_exists === false) {
       status = "NOT_FOUND";
       severity = "high";
@@ -1173,6 +1200,28 @@ export class DosLawFintechClient {
           vi: `Đối chiếu và chỉnh sửa câu chữ theo đúng quy định của ${docNumber}.`,
         },
       };
+    } else if (evidenceOnlyVbhn && !citedIsVbhn) {
+      status = "VBHN_EVIDENCE_ONLY";
+      severity = "medium";
+      finding = {
+        source: "citation",
+        ruleId: "citation-vbhn-non-operative",
+        category: "citation_verification",
+        severity: "medium",
+        line: citation.line || 1,
+        txId: citation.txId || null,
+        customerId: citation.customerId || null,
+        excerpt: claimText,
+        title: {
+          en: `Citation ${docNumber} returned only consolidated VBHN evidence (primary statute text unconfirmed)`,
+          vi: `Trích dẫn ${docNumber} chỉ có bằng chứng từ Văn bản hợp nhất (VBHN), chưa xác minh văn bản gốc`,
+        },
+        riskSummary: { en: VBHN_WARNING.en, vi: VBHN_WARNING.vi },
+        remediation: {
+          en: `Verify the operative primary statute text for ${docNumber} on https://luat.app/ instead of relying solely on VBHN.`,
+          vi: `Đối chiếu trực tiếp văn bản quy phạm gốc của ${docNumber} trên https://luat.app/ thay vì chỉ dựa vào VBHN.`,
+        },
+      };
     }
 
     return {
@@ -1257,6 +1306,26 @@ export class DosLawFintechClient {
       : [];
 
     if (eff === "expired") {
+      if (isHistoricalReplacementContext(citation.claimText || "", uri)) {
+        warnings.push(
+          `Historical replacement reference: ${uri} is acknowledged alongside its replacement statute.`
+        );
+        return {
+          ...citation,
+          mode: "live",
+          asOfDate: validDate,
+          canonicalUri: uri,
+          verdict: "historical_replacement_reference",
+          status: "HISTORICAL_SUPERSEDED_REFERENCE",
+          severity: null,
+          verified: true,
+          superseded: true,
+          isVbhn,
+          resolvedUrl,
+          warnings,
+          finding: null,
+        };
+      }
       return {
         ...citation,
         mode: "live",
@@ -1566,7 +1635,7 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
     /(?:thay thế|replaced|formerly|previously|trước đây|tăng từ|raised from|old threshold)/i;
 
   const waivedBioRe =
-    /(?:(?:sms\s*)?otp[- ]?only|chỉ\s*(?:cần|dùng)\s*otp|không\s*(?:yêu cầu|bắt buộc)\s*(?:xác thực\s*)?sinh trắc học|biometric\s*(?:is\s*)?(?:optional|not\s*required|waived)|without\s*(?:mandatory\s*)?biometric)/i;
+    /(?:(?:sms\s*)?otp[- ]?only|chỉ\s*(?:cần|dùng)\s*otp|(?:không\s*(?:yêu cầu|bắt buộc|cần)|miễn)\s*(?:xác thực\s*)?sinh trắc học|biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:optional|not\s*required|waived)|without\s*(?:mandatory\s*)?biometric)/i;
   const bioProhibitionRe =
     /(?:prohibited|forbidden|not\s+permitted|not\s+allowed|disallowed|reject(?:ed)?|cấm|không được phép|không chấp nhận)/i;
   const below10mCapRe =
@@ -1585,144 +1654,203 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
   let flaggedBioDailyOmitted = false;
   let flaggedStaleVat = false;
 
+  const WINDOW_STEP_CHARS = MAX_HEURISTIC_LINE_CHARS - 200;
+
   for (let i = 0; i < lines.length; i += 1) {
     const rawLine = String(lines[i] ?? "").normalize("NFC");
     const lineNum = i + 1;
-    const sample = rawLine.slice(0, MAX_HEURISTIC_LINE_CHARS);
-
-    // 1. Stale 300,000,000 VND AML large-value reporting threshold after 2023-12-01
-    if (
-      !flaggedStaleAml &&
-      asOfDate >= DECISION_11_2023_EFFECTIVE_DATE &&
-      aml300Re.test(sample) &&
-      amlContextRe.test(sample) &&
-      !amlHistoricalRe.test(sample)
-    ) {
-      flaggedStaleAml = true;
-      findings.push({
-        source: "policy_clause",
-        ruleId: "policy-stale-aml-threshold",
-        category: "aml_reporting",
-        severity: "high",
-        line: lineNum,
-        excerpt: rawLine.trim().slice(0, 280),
-        title: {
-          en: "Stale 300,000,000 VND AML large-value threshold referenced (current threshold is 400,000,000 VND)",
-          vi: "Chính sách nêu ngưỡng báo cáo giao dịch lớn cũ 300.000.000 VND (ngưỡng hiện hành là 400.000.000 VND)",
-        },
-        riskSummary: {
-          en: "Decision 11/2023/QĐ-TTg (effective 2023-12-01, replacing Decision 20/2013/QĐ-TTg) sets the mandatory large-value transaction reporting threshold under AML Law 14/2022/QH15 Art. 25 at 400,000,000 VND.",
-          vi: "Quyết định 11/2023/QĐ-TTg (hiệu lực từ 01/12/2023, thay thế Quyết định 20/2013/QĐ-TTg) quy định mức giao dịch có giá trị lớn phải báo cáo theo Điều 25 Luật 14/2022/QH15 là từ 400.000.000 đồng.",
-        },
-        remediation: {
-          en: "Update policy threshold to >= 400,000,000 VND per Decision 11/2023/QĐ-TTg and AML Law 14/2022/QH15 Art. 25, including same-day split-structuring monitoring.",
-          vi: "Cập nhật ngưỡng báo cáo giao dịch lớn thành từ 400.000.000 đồng theo Quyết định 11/2023/QĐ-TTg và Điều 25 Luật 14/2022/QH15, kèm giám sát chia nhỏ giao dịch trong ngày.",
-        },
-        statutoryRefs: ["14/2022/QH15", "11/2023/QĐ-TTg"],
-      });
-    }
-
-    // 2. Missing / waived SBV biometric authentication gate after 2024-07-01 (evaluated per clause)
-    if (asOfDate >= SBV_BIOMETRIC_EFFECTIVE_DATE) {
-      const bioBasis = getBiometricStatutoryBasis(asOfDate);
-      const clauses = sample.split(/(?:[;\n]+|\.(?=\s|$))+/).filter((c) => c.trim().length > 0);
-      for (const clause of clauses) {
-        if (!waivedBioRe.test(clause) || bioProhibitionRe.test(clause)) {
-          continue;
-        }
-        if (below10mCapRe.test(clause)) {
-          if (!daily20mCapRe.test(clause) && !flaggedBioDailyOmitted) {
-            flaggedBioDailyOmitted = true;
-            findings.push({
-              source: "policy_clause",
-              ruleId: "policy-biometric-daily-cap-omitted",
-              category: "sbv_biometric_auth",
-              severity: "medium",
-              line: lineNum,
-              excerpt: rawLine.trim().slice(0, 280),
-              title: {
-                en: "Below-10M VND biometric exemption omits the 20,000,000 VND cumulative daily biometric trigger",
-                vi: "Điều khoản miễn sinh trắc học cho giao dịch <= 10 triệu chưa nêu rõ ngưỡng cộng dồn > 20.000.000 VND/ngày",
-              },
-              riskSummary: {
-                en: `Under ${bioBasis.primaryLabel}, transfers <= 10,000,000 VND may use OTP only while cumulative daily electronic transfers remain <= 20,000,000 VND.`,
-                vi: `Theo ${bioBasis.primaryLabelVi}, giao dịch <= 10.000.000 đồng chỉ được miễn sinh trắc học khi tổng giá trị giao dịch điện tử trong ngày chưa vượt 20.000.000 đồng.`,
-              },
-              remediation: {
-                en: "Clarify that biometric authentication is still triggered once cumulative daily transfers exceed 20,000,000 VND.",
-                vi: "Bổ sung điều kiện bắt buộc xác thực sinh trắc học khi tổng giao dịch điện tử cộng dồn trong ngày vượt 20.000.000 đồng.",
-              },
-              statutoryRefs: bioBasis.refs,
-            });
-          }
-        } else if (!flaggedWaivedBio) {
-          flaggedWaivedBio = true;
-          findings.push({
-            source: "policy_clause",
-            ruleId: "policy-missing-sbv-biometric-gate",
-            category: "sbv_biometric_auth",
-            severity: "high",
-            line: lineNum,
-            excerpt: rawLine.trim().slice(0, 280),
-            title: {
-              en: "Policy permits OTP-only / waives SBV mandatory biometric authentication (>10M VND/tx or >20M VND/day)",
-              vi: "Chính sách cho phép chỉ dùng OTP / bỏ qua xác thực sinh trắc học bắt buộc của NHNN (>10 triệu/lần hoặc >20 triệu/ngày)",
-            },
-            riskSummary: {
-              en: `Under ${bioBasis.primaryLabel}, strong biometric authentication (chip CCCD / VNeID) is mandatory for electronic transfers > 10,000,000 VND per transaction or > 20,000,000 VND cumulative daily.`,
-              vi: `Theo ${bioBasis.primaryLabelVi}, bắt buộc xác thực sinh trắc học đối với giao dịch chuyển tiền điện tử > 10.000.000 đồng/lần hoặc tổng > 20.000.000 đồng/ngày.`,
-            },
-            remediation: {
-              en: `Mandate biometric verification (chip-based CCCD / VNeID L2) for transfers > 10,000,000 VND or cumulative daily transfers > 20,000,000 VND per ${bioBasis.primaryLabel}.`,
-              vi: `Bổ sung yêu cầu bắt buộc xác thực sinh trắc học (CCCD gắn chip / VNeID mức 2) cho giao dịch > 10 triệu đồng/lần hoặc tổng > 20 triệu đồng/ngày theo ${bioBasis.primaryLabelVi}.`,
-            },
-            statutoryRefs: [...bioBasis.refs, "52/2024/NĐ-CP"],
-          });
-        }
+    const windows = [];
+    if (rawLine.length <= MAX_HEURISTIC_LINE_CHARS) {
+      windows.push(rawLine);
+    } else {
+      for (let pos = 0; pos < rawLine.length; pos += WINDOW_STEP_CHARS) {
+        windows.push(rawLine.slice(pos, pos + MAX_HEURISTIC_LINE_CHARS));
+        if (pos + MAX_HEURISTIC_LINE_CHARS >= rawLine.length) break;
       }
     }
 
-    // 3. Stale 20,000,000 VND VAT cashless threshold after 2025-07-01 (Law 48/2024/QH15 -> 5,000,000 VND)
-    if (
-      !flaggedStaleVat &&
-      asOfDate >= VAT_LAW_48_2024_EFFECTIVE_DATE &&
-      vat20mRe.test(sample) &&
-      vatContextRe.test(sample) &&
-      !vatHistoricalRe.test(sample)
-    ) {
-      flaggedStaleVat = true;
-      findings.push({
-        source: "policy_clause",
-        ruleId: "policy-stale-vat-cashless-threshold",
-        category: "vat_cashless_proof",
-        severity: "high",
-        line: lineNum,
-        excerpt: rawLine.trim().slice(0, 280),
-        title: {
-          en: "Stale 20,000,000 VND VAT cashless payment threshold cited (lowered to 5,000,000 VND from 2025-07-01)",
-          vi: "Chính sách nêu ngưỡng thanh toán không dùng tiền mặt để khấu trừ GTGT cũ 20.000.000 VND (đã giảm xuống 5.000.000 VND từ 01/07/2025)",
-        },
-        riskSummary: {
-          en: "VAT Law 48/2024/QH15 (effective 2025-07-01) and Decree 181/2025/NĐ-CP require non-cash payment proof for purchases >= 5,000,000 VND (previously 20,000,000 VND) to claim input VAT credit.",
-          vi: "Luật Thuế GTGT 48/2024/QH15 (hiệu lực 01/07/2025) và Nghị định 181/2025/NĐ-CP yêu cầu có chứng từ thanh toán không dùng tiền mặt đối với hàng hóa, dịch vụ từ 5.000.000 đồng trở lên để được khấu trừ thuế GTGT đầu vào.",
-        },
-        remediation: {
-          en: "Lower cash disbursement ceiling for VAT-deductible expenses to < 5,000,000 VND and cite Law 48/2024/QH15 & Decree 181/2025/NĐ-CP.",
-          vi: "Điều chỉnh hạn mức chi tiền mặt có hóa đơn GTGT xuống dưới 5.000.000 đồng và trích dẫn Luật 48/2024/QH15 & Nghị định 181/2025/NĐ-CP.",
-        },
-        statutoryRefs: ["48/2024/QH15", "181/2025/NĐ-CP"],
-      });
+    for (const sample of windows) {
+      // 1. Stale 300,000,000 VND AML large-value reporting threshold after 2023-12-01
+      if (
+        !flaggedStaleAml &&
+        asOfDate >= DECISION_11_2023_EFFECTIVE_DATE &&
+        aml300Re.test(sample) &&
+        amlContextRe.test(sample) &&
+        !amlHistoricalRe.test(sample)
+      ) {
+        flaggedStaleAml = true;
+        findings.push({
+          source: "policy_clause",
+          ruleId: "policy-stale-aml-threshold",
+          category: "aml_reporting",
+          severity: "high",
+          line: lineNum,
+          excerpt: sample.trim().slice(0, 280),
+          title: {
+            en: "Stale 300,000,000 VND AML large-value threshold referenced (current threshold is 400,000,000 VND)",
+            vi: "Chính sách nêu ngưỡng báo cáo giao dịch lớn cũ 300.000.000 VND (ngưỡng hiện hành là 400.000.000 VND)",
+          },
+          riskSummary: {
+            en: "Decision 11/2023/QĐ-TTg (effective 2023-12-01, replacing Decision 20/2013/QĐ-TTg) sets the mandatory large-value transaction reporting threshold under AML Law 14/2022/QH15 Art. 25 at 400,000,000 VND.",
+            vi: "Quyết định 11/2023/QĐ-TTg (hiệu lực từ 01/12/2023, thay thế Quyết định 20/2013/QĐ-TTg) quy định mức giao dịch có giá trị lớn phải báo cáo theo Điều 25 Luật 14/2022/QH15 là từ 400.000.000 đồng.",
+          },
+          remediation: {
+            en: "Update policy threshold to >= 400,000,000 VND per Decision 11/2023/QĐ-TTg and AML Law 14/2022/QH15 Art. 25, including same-day split-structuring monitoring.",
+            vi: "Cập nhật ngưỡng báo cáo giao dịch lớn thành từ 400.000.000 đồng theo Quyết định 11/2023/QĐ-TTg và Điều 25 Luật 14/2022/QH15, kèm giám sát chia nhỏ giao dịch trong ngày.",
+          },
+          statutoryRefs: ["14/2022/QH15", "11/2023/QĐ-TTg"],
+        });
+      }
+
+      // 2. Missing / waived SBV biometric authentication gate after 2024-07-01 (evaluated per clause)
+      if (asOfDate >= SBV_BIOMETRIC_EFFECTIVE_DATE) {
+        const bioBasis = getBiometricStatutoryBasis(asOfDate);
+        const clauses = sample.split(/(?:[;\n]+|\.(?=\s|$))+/).filter((c) => c.trim().length > 0);
+        for (const clause of clauses) {
+          if (!waivedBioRe.test(clause) || bioProhibitionRe.test(clause)) {
+            continue;
+          }
+          if (below10mCapRe.test(clause)) {
+            if (!daily20mCapRe.test(clause) && !flaggedBioDailyOmitted) {
+              flaggedBioDailyOmitted = true;
+              findings.push({
+                source: "policy_clause",
+                ruleId: "policy-biometric-daily-cap-omitted",
+                category: "sbv_biometric_auth",
+                severity: "medium",
+                line: lineNum,
+                excerpt: clause.trim().slice(0, 280),
+                title: {
+                  en: "Below-10M VND biometric exemption omits the 20,000,000 VND cumulative daily biometric trigger",
+                  vi: "Điều khoản miễn sinh trắc học cho giao dịch <= 10 triệu chưa nêu rõ ngưỡng cộng dồn > 20.000.000 VND/ngày",
+                },
+                riskSummary: {
+                  en: `Under ${bioBasis.primaryLabel}, transfers <= 10,000,000 VND may use OTP only while cumulative daily electronic transfers remain <= 20,000,000 VND.`,
+                  vi: `Theo ${bioBasis.primaryLabelVi}, giao dịch <= 10.000.000 đồng chỉ được miễn sinh trắc học khi tổng giá trị giao dịch điện tử trong ngày chưa vượt 20.000.000 đồng.`,
+                },
+                remediation: {
+                  en: "Clarify that biometric authentication is still triggered once cumulative daily transfers exceed 20,000,000 VND.",
+                  vi: "Bổ sung điều kiện bắt buộc xác thực sinh trắc học khi tổng giao dịch điện tử cộng dồn trong ngày vượt 20.000.000 đồng.",
+                },
+                statutoryRefs: bioBasis.refs,
+              });
+            }
+          } else if (!flaggedWaivedBio) {
+            flaggedWaivedBio = true;
+            findings.push({
+              source: "policy_clause",
+              ruleId: "policy-missing-sbv-biometric-gate",
+              category: "sbv_biometric_auth",
+              severity: "high",
+              line: lineNum,
+              excerpt: clause.trim().slice(0, 280),
+              title: {
+                en: "Policy permits OTP-only / waives SBV mandatory biometric authentication (>10M VND/tx or >20M VND/day)",
+                vi: "Chính sách cho phép chỉ dùng OTP / bỏ qua xác thực sinh trắc học bắt buộc của NHNN (>10 triệu/lần hoặc >20 triệu/ngày)",
+              },
+              riskSummary: {
+                en: `Under ${bioBasis.primaryLabel}, strong biometric authentication (chip CCCD / VNeID) is mandatory for electronic transfers > 10,000,000 VND per transaction or > 20,000,000 VND cumulative daily.`,
+                vi: `Theo ${bioBasis.primaryLabelVi}, bắt buộc xác thực sinh trắc học đối với giao dịch chuyển tiền điện tử > 10.000.000 đồng/lần hoặc tổng > 20.000.000 đồng/ngày.`,
+              },
+              remediation: {
+                en: `Mandate biometric verification (chip-based CCCD / VNeID L2) for transfers > 10,000,000 VND or cumulative daily transfers > 20,000,000 VND per ${bioBasis.primaryLabel}.`,
+                vi: `Bổ sung yêu cầu bắt buộc xác thực sinh trắc học (CCCD gắn chip / VNeID mức 2) cho giao dịch > 10 triệu đồng/lần hoặc tổng > 20 triệu đồng/ngày theo ${bioBasis.primaryLabelVi}.`,
+              },
+              statutoryRefs: [...bioBasis.refs, "52/2024/NĐ-CP"],
+            });
+          }
+        }
+      }
+
+      // 3. Stale 20,000,000 VND VAT cashless threshold after 2025-07-01 (Law 48/2024/QH15 -> 5,000,000 VND)
+      if (
+        !flaggedStaleVat &&
+        asOfDate >= VAT_LAW_48_2024_EFFECTIVE_DATE &&
+        vat20mRe.test(sample) &&
+        vatContextRe.test(sample) &&
+        !vatHistoricalRe.test(sample)
+      ) {
+        flaggedStaleVat = true;
+        findings.push({
+          source: "policy_clause",
+          ruleId: "policy-stale-vat-cashless-threshold",
+          category: "vat_cashless_proof",
+          severity: "high",
+          line: lineNum,
+          excerpt: sample.trim().slice(0, 280),
+          title: {
+            en: "Stale 20,000,000 VND VAT cashless payment threshold cited (lowered to 5,000,000 VND from 2025-07-01)",
+            vi: "Chính sách nêu ngưỡng thanh toán không dùng tiền mặt để khấu trừ GTGT cũ 20.000.000 VND (đã giảm xuống 5.000.000 VND từ 01/07/2025)",
+          },
+          riskSummary: {
+            en: "VAT Law 48/2024/QH15 (effective 2025-07-01) and Decree 181/2025/NĐ-CP require non-cash payment proof for purchases >= 5,000,000 VND (previously 20,000,000 VND) to claim input VAT credit.",
+            vi: "Luật Thuế GTGT 48/2024/QH15 (hiệu lực 01/07/2025) và Nghị định 181/2025/NĐ-CP yêu cầu có chứng từ thanh toán không dùng tiền mặt đối với hàng hóa, dịch vụ từ 5.000.000 đồng trở lên để được khấu trừ thuế GTGT đầu vào.",
+          },
+          remediation: {
+            en: "Lower cash disbursement ceiling for VAT-deductible expenses to < 5,000,000 VND and cite Law 48/2024/QH15 & Decree 181/2025/NĐ-CP.",
+            vi: "Điều chỉnh hạn mức chi tiền mặt có hóa đơn GTGT xuống dưới 5.000.000 đồng và trích dẫn Luật 48/2024/QH15 & Nghị định 181/2025/NĐ-CP.",
+          },
+          statutoryRefs: ["48/2024/QH15", "181/2025/NĐ-CP"],
+        });
+      }
     }
   }
 
   return findings;
 }
 
-async function verifyExtractedCitations(citations, asOfDate, { offline, client }) {
+async function verifyExtractedCitations(
+  citations,
+  asOfDate,
+  { offline, client, failureCache = new Map() }
+) {
   const verified = [];
   for (const cit of citations) {
     if (offline) {
       verified.push(verifyCitationOffline(cit, asOfDate));
+      continue;
+    }
+    const failKey = `${cit.kind}:${normalizeDocNumber(cit.citedDocNumber || cit.canonicalUri || cit.raw)}:${asOfDate}`;
+    const cachedErr = failureCache.get(failKey);
+    if (cachedErr) {
+      verified.push({
+        ...cit,
+        mode: "live",
+        asOfDate,
+        docNumber: cit.citedDocNumber || cit.canonicalUri || cit.raw,
+        verdict: "upstream_error",
+        status: "UPSTREAM_ERROR",
+        severity: "critical",
+        verified: false,
+        superseded: false,
+        isVbhn: Boolean(cit.isVbhn),
+        operativeEvidence: [],
+        vbhnEvidence: [],
+        resolvedUrl: null,
+        warnings: [cachedErr],
+        finding: {
+          source: "citation",
+          ruleId: "citation-upstream-verification-error",
+          category: "citation_verification",
+          severity: "critical",
+          line: cit.line || 1,
+          txId: cit.txId || null,
+          customerId: cit.customerId || null,
+          excerpt: cit.claimText || cit.raw,
+          title: {
+            en: `Fail-closed: live citation verification failed for ${cit.citedDocNumber || cit.raw}`,
+            vi: `Khóa an toàn (fail-closed): lỗi xác minh trực tuyến văn bản ${cit.citedDocNumber || cit.raw}`,
+          },
+          riskSummary: {
+            en: `DOS Legal API error prevented live verification (${cachedErr}). Fail-closed gate forced HOLD.`,
+            vi: `Không thể xác minh văn bản qua DOS Legal API (${cachedErr}). Hệ thống khóa an toàn HOLD.`,
+          },
+          remediation: {
+            en: "Check DOS_API_KEY and network connectivity to https://api.dos.ai/v1/law, then re-run.",
+            vi: "Kiểm tra DOS_API_KEY và kết nối đến https://api.dos.ai/v1/law rồi chạy lại.",
+          },
+        },
+      });
       continue;
     }
     try {
@@ -1733,6 +1861,7 @@ async function verifyExtractedCitations(citations, asOfDate, { offline, client }
       verified.push(res);
     } catch (err) {
       const safeErr = redactSecrets(err?.message || String(err), client.getSecretsToRedact());
+      failureCache.set(failKey, safeErr);
       verified.push({
         ...cit,
         mode: "live",
@@ -1807,10 +1936,16 @@ export async function auditComplianceDocument({
     if (!st.isFile()) {
       throw new Error(`Target path is not a regular file: "${filePath}"`);
     }
+    if (st.size === 0) {
+      throw new Error(`Document file is empty (0 bytes): "${filePath}"`);
+    }
     if (st.size > MAX_DOCUMENT_BYTES) {
       throw new Error(`Document exceeds maximum size of ${MAX_DOCUMENT_BYTES} bytes`);
     }
     text = readFileSync(safe.absPath, "utf8");
+    if (text.trim().length === 0) {
+      throw new Error(`Document file contains only whitespace: "${filePath}"`);
+    }
     relPath = safe.relPath;
     byteSize = st.size;
     format = extname(safe.absPath).replace(/^\./, "").toLowerCase() || "txt";
@@ -1893,6 +2028,7 @@ export async function auditPaymentBatch({
   filename = "inline-payment-batch",
   workspaceRoot = process.cwd(),
   asOfDate = null,
+  fallbackAsOfDate = null,
   checkCounterpartyRisk = true,
   offline = false,
   apiKey = "",
@@ -1902,7 +2038,10 @@ export async function auditPaymentBatch({
   nowImpl = () => new Date(),
 } = {}) {
   const explicitAsOfOverride = asOfDate ? validateIsoDate(asOfDate, "as_of_date") : null;
-  const fallbackToday = formatVietnamIsoDate(nowImpl());
+  const validatedFallbackAsOf = fallbackAsOfDate
+    ? validateIsoDate(fallbackAsOfDate, "as_of_date")
+    : null;
+  const fallbackToday = validatedFallbackAsOf ?? formatVietnamIsoDate(nowImpl());
 
   let rawPayload = input ?? batch;
   let relPath = filename;
@@ -2169,14 +2308,63 @@ export async function auditPaymentBatch({
   const customerDayGroups = new Map();
   const cashCounterpartyDayTotals = new Map();
 
+  // Map normalized counterparty_name -> Set of MSTs so name-only rows unify with MST-tagged rows
+  const nameToMsts = new Map();
+  for (const tx of normalizedTxs) {
+    if (tx.counterparty_name && tx.counterparty_tax_code) {
+      const normName = normalizeAsciiSlug(tx.counterparty_name);
+      if (normName) {
+        if (!nameToMsts.has(normName)) nameToMsts.set(normName, new Set());
+        nameToMsts.get(normName).add(tx.counterparty_tax_code);
+      }
+    }
+  }
+
   const getCashCounterpartyKey = (tx) => {
     if (tx.counterparty_tax_code) return `mst:${tx.counterparty_tax_code}`;
     if (tx.counterparty_name) {
       const normName = normalizeAsciiSlug(tx.counterparty_name);
-      if (normName) return `name:${normName}`;
+      if (normName) {
+        const mappedMsts = nameToMsts.get(normName);
+        if (mappedMsts && mappedMsts.size === 1) {
+          return `mst:${Array.from(mappedMsts)[0]}`;
+        }
+        return `name:${normName}`;
+      }
     }
     return null;
   };
+
+  for (const tx of normalizedTxs) {
+    if (tx.counterparty_name && !tx.counterparty_tax_code) {
+      const normName = normalizeAsciiSlug(tx.counterparty_name);
+      const mappedMsts = normName ? nameToMsts.get(normName) : null;
+      if (mappedMsts && mappedMsts.size > 1) {
+        tx.findings.push({
+          source: "payment_rule",
+          ruleId: "counterparty-name-ambiguous-mst",
+          category: "vat_cashless_proof",
+          severity: "medium",
+          line: tx.source_line,
+          txId: tx.tx_id,
+          customerId: tx.customer_id || null,
+          excerpt: `counterparty_name="${tx.counterparty_name}", msts=[${Array.from(mappedMsts).join(",")}]`,
+          title: {
+            en: `Ambiguous counterparty_name "${tx.counterparty_name}" on ${tx.tx_id} matches multiple MSTs`,
+            vi: `Tên đối tác "${tx.counterparty_name}" ở giao dịch ${tx.tx_id} trùng với nhiều mã số thuế khác nhau`,
+          },
+          riskSummary: {
+            en: "Without counterparty_tax_code, this row cannot be unambiguously aggregated with MST-tagged vendor disbursements.",
+            vi: "Thiếu mã số thuế khiến không thể cộng dồn chính xác các khoản chi cùng ngày với đúng nhà cung cấp.",
+          },
+          remediation: {
+            en: "Populate explicit counterparty_tax_code on every transaction for this vendor.",
+            vi: "Ghi rõ counterparty_tax_code cho mọi giao dịch của nhà cung cấp này.",
+          },
+        });
+      }
+    }
+  }
 
   for (const tx of normalizedTxs) {
     if (!tx.valid_amount) continue;
@@ -2747,13 +2935,18 @@ export async function auditPaymentBatch({
     }
   }
 
-  // Verify transaction-level citations
+  // Verify transaction-level citations (sharing a failure cache so outages don't multiply timeouts)
   const verifiedCitations = [];
+  const citationFailureCache = new Map();
   for (const cit of extractedCitations) {
     const res = offline
       ? verifyCitationOffline(cit, cit.asOfDate)
       : (
-          await verifyExtractedCitations([cit], cit.asOfDate, { offline: false, client })
+          await verifyExtractedCitations([cit], cit.asOfDate, {
+            offline: false,
+            client,
+            failureCache: citationFailureCache,
+          })
         )[0];
     verifiedCitations.push(res);
     if (res.finding) {

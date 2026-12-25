@@ -702,6 +702,56 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
     // Non-loopback --serve host is rejected fail-closed
     assert.throws(() => parseCliArgs(["--serve", "--host", "0.0.0.0"]), /non-loopback host/);
 
+    // 13. Expanded biometric waiver wording, long-line window scanning, mixed MST+name cash unification & smart_otp contradiction
+    for (const badWording of [
+      "Biometric authentication is not required for any transfer.",
+      "Biometric verification is optional on mobile banking.",
+      "Không cần xác thực sinh trắc học cho mọi giao dịch.",
+      "Miễn xác thực sinh trắc học khi chuyển tiền nhanh.",
+      `${"Compliant preamble. ".repeat(140)}Biometric authentication is waived for all wires.`,
+    ]) {
+      const r = await auditComplianceDocument({
+        content: badWording,
+        asOfDate: "2026-07-01",
+        offline: true,
+      });
+      assert.equal(r.decision, "HOLD", `Expected HOLD for wording: ${badWording.slice(0, 60)}`);
+      assert.ok(r.allFindings.some((f) => f.ruleId === "policy-missing-sbv-biometric-gate"));
+    }
+
+    const mixedMstAndNameCash = await auditPaymentBatch({
+      batch: [
+        { tx_id: "MN-1", customer_id: "C-MN", tx_date: "2026-07-01", amount_vnd: 3_000_000, payment_channel: "cash", is_vat_deductible_expense: true, counterparty_tax_code: "0101234567", counterparty_name: "Cửa Hàng X", ekyc_status: "verified" },
+        { tx_id: "MN-2", customer_id: "C-MN", tx_date: "2026-07-01", amount_vnd: 3_000_000, payment_channel: "cash", is_vat_deductible_expense: true, counterparty_name: "Cửa Hàng X", ekyc_status: "verified" },
+      ],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(mixedMstAndNameCash.decision, "HOLD");
+    assert.ok(mixedMstAndNameCash.allFindings.some((f) => f.ruleId === "vat-cashless-threshold-breach"));
+
+    const smartOtpContra = await auditPaymentBatch({
+      batch: [
+        { tx_id: "SO-1", customer_id: "C-SO", amount_vnd: 15_000_000, payment_channel: "bank_transfer", auth_method: "smart_otp", biometric_verified: true, ekyc_status: "verified" },
+      ],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(smartOtpContra.decision, "HOLD");
+    assert.ok(smartOtpContra.allFindings.some((f) => f.ruleId === "tx-biometric-auth-contradiction"));
+
+    // Empty policy file rejected fail-closed
+    const emptyTmp = mkdtempSync(join(tmpdir(), "fintech-empty-"));
+    try {
+      writeFileSync(join(emptyTmp, "empty.md"), "", "utf8");
+      await assert.rejects(
+        () => auditComplianceDocument({ filePath: "empty.md", workspaceRoot: emptyTmp, offline: true }),
+        /empty/i
+      );
+    } finally {
+      rmSync(emptyTmp, { recursive: true, force: true });
+    }
+
     const cashPaymentAlias = await auditPaymentBatch({
       batch: [
         { tx_id: "CP-1", customer_id: "C-CP", amount_vnd: 8_500_000, payment_channel: "cash_payment", is_vat_deductible_expense: true, ekyc_status: "verified" },
@@ -860,6 +910,17 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       );
       assert.ok(seenRequests.some((r) => r.url === "/v1/law/citations/verify" && r.auth === `Bearer ${apiKey}`));
       assert.ok(seenRequests.some((r) => r.url === "/v1/law/effectiveness"));
+
+      // Live historical-replacement parity: "Decree 52/2024/NĐ-CP replaces Decree 101/2012/NĐ-CP" -> ALLOW in live mode
+      const liveReplacementDoc = await auditComplianceDocument({
+        content: "Decree 52/2024/NĐ-CP replaces Decree 101/2012/NĐ-CP from 2024-07-01.",
+        asOfDate: "2026-07-01",
+        offline: false,
+        apiKey,
+        baseUrl: `${mock.baseUrl}/v1/law`,
+        allowLoopback: true,
+      });
+      assert.equal(liveReplacementDoc.decision, "ALLOW");
 
       const batchReport = await auditPaymentBatch({
         batch: [
@@ -1123,6 +1184,22 @@ describe("server.mjs — hardened loopback HTTP server (413, dos_sk_ guard, secu
       });
       assert.equal(riskPost.status, 200);
       assert.equal((await riskPost.json()).result.overall_status, "adverse_bulletin_recorded");
+
+      // JSON envelope as_of_date beats server defaultAsOfDate when ?as_of_date= is omitted
+      const envDateRes = await fetch(`${base}/v1/fintech/audit/batch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          as_of_date: "2025-06-30",
+          transactions: [
+            { tx_id: "SRV-ENV", customer_id: "C1", amount_vnd: 8_500_000, payment_channel: "cash", is_vat_deductible_expense: true, counterparty_tax_code: "0101234567", ekyc_status: "verified" },
+          ],
+        }),
+      });
+      assert.equal(envDateRes.status, 200);
+      const envDateJson = await envDateRes.json();
+      assert.equal(envDateJson.asOfDate, "2025-06-30");
+      assert.equal(envDateJson.decision, "ALLOW");
     } finally {
       await new Promise((resolveClose) => server.close(resolveClose));
     }
