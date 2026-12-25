@@ -1095,6 +1095,50 @@ export function extractEmailEntities(email, options = {}) {
   const nonMoneyCountLookahead =
     "(?![ \\t]{1,4}(?:người|khách|user|cổ[ \\t]+phiếu|cổ[ \\t]+phần|tấn|kg|lít|mét|m2|m3|ha|hecta|sản[ \\t]+phẩm|chiếc|cái|hộp|thùng|bộ(?![ \\t]+(?:phận|luật|tài[ \\t]+chính|công[ \\t]+thương|kế[ \\t]+hoạch))|đơn[ \\t]+vị(?![ \\t]+(?:thụ[ \\t]+hưởng|bán|mua|phát[ \\t]+hành|cung[ \\t]+cấp|nhận|ký|thanh[ \\t]+toán))|lượt|trang|bản|file|căn|xe|cây|con|viên|gói|chai|lon|pcs|units|items|users|shares|tons|tonnes|views|clicks|downloads|records|rows)(?![A-Za-zÀ-ỹĐđ]))";
 
+  // 7b-2.5. Compound Vietnamese million+thousand shorthand (`12tr500k`, `12tr500k VND`, `12 triệu 500 nghìn`, `12 triệu 500k`)
+  // and billion+million shorthand (`1 tỷ 200 triệu`, `1tỷ200tr`), masking matched spans so trailing `500k VND` is not double-parsed.
+  const compoundRanges = [];
+  const compoundMillionThousandRe = new RegExp(
+    `(?:^|[^\\d.,])(\\d{1,5})[ \\t]{0,2}(?:triệu|trieu|tr)[ \\t]{0,2}(\\d{1,3})[ \\t]{0,2}(?:k|nghìn|ngàn|nghin|ngan)(?:[ \\t]{0,4}(VNĐ|VND|đồng|dong|₫|đ(?!\\/c(?![A-Za-zÀ-ỹĐđ]))))?(?![A-Za-z0-9À-ỹĐđ])${fxLookahead}`,
+    "gi"
+  );
+  while ((m = compoundMillionThousandRe.exec(textForAmountScan)) !== null) {
+    const millions = Number(m[1]);
+    const thousands = Number(m[2]);
+    if (Number.isFinite(millions) && Number.isFinite(thousands) && millions >= 0 && thousands >= 0 && (millions > 0 || thousands > 0)) {
+      pushAmount(Math.round(millions * 1_000_000 + thousands * 1_000));
+      const lead = /^[^\d]/.test(m[0]) ? 1 : 0;
+      compoundRanges.push([m.index + lead, m.index + m[0].length]);
+    }
+  }
+  const compoundBillionMillionRe = new RegExp(
+    `(?:^|[^\\d.,])(\\d{1,4})[ \\t]{0,2}(?:tỷ|tỉ)[ \\t]{0,2}(\\d{1,3})[ \\t]{0,2}(?:triệu|trieu|tr)(?:[ \\t]{0,4}(VNĐ|VND|đồng|dong|₫|đ(?!\\/c(?![A-Za-zÀ-ỹĐđ]))))?(?![A-Za-z0-9À-ỹĐđ])${fxLookahead}`,
+    "gi"
+  );
+  while ((m = compoundBillionMillionRe.exec(textForAmountScan)) !== null) {
+    const billions = Number(m[1]);
+    const millions = Number(m[2]);
+    if (Number.isFinite(billions) && Number.isFinite(millions) && (billions > 0 || millions > 0)) {
+      pushAmount(Math.round(billions * 1_000_000_000 + millions * 1_000_000));
+      const lead = /^[^\d]/.test(m[0]) ? 1 : 0;
+      compoundRanges.push([m.index + lead, m.index + m[0].length]);
+    }
+  }
+  if (compoundRanges.length > 0) {
+    compoundRanges.sort((a, b) => a[0] - b[0]);
+    const parts = [];
+    let cursor = 0;
+    for (const [start, end] of compoundRanges) {
+      if (start > cursor) parts.push(textForAmountScan.slice(cursor, start));
+      if (end > cursor) {
+        parts.push(" ".repeat(end - Math.max(start, cursor)));
+        cursor = end;
+      }
+    }
+    if (cursor < textForAmountScan.length) parts.push(textForAmountScan.slice(cursor));
+    textForAmountScan = parts.join("");
+  }
+
   // 7b-3. English scaled VND amounts (`6.5 million VND`, `6,5M VND`, `VND 12,5M`, `12 million đồng`, `VND12 million`,
   // `VND: 12 million`, `Amount (VND): 12 million`, `6,500 thousand VND`, `1,250M VND`, `VND 6.500M`, `1.2bn VND`, `Invoice total: 12 million`)
   const englishNumPat =

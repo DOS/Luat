@@ -2906,5 +2906,23 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     );
     assert.equal(tkAfterMstAudit.unparsed_tax_code_warning, null);
     assert.equal(tkAfterMstAudit.overall_verdict, "ALLOW");
+
+    // 83. Compound Vietnamese shorthand (`12tr500k`, `12tr500k VND`, `12 triệu 500 nghìn`) triggers mandatory cashless WARN
+    for (const compoundBody of [
+      "MST: 0101234567. Ngày hóa đơn: 01/02/2026. Thanh toán hóa đơn 12tr500k, phí ship 50.000đ",
+      "MST: 0101234567. Ngày hóa đơn: 01/02/2026. Thanh toán 12tr500k VND.",
+      "MST: 0101234567. Ngày hóa đơn: 01/02/2026. Tổng tiền 12 triệu 500 nghìn đồng.",
+    ]) {
+      const ext = extractEmailEntities({ subject: "Hóa đơn", body: compoundBody });
+      assert.equal(ext.maxInvoiceAmountVnd, 12_500_000, `Expected 12,500,000 from: ${compoundBody}`);
+      assert.ok(!ext.invoiceAmountsVnd.includes(500_000), `500k must not be double-parsed in: ${compoundBody}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Hóa đơn", body: compoundBody },
+        { offline: true, asOfDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN");
+      assert.equal(audit.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 12_500_000);
+      assert.equal(audit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+    }
   });
 });
