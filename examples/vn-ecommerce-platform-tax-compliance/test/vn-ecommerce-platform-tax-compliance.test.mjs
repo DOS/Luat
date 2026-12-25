@@ -278,7 +278,9 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
 
     const byId = new Map(report.orders.map((o) => [o.order_id, o]));
     assert.equal(byId.get("SHP-2026-001").decision, "ALLOW");
+    assert.equal(byId.get("SHP-2026-001").seller_id_validation.value, "********2345"); // CCCD masked
     assert.equal(byId.get("TTS-2026-002").decision, "HOLD");
+    assert.equal(byId.get("TTS-2026-002").seller_id_validation.value, "*****7766"); // Passport masked
     assert.ok(byId.get("TTS-2026-002").findings.some((f) => f.ruleId === "decree-117-under-withholding"));
     assert.ok(byId.get("SHP-2026-003").findings.some((f) => f.ruleId === "seller-identity-missing-or-invalid"));
     assert.equal(byId.get("TTS-2026-004").decision, "ALLOW");
@@ -731,21 +733,24 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
     });
     assert.ok(unsep20m.allFindings.some((f) => f.ruleId === "policy-law-48-2024-legacy-20m-threshold"));
 
-    // Reversed word order & 5.000.000.000 (5 billion) must NOT suppress a real 20,000,000 VND legacy threshold HOLD
+    // Reversed word order, 5.000.000.000 (5 billion), & next-sentence "replaced" must NOT suppress a real 20M HOLD
     const reversed20mPolicy = await auditPolicyDocument({
       content:
-        "Cashless payment is required for invoices of 20,000,000 VND or more (annual platform cap 5.000.000.000 VNĐ).",
+        "Cashless payment is required for invoices of 20,000,000 VND or more (annual platform cap 5.000.000.000 VNĐ). This policy replaced the 2023 draft.",
       asOfDate: "2026-07-15",
       offline: true,
     });
     assert.ok(
       reversed20mPolicy.allFindings.some((f) => f.ruleId === "policy-law-48-2024-legacy-20m-threshold"),
-      "Legacy 20M cashless threshold must be caught when keyword precedes amount and not suppressed by 5 billion"
+      "Legacy 20M cashless threshold must be caught when keyword precedes amount and not suppressed by 5B or next sentence"
     );
 
-    // Ordinary EN & VI active + passive non-withholding phrasings (including universal "any seller") must trigger HOLD
+    // Ordinary EN & VI active + passive non-withholding phrasings (including decimals & direct refusals) must trigger HOLD
     for (const badClause of [
       "The platform will not withhold VAT/PIT for household sellers.",
+      "The platform does not withhold the 0.5% PIT for household sellers.",
+      "The platform does not collect or withhold VAT/PIT for household sellers.",
+      "The platform never withholds VAT/PIT for household sellers.",
       "The platform does not withhold taxes for household or individual sellers.",
       "The platform is not responsible for withholding VAT/PIT for household sellers.",
       "The platform doesn't withhold VAT/PIT for household sellers.",
@@ -756,6 +761,7 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       "VAT/PIT is not withheld for household sellers.",
       "VAT/PIT will not be withheld by the platform.",
       "Sàn không khấu trừ GTGT/TNCN đối với hộ kinh doanh.",
+      "Sàn không phải khấu trừ thuế cho hộ kinh doanh.",
       "Sàn không chịu trách nhiệm khấu trừ thuế cho hộ kinh doanh.",
       "Sàn không khấu trừ và nộp thay thuế GTGT, TNCN cho hộ kinh doanh.",
       "Thuế GTGT/TNCN không được khấu trừ đối với hộ kinh doanh.",
@@ -777,6 +783,7 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       "Hộ kinh doanh tiếp tục áp dụng thuế khoán.",
       "Household sellers continue to pay presumptive tax.",
       "Presumptive tax remains applicable and household sellers do not need e-invoices.",
+      "Presumptive tax continues unchanged and household sellers no longer need e-invoices.",
     ]) {
       const res = await auditPolicyDocument({
         content: `MOIT online.gov.vn & refund policy.\n${badPresumptive}`,
@@ -1602,6 +1609,10 @@ describe("Hardened Loopback HTTP Server & CLI", () => {
     );
     assert.equal(OFFLINE_STATUTE_FIXTURES["01/2021/NĐ-CP"].replaced_by_doc_number, "168/2025/NĐ-CP");
     assert.equal(buildOfflineEcommerceTaxImpact().human_review_required, true);
+    assert.equal(
+      buildOfflineEcommerceTaxImpact({ docUri: "vn/luat/2023/19-2023-qh15" }).impact_level,
+      "unverified_offline"
+    );
     assert.equal(extractLegalCitations(["Decree 117/2025/NĐ-CP & 15/VBHN-BTC"]).consolidatedVbhn.length, 1);
     assert.ok(BILINGUAL_DISCLAIMER.en.includes("Not legal advice"));
   });

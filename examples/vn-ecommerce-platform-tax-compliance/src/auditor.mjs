@@ -1081,6 +1081,15 @@ export function sanitizeEntityProfile(profile) {
   return safe;
 }
 
+const SUPPORTED_OFFLINE_IMPACT_URIS = Object.freeze(
+  new Set([
+    "vn/nd/2025/117-nd-cp",
+    "vn/luat/2025/108-2025-qh15",
+    "vn/luat/2024/48-2024-qh15",
+    "vn/nd/2026/254-nd-cp",
+  ])
+);
+
 /**
  * Deterministic offline regulatory impact delta for Decree 117/2025/NĐ-CP & 2025-2026 e-commerce tax reforms.
  */
@@ -1094,6 +1103,29 @@ export function buildOfflineEcommerceTaxImpact({
   const validB = validateIsoDate(dateB, "date_b");
   if (validA > validB) {
     throw new Error(`date_a (${validA}) must be <= date_b (${validB})`);
+  }
+  const normalizedUri = String(docUri || "vn/nd/2025/117-nd-cp").trim().toLowerCase();
+  if (!SUPPORTED_OFFLINE_IMPACT_URIS.has(normalizedUri)) {
+    return {
+      mode: "offline_unverified",
+      target_uri: normalizedUri,
+      date_a: validA,
+      date_b: validB,
+      entity_profile: sanitizeEntityProfile(entityProfile),
+      impact_level: "unverified_offline",
+      added_obligations: [],
+      modified_obligations: [],
+      removed_obligations: [],
+      affected_rule_codes: [],
+      action_items: [
+        `Run live POST /v1/law/compliance/impact against https://api.dos.ai/v1/law for ${normalizedUri}.`,
+      ],
+      transition_notes: [],
+      human_review_required: true,
+      warnings: [
+        `Offline impact fixture does not cover "${normalizedUri}"; verify live via POST /v1/law/compliance/impact.`,
+      ],
+    };
   }
 
   const crossesDecree117 =
@@ -1481,50 +1513,9 @@ export class DosLawEcommerceClient {
       };
     }
 
-    if (verdict === "partially_supported") {
-      return {
-        ...citation,
-        mode: "live",
-        asOfDate: validDate,
-        docNumber,
-        canonicalUri: firstUri,
-        verdict,
-        status: "PARTIALLY_SUPPORTED",
-        severity: "medium",
-        verified: false,
-        superseded: false,
-        isVbhn,
-        resolvedUrl,
-        warnings: Array.isArray(apiData.evidence_pack?.warnings) ? apiData.evidence_pack.warnings : [],
-        finding: {
-          source: "citation",
-          ruleId: "citation-partially-supported",
-          category: "citation_verification",
-          severity: "medium",
-          line: citation.line ?? null,
-          orderId: citation.orderId || null,
-          sellerId: citation.sellerId || null,
-          excerpt: citation.claimText || citation.raw,
-          title: {
-            en: `Citation ${docNumber} is only partially supported by DOS Legal Core on ${validDate}`,
-            vi: `Trích dẫn ${docNumber} chỉ được hỗ trợ một phần bởi DOS Legal Core tại ngày ${validDate}`,
-          },
-          riskSummary: {
-            en: `Claim text citing ${docNumber} may omit statutory conditions, exceptions, or amendments.`,
-            vi: `Nội dung dẫn chiếu ${docNumber} có thể chưa phản ánh đầy đủ điều kiện, ngoại lệ hoặc nội dung sửa đổi.`,
-          },
-          remediation: {
-            en: "Review the exact primary statutory text on https://luat.app/ and tighten the policy wording.",
-            vi: "Đối chiếu trực tiếp điều khoản gốc trên https://luat.app/ và chỉnh sửa lại câu chữ quy chế.",
-          },
-          statutoryRefs: [docNumber],
-        },
-      };
-    }
-
     const confidence = apiData.evidence_pack?.confidence;
     if (
-      verdict !== "supported" ||
+      (verdict !== "supported" && verdict !== "partially_supported") ||
       apiData.citation_exists !== true ||
       apiData.effective_on_date !== true ||
       confidence === "insufficient_evidence"
@@ -1563,6 +1554,47 @@ export class DosLawEcommerceClient {
           remediation: {
             en: "Verify exact statute and effective period directly on https://luat.app/.",
             vi: "Đối chiếu trực tiếp văn bản và thời điểm hiệu lực trên https://luat.app/.",
+          },
+          statutoryRefs: [docNumber],
+        },
+      };
+    }
+
+    if (verdict === "partially_supported") {
+      return {
+        ...citation,
+        mode: "live",
+        asOfDate: validDate,
+        docNumber,
+        canonicalUri: firstUri,
+        verdict,
+        status: "PARTIALLY_SUPPORTED",
+        severity: "medium",
+        verified: false,
+        superseded: false,
+        isVbhn,
+        resolvedUrl,
+        warnings: Array.isArray(apiData.evidence_pack?.warnings) ? apiData.evidence_pack.warnings : [],
+        finding: {
+          source: "citation",
+          ruleId: "citation-partially-supported",
+          category: "citation_verification",
+          severity: "medium",
+          line: citation.line ?? null,
+          orderId: citation.orderId || null,
+          sellerId: citation.sellerId || null,
+          excerpt: citation.claimText || citation.raw,
+          title: {
+            en: `Citation ${docNumber} is only partially supported by DOS Legal Core on ${validDate}`,
+            vi: `Trích dẫn ${docNumber} chỉ được hỗ trợ một phần bởi DOS Legal Core tại ngày ${validDate}`,
+          },
+          riskSummary: {
+            en: `Claim text citing ${docNumber} may omit statutory conditions, exceptions, or amendments.`,
+            vi: `Nội dung dẫn chiếu ${docNumber} có thể chưa phản ánh đầy đủ điều kiện, ngoại lệ hoặc nội dung sửa đổi.`,
+          },
+          remediation: {
+            en: "Review the exact primary statutory text on https://luat.app/ and tighten the policy wording.",
+            vi: "Đối chiếu trực tiếp điều khoản gốc trên https://luat.app/ và chỉnh sửa lại câu chữ quy chế.",
           },
           statutoryRefs: [docNumber],
         },
@@ -1928,6 +1960,14 @@ function countActiveAdverseSignals(signals) {
       s.is_active !== false &&
       !NON_ADVERSE_NOTICE_TYPES.has(s.notice_type)
   ).length;
+}
+
+function maskPersonalId(raw) {
+  if (typeof raw !== "string" && typeof raw !== "number") return null;
+  const s = String(raw).trim();
+  if (!s) return null;
+  if (s.length <= 4) return "*".repeat(s.length);
+  return `${"*".repeat(s.length - 4)}${s.slice(-4)}`;
 }
 
 function hasActiveAdverseSignal(signals) {
@@ -2330,12 +2370,17 @@ export async function auditSettlementBatch({
         });
       }
 
-      // 5c. Seller identity completeness (MST / 12-digit CCCD / foreign ID)
+      // 5c. Seller identity completeness (MST / 12-digit CCCD / foreign ID — mask personal PII in output)
       if (order.residency_status === "non_resident") {
         const foreignId =
           order.seller_passport_or_foreign_id || order.seller_tax_id || order.seller_cccd;
         if (typeof foreignId === "string" && foreignId.trim().length >= 6) {
-          sellerIdStatus = { valid: true, kind: "foreign_id_or_passport", value: foreignId.trim(), reason: null };
+          sellerIdStatus = {
+            valid: true,
+            kind: "foreign_id_or_passport",
+            value: maskPersonalId(foreignId.trim()),
+            reason: null,
+          };
         } else {
           sellerIdStatus = { valid: false, kind: null, value: null, reason: "MISSING_NON_RESIDENT_ID" };
           pushFinding({
@@ -2365,9 +2410,17 @@ export async function auditSettlementBatch({
         const cccdFallback =
           !taxCheck.valid && order.seller_cccd ? validateVietnamCccd(order.seller_cccd) : null;
         if (taxCheck.valid) {
-          sellerIdStatus = taxCheck;
+          sellerIdStatus = {
+            ...taxCheck,
+            value: taxCheck.kind === "cccd" ? maskPersonalId(taxCheck.value) : taxCheck.value,
+          };
         } else if (cccdFallback?.valid) {
-          sellerIdStatus = { valid: true, kind: "cccd", value: cccdFallback.cccd, reason: null };
+          sellerIdStatus = {
+            valid: true,
+            kind: "cccd",
+            value: maskPersonalId(cccdFallback.cccd),
+            reason: null,
+          };
         } else {
           sellerIdStatus = taxCheck;
           pushFinding({
@@ -2375,7 +2428,7 @@ export async function auditSettlementBatch({
             ruleId: "seller-identity-missing-or-invalid",
             category: "seller_kyc_tax_id",
             severity: "high",
-            excerpt: `order_id=${order.order_id} seller_id=${order.seller_id} tax_id=${order.seller_tax_id || "none"} cccd=${order.seller_cccd || "none"}`,
+            excerpt: `order_id=${order.order_id} seller_id=${order.seller_id} tax_id=${maskPersonalId(order.seller_tax_id) || "none"} cccd=${maskPersonalId(order.seller_cccd) || "none"}`,
             title: {
               en: `Household/individual seller ${order.seller_id} missing or invalid MST / 12-digit CCCD (${taxCheck.reason})`,
               vi: `Người bán HKD/cá nhân ${order.seller_id} thiếu hoặc sai định dạng MST / CCCD 12 số (${taxCheck.reason})`,
@@ -3261,9 +3314,9 @@ function auditPolicyClauses(text, asOfDate) {
   // Evaluate per clause across joined paragraphs so hard-wrapped Markdown is caught while lawful exclusions stay clean.
   if (timeline.decree_117_2025_active) {
     const noWithholdEnRe =
-      /(?:(?:(?:does|do|will|shall)\s+not|(?:doesn|don|won)['’]t)\s+(?:withhold|deduct)\b|(?:is|are|will\s+be|shall\s+be)\s+not\s+(?:withheld|deducted)\b|\bnot\s+be\s+(?:withheld|deducted)\b|\bnot\s+(?:responsible|liable|obligated|required)\s+(?:for|to)\s+(?:withhold(?:ing)?|deduct(?:ing)?)\b|\bno\s+(?:vat\/pit|tax(?:es)?)\s+withholding\b)/iu;
+      /(?:(?:(?:does|do|will|shall)\s+not|(?:doesn|don|won)['’]t|\bnever)\s+(?:(?:collect|declare|remit)\s+(?:or|and)\s+)?(?:withholds?|deducts?)\b|(?:is|are|will\s+be|shall\s+be)\s+not\s+(?:withheld|deducted)\b|\bnot\s+be\s+(?:withheld|deducted)\b|\bnot\s+(?:responsible|liable|obligated|required)\s+(?:for|to)\s+(?:(?:collect(?:ing)?|declar(?:ing|e))\s+(?:or|and)\s+)?(?:withhold(?:ing)?|deduct(?:ing)?)\b|\bno\s+(?:vat\/pit|tax(?:es)?)\s+withholding\b)/iu;
     const noWithholdViVerbRe =
-      /không\s+(?:được\s+|bị\s+|thực\s+hiện\s+|tiến\s+hành\s+|chịu\s+trách\s+nhiệm\s+|có\s+trách\s+nhiệm\s+|có\s+nghĩa\s+vụ\s+)?khấu\s+trừ(?:\s*(?:,|và|hay|hoặc)\s*(?:kê\s+khai|nộp\s+thay|nộp))*/iu;
+      /không\s+(?:được\s+|bị\s+|phải\s+|thực\s+hiện\s+|tiến\s+hành\s+|chịu\s+trách\s+nhiệm\s+|có\s+trách\s+nhiệm\s+|có\s+nghĩa\s+vụ\s+)?khấu\s+trừ(?:\s*(?:,|và|hay|hoặc)\s*(?:kê\s+khai|nộp\s+thay|nộp))*/iu;
     const taxNounRe = /(?:thuế|\bgtgt\b|\btncn\b|\bvat\b|\bpit\b|\btax(?:es)?\b|117\/2025|decree\s+117|nghị\s+định\s+117)/iu;
     const nonPaymentPlatformRe =
       /(?:non[- ]payment|without\s+(?:integrated\s+)?payment|không\s+có\s+chức\s+năng\s+thanh\s+toán)/i;
@@ -3276,7 +3329,7 @@ function auditPolicyClauses(text, asOfDate) {
     for (const para of paragraphs) {
       if (noWithholdHit) break;
       const majorClauses = normalizeCitationText(para.text).split(
-        /[;.]+|\b(?:but|while|whereas)\b|(?:(?<!\p{L})(?:nhưng|còn|trong\s+khi)(?!\p{L}))/iu
+        /(?:;|\.(?!\d))+|\b(?:but|while|whereas)\b|(?:(?<!\p{L})(?:nhưng|còn|trong\s+khi)(?!\p{L}))/iu
       );
       for (const major of majorClauses) {
         const subClauses = major.split(
@@ -3346,7 +3399,7 @@ function auditPolicyClauses(text, asOfDate) {
     let legacy20mHit = null;
     for (const para of paragraphs) {
       if (legacy20mHit) break;
-      const clauses = normalizeCitationText(para.text).split(/[;]+/);
+      const clauses = normalizeCitationText(para.text).split(/(?:;|\.(?!\d))+/);
       for (const clause of clauses) {
         if (!amount20mRe.test(clause) || !cashlessVatKwRe.test(clause)) continue;
         if (mentionsNew5mRe.test(clause) || repealed20mRe.test(clause)) continue;
@@ -3389,7 +3442,9 @@ function auditPolicyClauses(text, asOfDate) {
     let presumptiveHit = null;
     for (const para of paragraphs) {
       if (presumptiveHit) break;
-      const clauses = normalizeCitationText(para.text).split(/[;.]+/);
+      const clauses = normalizeCitationText(para.text).split(
+        /(?:;|\.(?!\d))+|\s+\b(?:and|but|while)\b\s+|(?:(?<!\p{L})(?:và|nhưng)(?!\p{L}))/iu
+      );
       for (const clause of clauses) {
         if (!presumptiveTermRe.test(clause) || !continuationRe.test(clause)) continue;
         if (negatedContinuationRe.test(clause)) continue;
