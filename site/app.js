@@ -10170,8 +10170,8 @@
     const items = [];
     const seenKeys = new Set();
 
-    // 1. VBHN editorial consolidations (supports both 08/VBHN-BTC and 08/2025/VBHN-BTC)
-    const vbhnDocRe = /\b(\d{1,5}[a-zA-Z]?(?:\/((?:19|20|21)\d{2}))?\/VBHN-[A-ZĐÀ-Ỹ0-9-]+)\b/gi;
+    // 1. VBHN editorial consolidations (supports both 08/VBHN-BTC and 08/2025/VBHN-BTC, Unicode-safe boundary)
+    const vbhnDocRe = /\b(\d{1,5}[a-zA-Z]?(?:\/((?:19|20|21)\d{2}))?\/VBHN-[A-ZĐÀ-Ỹ0-9-]+)(?![\p{L}\p{N}])/giu;
     for (const match of raw.matchAll(vbhnDocRe)) {
       const label = match[1].toUpperCase();
       const explicitYear = match[2] || null;
@@ -10197,9 +10197,9 @@
       });
     }
 
-    // 2. Normative Vietnamese statute numbers (supports year-qualified and year-optional QĐ/TT/TTLT/NQ/CT forms)
+    // 2. Normative Vietnamese statute numbers (supports year-qualified and year-optional QĐ/TT/TTLT/NQ/CT forms, Unicode-safe trailing boundary)
     const docNumRe =
-      /\b(\d{1,5}[a-zA-Z]?\/(?:(?:19\d{2}|20\d{2})\/(?:QH\d{1,2}|UBTVQH\d{1,2}|NĐ-CP|ND-CP|TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ-[A-ZĐÀ-Ỹ0-9-]+|CT-[A-ZĐÀ-Ỹ0-9-]+)|(?:TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ-[A-ZĐÀ-Ỹ0-9-]+|CT-[A-ZĐÀ-Ỹ0-9-]+)))\b/gi;
+      /\b(\d{1,5}[a-zA-Z]?\/(?:(?:19\d{2}|20\d{2})\/(?:QH\d{1,2}|UBTVQH\d{1,2}|NĐ-CP|ND-CP|TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ-[A-ZĐÀ-Ỹ0-9-]+|CT-[A-ZĐÀ-Ỹ0-9-]+)|(?:TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ-[A-ZĐÀ-Ỹ0-9-]+|CT-[A-ZĐÀ-Ỹ0-9-]+)))(?![\p{L}\p{N}])/giu;
     const instrumentKwRe =
       /(?:^|[^\p{L}\p{N}])(bộ\s+luật|nghị\s+quyết|luật|law|code|resolution)(?![\p{L}\p{N}])/giu;
     for (const match of raw.matchAll(docNumRe)) {
@@ -10655,7 +10655,7 @@
         "",
         "# Step 2a: Compute combined live faithfulness score (statutes + cited TTHC, excluding valid historical context) and POST to Langfuse Scores API",
         `HISTORICAL_REFS=${q(JSON.stringify([...new Set(historicalRefs)]))}`,
-        `SCORE_PAYLOAD="$(AUDIT_JSON="$AUDIT_JSON" HISTORICAL_REFS="$HISTORICAL_REFS" TTHC_TOTAL="$TTHC_TOTAL" TTHC_PASSED="$TTHC_PASSED" OBSOLETE_TTHC_COUNT="$OBSOLETE_TTHC_COUNT" TRACE_ID="\${LANGFUSE_TRACE_ID:-replace-with-trace-id}" node -e 'const r=JSON.parse(process.env.AUDIT_JSON); const hist=new Set(JSON.parse(process.env.HISTORICAL_REFS||"[]")); let docTotal=Number(r.uniqueCitations||0); let docInvalid=Number(r.summary?.invalid||0); if(hist.size>0&&Array.isArray(r.citations)){const kept=r.citations.filter((c)=>{const keys=[c.raw,c.docNumber,c.normalizedUri,c.canonicalUri].filter(Boolean).map((x)=>String(x).toLowerCase()); return !keys.some((k)=>hist.has(k)||hist.has(k.replace(/nđ-cp/g,"nd-cp")));}); docTotal=kept.length; docInvalid=kept.filter((c)=>c.status==="invalid"||c.status==="expired"||c.status==="unresolved"||c.repealed===true||c.verdict==="expired"||c.verdict==="not_found"||c.verdict==="contradicted").length;} const docOk=Math.max(0,docTotal-docInvalid); const tthcTotal=Number(process.env.TTHC_TOTAL||0); const tthcOk=Number(process.env.TTHC_PASSED||0); const obs=Number(process.env.OBSOLETE_TTHC_COUNT||0); const denom=docTotal+tthcTotal; const val=obs>0?0:(denom>0?(docOk+tthcOk)/denom:0); console.log(JSON.stringify({traceId:process.env.TRACE_ID,name:"dos_law_citation_faithfulness",value:Number(val.toFixed(4)),comment:"doc="+docOk+"/"+docTotal+",tthc="+tthcOk+"/"+tthcTotal+",obsolete_tthc="+obs}));')" || exit 1`,
+        `SCORE_PAYLOAD="$(AUDIT_JSON="$AUDIT_JSON" HISTORICAL_REFS="$HISTORICAL_REFS" TTHC_TOTAL="$TTHC_TOTAL" TTHC_PASSED="$TTHC_PASSED" OBSOLETE_TTHC_COUNT="$OBSOLETE_TTHC_COUNT" TRACE_ID="\${LANGFUSE_TRACE_ID:-replace-with-trace-id}" node -e 'const r=JSON.parse(process.env.AUDIT_JSON); const hist=new Set(JSON.parse(process.env.HISTORICAL_REFS||"[]")); let docTotal=Number(r.uniqueCitations||0); let docInvalid=Number(r.summary?.invalid||0); if(hist.size>0&&Array.isArray(r.citations)){const kept=r.citations.filter((c)=>{const keys=[c.matchedText,c.docNumber,c.canonicalUri,c.resolvedUri].filter(Boolean).map((x)=>String(x).toLowerCase()); return !keys.some((k)=>hist.has(k)||hist.has(k.replace(/nđ-cp/g,"nd-cp")));}); docTotal=kept.length; docInvalid=kept.filter((c)=>c.invalid===true).length;} const docOk=Math.max(0,docTotal-docInvalid); const tthcTotal=Number(process.env.TTHC_TOTAL||0); const tthcOk=Number(process.env.TTHC_PASSED||0); const obs=Number(process.env.OBSOLETE_TTHC_COUNT||0); const denom=docTotal+tthcTotal; const val=obs>0?0:(denom>0?(docOk+tthcOk)/denom:0); console.log(JSON.stringify({traceId:process.env.TRACE_ID,name:"dos_law_citation_faithfulness",value:Number(val.toFixed(4)),comment:"doc="+docOk+"/"+docTotal+",tthc="+tthcOk+"/"+tthcTotal+",obsolete_tthc="+obs}));')" || exit 1`,
         `curl -sS -X POST "\${LANGFUSE_HOST:-https://cloud.langfuse.com}/api/public/scores" \\`,
         `  -u "$LANGFUSE_PUBLIC_KEY:$LANGFUSE_SECRET_KEY" \\`,
         `  -H 'Content-Type: application/json' \\`,

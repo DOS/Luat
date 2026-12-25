@@ -3278,8 +3278,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
           uniqueCitations: 2,
           summary: { valid: 1, amended: 0, expired: 1, notYetEffective: 0, unresolved: 0, invalid: 1 },
           citations: [
-            { raw: "168/2025/NĐ-CP", status: "valid", verdict: "supported" },
-            { raw: "01/2021/NĐ-CP", status: "expired", verdict: "expired", repealed: true },
+            { matchedText: "168/2025/NĐ-CP", docNumber: "168/2025/NĐ-CP", canonicalUri: "vn/nd/2025/168-nd-cp", status: "VALID", invalid: false },
+            { matchedText: "01/2021/NĐ-CP", docNumber: "01/2021/NĐ-CP", canonicalUri: "vn/nd/2021/01-2021-nd-cp", status: "EXPIRED", invalid: true },
           ],
         }),
         HISTORICAL_REFS: histRefsMatch[1],
@@ -3289,6 +3289,26 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         TRACE_ID: "t-4",
       });
       assert.equal(histLiveScore.value, 1, "Historical replacement context must not be penalized in live Langfuse score");
+
+      // With historical citation + 1 valid + 1 UNRESOLVED (invalid: true, no verdict), score must be 0.5 (not 1.0)
+      const histPlusUnresolvedScore = runEmbeddedScorer({
+        AUDIT_JSON: JSON.stringify({
+          ok: false,
+          uniqueCitations: 3,
+          summary: { valid: 1, amended: 0, expired: 1, notYetEffective: 0, unresolved: 1, invalid: 2 },
+          citations: [
+            { matchedText: "168/2025/NĐ-CP", docNumber: "168/2025/NĐ-CP", canonicalUri: "vn/nd/2025/168-nd-cp", status: "VALID", invalid: false },
+            { matchedText: "01/2021/NĐ-CP", docNumber: "01/2021/NĐ-CP", canonicalUri: "vn/nd/2021/01-2021-nd-cp", status: "EXPIRED", invalid: true },
+            { matchedText: "999/2025/NĐ-CP", docNumber: "999/2025/NĐ-CP", canonicalUri: "vn/nd/2025/999-nd-cp", status: "UNRESOLVED", invalid: true },
+          ],
+        }),
+        HISTORICAL_REFS: histRefsMatch[1],
+        TTHC_TOTAL: "0",
+        TTHC_PASSED: "0",
+        OBSOLETE_TTHC_COUNT: "0",
+        TRACE_ID: "t-5",
+      });
+      assert.equal(histPlusUnresolvedScore.value, 0.5, "UNRESOLVED invalid citation alongside historical context must count as invalid (0.5)");
 
       // Beta gateway switch
       const envSelect = document.getElementById("citation-eval-env-select");
@@ -3334,15 +3354,16 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(citationsOut.textContent.includes("vn/nd/2024/147-nd-cp"));
       assert.ok(citationsOut.textContent.includes("vn/luat/2025/91-2025-qh15"));
 
-      // Regression: mixed valid statute + unknown year-less QĐ/CT or non-1/2 TTHC (3.000100) MUST NOT PASS
+      // Regression: mixed valid statute + unknown year-less QĐ/CT (incl. trailing Vietnamese Đ like 1908/QĐ-TLĐ) MUST NOT PASS
       const mixedUnknownStatute = portal.evaluateCitationFaithfulness({
-        answerText: "Áp dụng 168/2025/NĐ-CP kèm 9999/QĐ-TTg và 17/CT-TTg. Lưu ý: không phải tư vấn pháp lý.",
+        answerText: "Áp dụng 168/2025/NĐ-CP kèm 9999/QĐ-TTg, 17/CT-TTg và 1908/QĐ-TLĐ. Lưu ý: không phải tư vấn pháp lý.",
         asOfDate: "2026-12-24",
       });
       assert.equal(mixedUnknownStatute.verdict, "FAIL");
-      assert.equal(mixedUnknownStatute.counts.unverified, 2);
+      assert.equal(mixedUnknownStatute.counts.unverified, 3);
       assert.ok(mixedUnknownStatute.citations.some((c) => c.label === "9999/QĐ-TTG" && c.status === "unverified"));
       assert.ok(mixedUnknownStatute.citations.some((c) => c.label === "17/CT-TTG" && c.status === "unverified"));
+      assert.ok(mixedUnknownStatute.citations.some((c) => c.label === "1908/QĐ-TLĐ" && c.status === "unverified"));
 
       const mixedUnknownTthc = portal.evaluateCitationFaithfulness({
         answerText: "Theo 168/2025/NĐ-CP, nộp thủ tục mã 3.000100 trên DVCQG. Lưu ý: không phải tư vấn pháp lý.",
