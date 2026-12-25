@@ -487,9 +487,10 @@ class DosLawRailsTest < Minitest::Test
     assert_equal ["signed_contract", "bank_voucher", "delivery_note"], dossier_res["explanatory_dossier_checklist"]
     assert_equal "2026-08-01", dossier_res["earliest_subsequent_adverse_notice_date"]
 
-    # business_risk_summary missing, degraded, abnormal, or active confirmed signal -> fail-closed HOLD
+    # business_risk_summary missing, missing entity_profile/confirmed_signals, degraded, abnormal, or active confirmed signal -> HOLD
     [
       clean_resp_2026.reject { |k, _| k == "business_risk_summary" },
+      clean_resp_2026.merge("business_risk_summary" => { "overall_status" => "no_adverse_record" }),
       clean_resp_2026.merge("business_risk_summary" => clean_summary.merge("entity_profile" => { "degraded" => true })),
       clean_resp_2026.merge("business_risk_summary" => clean_summary.merge("overall_status" => "tax_status_abnormal")),
       clean_resp_2026.merge("business_risk_summary" => clean_summary.merge("confirmed_signals" => [{ "is_active" => true }]))
@@ -503,6 +504,31 @@ class DosLawRailsTest < Minitest::Test
       )
       assert_equal "HOLD", res["decision"], "Expected HOLD for adverse/missing business_risk_summary: #{res.inspect}"
     end
+
+    # Same-day multi-invoice total >= 5,000,000 VND with 3M cash invoice -> HOLD
+    same_day_hold = guard.evaluate_invoice_vendor_risk(
+      tax_code: "0101234567",
+      invoice_date: "2026-07-15",
+      invoice_amount_vnd: 3_000_000,
+      same_day_total_vnd: 6_000_000,
+      payment_method: "cash",
+      api_response: clean_resp_2026
+    )
+    assert_equal "HOLD", same_day_hold["decision"]
+    assert_includes same_day_hold["reasons"], "CASHLESS_PROOF_REQUIRED_LAW_48_2024"
+
+    # Upstream applicable_regime.cashless_proof_required == "mandatory" with 3M cash invoice -> HOLD
+    upstream_mandatory_hold = guard.evaluate_invoice_vendor_risk(
+      tax_code: "0101234567",
+      invoice_date: "2026-07-15",
+      invoice_amount_vnd: 3_000_000,
+      payment_method: "cash",
+      api_response: clean_resp_2026.merge(
+        "applicable_regime" => { "gate4_approved" => true, "cashless_proof_required" => "mandatory" }
+      )
+    )
+    assert_equal "HOLD", upstream_mandatory_hold["decision"]
+    assert_includes upstream_mandatory_hold["reasons"], "CASHLESS_PROOF_REQUIRED_LAW_48_2024"
 
     # >= 5,000,000 VND with bank_transfer & clean vendor -> ALLOW
     clean_bank = guard.evaluate_invoice_vendor_risk(
@@ -641,6 +667,7 @@ class DosLawRailsTest < Minitest::Test
       as_of_date: "2026-07-15",
       procedure_response: {
         "procedure_code" => "2.002043",
+        "as_of_date" => "2026-07-15",
         "source_url" => "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
         "legal_basis_count" => 1,
         "linked_legal_basis_count" => 1,
@@ -660,6 +687,7 @@ class DosLawRailsTest < Minitest::Test
       as_of_date: "2026-07-15",
       procedure_response: {
         "procedure_code" => "1.001193",
+        "as_of_date" => "2026-07-15",
         "source_url" => "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
         "legal_basis_count" => 1,
         "linked_legal_basis_count" => 1,
@@ -677,6 +705,7 @@ class DosLawRailsTest < Minitest::Test
       as_of_date: "2026-07-15",
       procedure_response: {
         "procedure_code" => "1.004602",
+        "as_of_date" => "2026-07-15",
         "source_url" => "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004602",
         "legal_basis_count" => 1,
         "linked_legal_basis_count" => 1,
@@ -688,11 +717,41 @@ class DosLawRailsTest < Minitest::Test
     assert_equal "ALLOW", clean_travel["decision"]
     assert_equal "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế", clean_travel.dig("canonical_procedure", "title_vi")
 
+    # Slug mismatch and as_of_date mismatch -> fail-closed HOLD
+    slug_mismatch = guard.evaluate_procedure_drift(
+      code_or_slug: "dang-ky-khai-sinh",
+      as_of_date: "2026-07-15",
+      procedure_response: {
+        "procedure_code" => "1.004602",
+        "slug" => "cap-giay-phep-lu-hanh-quoc-te",
+        "as_of_date" => "2026-07-15",
+        "source_url" => "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004602",
+        "legal_bases" => [{ "doc_number" => "09/2017/QH14", "doc_uri" => "vn/luat/2017/09-2017-qh14", "effectiveness_status" => "effective" }]
+      }
+    )
+    assert_equal "HOLD", slug_mismatch["decision"]
+    assert_equal "PROCEDURE_CODE_MISMATCH", slug_mismatch["error_code"]
+
+    date_mismatch = guard.evaluate_procedure_drift(
+      code_or_slug: "1.001193",
+      as_of_date: "2026-07-15",
+      procedure_response: {
+        "procedure_code" => "1.001193",
+        "as_of_date" => "2025-01-01",
+        "source_url" => "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+        "legal_bases" => [{ "doc_number" => "60/2014/QH13", "doc_uri" => "vn/luat/2014/60-2014-qh13", "effectiveness_status" => "effective" }]
+      }
+    )
+    assert_equal "HOLD", date_mismatch["decision"]
+    assert_equal "PROCEDURE_AS_OF_DATE_MISMATCH", date_mismatch["error_code"]
+
     # Non-DVCQG URL blocked
     bad_url = guard.evaluate_procedure_drift(
       code_or_slug: "1.001193",
+      as_of_date: "2026-07-15",
       procedure_response: {
         "procedure_code" => "1.001193",
+        "as_of_date" => "2026-07-15",
         "source_url" => "https://evil.example.com/tthc",
         "legal_bases" => [{ "doc_number" => "60/2014/QH13", "doc_uri" => "vn/luat/2014/60-2014-qh13", "effectiveness_status" => "effective" }]
       }

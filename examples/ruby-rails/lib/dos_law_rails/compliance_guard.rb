@@ -97,6 +97,7 @@ module DosLawRails
       tax_code:,
       invoice_date:,
       invoice_amount_vnd: nil,
+      same_day_total_vnd: nil,
       payment_method: nil,
       api_response: nil,
       api_error: nil
@@ -125,10 +126,20 @@ module DosLawRails
         )
       end
 
+      upstream_cashless_mandatory =
+        api_response.is_a?(Hash) && (
+          api_response["cashless_proof_requirement"].to_s == "mandatory" ||
+          (api_response["applicable_regime"].is_a?(Hash) &&
+            (api_response["applicable_regime"]["cashless_proof_required"] == "mandatory" ||
+             api_response["applicable_regime"]["cashless_proof_required"] == true))
+        )
+
       cashless = evaluate_cashless_threshold(
         invoice_date: clean_date,
         invoice_amount_vnd: invoice_amount_vnd,
-        payment_method: payment_method
+        same_day_total_vnd: same_day_total_vnd,
+        payment_method: payment_method,
+        upstream_mandatory: upstream_cashless_mandatory
       )
 
       if api_error
@@ -228,10 +239,21 @@ module DosLawRails
       end
 
       entity_profile = summary["entity_profile"]
-      if entity_profile.is_a?(Hash) && entity_profile["degraded"] == true
+      confirmed_signals = summary["confirmed_signals"]
+      unless entity_profile.is_a?(Hash) && confirmed_signals.is_a?(Array)
+        return hold_invoice_result(
+          tax_code: tax_code.strip,
+          invoice_date: clean_date,
+          execution_gate_blocked: false,
+          reasons: ["INVALID_PAYLOAD"],
+          warnings: ["Upstream business_risk_summary missing required entity_profile object or confirmed_signals Array; fail-closed HOLD_PAYMENT."]
+        )
+      end
+
+      unless entity_profile["degraded"] == false
         decision = raise_decision(decision, "HOLD")
         reasons << "PROVIDER_DEGRADED"
-        warnings << "Business risk provider reported degraded status (entity_profile.degraded=true); fail-closed HOLD_PAYMENT."
+        warnings << "Business risk provider reported degraded or unverified status (entity_profile.degraded != false); fail-closed HOLD_PAYMENT."
       end
 
       applicable_regime = response_hash["applicable_regime"]
@@ -462,12 +484,13 @@ module DosLawRails
       cited_doc_number:,
       doc_uri: nil,
       doc_type: nil,
-      as_of_date: "2026-07-15",
+      as_of_date: nil,
       verify_response: nil
     )
       reasons = []
       warnings = []
-      clean_date = Security.normalize_iso_date(as_of_date)
+      effective_date_input = as_of_date.nil? ? today_vietnam_iso_date : as_of_date
+      clean_date = Security.normalize_iso_date(effective_date_input)
       unless clean_date
         return {
           "decision" => "HOLD",
@@ -623,7 +646,7 @@ module DosLawRails
     end
 
     # 4. Canonical DVCQG TTHC Procedure & #545 Legal-Basis Drift Guard
-    def evaluate_procedure_drift(code_or_slug:, as_of_date: "2026-07-15", procedure_response: nil)
+    def evaluate_procedure_drift(code_or_slug:, as_of_date: nil, procedure_response: nil)
       unless Security.valid_procedure_code_or_slug?(code_or_slug)
         return {
           "decision" => "HOLD",
@@ -645,7 +668,8 @@ module DosLawRails
       end
 
       trimmed = code_or_slug.strip
-      clean_date = Security.normalize_iso_date(as_of_date)
+      effective_date_input = as_of_date.nil? ? today_vietnam_iso_date : as_of_date
+      clean_date = Security.normalize_iso_date(effective_date_input)
       unless clean_date
         return {
           "decision" => "HOLD",
@@ -690,7 +714,15 @@ module DosLawRails
 
       resp = procedure_response.is_a?(Hash) ? procedure_response : {}
       resp_code = resp["procedure_code"].is_a?(String) ? resp["procedure_code"].strip : ""
-      if resp_code.empty? || (procedure_code_like?(trimmed) && !procedure_codes_compatible?(trimmed, resp_code))
+      resp_slug = resp["slug"].is_a?(String) ? resp["slug"].strip : ""
+      identity_matched =
+        if procedure_code_like?(trimmed)
+          !resp_code.empty? && procedure_codes_compatible?(trimmed, resp_code)
+        else
+          !resp_code.empty? && !resp_slug.empty? && resp_slug.casecmp?(trimmed)
+        end
+
+      unless identity_matched
         return {
           "decision" => "HOLD",
           "gate_status" => "HOLD_PROCEDURE_CODE_MISMATCH",
@@ -706,7 +738,29 @@ module DosLawRails
           "drift_alerts" => [],
           "error_code" => "PROCEDURE_CODE_MISMATCH",
           "reasons" => ["PROCEDURE_CODE_MISMATCH"],
-          "warnings" => ["Response procedure_code '#{resp_code}' is missing or does not match requested code '#{trimmed}'; fail-closed hold."],
+          "warnings" => ["Response procedure_code='#{resp_code}' / slug='#{resp_slug}' is missing or does not match requested '#{trimmed}'; fail-closed hold."],
+          "disclaimer" => DosLawRails::BILINGUAL_DISCLAIMER
+        }
+      end
+
+      resp_as_of = Security.normalize_iso_date(resp["as_of_date"].to_s)
+      if resp_as_of != clean_date
+        return {
+          "decision" => "HOLD",
+          "gate_status" => "HOLD_AS_OF_DATE_MISMATCH",
+          "allowed" => false,
+          "fail_closed" => true,
+          "human_review_required" => true,
+          "procedure_code" => resp_code,
+          "canonical_procedure" => canonical,
+          "source_url" => nil,
+          "source_url_verified" => false,
+          "has_drift_alert" => false,
+          "unlinked_legal_basis_count" => 0,
+          "drift_alerts" => [],
+          "error_code" => "PROCEDURE_AS_OF_DATE_MISMATCH",
+          "reasons" => ["PROCEDURE_AS_OF_DATE_MISMATCH"],
+          "warnings" => ["Response as_of_date '#{resp['as_of_date']}' is missing or does not match requested '#{clean_date}'; fail-closed hold."],
           "disclaimer" => DosLawRails::BILINGUAL_DISCLAIMER
         }
       end
@@ -1026,6 +1080,7 @@ module DosLawRails
             tax_code: payload["tax_code"],
             invoice_date: payload["invoice_date"],
             invoice_amount_vnd: payload["invoice_amount_vnd"],
+            same_day_total_vnd: payload["same_day_total_vnd"],
             payment_method: payload["payment_method"],
             api_response: payload["api_response"],
             api_error: payload["api_error"]
@@ -1040,13 +1095,13 @@ module DosLawRails
             cited_doc_number: payload["cited_doc_number"],
             doc_uri: payload["doc_uri"],
             doc_type: payload["doc_type"],
-            as_of_date: payload["as_of_date"] || "2026-07-15",
+            as_of_date: payload["as_of_date"],
             verify_response: payload["verify_response"]
           )
         when "procedure_drift"
           evaluate_procedure_drift(
             code_or_slug: payload["code_or_slug"] || payload["procedure_code"],
-            as_of_date: payload["as_of_date"] || "2026-07-15",
+            as_of_date: payload["as_of_date"],
             procedure_response: payload["procedure_response"]
           )
         when "hs_tariff"
@@ -1101,7 +1156,21 @@ module DosLawRails
       raw.to_s.strip.downcase.tr("đĐ", "dd").gsub(/\s+/, "")
     end
 
-    def evaluate_cashless_threshold(invoice_date:, invoice_amount_vnd:, payment_method:)
+    def today_vietnam_iso_date
+      (Time.now.utc + (7 * 3600)).strftime("%Y-%m-%d")
+    end
+
+    def valid_vnd_amount?(val)
+      (val.is_a?(Integer) || (val.is_a?(Float) && val.finite?)) && val >= 0 && val <= MAX_AMOUNT_VND
+    end
+
+    def evaluate_cashless_threshold(
+      invoice_date:,
+      invoice_amount_vnd:,
+      same_day_total_vnd: nil,
+      payment_method: nil,
+      upstream_mandatory: false
+    )
       is_post_law_48 = invoice_date >= LAW_48_2024_EFFECTIVE_DATE
       threshold = is_post_law_48 ? LAW_48_2024_CASHLESS_THRESHOLD_VND : PRE_2025_CASHLESS_THRESHOLD_VND
       legal_basis = is_post_law_48 ? "48/2024/QH15" : "13/2008/QH12"
@@ -1120,7 +1189,19 @@ module DosLawRails
 
       method_norm = payment_method.is_a?(String) ? payment_method.strip.downcase.gsub(/\s+/, " ") : nil
 
-      if invoice_amount_vnd.nil?
+      if !same_day_total_vnd.nil? && !valid_vnd_amount?(same_day_total_vnd)
+        return {
+          "decision" => "HOLD",
+          "threshold_vnd" => threshold,
+          "legal_basis" => legal_basis,
+          "cashless_proof_required" => true,
+          "cashless_proof_requirement" => "invalid_amount",
+          "reasons" => ["INVALID_INVOICE_AMOUNT"],
+          "warnings" => ["same_day_total_vnd must be a finite non-negative number <= #{MAX_AMOUNT_VND} VND."]
+        }
+      end
+
+      if invoice_amount_vnd.nil? && same_day_total_vnd.nil? && !upstream_mandatory
         if method_norm && CASH_PAYMENT_METHODS.include?(method_norm)
           return {
             "decision" => "HOLD",
@@ -1148,10 +1229,7 @@ module DosLawRails
         }
       end
 
-      valid_num = (invoice_amount_vnd.is_a?(Integer) || (invoice_amount_vnd.is_a?(Float) && invoice_amount_vnd.finite?)) &&
-                  invoice_amount_vnd >= 0 &&
-                  invoice_amount_vnd <= MAX_AMOUNT_VND
-      unless valid_num
+      if !invoice_amount_vnd.nil? && !valid_vnd_amount?(invoice_amount_vnd)
         return {
           "decision" => "HOLD",
           "threshold_vnd" => threshold,
@@ -1163,7 +1241,11 @@ module DosLawRails
         }
       end
 
-      if invoice_amount_vnd >= threshold
+      effective_amount = [invoice_amount_vnd, same_day_total_vnd].compact.max
+      mandatory = upstream_mandatory || (!effective_amount.nil? && effective_amount >= threshold)
+
+      if mandatory
+        amount_label = effective_amount.nil? ? "upstream-mandatory" : "#{effective_amount.to_i} VND"
         if method_norm.nil? || method_norm.empty?
           return {
             "decision" => "WARN",
@@ -1173,7 +1255,7 @@ module DosLawRails
             "cashless_proof_requirement" => "mandatory",
             "reasons" => ["CASHLESS_PROOF_VERIFICATION_REQUIRED"],
             "warnings" => [
-              "Invoice amount #{invoice_amount_vnd.to_i} VND meets/exceeds #{threshold} VND under Law #{legal_basis}; attach non-cash payment voucher before VAT deduction."
+              "Invoice/same-day total (#{amount_label}) requires mandatory cashless proof (>= #{threshold} VND under Law #{legal_basis}); attach non-cash payment voucher before VAT deduction."
             ]
           }
         elsif CASH_PAYMENT_METHODS.include?(method_norm)
@@ -1185,7 +1267,7 @@ module DosLawRails
             "cashless_proof_requirement" => "mandatory",
             "reasons" => ["CASHLESS_PROOF_REQUIRED_LAW_48_2024"],
             "warnings" => [
-              "Invoice amount #{invoice_amount_vnd.to_i} VND meets/exceeds the #{threshold} VND cashless threshold under Law #{legal_basis}; cash/mixed payment method '#{payment_method}' is blocked (HOLD)."
+              "Invoice/same-day total (#{amount_label}) requires cashless settlement (>= #{threshold} VND under Law #{legal_basis}); cash/mixed payment method '#{payment_method}' is blocked (HOLD)."
             ]
           }
         elsif VERIFIED_CASHLESS_METHODS.include?(method_norm)
@@ -1207,7 +1289,7 @@ module DosLawRails
             "cashless_proof_requirement" => "mandatory",
             "reasons" => ["UNVERIFIED_CASHLESS_PAYMENT_METHOD"],
             "warnings" => [
-              "Invoice amount #{invoice_amount_vnd.to_i} VND meets/exceeds #{threshold} VND under Law #{legal_basis}, and payment method '#{payment_method}' is not an allowlisted non-cash method; fail-closed HOLD."
+              "Invoice/same-day total (#{amount_label}) requires cashless proof under Law #{legal_basis}, and payment method '#{payment_method}' is not an allowlisted non-cash method; fail-closed HOLD."
             ]
           }
         end
