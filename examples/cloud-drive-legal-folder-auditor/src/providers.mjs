@@ -395,7 +395,7 @@ export class GoogleDriveProvider {
     const isGoogleDoc = String(file.mimeType || "").toLowerCase() === GDRIVE_DOC_MIME;
     const url = isGoogleDoc
       ? `${this.apiOrigin}/drive/v3/files/${encodeURIComponent(fileId)}/export?mimeType=${encodeURIComponent(DOCX_MIME)}`
-      : `${this.apiOrigin}/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`;
+      : `${this.apiOrigin}/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
 
     const res = await fetchBufferStrict(url, {
       method: "GET",
@@ -460,6 +460,8 @@ export class GoogleDriveProvider {
           const childId = String(item.id || "").trim();
           if (GDRIVE_ID_RE.test(childId)) {
             await traverse(childId, relPath, depth + 1);
+          } else {
+            skippedUnreadable.push({ relPath, reason: "invalid_folder_id" });
           }
           continue;
         }
@@ -746,6 +748,8 @@ export class SharePointProvider {
           const childId = String(item.id || "").trim();
           if (SHAREPOINT_ID_RE.test(childId)) {
             await traverse(childId, relPath, depth + 1);
+          } else {
+            skippedUnreadable.push({ relPath, reason: "invalid_folder_id" });
           }
           continue;
         }

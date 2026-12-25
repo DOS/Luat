@@ -413,7 +413,7 @@ const STATUTORY_NUMBER_RE =
   /(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,40}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2})|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![\p{L}\p{N}-])/giu;
 const PRECEDING_ARTICLE_RE = /([ĐđDd]i[eề]u\s+\d+[a-z]?)(?![\p{L}\p{N}])/giu;
 const TTHC_CODE_EXTRACT_RE =
-  /(?<![\p{L}\p{N}._-])([123]\.\d{6}(?:\.[A-Za-z0-9]{2,6})?)(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/gu;
+  /(?<![\p{L}\p{N}._-])([123]\.\d{6}(?:\.\d{3}\.\d{2}\.\d{2})?(?:\.[A-Za-z0-9]{2,6})?)(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/gu;
 const HS_DOTTED_RE =
   /(?<![\p{L}\p{N}._-])(\d{4}\.\d{2}(?:\.\d{2})?)(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/gu;
 const HS_CONTEXTUAL_RE =
@@ -425,9 +425,33 @@ const HS_CONTEXT_LINE_RE =
 function normalizeLineForLegalMatch(line) {
   return String(line ?? "")
     .normalize("NFC")
-    .replace(/[\u2010\u2011\u2012\u2212]/g, "-")
+    .replace(/[\u2010\u2011\u2012\u2013\u2212]/g, "-")
     .replace(/\u00D0/g, "Đ")
     .replace(/\u00F0/g, "đ");
+}
+
+function normalizeTthcProcedureCode(rawCode) {
+  const trimmed = String(rawCode || "").trim();
+  return trimmed.replace(/^([123]\.\d{6})\.\d{3}\.\d{2}\.\d{2}(\.[A-Za-z0-9]{2,6})?$/, "$1$2");
+}
+
+function buildMatchClaimWindow(line, matchStart, matchLength, maxLen = 320) {
+  const trimmed = line.trim();
+  if (trimmed.length <= maxLen) return trimmed;
+  const center = matchStart + Math.floor(matchLength / 2);
+  let start = Math.max(0, center - Math.floor(maxLen / 2));
+  let end = Math.min(line.length, start + maxLen);
+  if (end - start < maxLen) {
+    start = Math.max(0, end - maxLen);
+  }
+  if (matchStart < start) {
+    start = matchStart;
+    end = Math.min(line.length, start + maxLen);
+  } else if (matchStart + matchLength > end) {
+    end = matchStart + matchLength;
+    start = Math.max(0, end - maxLen);
+  }
+  return line.slice(start, end).trim();
 }
 
 function looksLikeDottedCalendarDate(rawToken) {
@@ -464,7 +488,6 @@ export function extractLegalEntities(input) {
     const lineNum = i + 1;
     const rawLine = normalizeLineForLegalMatch(lines[i]);
     if (!rawLine.trim()) continue;
-    const claimText = rawLine.trim().slice(0, 320);
     const hasHsContext = HS_CONTEXT_LINE_RE.test(rawLine);
 
     // 1. Canonical ELI/AKN URIs
@@ -482,7 +505,7 @@ export function extractLegalEntities(input) {
         raw: candidate,
         canonicalUri: candidate.toLowerCase(),
         line: lineNum,
-        claimText,
+        claimText: buildMatchClaimWindow(rawLine, uMatch.index, candidate.length),
         invalidSyntax: Boolean(syntaxErr),
         syntaxError: syntaxErr,
         isVbhn: isConsolidatedVbhn(candidate),
@@ -491,15 +514,18 @@ export function extractLegalEntities(input) {
 
     // 2. Statutory document numbers
     STATUTORY_NUMBER_RE.lastIndex = 0;
+    let lastStatuteEnd = 0;
     let sMatch;
     while ((sMatch = STATUTORY_NUMBER_RE.exec(rawLine)) !== null) {
       const rawDoc = sMatch[1];
       const normalizedDoc = rawDoc.toUpperCase().replace(/\/ND-CP$/, "/NĐ-CP");
       const key = `${normalizedDoc}@${lineNum}`;
+      const windowStart = Math.max(lastStatuteEnd, sMatch.index - 48);
+      lastStatuteEnd = sMatch.index + rawDoc.length;
       if (seenStatutes.has(key)) continue;
       seenStatutes.add(key);
 
-      const prefixWindow = rawLine.slice(Math.max(0, sMatch.index - 48), sMatch.index);
+      const prefixWindow = rawLine.slice(windowStart, sMatch.index);
       let article = null;
       PRECEDING_ARTICLE_RE.lastIndex = 0;
       let aMatch;
@@ -507,7 +533,7 @@ export function extractLegalEntities(input) {
         article = aMatch[1];
       }
 
-      const immediatePrefix = rawLine.slice(Math.max(0, sMatch.index - 28), sMatch.index);
+      const immediatePrefix = rawLine.slice(Math.max(windowStart, sMatch.index - 28), sMatch.index);
       const precededByVbhnLabel = /v[aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t\s*(?:s[oố]\s*)?$/i.test(
         immediatePrefix
       );
@@ -518,18 +544,19 @@ export function extractLegalEntities(input) {
         citedDocNumber: normalizedDoc,
         citedArticle: article,
         line: lineNum,
-        claimText,
+        claimText: buildMatchClaimWindow(rawLine, sMatch.index, rawDoc.length),
         invalidSyntax: false,
         syntaxError: null,
         isVbhn: isConsolidatedVbhn(normalizedDoc) || precededByVbhnLabel,
       });
     }
 
-    // 3. Canonical DVCQG TTHC procedure codes
+    // 3. Canonical DVCQG TTHC procedure codes (including full-form .000.00.00[.Hxx] suffixes)
     TTHC_CODE_EXTRACT_RE.lastIndex = 0;
     let pMatch;
     while ((pMatch = TTHC_CODE_EXTRACT_RE.exec(rawLine)) !== null) {
-      const code = pMatch[1];
+      const rawCode = pMatch[1];
+      const code = normalizeTthcProcedureCode(rawCode);
       if (!isValidTthcProcedureCode(code)) continue;
       const key = `${code}@${lineNum}`;
       if (seenProcedures.has(key)) continue;
@@ -537,10 +564,10 @@ export function extractLegalEntities(input) {
 
       procedureCodes.push({
         kind: "tthc_procedure",
-        raw: code,
+        raw: rawCode,
         procedureCode: code,
         line: lineNum,
-        claimText,
+        claimText: buildMatchClaimWindow(rawLine, pMatch.index, rawCode.length),
         isVbhn: false,
       });
     }
@@ -566,7 +593,7 @@ export function extractLegalEntities(input) {
         hsCode: digits,
         hsCodeFormatted: formatHsCodeDigits(digits),
         line: lineNum,
-        claimText,
+        claimText: buildMatchClaimWindow(rawLine, hMatch.index, token.length),
         isVbhn: false,
       });
     }
@@ -585,7 +612,7 @@ export function extractLegalEntities(input) {
         hsCode: digits,
         hsCodeFormatted: formatHsCodeDigits(digits),
         line: lineNum,
-        claimText,
+        claimText: buildMatchClaimWindow(rawLine, hMatch.index, hMatch[0].length),
         isVbhn: false,
       });
     }
@@ -608,7 +635,8 @@ export function verifyEntityOffline(entity, asOfDate) {
 
   if (entity.kind === "tthc_procedure") {
     const code = validateProcedureCode(entity.procedureCode);
-    const fixture = OFFLINE_PROCEDURE_FIXTURES[code];
+    const baseCode = code.replace(/^([123]\.\d{6})\.[A-Za-z0-9]{2,6}$/, "$1");
+    const fixture = OFFLINE_PROCEDURE_FIXTURES[code] || OFFLINE_PROCEDURE_FIXTURES[baseCode];
     if (!fixture) {
       return {
         ...entity,
@@ -1147,15 +1175,18 @@ export class DosLawClient {
       ? apiData.evidence_pack.evidence
       : [];
     const partitioned = partitionOperativeAndVbhn(evidenceList);
-    const isVbhn = Boolean(
-      entity.isVbhn ||
-        isConsolidatedVbhn(docNumber) ||
-        (partitioned.operative.length === 0 && partitioned.consolidatedVbhn.length > 0)
-    );
+    // Determine VBHN status strictly from the cited document itself so an expired/contradicted/not_found
+    // primary statute is NEVER downgraded to medium VBHN even when evidence contains only VBHN items.
+    const isVbhn = Boolean(entity.isVbhn || isConsolidatedVbhn(docNumber));
+    const vbhnOnlyEvidence =
+      !isVbhn && partitioned.operative.length === 0 && partitioned.consolidatedVbhn.length > 0;
     const verdict = apiData.verdict;
     const warnings = Array.isArray(apiData.evidence_pack?.warnings)
       ? apiData.evidence_pack.warnings.map((w) => redactSecrets(String(w), [this.apiKey]))
       : [];
+    if (vbhnOnlyEvidence) {
+      warnings.push(VBHN_WARNING.en);
+    }
     const firstOp = partitioned.operative[0];
     const firstUri = firstOp?.doc_uri || firstOp?.node_uri;
     const resolvedUrl =
@@ -1508,7 +1539,21 @@ export class DosLawClient {
           redactSecrets(`GET /procedures/${code} failed (HTTP ${res.status}): ${msg}`, [this.apiKey])
         );
       } else {
-        apiData = res.data;
+        const detail = res.data;
+        if (
+          !detail ||
+          typeof detail !== "object" ||
+          Array.isArray(detail) ||
+          typeof detail.procedure_code !== "string" ||
+          normalizeTthcProcedureCode(detail.procedure_code) !== code ||
+          typeof detail.has_drift_alert !== "boolean" ||
+          !Array.isArray(detail.legal_bases)
+        ) {
+          throw new Error(
+            redactSecrets(`Malformed /procedures/${code} response payload`, [this.apiKey])
+          );
+        }
+        apiData = detail;
       }
       this.cache.set(cacheKey, apiData);
     }
@@ -1652,7 +1697,21 @@ export class DosLawClient {
           redactSecrets(`GET /hs-codes/${digits} failed (HTTP ${res.status}): ${msg}`, [this.apiKey])
         );
       } else {
-        apiData = res.data;
+        const detail = res.data;
+        if (
+          !detail ||
+          typeof detail !== "object" ||
+          Array.isArray(detail) ||
+          typeof detail.code !== "string" ||
+          normalizeHsCodeInput(detail.code) !== digits ||
+          typeof detail.description_vi !== "string" ||
+          !detail.description_vi.trim()
+        ) {
+          throw new Error(
+            redactSecrets(`Malformed /hs-codes/${digits} response payload`, [this.apiKey])
+          );
+        }
+        apiData = detail;
       }
       this.cache.set(cacheKey, apiData);
     }
@@ -1735,8 +1794,16 @@ export function computeContentHash(buffer) {
  * Builds the incremental audit cache key combining content hash AND `as_of_date` (+ mode),
  * ensuring point-in-time date changes trigger re-evaluation while identical content+date hits cache.
  */
-export function buildAuditCacheKey({ provider, relPath, contentHash, asOfDate, mode }) {
-  return `${provider}:${relPath}:${contentHash}:${asOfDate}:${mode}`;
+export function buildAuditCacheKey({
+  provider,
+  relPath,
+  contentHash,
+  asOfDate,
+  mode,
+  dosBaseUrl = "",
+}) {
+  const scope = mode === "live" ? dosBaseUrl || DEFAULT_DOS_LAW_BASE_URL : "offline";
+  return `${provider}:${relPath}:${contentHash}:${asOfDate}:${mode}:${scope}`;
 }
 
 /**
@@ -1845,10 +1912,11 @@ function pruneCacheEntries(entriesObj, { activeKeys = null, maxEntries = MAX_CAC
       kept[k] = entriesObj[k];
     }
   }
-  // Fill remaining capacity with most recently inserted entries
+  // Fill remaining capacity with most recently inserted entries (avoid .slice(-0) returning all!)
   const inactive = keys.filter((k) => !activeSet.has(k));
   const remainingSlots = Math.max(0, maxEntries - Object.keys(kept).length);
-  for (const k of inactive.slice(-remainingSlots)) {
+  const toKeepInactive = remainingSlots > 0 ? inactive.slice(-remainingSlots) : [];
+  for (const k of toKeepInactive) {
     kept[k] = entriesObj[k];
   }
   return kept;
@@ -1856,7 +1924,7 @@ function pruneCacheEntries(entriesObj, { activeKeys = null, maxEntries = MAX_CAC
 
 /**
  * Atomically saves the incremental audit cache strictly inside `workspaceRoot` via `O_NOFOLLOW`,
- * pruning stale entries so the persisted file always stays well under `MAX_CACHE_FILE_BYTES`.
+ * writing compact JSON and evicting stale entries until size fits within `MAX_CACHE_FILE_BYTES`.
  */
 export function saveAuditCache(
   workspaceRoot,
@@ -1872,29 +1940,41 @@ export function saveAuditCache(
   const dir = dirname(absPath);
   mkdirSync(dir, { recursive: true });
 
-  let prunedEntries = pruneCacheEntries(cacheData?.entries || {}, { activeKeys, maxEntries });
-  let safeCache = redactObjectDeep(
-    {
-      schemaVersion: CACHE_SCHEMA_VERSION,
-      entries: prunedEntries,
-    },
-    secretsToRedact
-  );
-  let serialized = `${JSON.stringify(safeCache, null, 2)}\n`;
+  const activeSet = activeKeys instanceof Set ? activeKeys : new Set(activeKeys || []);
+  let prunedEntries = pruneCacheEntries(cacheData?.entries || {}, {
+    activeKeys: activeSet,
+    maxEntries,
+  });
 
-  // Enforce hard byte cap by evicting oldest inactive entries if needed
+  const serializeEntries = (entriesMap) =>
+    `${JSON.stringify(
+      redactObjectDeep(
+        {
+          schemaVersion: CACHE_SCHEMA_VERSION,
+          entries: entriesMap,
+        },
+        secretsToRedact
+      )
+    )}\n`;
+
+  let serialized = serializeEntries(prunedEntries);
+
+  // Enforce hard byte cap: evict inactive entries first, then oldest active entries until it fits
   if (Buffer.byteLength(serialized, "utf8") > MAX_CACHE_FILE_BYTES) {
-    const activeSet = activeKeys instanceof Set ? activeKeys : new Set(activeKeys || []);
-    const onlyActive = {};
-    for (const [k, v] of Object.entries(prunedEntries)) {
-      if (activeSet.has(k)) onlyActive[k] = v;
+    const inactiveKeys = Object.keys(prunedEntries).filter((k) => !activeSet.has(k));
+    for (const k of inactiveKeys) {
+      delete prunedEntries[k];
+      serialized = serializeEntries(prunedEntries);
+      if (Buffer.byteLength(serialized, "utf8") <= MAX_CACHE_FILE_BYTES) break;
     }
-    prunedEntries = onlyActive;
-    safeCache = redactObjectDeep(
-      { schemaVersion: CACHE_SCHEMA_VERSION, entries: prunedEntries },
-      secretsToRedact
-    );
-    serialized = `${JSON.stringify(safeCache, null, 2)}\n`;
+  }
+  if (Buffer.byteLength(serialized, "utf8") > MAX_CACHE_FILE_BYTES) {
+    const remainingKeys = Object.keys(prunedEntries);
+    for (const k of remainingKeys) {
+      delete prunedEntries[k];
+      serialized = serializeEntries(prunedEntries);
+      if (Buffer.byteLength(serialized, "utf8") <= MAX_CACHE_FILE_BYTES) break;
+    }
   }
 
   const tmpPath = join(dir, `.dos-audit-cache-${process.pid}-${randomBytes(6).toString("hex")}.tmp`);
@@ -2036,6 +2116,7 @@ export async function auditFolder({
         contentHash,
         asOfDate: effectiveAsOf,
         mode,
+        dosBaseUrl: dosClient ? dosClient.baseUrl : "",
       });
       activeCacheKeys.add(cacheKey);
 
@@ -2211,13 +2292,18 @@ export async function auditFolder({
       const medium = fileFindings.filter((f) => f.severity === "medium").length;
       const low = fileFindings.filter((f) => f.severity === "low").length;
 
+      const hasUnverifiedEntities = verifiedEntities.some(
+        (e) => e.status === "OFFLINE_UNVERIFIED" || e.verdict === "unverified_offline"
+      );
       const status = hadApiError
         ? "api_error"
         : critical > 0 || high > 0
           ? "action_required"
           : medium > 0 || low > 0
             ? "review_recommended"
-            : "clean";
+            : hasUnverifiedEntities
+              ? "unverified"
+              : "clean";
 
       const fileRecord = {
         id: doc.id,
@@ -2340,6 +2426,7 @@ export async function auditFolder({
       (f) => f.status === "action_required" || f.status === "extraction_error" || f.status === "api_error"
     ).length,
     filesReviewRecommended: files.filter((f) => f.status === "review_recommended").length,
+    filesUnverified: files.filter((f) => f.status === "unverified").length,
     filesClean: files.filter((f) => f.status === "clean").length,
     cacheHits,
     cacheMisses,

@@ -338,6 +338,8 @@ export function parseDocxBuffer(buffer, customLimits = {}) {
   let cursor = cdOffset;
   let totalDeclaredUncompressed = 0;
   let documentEntry = null;
+  let footnotesEntry = null;
+  let endnotesEntry = null;
 
   for (let i = 0; i < totalEntries; i += 1) {
     if (cursor + 46 > cdOffset + cdSize) {
@@ -406,6 +408,31 @@ export function parseDocxBuffer(buffer, customLimits = {}) {
         uncompressedSize,
         localHeaderOffset,
       };
+    } else if (safeName === "word/footnotes.xml" || safeName === "word/endnotes.xml") {
+      const existing = safeName === "word/footnotes.xml" ? footnotesEntry : endnotesEntry;
+      if (existing !== null) {
+        throw new DocxSecurityError(
+          `Ambiguous DOCX archive: duplicate ${safeName} entry`,
+          "DUPLICATE_DOCUMENT_XML"
+        );
+      }
+      if (uncompressedSize > limits.maxUncompressedXmlBytes) {
+        throw new DocxSecurityError(
+          `${safeName} declared size (${uncompressedSize} bytes) exceeds cap (${limits.maxUncompressedXmlBytes} bytes)`,
+          "ZIP_BOMB_XML_SIZE"
+        );
+      }
+      const noteEntry = {
+        name: safeName,
+        flags,
+        method,
+        crc32,
+        compressedSize,
+        uncompressedSize,
+        localHeaderOffset,
+      };
+      if (safeName === "word/footnotes.xml") footnotesEntry = noteEntry;
+      else endnotesEntry = noteEntry;
     }
 
     cursor = headerEnd;
@@ -418,122 +445,137 @@ export function parseDocxBuffer(buffer, customLimits = {}) {
     );
   }
 
-  const lfh = documentEntry.localHeaderOffset;
-  if (lfh + 30 > cdOffset) {
-    throw new DocxSecurityError("Invalid Local File Header offset", "CORRUPT_ZIP");
-  }
-  if (buffer.readUInt32LE(lfh) !== ZIP_LFH_SIG) {
-    throw new DocxSecurityError("Invalid Local File Header signature", "CORRUPT_ZIP");
-  }
-  const localFlags = buffer.readUInt16LE(lfh + 6);
-  if ((localFlags & 0x0001) !== 0) {
-    throw new DocxSecurityError("Encrypted Local File Header entry rejected", "ENCRYPTED_ZIP_ENTRY");
-  }
-  const localMethod = buffer.readUInt16LE(lfh + 8);
-  const localCrc = buffer.readUInt32LE(lfh + 14);
-  const localCompressedSize = buffer.readUInt32LE(lfh + 18);
-  const localUncompressedSize = buffer.readUInt32LE(lfh + 22);
-  const localNameLen = buffer.readUInt16LE(lfh + 26);
-  const localExtraLen = buffer.readUInt16LE(lfh + 28);
-  const dataStart = lfh + 30 + localNameLen + localExtraLen;
-  const dataEnd = dataStart + documentEntry.compressedSize;
-  if (dataStart > cdOffset || dataEnd > cdOffset) {
-    throw new DocxSecurityError("Compressed payload extends beyond Central Directory", "CORRUPT_ZIP");
-  }
-  const localName = validateZipEntryName(
-    buffer.subarray(lfh + 30, lfh + 30 + localNameLen).toString("utf8")
-  );
-  if (localName !== documentEntry.name) {
-    throw new DocxSecurityError(
-      `ZIP Local File Header filename mismatch ("${localName}" vs "${documentEntry.name}")`,
-      "CORRUPT_ZIP"
+  const readValidatedXmlEntry = (entry, maxBytesRemaining) => {
+    const lfh = entry.localHeaderOffset;
+    if (lfh + 30 > cdOffset) {
+      throw new DocxSecurityError("Invalid Local File Header offset", "CORRUPT_ZIP");
+    }
+    if (buffer.readUInt32LE(lfh) !== ZIP_LFH_SIG) {
+      throw new DocxSecurityError("Invalid Local File Header signature", "CORRUPT_ZIP");
+    }
+    const localFlags = buffer.readUInt16LE(lfh + 6);
+    if ((localFlags & 0x0001) !== 0) {
+      throw new DocxSecurityError("Encrypted Local File Header entry rejected", "ENCRYPTED_ZIP_ENTRY");
+    }
+    const localMethod = buffer.readUInt16LE(lfh + 8);
+    const localCrc = buffer.readUInt32LE(lfh + 14);
+    const localCompressedSize = buffer.readUInt32LE(lfh + 18);
+    const localUncompressedSize = buffer.readUInt32LE(lfh + 22);
+    const localNameLen = buffer.readUInt16LE(lfh + 26);
+    const localExtraLen = buffer.readUInt16LE(lfh + 28);
+    const dataStart = lfh + 30 + localNameLen + localExtraLen;
+    const dataEnd = dataStart + entry.compressedSize;
+    if (dataStart > cdOffset || dataEnd > cdOffset) {
+      throw new DocxSecurityError("Compressed payload extends beyond Central Directory", "CORRUPT_ZIP");
+    }
+    const localName = validateZipEntryName(
+      buffer.subarray(lfh + 30, lfh + 30 + localNameLen).toString("utf8")
     );
-  }
-  if (localMethod !== documentEntry.method) {
-    throw new DocxSecurityError(
-      `ZIP Local File Header compression method mismatch (${localMethod} vs ${documentEntry.method})`,
-      "CORRUPT_ZIP"
-    );
-  }
-  if (
-    (localFlags & 0x0008) === 0 &&
-    (localCrc !== documentEntry.crc32 ||
-      localCompressedSize !== documentEntry.compressedSize ||
-      localUncompressedSize !== documentEntry.uncompressedSize)
-  ) {
-    throw new DocxSecurityError(
-      "ZIP Local File Header metadata does not match Central Directory",
-      "CORRUPT_ZIP"
-    );
-  }
-
-  const compressedPayload = buffer.subarray(dataStart, dataEnd);
-  let xmlBuffer;
-  if (documentEntry.method === 0) {
-    if (compressedPayload.length > limits.maxUncompressedXmlBytes) {
+    if (localName !== entry.name) {
       throw new DocxSecurityError(
-        `Stored word/document.xml (${compressedPayload.length} bytes) exceeds cap (${limits.maxUncompressedXmlBytes} bytes)`,
+        `ZIP Local File Header filename mismatch ("${localName}" vs "${entry.name}")`,
+        "CORRUPT_ZIP"
+      );
+    }
+    if (localMethod !== entry.method) {
+      throw new DocxSecurityError(
+        `ZIP Local File Header compression method mismatch (${localMethod} vs ${entry.method})`,
+        "CORRUPT_ZIP"
+      );
+    }
+    if (
+      (localFlags & 0x0008) === 0 &&
+      (localCrc !== entry.crc32 ||
+        localCompressedSize !== entry.compressedSize ||
+        localUncompressedSize !== entry.uncompressedSize)
+    ) {
+      throw new DocxSecurityError(
+        "ZIP Local File Header metadata does not match Central Directory",
+        "CORRUPT_ZIP"
+      );
+    }
+
+    const compressedPayload = buffer.subarray(dataStart, dataEnd);
+    let xmlBuffer;
+    if (entry.method === 0) {
+      if (compressedPayload.length > maxBytesRemaining) {
+        throw new DocxSecurityError(
+          `Stored ${entry.name} (${compressedPayload.length} bytes) exceeds cap (${maxBytesRemaining} bytes)`,
+          "ZIP_BOMB_XML_SIZE"
+        );
+      }
+      xmlBuffer = compressedPayload;
+    } else if (entry.method === 8) {
+      try {
+        xmlBuffer = inflateRawSync(compressedPayload, {
+          maxOutputLength: maxBytesRemaining,
+        });
+      } catch (err) {
+        if (
+          err?.code === "ERR_BUFFER_TOO_LARGE" ||
+          /maxOutputLength|too large|buffer length/i.test(String(err?.message || ""))
+        ) {
+          throw new DocxSecurityError(
+            `Zip-bomb guard: inflated ${entry.name} exceeded ${maxBytesRemaining} bytes`,
+            "ZIP_BOMB_INFLATE_LIMIT"
+          );
+        }
+        throw new DocxSecurityError(
+          `Failed to inflate ${entry.name}: ${err?.message || String(err)}`,
+          "CORRUPT_DEFLATE"
+        );
+      }
+    } else {
+      throw new DocxSecurityError(
+        `Unsupported ZIP compression method ${entry.method} (only STORE=0 and DEFLATE=8 supported)`,
+        "UNSUPPORTED_COMPRESSION"
+      );
+    }
+
+    if (xmlBuffer.length > maxBytesRemaining) {
+      throw new DocxSecurityError(
+        `Inflated ${entry.name} (${xmlBuffer.length} bytes) exceeds cap (${maxBytesRemaining} bytes)`,
         "ZIP_BOMB_XML_SIZE"
       );
     }
-    xmlBuffer = compressedPayload;
-  } else if (documentEntry.method === 8) {
-    try {
-      xmlBuffer = inflateRawSync(compressedPayload, {
-        maxOutputLength: limits.maxUncompressedXmlBytes,
-      });
-    } catch (err) {
-      if (
-        err?.code === "ERR_BUFFER_TOO_LARGE" ||
-        /maxOutputLength|too large|buffer length/i.test(String(err?.message || ""))
-      ) {
-        throw new DocxSecurityError(
-          `Zip-bomb guard: inflated word/document.xml exceeded ${limits.maxUncompressedXmlBytes} bytes`,
-          "ZIP_BOMB_INFLATE_LIMIT"
-        );
-      }
+    checkCompressionRatio(entry.compressedSize, xmlBuffer.length, limits, `${entry.name} (inflated)`);
+
+    const actualCrc = computeCrc32(xmlBuffer);
+    if (actualCrc !== entry.crc32) {
       throw new DocxSecurityError(
-        `Failed to inflate word/document.xml: ${err?.message || String(err)}`,
-        "CORRUPT_DEFLATE"
+        `CRC-32 mismatch for ${entry.name} (expected 0x${entry.crc32.toString(16)}, got 0x${actualCrc.toString(16)})`,
+        "CRC_MISMATCH"
       );
     }
-  } else {
-    throw new DocxSecurityError(
-      `Unsupported ZIP compression method ${documentEntry.method} (only STORE=0 and DEFLATE=8 supported)`,
-      "UNSUPPORTED_COMPRESSION"
-    );
-  }
+    return xmlBuffer;
+  };
 
-  if (xmlBuffer.length > limits.maxUncompressedXmlBytes) {
-    throw new DocxSecurityError(
-      `Inflated word/document.xml (${xmlBuffer.length} bytes) exceeds cap (${limits.maxUncompressedXmlBytes} bytes)`,
-      "ZIP_BOMB_XML_SIZE"
-    );
-  }
-  checkCompressionRatio(
-    documentEntry.compressedSize,
-    xmlBuffer.length,
-    limits,
-    "word/document.xml (inflated)"
-  );
+  let remainingXmlBudget = limits.maxUncompressedXmlBytes;
+  const docXmlBuf = readValidatedXmlEntry(documentEntry, remainingXmlBudget);
+  remainingXmlBudget -= docXmlBuf.length;
+  const paragraphs = extractParagraphsFromDocumentXml(docXmlBuf.toString("utf8"));
 
-  const actualCrc = computeCrc32(xmlBuffer);
-  if (actualCrc !== documentEntry.crc32) {
-    throw new DocxSecurityError(
-      `CRC-32 mismatch for word/document.xml (expected 0x${documentEntry.crc32.toString(16)}, got 0x${actualCrc.toString(16)})`,
-      "CRC_MISMATCH"
-    );
-  }
+  let totalXmlCompressed = documentEntry.compressedSize;
+  let totalXmlUncompressed = docXmlBuf.length;
 
-  const xmlText = xmlBuffer.toString("utf8");
-  const paragraphs = extractParagraphsFromDocumentXml(xmlText);
+  for (const extraEntry of [footnotesEntry, endnotesEntry]) {
+    if (!extraEntry) continue;
+    const extraBuf = readValidatedXmlEntry(extraEntry, Math.max(0, remainingXmlBudget));
+    remainingXmlBudget -= extraBuf.length;
+    totalXmlCompressed += extraEntry.compressedSize;
+    totalXmlUncompressed += extraBuf.length;
+    const extraParagraphs = extractParagraphsFromDocumentXml(extraBuf.toString("utf8")).filter(
+      (p) => p.trim().length > 0
+    );
+    paragraphs.push(...extraParagraphs);
+  }
 
   return {
     text: paragraphs.join("\n"),
     paragraphs,
     entryCount: totalEntries,
-    xmlCompressedBytes: documentEntry.compressedSize,
-    xmlUncompressedBytes: xmlBuffer.length,
+    xmlCompressedBytes: totalXmlCompressed,
+    xmlUncompressedBytes: totalXmlUncompressed,
   };
 }
 

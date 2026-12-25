@@ -318,9 +318,10 @@ export function formatCsvReport(report, { lang = "en", secretsToRedact = [] } = 
     rows.push(cells.map((c) => escapeCsvCell(c, secretsToRedact)).join(","));
   }
 
-  // Always emit a register row for every clean file (even when other files have findings)
+  // Always emit a register row for every file without findings (clean or offline unverified)
   for (const file of safe.files || []) {
     if (emittedFileIds.has(file.id)) continue;
+    const isUnverified = file.status === "unverified";
     const cells = [
       file.provider,
       file.id || "",
@@ -329,11 +330,13 @@ export function formatCsvReport(report, { lang = "en", secretsToRedact = [] } = 
       file.status,
       "none",
       "",
-      "clean",
+      isUnverified ? "unverified_offline" : "clean",
       "",
       "",
-      "No legal drift or obsolete citations detected",
-      "",
+      isUnverified
+        ? "Citations present but unverified in offline mode (run live with DOS_API_KEY)"
+        : "No legal drift or obsolete citations detected",
+      isUnverified ? "Re-run without --offline using DOS_API_KEY to verify live." : "",
       safe.asOfDate,
       file.contentHash,
       file.sync_hash,
@@ -363,7 +366,7 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
   lines.push(`- **Verification Mode:** \`${safe.mode}\``);
   lines.push(`- **As-Of Date (Asia/Ho_Chi_Minh):** \`${safe.asOfDate}\``);
   lines.push(
-    `- **Files Scanned:** **${safe.summary.filesScanned}** (Action required: **${safe.summary.filesActionRequired}**, Review recommended: **${safe.summary.filesReviewRecommended}**, Clean: **${safe.summary.filesClean}**) | Cache hits: **${safe.summary.cacheHits}**, misses: **${safe.summary.cacheMisses}**`
+    `- **Files Scanned:** **${safe.summary.filesScanned}** (Action required: **${safe.summary.filesActionRequired}**, Review recommended: **${safe.summary.filesReviewRecommended}**, Unverified offline: **${safe.summary.filesUnverified ?? 0}**, Clean: **${safe.summary.filesClean}**) | Cache hits: **${safe.summary.cacheHits}**, misses: **${safe.summary.cacheMisses}**`
   );
   lines.push(
     `- **Findings:** Critical: **${safe.summary.critical}** | High: **${safe.summary.high}** | Medium: **${safe.summary.medium}** | Low: **${safe.summary.low}** (Total: **${safe.summary.totalFindings}**)`

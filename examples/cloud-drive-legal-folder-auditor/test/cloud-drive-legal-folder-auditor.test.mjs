@@ -548,7 +548,11 @@ describe("6. Loopback integration: Mock Google Drive v3 + Mock SharePoint Graph 
         return;
       }
 
-      if (u.pathname === "/drive/v3/files/md-1" && u.searchParams.get("alt") === "media") {
+      if (
+        u.pathname === "/drive/v3/files/md-1" &&
+        u.searchParams.get("alt") === "media" &&
+        u.searchParams.get("supportsAllDrives") === "true"
+      ) {
         res.writeHead(200, { "Content-Type": "text/markdown" });
         res.end("Export HS 8471.30.20 under Decree 26/2023/NĐ-CP\n");
         return;
@@ -1270,6 +1274,111 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
           sarif.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri,
           "docs/legal/02-fail503.md"
         );
+      } finally {
+        await mockDos.close();
+      }
+    });
+  });
+
+  it("handles footnotes, long-paragraph claimText windows (>320 chars), en-dash, full TTHC codes, VBHN-only expired evidence, malformed 200 payloads, and offline unverified status", async () => {
+    // 1. Footnotes extraction in .docx
+    const footnoteDocx = buildZipBuffer([
+      {
+        name: "word/document.xml",
+        data: `<w:document><w:body><w:p><w:r><w:t>Main body clean.</w:t></w:r></w:p></w:body></w:document>`,
+      },
+      {
+        name: "word/footnotes.xml",
+        data: `<w:footnotes><w:footnote><w:p><w:r><w:t>Footnote cites Decree 01/2021/NĐ\u2013CP and TTHC 2.002043.000.00.00.H26.</w:t></w:r></w:p></w:footnote></w:footnotes>`,
+      },
+    ]);
+    const parsedFn = parseDocxBuffer(footnoteDocx);
+    const fnEntities = extractLegalEntities(parsedFn.paragraphs);
+    assert.ok(fnEntities.statuteCitations.some((c) => c.citedDocNumber === "01/2021/NĐ-CP"));
+    assert.ok(fnEntities.procedureCodes.some((p) => p.procedureCode === "2.002043.H26"));
+
+    // 2. Long paragraph (> 320 chars) + bounded article prefixWindow
+    const longPara = `${"Padding text ".repeat(35)}Điều 5 Luật 58/2014/QH13 và Luật 13/2008/QH12.`;
+    const longEntities = extractLegalEntities([longPara]);
+    const law58 = longEntities.statuteCitations.find((c) => c.citedDocNumber === "58/2014/QH13");
+    const law13 = longEntities.statuteCitations.find((c) => c.citedDocNumber === "13/2008/QH12");
+    assert.ok(law58?.claimText.includes("58/2014/QH13"), "claimText must contain citation past char 320");
+    assert.equal(law58?.citedArticle, "Điều 5");
+    assert.equal(law13?.citedArticle, null, "Second statute must NOT inherit Điều 5 from first statute");
+
+    // 3. Live DOS API: expired with VBHN-only evidence stays critical; malformed {} & empty 200 on procedure/HS become api_error
+    await withTempDirAsync(async (dir) => {
+      const docsDir = join(dir, "live-edge");
+      mkdirSync(docsDir, { recursive: true });
+      writeFileSync(
+        join(docsDir, "edge.md"),
+        "Decree 123/2020/NĐ-CP; TTHC 1.001193; HS 8471.30.20\n",
+        "utf8"
+      );
+      writeFileSync(join(docsDir, "unknown.md"), "Unknown statute 99/2020/TT-BTTTT.\n", "utf8");
+
+      const mockDos = await startLoopbackServer((req, res) => {
+        const u = new URL(req.url, "http://127.0.0.1");
+        if (req.method === "POST" && u.pathname === "/v1/law/citations/verify") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              verdict: "expired",
+              citation_exists: true,
+              evidence_pack: {
+                evidence: [{ doc_uri: "vn/vbhn/2024/05-vbhn-btc", doc_number: "05/VBHN-BTC", is_consolidated: true }],
+                warnings: [],
+              },
+            })
+          );
+          return;
+        }
+        if (req.method === "GET" && u.pathname === "/v1/law/procedures/1.001193") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end("{}"); // Malformed empty object
+          return;
+        }
+        if (req.method === "GET" && u.pathname === "/v1/law/hs-codes/84713020") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(""); // Empty 200 body
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+
+      try {
+        const liveReport = await auditFolder({
+          source: "local",
+          folderDir: docsDir,
+          workspaceRoot: dir,
+          asOfDate: "2026-07-01",
+          offline: false,
+          dosApiKey: "dos_sk_edge_key_1234",
+          dosBaseUrl: `${mockDos.origin}/v1/law`,
+          allowLoopback: true,
+          maxRetries: 0,
+        });
+        const edgeFile = liveReport.files.find((f) => f.relPath === "edge.md");
+        assert.ok(edgeFile);
+        const expiredFinding = edgeFile.findings.find((f) => f.citation === "123/2020/NĐ-CP");
+        assert.equal(expiredFinding?.severity, "critical", "Expired primary statute with VBHN-only evidence MUST stay critical");
+        const apiErrors = edgeFile.findings.filter((f) => f.ruleId === "dos-api-verification-failed");
+        assert.equal(apiErrors.length, 2, "Malformed {} procedure and empty 200 HS response must fail closed as api_error");
+
+        // 4. Offline unverified file status != clean
+        const offlineReport = await auditFolder({
+          source: "local",
+          folderDir: docsDir,
+          workspaceRoot: dir,
+          asOfDate: "2026-07-01",
+          offline: true,
+        });
+        const unverifiedFile = offlineReport.files.find((f) => f.relPath === "unknown.md");
+        assert.equal(unverifiedFile?.status, "unverified");
+        assert.equal(offlineReport.summary.filesUnverified, 1);
+        const csv = formatCsvReport(offlineReport);
+        assert.match(csv, /unverified_offline/);
       } finally {
         await mockDos.close();
       }
