@@ -477,6 +477,14 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     assert.deepEqual(repeatedBuyer.buyerTaxCodes, ["0101234567"]);
     assert.deepEqual(repeatedBuyer.taxCodes, []);
 
+    // Regression (P1/P2): English comma-grouped `1,250 million VND`, `6.5 million VNĐ`, and `2 triệu USD` exclusion
+    const englishAndFx = extractEmailEntities({
+      body: "Invoice 1,250 million VND, fee VND 1,250 million, bonus 6.5 million VNĐ, and 2 triệu USD.",
+    });
+    assert.ok(englishAndFx.invoiceAmountsVnd.includes(1_250_000_000));
+    assert.ok(englishAndFx.invoiceAmountsVnd.includes(6_500_000));
+    assert.ok(!englishAndFx.invoiceAmountsVnd.includes(2_000_000));
+
     // Regression (P2): compound labeled totals with optional colon (`Tổng tiền thanh toán:`, `Tổng cộng 12.000.000`)
     const compoundTotals = extractEmailEntities({
       body: "Phí giao hàng 500.000 VNĐ. Tổng tiền thanh toán: 12.000.000. Tổng cộng 15.000.000.",
@@ -632,6 +640,35 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     );
     assert.equal(repeatedBuyerAudit.overall_verdict, "HOLD");
     assert.deepEqual(repeatedBuyerAudit.extracted.tax_codes, []);
+
+    // Regression (P1): `Tên công ty:` & `Địa chỉ/Address:` stay inside buyer block (HOLD >= 5M, WARN < 5M)
+    const buyerNameSubfieldsHigh = await auditEmailCompliance(
+      {
+        subject: "Hóa đơn",
+        body: "Bên mua:\nTên công ty: Công ty A\nĐịa chỉ/Address: Hà Nội\nMST: 0101234567\nThanh toán 12.000.000 VNĐ.",
+      },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(buyerNameSubfieldsHigh.overall_verdict, "HOLD");
+    assert.deepEqual(buyerNameSubfieldsHigh.extracted.tax_codes, []);
+
+    const buyerNameSubfieldsLow = await auditEmailCompliance(
+      {
+        subject: "Hóa đơn",
+        body: "Bên mua:\nTên công ty: Công ty A\nMST: 0101234567\nThanh toán 3.000.000 VNĐ.",
+      },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(buyerNameSubfieldsLow.overall_verdict, "WARN");
+    assert.deepEqual(buyerNameSubfieldsLow.extracted.tax_codes, []);
+
+    // Regression (P1): `2 triệu USD` is NOT misread as 2M VND -> unknown_amount WARN
+    const twoMilUsdAudit = await auditEmailCompliance(
+      { subject: "Hợp đồng", body: "MST: 0101234567, thanh toán hợp đồng 2 triệu USD." },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(twoMilUsdAudit.overall_verdict, "WARN");
+    assert.deepEqual(twoMilUsdAudit.extracted.invoice_amounts_vnd, []);
 
     // Regression (P1): `BÊN A (BÊN MUA):` buyer-only contract yields HOLD >= 5M and WARN < 5M; `Bên B:` vendor yields HOLD
     const benABuyerHigh = await auditEmailCompliance(
