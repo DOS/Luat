@@ -73,7 +73,7 @@ describe("examples/outlook-addin — Manifest XML & Zero-innerHTML / Safari Hygi
     const xml = readFileSync(join(STARTER_DIR, "manifest.xml"), "utf8");
     assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8" standalone="yes"\?>/);
     assert.match(xml, /xsi:type="MailApp"/);
-    assert.match(xml, /<Version>0\.48\.0\.0<\/Version>/);
+    assert.match(xml, /<Version>0\.49\.0\.0<\/Version>/);
     assert.match(xml, /<Host Name="Mailbox"\/>/);
     assert.match(xml, /<Permissions>ReadItem<\/Permissions>/);
     assert.doesNotMatch(xml, /ReadWriteMailbox|ReadWriteItem/i);
