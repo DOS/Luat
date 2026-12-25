@@ -14542,6 +14542,7 @@
       ]),
       dateA: "2025-06-30",
       dateB: "2025-07-01",
+      verifiedWindow: Object.freeze({ from: "2025-01-01", to: "2025-12-31" }),
       noChangeWindow: Object.freeze({ dateA: "2025-01-01", dateB: "2025-06-30" }),
       entityProfile: Object.freeze({
         entity_type: "llc",
@@ -14689,10 +14690,10 @@
       targetUriAliases: Object.freeze([
         "vn/luat/2008/13-2008-qh12/art-12/cl-2",
         "vn/luat/2008/13-2008-qh12",
-        "vn/luat/2024/48-2024-qh15",
       ]),
       dateA: "2025-06-30",
       dateB: "2025-07-01",
+      verifiedWindow: Object.freeze({ from: "2025-01-01", to: "2025-12-31" }),
       noChangeWindow: Object.freeze({ dateA: "2025-01-01", dateB: "2025-06-30" }),
       entityProfile: Object.freeze({
         entity_type: "sme",
@@ -14727,13 +14728,6 @@
               effective_date: "2025-07-01",
               relation_type: "replaces",
               affected_node_uris: Object.freeze(["vn/luat/2008/13-2008-qh12/art-12/cl-2"]),
-            }),
-            Object.freeze({
-              doc_uri: "vn/nd/2025/181-2025-nd-cp",
-              doc_number: "181/2025/NĐ-CP",
-              effective_date: "2025-07-01",
-              relation_type: "implements",
-              affected_node_uris: Object.freeze(["vn/luat/2024/48-2024-qh15/art-14/cl-2"]),
             }),
           ]),
           addedObligations: Object.freeze([
@@ -14823,10 +14817,10 @@
       targetUriAliases: Object.freeze([
         "vn/luat/2014/58-2014-qh13/art-2/cl-1",
         "vn/luat/2014/58-2014-qh13",
-        "vn/luat/2024/41-2024-qh15",
       ]),
       dateA: "2025-06-30",
       dateB: "2025-07-01",
+      verifiedWindow: Object.freeze({ from: "2025-01-01", to: "2025-12-31" }),
       noChangeWindow: Object.freeze({ dateA: "2025-01-01", dateB: "2025-06-30" }),
       entityProfile: Object.freeze({
         entity_type: "sme",
@@ -14962,11 +14956,10 @@
       targetUriAliases: Object.freeze([
         "vn/nd/2020/123-nd-cp/art-10/cl-2",
         "vn/nd/2020/123-nd-cp",
-        "vn/nd/2025/70-nd-cp",
-        "vn/nd/2026/254-nd-cp",
       ]),
       dateA: "2026-06-30",
       dateB: "2026-07-01",
+      verifiedWindow: Object.freeze({ from: "2025-01-01", to: "2026-12-31" }),
       noChangeWindow: Object.freeze({ dateA: "2026-01-01", dateB: "2026-06-30" }),
       entityProfile: Object.freeze({
         entity_type: "sme",
@@ -15160,6 +15153,27 @@
     return verId;
   }
 
+  function selectPrimaryOperativeAct(operativeActs, targetUri) {
+    if (!Array.isArray(operativeActs) || operativeActs.length === 0) return null;
+    const targetLower = String(targetUri ?? "").trim().toLowerCase();
+    let bestMatch = null;
+    for (const act of operativeActs) {
+      const affected = Array.isArray(act?.affected_node_uris) ? act.affected_node_uris : [];
+      const matchesTarget = affected.some((u) => {
+        const uLower = String(u ?? "").trim().toLowerCase();
+        return (
+          uLower === targetLower ||
+          targetLower.startsWith(`${uLower}/`) ||
+          uLower.startsWith(`${targetLower}/`)
+        );
+      });
+      if (matchesTarget) {
+        bestMatch = act;
+      }
+    }
+    return bestMatch || operativeActs[operativeActs.length - 1];
+  }
+
   function parseRegImpactDomains(rawDomains) {
     if (Array.isArray(rawDomains)) {
       return rawDomains.map((d) => String(d).trim()).filter(Boolean).slice(0, 20);
@@ -15268,6 +15282,7 @@
 
     let activeCutovers = [];
     let hasTextChange = false;
+    let outsideOfflineCoverage = false;
     let versionAId = "01950000-0000-7000-8000-000000009001";
     let versionBId = "01950000-0000-7000-8000-000000009001";
     let consolidatedRef = null;
@@ -15285,11 +15300,17 @@
       activeCutovers = matchedPreset.cutovers.filter(
         (c) => dateARaw < c.effectiveDate && dateBRaw >= c.effectiveDate
       );
-      hasTextChange = activeCutovers.length > 0;
+      const vw = matchedPreset.verifiedWindow;
+      outsideOfflineCoverage =
+        Boolean(vw) &&
+        dateARaw < dateBRaw &&
+        (dateARaw < vw.from || dateBRaw > vw.to);
+      hasTextChange = activeCutovers.length > 0 || outsideOfflineCoverage;
     } else {
       // Custom Canonical URI outside the 4 offline presets:
       // same-day window => no_change; wider window => unmapped_text_change (fail-closed #11148).
       hasTextChange = dateARaw < dateBRaw;
+      outsideOfflineCoverage = hasTextChange;
       versionBId = hasTextChange
         ? "01950000-0000-7000-8000-000000009002"
         : "01950000-0000-7000-8000-000000009001";
@@ -15401,6 +15422,19 @@
       );
     }
 
+    if (outsideOfflineCoverage && matchedPreset && activeCutovers.length === 0) {
+      warnings.push(
+        isEn
+          ? `Not covered offline (${dateARaw} → ${dateBRaw} falls outside verified offline coverage ${matchedPreset.verifiedWindow.from}..${matchedPreset.verifiedWindow.to}): cannot assert no_change offline — run live POST /v1/law/compliance/impact on api.dos.ai.`
+          : `Ngoài phạm vi kiểm chứng offline (${dateARaw} → ${dateBRaw} nằm ngoài cửa sổ ${matchedPreset.verifiedWindow.from}..${matchedPreset.verifiedWindow.to}): không thể khẳng định no_change cục bộ — hãy gọi trực tiếp POST /v1/law/compliance/impact trên api.dos.ai.`
+      );
+      transitionNotes.push(
+        isEn
+          ? `Fail-closed #11148: date window ${dateARaw} → ${dateBRaw} extends beyond offline verified coverage (${matchedPreset.verifiedWindow.from}..${matchedPreset.verifiedWindow.to}).`
+          : `Fail-closed #11148: khoảng ngày ${dateARaw} → ${dateBRaw} vượt ngoài cửa sổ kiểm chứng offline (${matchedPreset.verifiedWindow.from}..${matchedPreset.verifiedWindow.to}).`
+      );
+    }
+
     const totalMappedDeltas =
       addedObligations.length + modifiedObligations.length + removedObligations.length;
 
@@ -15442,8 +15476,7 @@
       );
     }
 
-    const latestOperative =
-      operativeActsRaw.length > 0 ? operativeActsRaw[operativeActsRaw.length - 1] : null;
+    const latestOperative = selectPrimaryOperativeAct(operativeActsRaw, normalizedUri);
     const rawDiffSummary = {
       node_uri: normalizedUri,
       version_a_id: versionAId,
@@ -22277,9 +22310,18 @@
   if (regImpactTestUnmappedBtn) {
     regImpactTestUnmappedBtn.addEventListener("click", () => {
       const preset = REG_IMPACT_PRESETS[state.regImpactPreset] || REG_IMPACT_PRESETS.enterprise_545;
+      const matched = resolveRegImpactPresetForUri(
+        regImpactUriEl ? regImpactUriEl.value : "",
+        state.regImpactPreset
+      );
       state.regImpactDirty = true;
-      if (regImpactDateAEl) regImpactDateAEl.value = preset.dateA;
-      if (regImpactDateBEl) regImpactDateBEl.value = preset.dateB;
+      if (matched) {
+        if (regImpactDateAEl) regImpactDateAEl.value = matched.dateA;
+        if (regImpactDateBEl) regImpactDateBEl.value = matched.dateB;
+      } else {
+        if (regImpactDateAEl) regImpactDateAEl.value = preset.dateA;
+        if (regImpactDateBEl) regImpactDateBEl.value = preset.dateB;
+      }
       if (regImpactDomEl) regImpactDomEl.value = "customs";
       renderRegulatoryImpactPlayground();
     });

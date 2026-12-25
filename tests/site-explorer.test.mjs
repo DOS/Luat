@@ -4855,7 +4855,25 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(
         p1.response.diff_summary.operative_amending_acts.some((a) => a.doc_number === "168/2025/NĐ-CP")
       );
+      assert.equal(p1.response.diff_summary.amending_doc_number, "168/2025/NĐ-CP");
+      assert.equal(p1.response.diff_summary.amending_doc_uri, "vn/nd/2025/168-2025-nd-cp");
       assert.equal(p1.response.diff_summary.consolidated_source_doc_number, "05/VBHN-BKHĐT");
+
+      // Preset 1 targeting Law 59/2020 selects Law 76/2025/QH15 as primary amending_doc_*
+      const p1Law59 = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "enterprise_545",
+          targetUri: "vn/luat/2020/59-2020-qh14",
+          dateA: "2025-06-30",
+          dateB: "2025-07-01",
+          entityType: "llc",
+          taxMethod: "deduction",
+          domains: "enterprise,business-registration",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(p1Law59, "Preset 1 Law 59/2020 primary amending act");
+      assert.equal(p1Law59.response.diff_summary.amending_doc_number, "76/2025/QH15");
 
       // Preset 2: VAT & 5M VND Cashless Threshold (Law 13/2008 -> 48/2024/QH15)
       const p2 = portal.evaluateRegulatoryImpact(
@@ -4876,6 +4894,12 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(p2.response.impact_level, "high");
       assert.ok(
         p2.response.diff_summary.operative_amending_acts.some((a) => a.doc_number === "48/2024/QH15")
+      );
+      assert.equal(p2.response.diff_summary.amending_doc_number, "48/2024/QH15");
+      assert.equal(
+        p2.response.diff_summary.operative_amending_acts.some((a) => a.relation_type === "implements"),
+        false,
+        "operative_amending_acts must not include implementing decrees (relation_type: implements)"
       );
       assert.ok(
         p2.response.modified_obligations.some(
@@ -5098,6 +5122,58 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(p4BetweenCutovers.response.diff_summary.consolidated_source_doc_number, null);
       assert.equal(p4BetweenCutovers.response.diff_summary.consolidated_source_doc_uri, null);
 
+      // Regression (P1): windows outside verified offline coverage fail closed to unmapped_text_change (never false no_change)
+      for (const [label, uri, dateA, dateB] of [
+        ["Law 48/2024 (Law 149/2025 window)", "vn/luat/2024/48-2024-qh15", "2025-12-31", "2026-01-01"],
+        ["Decree 123/2020 (Decree 41/2022 window)", "vn/nd/2020/123-nd-cp", "2022-06-01", "2022-07-01"],
+        ["Law 13/2008 (Law 31/2013 window)", "vn/luat/2008/13-2008-qh12", "2013-12-31", "2014-01-01"],
+      ]) {
+        const outOfWindow = portal.evaluateRegulatoryImpact(
+          {
+            targetUri: uri,
+            dateA,
+            dateB,
+            entityType: "sme",
+            taxMethod: "deduction",
+            domains: "",
+          },
+          "en"
+        );
+        assertStrictSchemaParity(outOfWindow, label);
+        assert.equal(
+          outOfWindow.response.impact_basis,
+          "unmapped_text_change",
+          `${label}: must fail closed to unmapped_text_change instead of fabricating no_change`
+        );
+      }
+
+      // Regression (P1): successor documents never inherit predecessor cutovers or falsely replace themselves
+      for (const [label, uri, dateA, dateB] of [
+        ["Decree 254/2026 before entry into force", "vn/nd/2026/254-nd-cp", "2025-01-01", "2025-06-30"],
+        ["Law 48/2024 across 2025-07-01", "vn/luat/2024/48-2024-qh15", "2025-06-30", "2025-07-01"],
+        ["Law 41/2024 across 2025-07-01", "vn/luat/2024/41-2024-qh15", "2025-06-30", "2025-07-01"],
+      ]) {
+        const succRes = portal.evaluateRegulatoryImpact(
+          {
+            targetUri: uri,
+            dateA,
+            dateB,
+            entityType: "sme",
+            taxMethod: "deduction",
+            domains: "",
+          },
+          "en"
+        );
+        assertStrictSchemaParity(succRes, label);
+        assert.equal(succRes.response.impact_basis, "unmapped_text_change");
+        assert.equal(
+          succRes.response.diff_summary.operative_amending_acts.some((a) => a.doc_uri === uri),
+          false,
+          `${label}: successor URI must never be listed as replacing itself`
+        );
+        assert.equal(succRes.response.diff_summary.operative_amending_acts.length, 0);
+      }
+
       // #11148 VBHN separation guard: strips misclassified VBHN from operative_amending_acts
       assert.equal(portal.isConsolidatedLegalDocRef("vn/vbhn/2025/12-vbhn-btc", "12/VBHN-BTC"), true);
       assert.equal(portal.isConsolidatedLegalDocRef("vn/nd/2026/254-nd-cp", "254/2026/NĐ-CP"), false);
@@ -5231,9 +5307,17 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       // Restore preset before testing unmapped_text_change
       document.getElementById("reg-impact-reset-btn").click();
 
-      // Quick-test button: unmapped_text_change (#11148)
+      // Quick-test button: unmapped_text_change (#11148) — works even when a different preset's URI is typed
+      document.querySelector('.reg-impact-preset-btn[data-reg-impact-preset="enterprise_545"]').click();
+      uriInput.value = "vn/nd/2020/123-nd-cp";
+      uriInput.dispatchEvent({ type: "input", target: uriInput });
       document.getElementById("reg-impact-test-unmapped-btn").click();
+      assert.equal(dateAInput.value, "2026-06-30");
+      assert.equal(dateBInput.value, "2026-07-01");
       assert.ok(summaryOut.textContent.includes("unmapped_text_change"));
+
+      // Restore Preset 4 before inverted-date test
+      document.querySelector('.reg-impact-preset-btn[data-reg-impact-preset="einvoice_decree_254"]').click();
 
       // Quick-test button: inverted dates (date_a > date_b) -> sets aria-invalid="true" on BOTH dates and blocks snippets
       document.getElementById("reg-impact-test-inverted-btn").click();
