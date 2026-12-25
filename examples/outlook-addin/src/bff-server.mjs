@@ -1164,7 +1164,7 @@ export function createBffRequestHandler({
       try {
         const resp = offline
           ? getOfflineFixtureResponse("GET", `/hs-codes/${encodeURIComponent(digits)}`, null, { as_of: asOfDate }, defaultAsOfDate)
-          : await liveClient.getHsTariff(digits, { regime, asOfDate });
+          : await liveClient.getHsTariff(digits, { asOfDate });
         if (!resp?.ok) {
           sendJson(
             res,

@@ -2010,5 +2010,48 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       body: "Dự án kết nối 2 đô thị lớn tại khu vực.",
     });
     assert.equal(doThiExt.hasForeignCurrencyAmount, false);
+
+    // 33. Ordinary prose containing `Đơn vị` / `Unit` / `ĐVT: đồng` must NOT trigger ambiguousTableUnitScale
+    const trieuAnNoMst = await auditEmailCompliance(
+      { subject: "Hóa đơn", body: "Đơn vị bán hàng: Công ty TNHH Triệu An\nTổng cộng: 12.000.000" },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(trieuAnNoMst.overall_verdict, "HOLD");
+    assert.equal(trieuAnNoMst.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 12_000_000);
+
+    for (const proseBody of [
+      "MST: 0101234567. Công ty là đơn vị trong ngành logistics. Hóa đơn 2.000.000 VNĐ.",
+      "MST: 0101234567. Unit price: 1,000,000 VND. Total: 2,000,000",
+    ]) {
+      const proseExt = extractEmailEntities({ subject: "Báo giá", body: proseBody });
+      assert.equal(proseExt.ambiguousTableUnitScale, false, `Unexpected ambiguous unit scale for: ${proseBody}`);
+      const proseAudit = await auditEmailCompliance(
+        { subject: "Báo giá", body: proseBody },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(proseAudit.overall_verdict, "ALLOW", `Expected ALLOW for: ${proseBody}`);
+    }
+
+    const dvtDongExt = extractEmailEntities({
+      subject: "Hóa đơn",
+      body: "MST: 0101234567. ĐVT: đồng. Tổng cộng: 11.000.000",
+    });
+    assert.equal(dvtDongExt.ambiguousTableUnitScale, false);
+    assert.equal(dvtDongExt.maxInvoiceAmountVnd, 11_000_000);
+
+    // 34. Scaled payment amounts followed by dates/times (`12 triệu ngày 15/07`, `12 triệu tháng 7`) are extracted
+    for (const datedPayBody of [
+      "MST: 0101234567. Hóa đơn phí 3.200.000 VNĐ, thanh toán 12 triệu ngày 15/07",
+      "MST: 0101234567. Hóa đơn phí 3.200.000 VNĐ, thanh toán 12 triệu tháng 7",
+    ]) {
+      const ext = extractEmailEntities({ subject: "Thanh toán", body: datedPayBody });
+      assert.equal(ext.maxInvoiceAmountVnd, 12_000_000, `Expected 12,000,000 from: ${datedPayBody}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Thanh toán", body: datedPayBody },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN");
+      assert.equal(audit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+    }
   });
 });
