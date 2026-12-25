@@ -17906,8 +17906,8 @@
     Object.freeze({
       id: "curative_vi",
       categories: Object.freeze(["cosmetics", "health_supplement", "ordinary_food"]),
-      re: /chữa\s+khỏi|chữa\s+dứt\s+điểm|đặc\s+trị|trị\s+dứt\s+điểm|điều\s+trị\s+dứt\s+điểm|khỏi\s+bệnh\s+hoàn\s+toàn/i,
-      label_vi: "Tuyên bố chữa bệnh / đặc trị / chữa dứt điểm (cấm với mỹ phẩm & thực phẩm)",
+      re: /chữa\s+(?:khỏi|dứt\s+điểm|bệnh|trị)|đặc\s+trị|trị\s+dứt\s+điểm|điều\s+trị|khỏi\s+bệnh\s+hoàn\s+toàn|\b(?:cures?|treats?|heals?)\b/i,
+      label_vi: "Tuyên bố chữa bệnh / điều trị / đặc trị (cấm với mỹ phẩm & thực phẩm)",
       label_en: "Prohibited curative / disease-treatment claim (banned for cosmetics & foods)",
     }),
     Object.freeze({
@@ -18545,12 +18545,16 @@
             ? "Meets 5,000,000 VND Non-Cash Input VAT Proof (Law 48/2024/QH15)"
             : "Below 5,000,000 VND VAT Cashless Threshold (Law 48/2024/QH15)",
         detail_vi: vatCashlessBreach
-          ? `Thanh toán tiền mặt ${formatVnIndVnd(txAmountVnd)} (≥ 5.000.000 VND) không đủ điều kiện khấu trừ thuế GTGT đầu vào từ 2025-07-01 theo Luật 48/2024/QH15 & NĐ 181/2025/NĐ-CP.`
+          ? txAmountVnd < VN_IND_VAT_CASHLESS_VND
+            ? `Tổng thanh toán tiền mặt trong ngày ${formatVnIndVnd(effectiveDailyVnd)} (giao dịch lẻ ${formatVnIndVnd(txAmountVnd)}, lũy kế ≥ 5.000.000 VND) không đủ điều kiện khấu trừ thuế GTGT đầu vào từ 2025-07-01 theo Luật 48/2024/QH15 & NĐ 181/2025/NĐ-CP.`
+            : `Thanh toán tiền mặt ${formatVnIndVnd(txAmountVnd)} (≥ 5.000.000 VND) không đủ điều kiện khấu trừ thuế GTGT đầu vào từ 2025-07-01 theo Luật 48/2024/QH15 & NĐ 181/2025/NĐ-CP.`
           : vatCashlessApplicable
             ? "Thanh toán qua kênh không dùng tiền mặt theo NĐ 52/2024/NĐ-CP, đáp ứng điều kiện khấu trừ thuế GTGT đầu vào ≥ 5.000.000 VND."
             : "Giá trị giao dịch < 5.000.000 VND; tiếp tục lưu giữ hóa đơn hợp pháp.",
         detail_en: vatCashlessBreach
-          ? `Cash payment of ${formatVnIndVnd(txAmountVnd)} (≥ 5,000,000 VND) fails mandatory non-cash input VAT deduction proof effective 2025-07-01 under Law 48/2024/QH15 & Decree 181/2025/NĐ-CP.`
+          ? txAmountVnd < VN_IND_VAT_CASHLESS_VND
+            ? `Cumulative same-day cash total of ${formatVnIndVnd(effectiveDailyVnd)} (single tx ${formatVnIndVnd(txAmountVnd)}, daily ≥ 5,000,000 VND) fails mandatory non-cash input VAT deduction proof effective 2025-07-01 under Law 48/2024/QH15 & Decree 181/2025/NĐ-CP.`
+            : `Cash payment of ${formatVnIndVnd(txAmountVnd)} (≥ 5,000,000 VND) fails mandatory non-cash input VAT deduction proof effective 2025-07-01 under Law 48/2024/QH15 & Decree 181/2025/NĐ-CP.`
           : vatCashlessApplicable
             ? "Settled via non-cash channel per Decree 52/2024/NĐ-CP, satisfying the ≥ 5,000,000 VND input VAT non-cash proof rule."
             : "Below 5,000,000 VND threshold; maintain compliant e-invoice records.",
@@ -18843,7 +18847,17 @@
     const netSellerPayoutVnd = revenueVnd - totalWithheldVnd;
 
     const checks = [];
-    if (rateSpec.excluded) {
+    if (rateSpec.excluded && !isPostCutover) {
+      checks.push({
+        id: "corporate_mst_pre_cutover",
+        status: "WARN",
+        title_vi: `Doanh nghiệp có MST (trước 2025-07-01): Tự kê khai & Cổng Hóa đơn điện tử (${einvoiceDecreeLabel})`,
+        title_en: `Corporate MST Enterprise (pre-2025-07-01): Self-Declaration & E-Invoice Gate (${einvoiceDecreeLabel})`,
+        detail_vi: `Ngày giao dịch ${txDate} trước mốc hiệu lực NĐ 117/2025/NĐ-CP (2025-07-01). Doanh nghiệp có MST tự kê khai theo Luật Quản lý thuế 38/2019/QH14 và xuất HĐĐT theo NĐ ${einvoiceDecreeLabel}.`,
+        detail_en: `Transaction date ${txDate} precedes Decree 117/2025/NĐ-CP (effective 2025-07-01). Corporate MST enterprises self-declare under Tax Administration Law 38/2019/QH14 and issue VAT e-invoices under Decree ${einvoiceDecreeLabel}.`,
+        uri: einvoiceDecreeUri,
+      });
+    } else if (rateSpec.excluded) {
       checks.push({
         id: "corporate_mst_excluded",
         status: "WARN",
@@ -18947,7 +18961,9 @@
       checks,
       legal_basis: isPostCutover
         ? ["vn/nd/2025/117-nd-cp", "vn/luat/2024/56-2024-qh15", "vn/luat/2024/48-2024-qh15", einvoiceDecreeUri]
-        : ["vn/tt/2021/40-tt-btc", "vn/nd/2025/117-nd-cp"],
+        : rateSpec.excluded
+          ? [einvoiceDecreeUri, "vn/luat/2019/38-2019-qh14"]
+          : ["vn/tt/2021/40-tt-btc", einvoiceDecreeUri],
       cutover_note_vi: `Nghị định 117/2025/NĐ-CP hiệu lực từ 2025-07-01 · Hóa đơn điện tử áp dụng NĐ ${einvoiceDecreeLabel} (254/2026 thay thế 70/2025 từ 2026-07-01).`,
       cutover_note_en: `Decree 117/2025/NĐ-CP effective 2025-07-01 · E-invoices governed by Decree ${einvoiceDecreeLabel} (254/2026 supersedes 70/2025 on 2026-07-01).`,
     };
@@ -19207,23 +19223,35 @@
 
     const isEn = state.lang === "en";
     if (presetsBar) {
-      presetsBar.replaceChildren();
-      for (const preset of Object.values(VN_IND_PRESETS)) {
-        if (preset.domain !== activeDomain) continue;
-        const isActive = !state.vnIndDirty && state.vnIndPreset === preset.id;
-        presetsBar.append(
-          el(
-            "button",
-            {
-              type: "button",
-              className: "pill-btn vn-ind-preset-btn",
-              dataset: { vnIndPreset: preset.id },
-              "aria-pressed": String(isActive),
-              onClick: () => applyVnIndustryPreset(preset.id, true),
-            },
-            isEn ? preset.label_en : preset.label_vi
-          )
-        );
+      const needsRebuild =
+        presetsBar.dataset.renderedDomain !== activeDomain ||
+        presetsBar.dataset.renderedLang !== state.lang;
+      if (needsRebuild) {
+        presetsBar.replaceChildren();
+        presetsBar.dataset.renderedDomain = activeDomain;
+        presetsBar.dataset.renderedLang = state.lang;
+        for (const preset of Object.values(VN_IND_PRESETS)) {
+          if (preset.domain !== activeDomain) continue;
+          const isActive = !state.vnIndDirty && state.vnIndPreset === preset.id;
+          presetsBar.append(
+            el(
+              "button",
+              {
+                type: "button",
+                className: "pill-btn vn-ind-preset-btn",
+                dataset: { vnIndPreset: preset.id },
+                "aria-pressed": String(isActive),
+                onClick: () => applyVnIndustryPreset(preset.id, true),
+              },
+              isEn ? preset.label_en : preset.label_vi
+            )
+          );
+        }
+      } else {
+        for (const btn of presetsBar.querySelectorAll(".vn-ind-preset-btn")) {
+          const isActive = !state.vnIndDirty && state.vnIndPreset === btn.dataset.vnIndPreset;
+          btn.setAttribute("aria-pressed", String(isActive));
+        }
       }
     }
 
@@ -25831,12 +25859,6 @@
       state.vnIndDirty = true;
       renderVnIndustryCompliancePlayground();
     });
-    if (evtName !== "change") {
-      inputNode.addEventListener("change", () => {
-        state.vnIndDirty = true;
-        renderVnIndustryCompliancePlayground();
-      });
-    }
   }
 
   const whSecretEl = document.getElementById("wh-secret");

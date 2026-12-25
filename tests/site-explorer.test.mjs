@@ -6056,6 +6056,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       });
       assert.equal(ftCashHold.gate, "HOLD");
       assert.equal(ftCashHold.vat_cashless_breach, true);
+      const vatCheck = ftCashHold.checks.find((c) => c.id === "vat_5m_cashless");
+      assert.ok(vatCheck.detail_en.includes("5,000,000 VND") && vatCheck.detail_en.includes("same-day cash total"));
+      assert.ok(vatCheck.detail_vi.includes("5,000,000 VND") && vatCheck.detail_vi.includes("trong ngày"));
 
       // 3. Domain 3: Healthcare, Cosmetics & Supplements (06/2011/TT-BYT, 15/2018/NĐ-CP, 98/2021/NĐ-CP, 16/2012/QH13)
       for (const catKey of ["cosmetics", "health_supplement", "ordinary_food", "medical_device_ab", "medical_device_cd"]) {
@@ -6077,15 +6080,17 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         assert.equal(res.gate, "ALLOW", `Valid disclaimer must ALLOW: ${validCopy}`);
         assert.equal(res.matched_claims.length, 0);
       }
-      // Regression: bypass attempts & NFD decomposed Vietnamese must HOLD
+      // Regression: bypass attempts, plain curative claims & NFD decomposed Vietnamese must HOLD
       for (const bypassCopy of [
         "This product is not a medicine, it cures cancer, and does not replace medicine.",
         "Viên uống thay thế thuốc chữa bệnh tiểu đường! Lưu ý không có tác dụng phụ.",
         "Not a medicine, replaces medicine.",
+        "Viên uống chữa bệnh tiểu đường. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+        "Cures diabetes. Not a medicine and does not replace medicine.",
         "Hỗ trợ " + "chữa khỏi".normalize("NFD") + " viêm da. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
       ]) {
         const res = portal.evaluateHealthcareCompliance({ category: "health_supplement", adCopy: bypassCopy });
-        assert.equal(res.gate, "HOLD", `Bypass/NFD copy must HOLD: ${bypassCopy}`);
+        assert.equal(res.gate, "HOLD", `Bypass/curative/NFD copy must HOLD: ${bypassCopy}`);
       }
 
       // Category-specific healthcare snippets follow selected category
@@ -6215,6 +6220,19 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "HOLD"
       );
 
+      const ecCorpPreCutover = portal.evaluateEcommerceTaxCompliance({
+        category: "corporate",
+        residency: "resident",
+        revenueVnd: 500_000_000,
+        paymentEnabled: "yes",
+        txDate: "2025-05-15",
+      });
+      assert.equal(ecCorpPreCutover.gate, "WARN");
+      assert.equal(ecCorpPreCutover.withholding_applies, false);
+      assert.ok(ecCorpPreCutover.legal_basis.includes("vn/nd/2020/123-nd-cp"));
+      assert.equal(ecCorpPreCutover.legal_basis.includes("vn/tt/2021/40-tt-btc"), false);
+      assert.equal(ecCorpPreCutover.checks[0].id, "corporate_mst_pre_cutover");
+
       const ecCorp = portal.evaluateEcommerceTaxCompliance({
         category: "corporate",
         residency: "resident",
@@ -6264,6 +6282,19 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       domainTabsBar.dispatchEvent({ type: "keydown", key: "ArrowRight", target: tabRealEstate });
       assert.equal(document.getElementById("vn-ind-tab-fintech_aml").getAttribute("aria-selected"), "true");
       assert.equal(domainPanel.getAttribute("aria-labelledby"), "vn-ind-tab-fintech_aml");
+
+      // Preset button DOM nodes stay intact across input + blur/change so clicks & keyboard focus are never lost
+      const reTab = document.getElementById("vn-ind-tab-real_estate");
+      reTab.click();
+      const presetsBarEl = document.getElementById("vn-ind-presets-bar");
+      const firstPresetBefore = presetsBarEl.querySelector(".vn-ind-preset-btn");
+      assert.ok(firstPresetBefore, "Expected real_estate preset button");
+      const depositInput = document.getElementById("vn-ind-re-deposit-pct");
+      depositInput.value = "4";
+      depositInput.dispatchEvent({ type: "input", target: depositInput });
+      depositInput.dispatchEvent({ type: "change", target: depositInput });
+      const firstPresetAfter = presetsBarEl.querySelector(".vn-ind-preset-btn");
+      assert.equal(firstPresetAfter, firstPresetBefore, "Preset button node must not be detached on input/change");
 
       // Corporate MST disables residency selector & routes REST snippet to canonical POST /v1/law/risk/lookup
       portal.applyVnIndustryPreset("ec_corporate_mst", true);
