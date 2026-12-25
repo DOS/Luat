@@ -216,8 +216,10 @@ export const OFFLINE_STATUTE_FIXTURES = Object.freeze({
   "59/2020/QH14": Object.freeze({
     doc_number: "59/2020/QH14",
     canonical_uri: "vn/luat/2020/59-2020-qh14",
-    title: "Luật Doanh nghiệp 2020",
+    title: "Luật Doanh nghiệp 2020 (đã sửa đổi bởi Luật 76/2025/QH15 từ 01/07/2025)",
     valid_from: "2021-01-01",
+    amended_on: "2025-07-01",
+    amended_by_doc_number: "76/2025/QH15",
     expired_on: null,
     is_vbhn: false,
   }),
@@ -408,7 +410,7 @@ function lookupOfflineStatuteFixture(entity) {
 
 // Linear-time entity extraction regexes (ReDoS-safe)
 const CANONICAL_URI_RE =
-  /(?<![A-Za-z0-9._-])(vn\/[a-z0-9_-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)(?![A-Za-z0-9._/-])/gi;
+  /(?<![A-Za-z0-9._-])(vn\/[a-z0-9_-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\/?(?![A-Za-z0-9._/-])/gi;
 const STATUTORY_NUMBER_RE =
   /(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,40}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2})|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![\p{L}\p{N}-])/giu;
 const PRECEDING_ARTICLE_RE = /([ĐđDd]i[eề]u\s+\d+[a-z]?)(?![\p{L}\p{N}])/giu;
@@ -494,7 +496,7 @@ export function extractLegalEntities(input) {
     CANONICAL_URI_RE.lastIndex = 0;
     let uMatch;
     while ((uMatch = CANONICAL_URI_RE.exec(rawLine)) !== null) {
-      const candidate = uMatch[1].replace(/[.,;:)\]]+$/, "");
+      const candidate = uMatch[1].replace(/[.,;:)\]/]+$/, "");
       const key = `${candidate.toLowerCase()}@${lineNum}`;
       if (seenUris.has(key)) continue;
       seenUris.add(key);
@@ -519,11 +521,8 @@ export function extractLegalEntities(input) {
     while ((sMatch = STATUTORY_NUMBER_RE.exec(rawLine)) !== null) {
       const rawDoc = sMatch[1];
       const normalizedDoc = rawDoc.toUpperCase().replace(/\/ND-CP$/, "/NĐ-CP");
-      const key = `${normalizedDoc}@${lineNum}`;
       const windowStart = Math.max(lastStatuteEnd, sMatch.index - 48);
       lastStatuteEnd = sMatch.index + rawDoc.length;
-      if (seenStatutes.has(key)) continue;
-      seenStatutes.add(key);
 
       const prefixWindow = rawLine.slice(windowStart, sMatch.index);
       let article = null;
@@ -532,6 +531,10 @@ export function extractLegalEntities(input) {
       while ((aMatch = PRECEDING_ARTICLE_RE.exec(prefixWindow)) !== null) {
         article = aMatch[1];
       }
+
+      const key = `${normalizedDoc}@${(article || "").toLowerCase()}@${lineNum}`;
+      if (seenStatutes.has(key)) continue;
+      seenStatutes.add(key);
 
       const immediatePrefix = rawLine.slice(Math.max(windowStart, sMatch.index - 28), sMatch.index);
       const precededByVbhnLabel = /v[aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t\s*(?:s[oố]\s*)?$/i.test(
@@ -1157,12 +1160,18 @@ export class DosLawClient {
       if (
         !res.data ||
         typeof res.data !== "object" ||
+        Array.isArray(res.data) ||
         typeof res.data.verdict !== "string" ||
-        !VALID_VERIFY_VERDICTS.has(res.data.verdict)
+        !VALID_VERIFY_VERDICTS.has(res.data.verdict) ||
+        typeof res.data.citation_exists !== "boolean" ||
+        (res.data.effective_on_date !== null && typeof res.data.effective_on_date !== "boolean") ||
+        !res.data.evidence_pack ||
+        typeof res.data.evidence_pack !== "object" ||
+        Array.isArray(res.data.evidence_pack)
       ) {
         throw new Error(
           redactSecrets(
-            `Malformed /citations/verify response for ${docNumber}: invalid verdict "${String(res.data?.verdict ?? "")}"`,
+            `Malformed /citations/verify response for ${docNumber}: invalid verdict, citation_exists, effective_on_date, or evidence_pack`,
             [this.apiKey]
           )
         );
@@ -1181,6 +1190,12 @@ export class DosLawClient {
     const vbhnOnlyEvidence =
       !isVbhn && partitioned.operative.length === 0 && partitioned.consolidatedVbhn.length > 0;
     const verdict = apiData.verdict;
+    const citationExists = apiData.citation_exists === true;
+    const effectiveOnDate = apiData.effective_on_date;
+    const confidence =
+      typeof apiData.evidence_pack?.confidence === "string"
+        ? apiData.evidence_pack.confidence.toLowerCase()
+        : null;
     const warnings = Array.isArray(apiData.evidence_pack?.warnings)
       ? apiData.evidence_pack.warnings.map((w) => redactSecrets(String(w), [this.apiKey]))
       : [];
@@ -1189,6 +1204,12 @@ export class DosLawClient {
     }
     const firstOp = partitioned.operative[0];
     const firstUri = firstOp?.doc_uri || firstOp?.node_uri;
+    const firstEffectivenessAtDate =
+      typeof firstOp?.effectiveness_at_date === "string"
+        ? firstOp.effectiveness_at_date.toLowerCase()
+        : typeof evidenceList[0]?.effectiveness_at_date === "string"
+          ? evidenceList[0].effectiveness_at_date.toLowerCase()
+          : null;
     const resolvedUrl =
       sanitizeOfficialLegalUrl(firstOp?.official_url || firstOp?.source_url) ||
       (firstUri && !validateCanonicalUriSyntax(firstUri) ? buildLuatAppUriUrl(firstUri) : null);
@@ -1243,7 +1264,7 @@ export class DosLawClient {
           vi: `Cập nhật hoặc thay thế trích dẫn ${docNumber} theo văn bản hiện hành tại ${validDate}.`,
         },
       };
-    } else if (verdict === "not_found") {
+    } else if (verdict === "not_found" || !citationExists) {
       status = "NOT_FOUND";
       severity = "high";
       finding = {
@@ -1259,12 +1280,41 @@ export class DosLawClient {
           vi: `Không tìm thấy số hiệu văn bản trong hệ thống: ${docNumber}`,
         },
         riskSummary: {
-          en: `Citation ${docNumber} could not be matched to an official statute.`,
+          en: `Citation ${docNumber} could not be matched to an official statute (citation_exists=${String(citationExists)}).`,
           vi: `Không xác minh được số hiệu ${docNumber} trong cơ sở dữ liệu pháp luật chính thức.`,
         },
         recommendation: {
           en: `Verify exact statutory number "${docNumber}" on https://luat.app/.`,
           vi: `Kiểm tra lại số hiệu chính xác của "${docNumber}" trên https://luat.app/.`,
+        },
+      };
+    } else if (effectiveOnDate === false) {
+      const isNotYet = firstEffectivenessAtDate === "not_yet_effective";
+      status = isNotYet ? "NOT_YET_EFFECTIVE" : "EXPIRED_SUPERSEDED";
+      severity = isNotYet ? "high" : "critical";
+      finding = {
+        source: "citation",
+        ruleId: isNotYet ? "citation-not-yet-effective" : "citation-expired-superseded",
+        category: isNotYet ? "citation_verification" : "superseded_statute",
+        severity,
+        line: entity.line,
+        citation: docNumber,
+        excerpt: entity.claimText,
+        title: {
+          en: isNotYet
+            ? `Statute ${docNumber} is not yet effective as of ${validDate}`
+            : `Statute ${docNumber} is not effective (expired/superseded) as of ${validDate}`,
+          vi: isNotYet
+            ? `Văn bản ${docNumber} chưa có hiệu lực tại ngày ${validDate}`
+            : `Văn bản ${docNumber} không còn hiệu lực tại ngày ${validDate}`,
+        },
+        riskSummary: {
+          en: `DOS Legal API reported effective_on_date=false for ${docNumber} on ${validDate}${firstEffectivenessAtDate ? ` (${firstEffectivenessAtDate})` : ""}.`,
+          vi: `DOS Legal API xác định effective_on_date=false cho ${docNumber} tại ngày ${validDate}.`,
+        },
+        recommendation: {
+          en: `Verify operative replacement statute for ${docNumber} as of ${validDate} on https://luat.app/.`,
+          vi: `Đối chiếu văn bản đang có hiệu lực thay thế ${docNumber} tại ngày ${validDate} trên https://luat.app/.`,
         },
       };
     } else if (verdict === "partially_supported") {
@@ -1291,6 +1341,30 @@ export class DosLawClient {
           vi: `Đối chiếu và cập nhật nội dung theo văn bản gốc ${docNumber}.`,
         },
       };
+    } else if (effectiveOnDate === null || confidence === "insufficient_evidence") {
+      status = "UNVERIFIED";
+      severity = "medium";
+      finding = {
+        source: "citation",
+        ruleId: "citation-unverified-effectiveness",
+        category: "citation_verification",
+        severity: "medium",
+        line: entity.line,
+        citation: docNumber,
+        excerpt: entity.claimText,
+        title: {
+          en: `Citation ${docNumber} effectiveness could not be confirmed as of ${validDate}`,
+          vi: `Chưa thể xác nhận chắc chắn hiệu lực của ${docNumber} tại ngày ${validDate}`,
+        },
+        riskSummary: {
+          en: `DOS Legal API returned effective_on_date=${String(effectiveOnDate)} and confidence="${confidence || "unknown"}" — fail-closed review required.`,
+          vi: `DOS Legal API trả về effective_on_date=${String(effectiveOnDate)}, mức tin cậy="${confidence || "unknown"}" — cần kiểm tra thủ công.`,
+        },
+        recommendation: {
+          en: `Confirm point-in-time effectiveness of ${docNumber} directly on https://luat.app/.`,
+          vi: `Kiểm tra trực tiếp tình trạng hiệu lực của ${docNumber} trên https://luat.app/.`,
+        },
+      };
     }
 
     return {
@@ -1301,8 +1375,10 @@ export class DosLawClient {
       verdict,
       status,
       severity,
-      verified: apiData.citation_exists === true,
-      superseded: verdict === "expired",
+      verified: citationExists && status === "EFFECTIVE",
+      effectiveOnDate,
+      confidence,
+      superseded: verdict === "expired" || (effectiveOnDate === false && firstEffectivenessAtDate !== "not_yet_effective"),
       isVbhn,
       resolvedUrl,
       warnings,
@@ -1758,15 +1834,36 @@ export class DosLawClient {
         ? buildLuatAppUriUrl(apiData.source_doc_uri)
         : null;
 
+    // Derive MFN & best FTA rate from canonical OpenAPI `rates[]` array, with fallback to top-level fields
+    let mfnRatePct = typeof apiData?.mfn_rate_pct === "number" ? apiData.mfn_rate_pct : null;
+    let bestFtaRegime = typeof apiData?.best_fta_regime === "string" ? apiData.best_fta_regime : null;
+    let bestFtaRatePct =
+      typeof apiData?.best_fta_rate_pct === "number" ? apiData.best_fta_rate_pct : null;
+
+    if (Array.isArray(apiData?.rates)) {
+      for (const r of apiData.rates) {
+        if (!r || typeof r !== "object" || typeof r.rate_pct !== "number") continue;
+        const regime = String(r.regime || "").trim().toUpperCase();
+        if (!regime) continue;
+        if (regime === "MFN" && mfnRatePct === null) {
+          mfnRatePct = r.rate_pct;
+        } else if (regime !== "MFN" && regime !== "NORMAL" && regime !== "VAT") {
+          if (bestFtaRatePct === null || r.rate_pct < bestFtaRatePct) {
+            bestFtaRatePct = r.rate_pct;
+            bestFtaRegime = regime;
+          }
+        }
+      }
+    }
+
     return {
       ...entity,
       mode: "live",
       asOfDate: validDate,
       hsDescriptionVi: typeof apiData?.description_vi === "string" ? apiData.description_vi : null,
-      mfnRatePct: typeof apiData?.mfn_rate_pct === "number" ? apiData.mfn_rate_pct : null,
-      bestFtaRegime: typeof apiData?.best_fta_regime === "string" ? apiData.best_fta_regime : null,
-      bestFtaRatePct:
-        typeof apiData?.best_fta_rate_pct === "number" ? apiData.best_fta_rate_pct : null,
+      mfnRatePct,
+      bestFtaRegime,
+      bestFtaRatePct,
       status: "VALID",
       verdict: "supported",
       severity: null,
@@ -1941,41 +2038,50 @@ export function saveAuditCache(
   mkdirSync(dir, { recursive: true });
 
   const activeSet = activeKeys instanceof Set ? activeKeys : new Set(activeKeys || []);
-  let prunedEntries = pruneCacheEntries(cacheData?.entries || {}, {
+  const prunedEntries = pruneCacheEntries(cacheData?.entries || {}, {
     activeKeys: activeSet,
     maxEntries,
   });
 
-  const serializeEntries = (entriesMap) =>
-    `${JSON.stringify(
-      redactObjectDeep(
-        {
-          schemaVersion: CACHE_SCHEMA_VERSION,
-          entries: entriesMap,
-        },
-        secretsToRedact
-      )
-    )}\n`;
+  // O(N) linear byte-budget eviction: redact & measure each entry once, evict before final serialization
+  const wrapperOverhead = Buffer.byteLength(
+    `{"schemaVersion":"${CACHE_SCHEMA_VERSION}","entries":{}}\n`,
+    "utf8"
+  );
+  const measured = new Map();
+  let estimatedBytes = wrapperOverhead;
+  for (const [k, rawVal] of Object.entries(prunedEntries)) {
+    const safeVal = redactObjectDeep(rawVal, secretsToRedact);
+    const entryJson = `${JSON.stringify(k)}:${JSON.stringify(safeVal)}`;
+    const entryBytes = Buffer.byteLength(entryJson, "utf8") + 1; // +1 for comma
+    measured.set(k, { safeVal, entryBytes });
+    estimatedBytes += entryBytes;
+  }
 
-  let serialized = serializeEntries(prunedEntries);
-
-  // Enforce hard byte cap: evict inactive entries first, then oldest active entries until it fits
-  if (Buffer.byteLength(serialized, "utf8") > MAX_CACHE_FILE_BYTES) {
-    const inactiveKeys = Object.keys(prunedEntries).filter((k) => !activeSet.has(k));
+  if (estimatedBytes > MAX_CACHE_FILE_BYTES) {
+    const inactiveKeys = Array.from(measured.keys()).filter((k) => !activeSet.has(k));
     for (const k of inactiveKeys) {
-      delete prunedEntries[k];
-      serialized = serializeEntries(prunedEntries);
-      if (Buffer.byteLength(serialized, "utf8") <= MAX_CACHE_FILE_BYTES) break;
+      estimatedBytes -= measured.get(k).entryBytes;
+      measured.delete(k);
+      if (estimatedBytes <= MAX_CACHE_FILE_BYTES) break;
     }
   }
-  if (Buffer.byteLength(serialized, "utf8") > MAX_CACHE_FILE_BYTES) {
-    const remainingKeys = Object.keys(prunedEntries);
-    for (const k of remainingKeys) {
-      delete prunedEntries[k];
-      serialized = serializeEntries(prunedEntries);
-      if (Buffer.byteLength(serialized, "utf8") <= MAX_CACHE_FILE_BYTES) break;
+  if (estimatedBytes > MAX_CACHE_FILE_BYTES) {
+    for (const k of Array.from(measured.keys())) {
+      estimatedBytes -= measured.get(k).entryBytes;
+      measured.delete(k);
+      if (estimatedBytes <= MAX_CACHE_FILE_BYTES) break;
     }
   }
+
+  const finalEntries = {};
+  for (const [k, { safeVal }] of measured.entries()) {
+    finalEntries[k] = safeVal;
+  }
+  const serialized = `${JSON.stringify({
+    schemaVersion: CACHE_SCHEMA_VERSION,
+    entries: finalEntries,
+  })}\n`;
 
   const tmpPath = join(dir, `.dos-audit-cache-${process.pid}-${randomBytes(6).toString("hex")}.tmp`);
   let fd;

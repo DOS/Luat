@@ -943,12 +943,16 @@ export function resolveSafeWorkspacePath(workspaceRoot, rawTargetPath, { mustExi
 
 /**
  * Sanitizes an untrusted cloud filename/segment for display and virtual relative paths,
- * rejecting path traversal, slashes, control chars, or empty names.
+ * rejecting path traversal, control chars, or empty names. When `allowSlashes: true`
+ * (e.g. Google Drive item names such as `Nghị định 01/2021/NĐ-CP.docx` or `Q1/2025`),
+ * encodes `/` and `\` as U+2215 DIVISION SLASH (`∕`) so virtual display paths stay safe
+ * while the item remains auditable by ID.
  *
  * @param {unknown} rawName
+ * @param {{ allowSlashes?: boolean }} [options]
  * @returns {string}
  */
-export function sanitizeCloudSegment(rawName) {
+export function sanitizeCloudSegment(rawName, { allowSlashes = false } = {}) {
   if (typeof rawName !== "string") {
     throw new Error("Cloud item name must be a string");
   }
@@ -958,12 +962,16 @@ export function sanitizeCloudSegment(rawName) {
     trimmed.length > 255 ||
     trimmed === "." ||
     trimmed === ".." ||
-    trimmed.includes("/") ||
-    trimmed.includes("\\") ||
     trimmed.includes("\0") ||
     ASCII_CONTROL_RE.test(trimmed)
   ) {
     throw new Error(`Unsafe cloud item name rejected: "${String(rawName).slice(0, 64)}"`);
+  }
+  if (trimmed.includes("/") || trimmed.includes("\\")) {
+    if (!allowSlashes) {
+      throw new Error(`Unsafe cloud item name rejected: "${String(rawName).slice(0, 64)}"`);
+    }
+    return trimmed.replace(/[/\\]/g, "\u2215");
   }
   return trimmed;
 }

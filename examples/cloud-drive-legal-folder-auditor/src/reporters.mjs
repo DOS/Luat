@@ -97,6 +97,11 @@ const RULE_METADATA = Object.freeze({
     full: "Clause referencing a Vietnamese statute requires manual counsel verification.",
     help: "Verify clause wording against official primary text on https://luat.app/.",
   },
+  "citation-unverified-effectiveness": {
+    short: "Vietnamese statute point-in-time effectiveness could not be confirmed",
+    full: "DOS Legal API returned null effective_on_date or insufficient_evidence; fail-closed review is required.",
+    help: "Verify statute effectiveness directly on https://luat.app/.",
+  },
   "tthc-legal-basis-drift": {
     short: "DVCQG TTHC administrative procedure has legal-basis drift",
     full: "One or more statutory legal bases linked to this DVCQG TTHC procedure code expired or were superseded.",
@@ -354,6 +359,22 @@ function escapeMdCell(value) {
 }
 
 /**
+ * Formats an untrusted value as a CommonMark-safe inline code span inside a table cell,
+ * using a backtick fence strictly longer than any contiguous backtick run in `value`
+ * so untrusted filenames with backticks can never break out and inject Markdown links/images.
+ */
+function formatMdCodeSpan(value) {
+  const safe = escapeMdCell(value);
+  let maxRun = 0;
+  for (const m of safe.matchAll(/`+/g)) {
+    if (m[0].length > maxRun) maxRun = m[0].length;
+  }
+  const fence = "`".repeat(maxRun + 1);
+  const needsPadding = safe.startsWith("`") || safe.endsWith("`");
+  return needsPadding ? `${fence} ${safe} ${fence}` : `${fence}${safe}${fence}`;
+}
+
+/**
  * Formats a folder audit report as a deterministic bilingual Markdown audit register.
  */
 export function formatMarkdownReport(report, { lang = "bilingual", secretsToRedact = [] } = {}) {
@@ -393,7 +414,7 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
     lines.push("| --- | --- | --- | ---: | ---: | --- | --- |");
     for (const file of safe.files) {
       lines.push(
-        `| \`${escapeMdCell(file.relPath)}\` | \`${file.format}\` | \`${file.status}\` | ${file.findings.length} | ${file.counts.totalEntities} | ${file.cacheHit ? "HIT" : "MISS"} | \`${String(file.sync_hash || "").slice(0, 12)}\` |`
+        `| ${formatMdCodeSpan(file.relPath)} | \`${file.format}\` | \`${file.status}\` | ${file.findings.length} | ${file.counts.totalEntities} | ${file.cacheHit ? "HIT" : "MISS"} | \`${String(file.sync_hash || "").slice(0, 12)}\` |`
       );
     }
     lines.push("");
@@ -411,7 +432,7 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
     for (const f of safe.allFindings) {
       const detail = `${pickLocalizedText(f.title, lang)} — ${pickLocalizedText(f.recommendation, lang)}`;
       lines.push(
-        `| **${String(f.severity || "").toUpperCase()}** | \`${escapeMdCell(f.relPath)}\` | ${f.line || 1} | \`${escapeMdCell(f.ruleId)}\` | \`${escapeMdCell(f.citation)}\` | ${escapeMdCell(detail)} |`
+        `| **${String(f.severity || "").toUpperCase()}** | ${formatMdCodeSpan(f.relPath)} | ${f.line || 1} | ${formatMdCodeSpan(f.ruleId)} | ${formatMdCodeSpan(f.citation)} | ${escapeMdCell(detail)} |`
       );
     }
     lines.push("");

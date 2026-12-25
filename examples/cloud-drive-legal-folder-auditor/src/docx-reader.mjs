@@ -208,6 +208,24 @@ export function decodeXmlEntities(raw) {
  * @param {string} xml
  * @returns {string[]}
  */
+const WORDPROCESSINGML_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+function resolveWordprocessingMlPrefix(xml) {
+  const nsMatch =
+    /xmlns:([A-Za-z_][A-Za-z0-9._-]*)\s*=\s*["']http:\/\/schemas\.openxmlformats\.org\/wordprocessingml\/2006\/main["']/i.exec(
+      xml.slice(0, 4096)
+    );
+  if (nsMatch) return nsMatch[1];
+  if (new RegExp(`xmlns\\s*=\\s*["']${WORDPROCESSINGML_NS}["']`, "i").test(xml.slice(0, 4096))) {
+    return "";
+  }
+  return "w";
+}
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export function extractParagraphsFromDocumentXml(xml) {
   if (typeof xml !== "string" || xml.trim().length === 0) {
     throw new DocxSecurityError("word/document.xml is empty", "INVALID_DOCX_XML");
@@ -216,6 +234,16 @@ export function extractParagraphsFromDocumentXml(xml) {
     throw new DocxSecurityError(
       "Blocked XML DOCTYPE/ENTITY declaration in word/document.xml (XXE protection)",
       "XML_XXE_BLOCKED"
+    );
+  }
+
+  const prefix = resolveWordprocessingMlPrefix(xml);
+  const tagPrefix = prefix ? `${escapeRegExp(prefix)}:` : "";
+  const rootCheckRe = new RegExp(`<${tagPrefix}(?:document|body|footnotes|endnotes)(?=[\\s/>])`);
+  if (!rootCheckRe.test(xml)) {
+    throw new DocxSecurityError(
+      `Invalid OOXML WordprocessingML root element (expected <${prefix ? `${prefix}:` : ""}document|footnotes|endnotes>)`,
+      "INVALID_DOCX_XML"
     );
   }
 
@@ -235,7 +263,10 @@ export function extractParagraphsFromDocumentXml(xml) {
     }
   };
 
-  const tagRe = /<(\/?)w:(p|t|tab|br|cr|noBreakHyphen)(?=[\s/>])([^>]*)>/g;
+  const tagRe = new RegExp(
+    `<(\\/?)${tagPrefix}(p|t|tab|br|cr|noBreakHyphen)(?=[\\s/>])([^>]*)>`,
+    "g"
+  );
   let m;
   while ((m = tagRe.exec(xml)) !== null) {
     const isClosing = m[1] === "/";

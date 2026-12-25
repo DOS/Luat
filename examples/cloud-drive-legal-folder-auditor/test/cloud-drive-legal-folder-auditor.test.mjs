@@ -582,11 +582,14 @@ describe("6. Loopback integration: Mock Google Drive v3 + Mock SharePoint Graph 
               JSON.stringify({
                 verdict: "expired",
                 citation_exists: true,
+                effective_on_date: false,
                 evidence_pack: {
+                  confidence: "high",
                   evidence: [
                     {
                       doc_uri: "vn/nd/2021/01-nd-cp",
                       doc_number: "01/2021/NĐ-CP",
+                      effectiveness_at_date: "expired",
                       official_url: "https://luat.app/law/vn/nd/2021/01-nd-cp",
                     },
                   ],
@@ -600,7 +603,8 @@ describe("6. Loopback integration: Mock Google Drive v3 + Mock SharePoint Graph 
             JSON.stringify({
               verdict: "supported",
               citation_exists: true,
-              evidence_pack: { evidence: [], warnings: [] },
+              effective_on_date: true,
+              evidence_pack: { confidence: "high", evidence: [], warnings: [] },
             })
           );
           return;
@@ -642,9 +646,11 @@ describe("6. Loopback integration: Mock Google Drive v3 + Mock SharePoint Graph 
             JSON.stringify({
               code: "84713020",
               description_vi: "Máy tính xách tay",
-              mfn_rate_pct: 0,
-              best_fta_regime: "EVFTA",
-              best_fta_rate_pct: 0,
+              rates: [
+                { regime: "MFN", rate_pct: 0 },
+                { regime: "EVFTA", rate_pct: 0 },
+                { regime: "ATIGA", rate_pct: 5 },
+              ],
               source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
             })
           );
@@ -677,6 +683,11 @@ describe("6. Loopback integration: Mock Google Drive v3 + Mock SharePoint Graph 
       assert.ok(report.summary.critical >= 2);
       assert.equal(report.summary.tthcDriftCount, 1);
       assert.equal(report.summary.hsCodeCount, 1);
+      const customsFile = report.files.find((f) => f.relPath === "Tax/customs.md");
+      const hsEntity = customsFile?.entities.find((e) => e.kind === "hs_code");
+      assert.equal(hsEntity?.mfnRatePct, 0);
+      assert.equal(hsEntity?.bestFtaRegime, "EVFTA");
+      assert.equal(hsEntity?.bestFtaRatePct, 0);
       assert.ok(seenAuthByGoogle.length >= 4);
       assert.ok(seenAuthByDos.length >= 4);
 
@@ -1226,7 +1237,8 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
               JSON.stringify({
                 verdict: "supported",
                 citation_exists: true,
-                evidence_pack: { evidence: [], warnings: [] },
+                effective_on_date: true,
+                evidence_pack: { confidence: "high", evidence: [], warnings: [] },
               })
             );
             return;
@@ -1325,7 +1337,9 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
             JSON.stringify({
               verdict: "expired",
               citation_exists: true,
+              effective_on_date: false,
               evidence_pack: {
+                confidence: "high",
                 evidence: [{ doc_uri: "vn/vbhn/2024/05-vbhn-btc", doc_number: "05/VBHN-BTC", is_consolidated: true }],
                 warnings: [],
               },
@@ -1383,5 +1397,197 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
         await mockDos.close();
       }
     });
+  });
+
+  it("enforces fail-closed effective_on_date/citation_exists/confidence, Google Drive slash names, multi-article dedup, custom XML prefix, trailing-slash URIs, Law 59/2020 amendment & backtick MD escaping", async () => {
+    // 1. Multi-article dedup + trailing-slash canonical URI + Law 59/2020/QH14 amended by 76/2025/QH15
+    const multi = extractLegalEntities([
+      "Điều 5 Luật 58/2014/QH13 và Điều 200 Luật 58/2014/QH13; link https://luat.app/law/vn/nd/2021/01-nd-cp/ và Luật 59/2020/QH14.",
+    ]);
+    assert.equal(multi.statuteCitations.filter((c) => c.citedDocNumber === "58/2014/QH13").length, 2);
+    assert.ok(multi.canonicalUris.some((u) => u.canonicalUri === "vn/nd/2021/01-nd-cp"));
+    const law59 = verifyEntityOffline(
+      multi.statuteCitations.find((c) => c.citedDocNumber === "59/2020/QH14"),
+      "2026-07-01"
+    );
+    assert.equal(law59.status, "AMENDED");
+    assert.match(law59.warnings[0], /76\/2025\/QH15/);
+
+    // 2. Custom WordprocessingML prefix (`ns0:`) works; unrelated XML root throws INVALID_DOCX_XML
+    const ns0Docx = buildZipBuffer([
+      {
+        name: "word/document.xml",
+        data: `<?xml version="1.0"?><ns0:document xmlns:ns0="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><ns0:body><ns0:p><ns0:r><ns0:t>Decree 01/2021/NĐ-CP</ns0:t></ns0:r></ns0:p></ns0:body></ns0:document>`,
+      },
+    ]);
+    assert.deepEqual(parseDocxBuffer(ns0Docx).paragraphs, ["Decree 01/2021/NĐ-CP"]);
+
+    const bogusDocx = buildZipBuffer([
+      { name: "word/document.xml", data: `<root><item>Not OOXML</item></root>` },
+    ]);
+    assert.throws(
+      () => parseDocxBuffer(bogusDocx),
+      (err) => err instanceof DocxSecurityError && err.code === "INVALID_DOCX_XML"
+    );
+
+    // 3. Google Drive items with `/` in folder & file names (`Q1/2025` / `Nghị định 01/2021/NĐ-CP.docx`)
+    const slashDocx = buildDocxBuffer(["Citing Decree 01/2021/NĐ-CP"]);
+    const mockDriveSlash = await startLoopbackServer((req, res) => {
+      const u = new URL(req.url, "http://127.0.0.1");
+      if (u.pathname === "/drive/v3/files") {
+        const q = u.searchParams.get("q") || "";
+        res.writeHead(200, { "Content-Type": "application/json" });
+        if (q.includes("'root-slash'")) {
+          res.end(
+            JSON.stringify({
+              files: [
+                { id: "q1-folder", name: "Q1/2025", mimeType: "application/vnd.google-apps.folder" },
+              ],
+            })
+          );
+          return;
+        }
+        if (q.includes("'q1-folder'")) {
+          res.end(
+            JSON.stringify({
+              files: [
+                {
+                  id: "slash-docx-1",
+                  name: "Nghị định 01/2021/NĐ-CP.docx",
+                  mimeType:
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                },
+              ],
+            })
+          );
+          return;
+        }
+      }
+      if (
+        u.pathname === "/drive/v3/files/slash-docx-1" &&
+        u.searchParams.get("supportsAllDrives") === "true"
+      ) {
+        res.writeHead(200, {
+          "Content-Type":
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        });
+        res.end(slashDocx);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    // 4. Fail-closed verifyStatute for citation_exists=false, effective_on_date=false (expired & not_yet_effective), effective_on_date=null / insufficient_evidence
+    const mockFailClosedDos = await startLoopbackServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => {
+        body += c;
+      });
+      req.on("end", () => {
+        const p = JSON.parse(body);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        if (p.cited_doc_number === "11/2020/NĐ-CP") {
+          res.end(
+            JSON.stringify({
+              verdict: "supported",
+              citation_exists: false,
+              effective_on_date: true,
+              evidence_pack: { confidence: "high", evidence: [], warnings: [] },
+            })
+          );
+          return;
+        }
+        if (p.cited_doc_number === "22/2020/NĐ-CP") {
+          res.end(
+            JSON.stringify({
+              verdict: "supported",
+              citation_exists: true,
+              effective_on_date: false,
+              evidence_pack: {
+                confidence: "high",
+                evidence: [{ effectiveness_at_date: "expired" }],
+                warnings: [],
+              },
+            })
+          );
+          return;
+        }
+        if (p.cited_doc_number === "33/2026/NĐ-CP") {
+          res.end(
+            JSON.stringify({
+              verdict: "supported",
+              citation_exists: true,
+              effective_on_date: false,
+              evidence_pack: {
+                confidence: "high",
+                evidence: [{ effectiveness_at_date: "not_yet_effective" }],
+                warnings: [],
+              },
+            })
+          );
+          return;
+        }
+        res.end(
+          JSON.stringify({
+            verdict: "supported",
+            citation_exists: true,
+            effective_on_date: null,
+            evidence_pack: { confidence: "insufficient_evidence", evidence: [], warnings: [] },
+          })
+        );
+      });
+    });
+
+    try {
+      const slashReport = await auditFolder({
+        source: "gdrive",
+        folderId: "root-slash",
+        asOfDate: "2026-07-01",
+        offline: true,
+        googleAccessToken: "ya29.slash_test_token_1234",
+        googleApiBaseUrl: mockDriveSlash.origin,
+        allowLoopback: true,
+      });
+      assert.equal(slashReport.summary.filesScanned, 1);
+      assert.equal(slashReport.files[0].relPath, "Q1\u22152025/Nghị định 01\u22152021\u2215NĐ-CP.docx");
+      assert.equal(slashReport.summary.critical, 1);
+
+      await withTempDirAsync(async (dir) => {
+        const docsDir = join(dir, "fc");
+        mkdirSync(docsDir, { recursive: true });
+        writeFileSync(
+          join(docsDir, "backtick`[evil](mailto:x)`.md"),
+          "11/2020/NĐ-CP; 22/2020/NĐ-CP; 33/2026/NĐ-CP; 44/2025/NĐ-CP\n",
+          "utf8"
+        );
+        const fcReport = await auditFolder({
+          source: "local",
+          folderDir: docsDir,
+          workspaceRoot: dir,
+          asOfDate: "2026-07-01",
+          offline: false,
+          dosApiKey: "dos_sk_fc_test_key_1234",
+          dosBaseUrl: `${mockFailClosedDos.origin}/v1/law`,
+          allowLoopback: true,
+          maxRetries: 0,
+        });
+        const rules = new Map(fcReport.allFindings.map((f) => [f.citation, f]));
+        assert.equal(rules.get("11/2020/NĐ-CP")?.ruleId, "citation-not-found");
+        assert.equal(rules.get("22/2020/NĐ-CP")?.ruleId, "citation-expired-superseded");
+        assert.equal(rules.get("22/2020/NĐ-CP")?.severity, "critical");
+        assert.equal(rules.get("33/2026/NĐ-CP")?.ruleId, "citation-not-yet-effective");
+        assert.equal(rules.get("33/2026/NĐ-CP")?.severity, "high");
+        assert.equal(rules.get("44/2025/NĐ-CP")?.ruleId, "citation-unverified-effectiveness");
+        assert.equal(rules.get("44/2025/NĐ-CP")?.severity, "medium");
+
+        // Backticks in filename are safely fenced with ``...`` in Markdown
+        const md = formatMarkdownReport(fcReport);
+        assert.ok(md.includes("``backtick`[evil](mailto:x)`.md``"));
+      });
+    } finally {
+      await mockDriveSlash.close();
+      await mockFailClosedDos.close();
+    }
   });
 });

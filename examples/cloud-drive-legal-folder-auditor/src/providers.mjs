@@ -444,7 +444,7 @@ export class GoogleDriveProvider {
 
         let safeName;
         try {
-          safeName = sanitizeCloudSegment(item.name);
+          safeName = sanitizeCloudSegment(item.name, { allowSlashes: true });
         } catch (err) {
           skippedUnreadable.push({
             relPath: relPrefix ? `${relPrefix}/(unsafe-name)` : "(unsafe-name)",
