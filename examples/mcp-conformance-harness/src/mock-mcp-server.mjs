@@ -642,6 +642,9 @@ export async function startMockMcpServer({
           schema.properties = schema.properties || {};
           schema.properties[faults.extraOptionalProperty.field] = { type: "string" };
         }
+        if (typeof faults.mutateToolSchema === "function") {
+          faults.mutateToolSchema(t.name, schema);
+        }
         return {
           name: t.name,
           description: t.description,
@@ -649,7 +652,7 @@ export async function startMockMcpServer({
         };
       });
 
-  const writeRpcResponse = (req, res, payload, statusCode = 200) => {
+  const writeRpcResponse = (req, res, payload, statusCode = 200, rpcMethod = "") => {
     const accept = String(req.headers.accept ?? "").toLowerCase();
     const useSse =
       transportMode === "sse" ||
@@ -664,7 +667,29 @@ export async function startMockMcpServer({
         "Mcp-Session-Id": sessionId,
       });
       res.write(": streamable-http-keepalive\n\n");
-      res.write(`event: message\ndata: ${JSON.stringify(payload)}\n\n`);
+      if (
+        Array.isArray(faults.prependServerRequestOnMethods) &&
+        rpcMethod &&
+        faults.prependServerRequestOnMethods.includes(rpcMethod) &&
+        payload &&
+        Object.prototype.hasOwnProperty.call(payload, "id")
+      ) {
+        res.write(
+          `event: message\ndata: ${JSON.stringify({
+            jsonrpc: "2.0",
+            id: payload.id,
+            method: faults.prependServerRequestMethod || "ping",
+            params: {},
+          })}\n\n`
+        );
+      }
+      const shouldOmitResponse =
+        Array.isArray(faults.omitResponseOnMethods) &&
+        rpcMethod &&
+        faults.omitResponseOnMethods.includes(rpcMethod);
+      if (!shouldOmitResponse) {
+        res.write(`event: message\ndata: ${JSON.stringify(payload)}\n\n`);
+      }
       res.end();
       return;
     }
@@ -784,7 +809,9 @@ export async function startMockMcpServer({
               version: HARNESS_VERSION,
             },
           },
-        })
+        }),
+        200,
+        "initialize"
       );
       return;
     }
@@ -815,7 +842,9 @@ export async function startMockMcpServer({
             jsonrpc: "2.0",
             id: rpc.id,
             result,
-          })
+          }),
+          200,
+          "tools/list"
         );
         return;
       }
@@ -828,7 +857,9 @@ export async function startMockMcpServer({
           result: {
             tools: allTools,
           },
-        })
+        }),
+        200,
+        "tools/list"
       );
       return;
     }
@@ -895,7 +926,9 @@ export async function startMockMcpServer({
             jsonrpc: "2.0",
             id: rpc.id,
             error: outcome.error,
-          })
+          }),
+          200,
+          "tools/call"
         );
       } else {
         writeRpcResponse(
@@ -905,7 +938,9 @@ export async function startMockMcpServer({
             jsonrpc: "2.0",
             id: rpc.id,
             result: outcome.result,
-          })
+          }),
+          200,
+          "tools/call"
         );
       }
       return;

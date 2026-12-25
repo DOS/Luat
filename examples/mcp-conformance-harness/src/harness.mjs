@@ -18,6 +18,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { CANONICAL_22_TOOLS_FALLBACK } from "./canonical-tools-fallback.mjs";
 import {
   BILINGUAL_DISCLAIMER,
   DEFAULT_MAX_RESPONSE_BYTES,
@@ -83,166 +84,7 @@ const KNOWN_READ_ONLY_TOOL_SET = new Set([
   ...PAID_TOOL_NAMES.filter((name) => !WRITE_TOOL_SET.has(name)),
 ]);
 
-/**
- * Built-in canonical fallback definition of all 22 DOS Legal Core MCP tools
- * (17 Free read-only + 5 Paid [4 read-only, 1 write]), matching `mcp/tools.json`.
- */
-export const CANONICAL_22_TOOLS_FALLBACK = Object.freeze([
-  {
-    name: "search_laws",
-    tier: "free",
-    readOnly: true,
-    required: ["query"],
-    properties: ["query", "domains", "as_of_date", "min_tier", "doc_type", "status", "issuer", "year", "search_in", "scope", "province", "limit"],
-  },
-  {
-    name: "get_article",
-    tier: "free",
-    readOnly: true,
-    required: ["node_uri"],
-    properties: ["node_uri", "as_of_date"],
-  },
-  {
-    name: "get_law_as_of",
-    tier: "free",
-    readOnly: true,
-    required: ["doc_uri", "as_of_date"],
-    properties: ["doc_uri", "as_of_date", "locale"],
-  },
-  {
-    name: "check_effectiveness",
-    tier: "free",
-    readOnly: true,
-    required: ["doc_uri_or_node_uri", "as_of_date"],
-    properties: ["doc_uri_or_node_uri", "as_of_date"],
-  },
-  {
-    name: "compare_versions",
-    tier: "free",
-    readOnly: true,
-    required: ["node_uri", "date_a", "date_b"],
-    properties: ["node_uri", "date_a", "date_b"],
-  },
-  {
-    name: "get_related_laws",
-    tier: "free",
-    readOnly: true,
-    required: ["doc_uri"],
-    properties: ["doc_uri", "relation_types", "depth"],
-  },
-  {
-    name: "get_recent_changes",
-    tier: "free",
-    readOnly: true,
-    required: ["since_date"],
-    properties: ["since_date", "domains", "impact_level"],
-  },
-  {
-    name: "get_wiki_topic",
-    tier: "free",
-    readOnly: true,
-    required: ["slug_or_query"],
-    properties: ["slug_or_query", "include_stale"],
-  },
-  {
-    name: "verify_citation",
-    tier: "free",
-    readOnly: true,
-    required: ["claim_text", "cited_doc_number"],
-    properties: ["claim_text", "cited_doc_number", "cited_article", "as_of_date"],
-  },
-  {
-    name: "check_obligations",
-    tier: "paid",
-    readOnly: true,
-    required: ["entity_profile", "period_ym"],
-    properties: ["entity_profile", "period_ym"],
-  },
-  {
-    name: "subscribe_changes",
-    tier: "paid",
-    readOnly: false,
-    required: [],
-    properties: ["domains", "doc_uris", "entity_profile_id", "webhook_url", "subscription_scope", "delivery_mode"],
-  },
-  {
-    name: "assess_regulatory_impact",
-    tier: "paid",
-    readOnly: true,
-    required: ["date_a", "date_b"],
-    properties: ["node_uri", "doc_uri", "date_a", "date_b", "entity_profile", "entity_profile_id", "project_id", "domains"],
-  },
-  {
-    name: "search_precedents",
-    tier: "free",
-    readOnly: true,
-    required: [],
-    properties: ["q", "domain", "status", "year", "doc_uri", "page", "limit"],
-  },
-  {
-    name: "get_precedent",
-    tier: "free",
-    readOnly: true,
-    required: ["slug"],
-    properties: ["slug"],
-  },
-  {
-    name: "search_templates",
-    tier: "free",
-    readOnly: true,
-    required: [],
-    properties: ["q", "domain", "source_type", "status", "as_of_date", "page", "limit"],
-  },
-  {
-    name: "get_template",
-    tier: "free",
-    readOnly: true,
-    required: ["id"],
-    properties: ["id", "as_of_date"],
-  },
-  {
-    name: "check_business_risk",
-    tier: "paid",
-    readOnly: true,
-    required: ["tax_code"],
-    properties: ["tax_code", "include_industries", "include_fuzzy_matches", "force_refresh"],
-  },
-  {
-    name: "check_invoice_vendor_risk",
-    tier: "paid",
-    readOnly: true,
-    required: ["tax_code", "invoice_date"],
-    properties: ["tax_code", "invoice_date", "invoice_amount_vnd", "same_day_total_vnd", "invoice_type"],
-  },
-  {
-    name: "search_hs_codes",
-    tier: "free",
-    readOnly: true,
-    required: ["query"],
-    properties: ["query", "chapter", "level", "regime", "as_of", "limit"],
-  },
-  {
-    name: "get_hs_tariff",
-    tier: "free",
-    readOnly: true,
-    required: ["hs_code"],
-    properties: ["hs_code", "regime", "as_of"],
-  },
-  {
-    name: "search_procedures",
-    tier: "free",
-    readOnly: true,
-    required: [],
-    properties: ["q", "level", "agency_code", "category", "full_process", "page", "page_size"],
-  },
-  {
-    name: "get_procedure",
-    tier: "free",
-    readOnly: true,
-    required: ["code_or_slug"],
-    properties: ["code_or_slug", "as_of_date"],
-  },
-]);
+export { CANONICAL_22_TOOLS_FALLBACK };
 
 export function getToolTier(toolName) {
   if (PAID_TOOL_SET.has(toolName)) return "paid";
@@ -307,30 +149,15 @@ export function loadCanonicalToolManifest({ manifestPath, forceFallback = false 
     }
   }
 
-  const tools = CANONICAL_22_TOOLS_FALLBACK.map((t) => {
-    const properties = {};
-    for (const propName of t.properties) {
-      if (t.name === "subscribe_changes" && propName === "webhook_url") {
-        properties[propName] = { type: ["string", "null"], format: "uri", pattern: "^https://" };
-      } else {
-        properties[propName] = { type: "string" };
-      }
-    }
-    return {
-      name: t.name,
-      description: `Canonical DOS Legal Core MCP tool: ${t.name}`,
-      tier: t.tier,
-      readOnly: t.readOnly,
-      required: [...t.required],
-      properties: [...t.properties],
-      inputSchema: {
-        type: "object",
-        additionalProperties: false,
-        required: [...t.required],
-        properties,
-      },
-    };
-  });
+  const tools = CANONICAL_22_TOOLS_FALLBACK.map((t) => ({
+    name: t.name,
+    description: t.description ?? `Canonical DOS Legal Core MCP tool: ${t.name}`,
+    tier: t.tier,
+    readOnly: t.readOnly,
+    required: [...t.required],
+    properties: [...t.properties],
+    inputSchema: structuredClone(t.inputSchema),
+  }));
 
   return {
     source: "built-in-fallback",
@@ -906,51 +733,623 @@ export function evaluateAgentGuardrail(toolName, payload) {
   return { action, reasons, isVbhn, warnings };
 }
 
+const SCHEMA_ANNOTATION_KEYWORDS = new Set([
+  "description",
+  "title",
+  "$comment",
+  "examples",
+  "default",
+  "deprecated",
+  "readOnly",
+  "writeOnly",
+  "$schema",
+  "$id",
+]);
+
+const SCALAR_VALIDATION_KEYWORDS = Object.freeze([
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
+  "minLength",
+  "maxLength",
+  "pattern",
+  "format",
+  "minItems",
+  "maxItems",
+  "minContains",
+  "maxContains",
+  "minProperties",
+  "maxProperties",
+  "$ref",
+]);
+
+const SINGLE_SUBSCHEMA_KEYWORDS = Object.freeze([
+  "contains",
+  "propertyNames",
+  "not",
+  "if",
+  "then",
+  "else",
+  "unevaluatedProperties",
+  "unevaluatedItems",
+]);
+
+const COMBINATOR_SCHEMA_KEYWORDS = Object.freeze(["allOf", "anyOf", "oneOf"]);
+const SUBSCHEMA_MAP_KEYWORDS = Object.freeze(["patternProperties", "dependentSchemas"]);
+const HANDLED_SCHEMA_KEYWORDS = new Set([
+  ...SCHEMA_ANNOTATION_KEYWORDS,
+  ...SCALAR_VALIDATION_KEYWORDS,
+  ...SINGLE_SUBSCHEMA_KEYWORDS,
+  ...COMBINATOR_SCHEMA_KEYWORDS,
+  ...SUBSCHEMA_MAP_KEYWORDS,
+  "type",
+  "const",
+  "enum",
+  "uniqueItems",
+  "required",
+  "properties",
+  "additionalProperties",
+  "items",
+  "prefixItems",
+  "dependentRequired",
+]);
+const MAX_SCHEMA_COMPARE_DEPTH = 32;
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function hasOwn(obj, key) {
+  return isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+function canonicalJson(value) {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
+  }
+  const keys = Object.keys(value).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(",")}}`;
+}
+
+function normalizeSchemaType(rawType) {
+  if (typeof rawType === "string") {
+    return [rawType];
+  }
+  if (Array.isArray(rawType) && rawType.length > 0 && rawType.every((t) => typeof t === "string")) {
+    return Array.from(new Set(rawType)).sort();
+  }
+  return null;
+}
+
+function canonicalizeValidationSchema(schema, depth = 0) {
+  if (depth > MAX_SCHEMA_COMPARE_DEPTH) {
+    return "__MAX_DEPTH__";
+  }
+  if (typeof schema === "boolean" || schema === null || typeof schema !== "object") {
+    return schema;
+  }
+  if (Array.isArray(schema)) {
+    return schema.map((item) => canonicalizeValidationSchema(item, depth + 1));
+  }
+  const out = {};
+  for (const key of Object.keys(schema).sort()) {
+    if (SCHEMA_ANNOTATION_KEYWORDS.has(key)) continue;
+    const val = schema[key];
+    if (key === "type") {
+      const normalized = normalizeSchemaType(val);
+      out.type = normalized ?? val;
+    } else if (key === "enum") {
+      out.enum = Array.isArray(val) ? val.map((item) => canonicalJson(item)).sort() : val;
+    } else if (key === "required") {
+      if (Array.isArray(val) && val.length > 0) {
+        out.required = Array.from(new Set(val)).sort();
+      } else if (!Array.isArray(val) && val !== undefined) {
+        out.required = val;
+      }
+    } else if (key === "additionalProperties") {
+      if (val !== true) {
+        out.additionalProperties = canonicalizeValidationSchema(val, depth + 1);
+      }
+    } else if (key === "uniqueItems") {
+      if (val !== false) {
+        out.uniqueItems = val;
+      }
+    } else if (key === "properties") {
+      if (isPlainObject(val) && Object.keys(val).length > 0) {
+        const propsOut = {};
+        for (const pKey of Object.keys(val).sort()) {
+          propsOut[pKey] = canonicalizeValidationSchema(val[pKey], depth + 1);
+        }
+        out.properties = propsOut;
+      } else if (!isPlainObject(val) && val !== undefined) {
+        out.properties = val;
+      }
+    } else if (COMBINATOR_SCHEMA_KEYWORDS.includes(key)) {
+      if (Array.isArray(val)) {
+        out[key] = val
+          .map((branch) => canonicalizeValidationSchema(branch, depth + 1))
+          .sort((a, b) => canonicalJson(a).localeCompare(canonicalJson(b)));
+      } else {
+        out[key] = val;
+      }
+    } else if (SUBSCHEMA_MAP_KEYWORDS.includes(key)) {
+      if (isPlainObject(val)) {
+        const mapOut = {};
+        for (const mKey of Object.keys(val).sort()) {
+          mapOut[mKey] = canonicalizeValidationSchema(val[mKey], depth + 1);
+        }
+        out[key] = mapOut;
+      } else {
+        out[key] = val;
+      }
+    } else if (key === "dependentRequired") {
+      if (isPlainObject(val)) {
+        const depOut = {};
+        for (const dKey of Object.keys(val).sort()) {
+          depOut[dKey] = Array.isArray(val[dKey]) ? Array.from(new Set(val[dKey])).sort() : val[dKey];
+        }
+        out.dependentRequired = depOut;
+      } else {
+        out.dependentRequired = val;
+      }
+    } else if (key === "items" || key === "prefixItems" || SINGLE_SUBSCHEMA_KEYWORDS.includes(key)) {
+      out[key] = canonicalizeValidationSchema(val, depth + 1);
+    } else {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+/**
+ * Recursively compares two JSON Schemas across all validation-relevant keywords
+ * (ignoring non-validation annotations such as `description`, `title`, and `default`).
+ *
+ * @param {unknown} expected
+ * @param {unknown} actual
+ * @param {string} path
+ * @param {string[]} [errors]
+ * @param {number} [depth]
+ * @returns {string[]}
+ */
+export function compareJsonSchemas(expected, actual, path, errors = [], depth = 0) {
+  if (depth > MAX_SCHEMA_COMPARE_DEPTH) {
+    errors.push(`${path}: schema nesting exceeds maximum depth (${MAX_SCHEMA_COMPARE_DEPTH})`);
+    return errors;
+  }
+
+  if (typeof expected === "boolean" || typeof actual === "boolean") {
+    if (expected !== actual) {
+      errors.push(
+        `${path}: boolean schema mismatch (expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)})`
+      );
+    }
+    return errors;
+  }
+
+  if (!isPlainObject(expected) || !isPlainObject(actual)) {
+    if (canonicalJson(expected) !== canonicalJson(actual)) {
+      errors.push(
+        `${path}: schema object mismatch (expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)})`
+      );
+    }
+    return errors;
+  }
+
+  // 1. type
+  if (hasOwn(expected, "type") || hasOwn(actual, "type")) {
+    const expType = normalizeSchemaType(expected.type);
+    const actType = normalizeSchemaType(actual.type);
+    if (!expType || !actType || canonicalJson(expType) !== canonicalJson(actType)) {
+      errors.push(
+        `${path}: type mismatch (expected ${JSON.stringify(expected.type)}, got ${JSON.stringify(actual.type)})`
+      );
+    }
+  }
+
+  // 2. const
+  if (hasOwn(expected, "const") || hasOwn(actual, "const")) {
+    if (
+      !hasOwn(expected, "const") ||
+      !hasOwn(actual, "const") ||
+      canonicalJson(expected.const) !== canonicalJson(actual.const)
+    ) {
+      errors.push(
+        `${path}.const: constraint mismatch (expected ${JSON.stringify(expected.const)}, got ${JSON.stringify(actual.const)})`
+      );
+    }
+  }
+
+  // 3. enum
+  if (hasOwn(expected, "enum") || hasOwn(actual, "enum")) {
+    if (!Array.isArray(expected.enum) || !Array.isArray(actual.enum)) {
+      errors.push(
+        `${path}.enum: constraint mismatch (expected ${JSON.stringify(expected.enum)}, got ${JSON.stringify(actual.enum)})`
+      );
+    } else {
+      const expEnum = expected.enum.map((v) => canonicalJson(v)).sort();
+      const actEnum = actual.enum.map((v) => canonicalJson(v)).sort();
+      if (canonicalJson(expEnum) !== canonicalJson(actEnum)) {
+        errors.push(`${path}: enum mismatch against canonical schema`);
+      }
+    }
+  }
+
+  // 4. Scalar validation keywords (numeric bounds, string lengths/pattern/format, array/object counts, $ref)
+  for (const kw of SCALAR_VALIDATION_KEYWORDS) {
+    if (hasOwn(expected, kw) || hasOwn(actual, kw)) {
+      if (!hasOwn(expected, kw) || !hasOwn(actual, kw) || expected[kw] !== actual[kw]) {
+        errors.push(
+          `${path}.${kw}: constraint mismatch (expected ${JSON.stringify(expected[kw])}, got ${JSON.stringify(actual[kw])})`
+        );
+      }
+    }
+  }
+
+  // 5. uniqueItems (default is false)
+  if (hasOwn(expected, "uniqueItems") || hasOwn(actual, "uniqueItems")) {
+    const expValid = expected.uniqueItems === undefined || typeof expected.uniqueItems === "boolean";
+    const actValid = actual.uniqueItems === undefined || typeof actual.uniqueItems === "boolean";
+    if (!expValid || !actValid || Boolean(expected.uniqueItems) !== Boolean(actual.uniqueItems)) {
+      errors.push(
+        `${path}.uniqueItems: constraint mismatch (expected ${JSON.stringify(expected.uniqueItems ?? false)}, got ${JSON.stringify(actual.uniqueItems ?? false)})`
+      );
+    }
+  }
+
+  // 6. required
+  const hasExpReq = hasOwn(expected, "required");
+  const hasActReq = hasOwn(actual, "required");
+  if (hasExpReq && !Array.isArray(expected.required)) {
+    errors.push(`${path}.required: expected schema required must be an array`);
+  }
+  if (hasActReq && !Array.isArray(actual.required)) {
+    errors.push(`${path}.required: actual schema required must be an array`);
+  }
+  const expReq = Array.isArray(expected.required) ? expected.required : [];
+  const actReq = Array.isArray(actual.required) ? actual.required : [];
+  const expReqSet = new Set(expReq);
+  const actReqSet = new Set(actReq);
+  const actPropsForReq = isPlainObject(actual.properties) ? actual.properties : null;
+
+  for (const reqKey of expReq) {
+    if (!actReqSet.has(reqKey)) {
+      errors.push(`${path}: missing required field "${reqKey}"`);
+    }
+    if (depth === 0 && actPropsForReq && !(reqKey in actPropsForReq)) {
+      errors.push(`${path}: missing property definition for "${reqKey}"`);
+    }
+  }
+  for (const extraReq of actReq) {
+    if (!expReqSet.has(extraReq)) {
+      errors.push(
+        depth === 0
+          ? `${path}: unexpected extra required field "${extraReq}" breaks canonical client parity`
+          : `${path}: unexpected extra required field "${extraReq}"`
+      );
+    }
+  }
+
+  // 7. properties
+  const hasExpProps = hasOwn(expected, "properties");
+  const hasActProps = hasOwn(actual, "properties");
+  if (hasExpProps || hasActProps) {
+    if (hasExpProps && !isPlainObject(expected.properties)) {
+      errors.push(`${path}.properties: expected properties must be an object`);
+    } else if (hasActProps && !isPlainObject(actual.properties)) {
+      errors.push(`${path}.properties: actual properties must be an object`);
+    } else {
+      const expProps = isPlainObject(expected.properties) ? expected.properties : {};
+      const actProps = isPlainObject(actual.properties) ? actual.properties : {};
+      for (const propName of Object.keys(expProps)) {
+        if (!hasOwn(actProps, propName)) {
+          errors.push(
+            depth === 0
+              ? `${path}: missing canonical property "${propName}" from inputSchema.properties`
+              : `${path}: missing canonical property "${propName}"`
+          );
+        } else {
+          compareJsonSchemas(expProps[propName], actProps[propName], `${path}.${propName}`, errors, depth + 1);
+        }
+      }
+      for (const actualProp of Object.keys(actProps)) {
+        if (!hasOwn(expProps, actualProp)) {
+          errors.push(
+            depth === 0
+              ? `${path}: unexpected extra property "${actualProp}" in inputSchema.properties`
+              : `${path}: unexpected extra property "${actualProp}"`
+          );
+        }
+      }
+    }
+  }
+
+  // 8. additionalProperties (default is true in JSON Schema)
+  if (hasOwn(expected, "additionalProperties") || hasOwn(actual, "additionalProperties")) {
+    const expAp = hasOwn(expected, "additionalProperties") ? expected.additionalProperties : true;
+    const actAp = hasOwn(actual, "additionalProperties") ? actual.additionalProperties : true;
+    if (typeof expAp === "boolean" && typeof actAp === "boolean") {
+      if (expAp !== actAp) {
+        errors.push(
+          `${path}.additionalProperties: constraint mismatch (expected ${JSON.stringify(expected.additionalProperties)}, got ${JSON.stringify(actual.additionalProperties)})`
+        );
+      }
+    } else if (isPlainObject(expAp) && isPlainObject(actAp)) {
+      compareJsonSchemas(expAp, actAp, `${path}.additionalProperties`, errors, depth + 1);
+    } else {
+      errors.push(
+        `${path}.additionalProperties: constraint mismatch (expected ${JSON.stringify(expected.additionalProperties)}, got ${JSON.stringify(actual.additionalProperties)})`
+      );
+    }
+  }
+
+  // 9. items
+  if (hasOwn(expected, "items") || hasOwn(actual, "items")) {
+    if (!hasOwn(expected, "items") || !hasOwn(actual, "items")) {
+      errors.push(
+        `${path}.items: constraint mismatch (expected ${hasOwn(expected, "items") ? "schema" : "undefined"}, got ${hasOwn(actual, "items") ? "schema" : "undefined"})`
+      );
+    } else if (Array.isArray(expected.items) && Array.isArray(actual.items)) {
+      if (expected.items.length !== actual.items.length) {
+        errors.push(
+          `${path}.items: tuple length mismatch (expected ${expected.items.length}, got ${actual.items.length})`
+        );
+      } else {
+        for (let i = 0; i < expected.items.length; i += 1) {
+          compareJsonSchemas(expected.items[i], actual.items[i], `${path}.items[${i}]`, errors, depth + 1);
+        }
+      }
+    } else if (!Array.isArray(expected.items) && !Array.isArray(actual.items)) {
+      compareJsonSchemas(expected.items, actual.items, `${path}.items`, errors, depth + 1);
+    } else {
+      errors.push(`${path}.items: schema shape mismatch (tuple array vs single subschema)`);
+    }
+  }
+
+  // 10. prefixItems
+  if (hasOwn(expected, "prefixItems") || hasOwn(actual, "prefixItems")) {
+    if (!Array.isArray(expected.prefixItems) || !Array.isArray(actual.prefixItems)) {
+      errors.push(`${path}.prefixItems: constraint mismatch`);
+    } else if (expected.prefixItems.length !== actual.prefixItems.length) {
+      errors.push(
+        `${path}.prefixItems: length mismatch (expected ${expected.prefixItems.length}, got ${actual.prefixItems.length})`
+      );
+    } else {
+      for (let i = 0; i < expected.prefixItems.length; i += 1) {
+        compareJsonSchemas(
+          expected.prefixItems[i],
+          actual.prefixItems[i],
+          `${path}.prefixItems[${i}]`,
+          errors,
+          depth + 1
+        );
+      }
+    }
+  }
+
+  // 11. Single-subschema keywords (contains, propertyNames, not, if, then, else)
+  for (const kw of SINGLE_SUBSCHEMA_KEYWORDS) {
+    if (hasOwn(expected, kw) || hasOwn(actual, kw)) {
+      if (!hasOwn(expected, kw) || !hasOwn(actual, kw)) {
+        errors.push(
+          `${path}.${kw}: constraint mismatch (expected ${hasOwn(expected, kw) ? "schema" : "undefined"}, got ${hasOwn(actual, kw) ? "schema" : "undefined"})`
+        );
+      } else {
+        compareJsonSchemas(expected[kw], actual[kw], `${path}.${kw}`, errors, depth + 1);
+      }
+    }
+  }
+
+  // 12. Subschema map keywords (patternProperties, dependentSchemas)
+  for (const kw of SUBSCHEMA_MAP_KEYWORDS) {
+    if (hasOwn(expected, kw) || hasOwn(actual, kw)) {
+      if (!isPlainObject(expected[kw]) || !isPlainObject(actual[kw])) {
+        errors.push(`${path}.${kw}: constraint mismatch`);
+      } else {
+        for (const key of Object.keys(expected[kw])) {
+          if (!hasOwn(actual[kw], key)) {
+            errors.push(`${path}.${kw}: missing key "${key}"`);
+          } else {
+            compareJsonSchemas(expected[kw][key], actual[kw][key], `${path}.${kw}.${key}`, errors, depth + 1);
+          }
+        }
+        for (const key of Object.keys(actual[kw])) {
+          if (!hasOwn(expected[kw], key)) {
+            errors.push(`${path}.${kw}: unexpected extra key "${key}"`);
+          }
+        }
+      }
+    }
+  }
+
+  // 13. dependentRequired
+  if (hasOwn(expected, "dependentRequired") || hasOwn(actual, "dependentRequired")) {
+    if (!isPlainObject(expected.dependentRequired) || !isPlainObject(actual.dependentRequired)) {
+      errors.push(`${path}.dependentRequired: constraint mismatch`);
+    } else if (
+      canonicalJson(canonicalizeValidationSchema({ dependentRequired: expected.dependentRequired })) !==
+      canonicalJson(canonicalizeValidationSchema({ dependentRequired: actual.dependentRequired }))
+    ) {
+      errors.push(`${path}.dependentRequired: constraint drifted from canonical schema`);
+    }
+  }
+
+  // 14. Combinators (allOf, anyOf, oneOf) — order-independent on canonicalized validation schemas
+  for (const kw of COMBINATOR_SCHEMA_KEYWORDS) {
+    if (hasOwn(expected, kw) || hasOwn(actual, kw)) {
+      if (!Array.isArray(expected[kw]) || !Array.isArray(actual[kw])) {
+        errors.push(`${path}.${kw}: constraint mismatch`);
+      } else if (expected[kw].length !== actual[kw].length) {
+        errors.push(
+          `${path}.${kw}: branch count mismatch (expected ${expected[kw].length}, got ${actual[kw].length})`
+        );
+      } else {
+        const expNorm = expected[kw]
+          .map((branch) => canonicalizeValidationSchema(branch, depth + 1))
+          .sort((a, b) => canonicalJson(a).localeCompare(canonicalJson(b)));
+        const actNorm = actual[kw]
+          .map((branch) => canonicalizeValidationSchema(branch, depth + 1))
+          .sort((a, b) => canonicalJson(a).localeCompare(canonicalJson(b)));
+        if (canonicalJson(expNorm) !== canonicalJson(actNorm)) {
+          const branchErrors = [];
+          for (let i = 0; i < expected[kw].length; i += 1) {
+            compareJsonSchemas(expected[kw][i], actual[kw][i], `${path}.${kw}[${i}]`, branchErrors, depth + 1);
+          }
+          if (branchErrors.length > 0) {
+            errors.push(...branchErrors);
+          } else {
+            errors.push(`${path}.${kw}: constraint drifted from canonical schema`);
+          }
+        }
+      }
+    }
+  }
+
+  // 15. Any other non-annotation keyword (e.g., Draft-07 `dependencies`, `contentEncoding`, etc.)
+  const extraKeys = Array.from(new Set([...Object.keys(expected), ...Object.keys(actual)])).sort();
+  for (const kw of extraKeys) {
+    if (HANDLED_SCHEMA_KEYWORDS.has(kw)) continue;
+    const expHas = hasOwn(expected, kw);
+    const actHas = hasOwn(actual, kw);
+    const expNorm = expHas ? canonicalizeValidationSchema(expected[kw], depth + 1) : undefined;
+    const actNorm = actHas ? canonicalizeValidationSchema(actual[kw], depth + 1) : undefined;
+    if (!expHas || !actHas || canonicalJson(expNorm) !== canonicalJson(actNorm)) {
+      errors.push(
+        `${path}.${kw}: constraint mismatch (expected ${JSON.stringify(expected[kw])}, got ${JSON.stringify(actual[kw])})`
+      );
+    }
+  }
+
+  return errors;
+}
+
+function isJsonRpcServerRequest(msg) {
+  return (
+    isPlainObject(msg) &&
+    hasOwn(msg, "method") &&
+    typeof msg.method === "string" &&
+    msg.method.length > 0 &&
+    hasOwn(msg, "id") &&
+    msg.id !== undefined &&
+    !hasOwn(msg, "result") &&
+    !hasOwn(msg, "error")
+  );
+}
+
+function isJsonRpcNotification(msg) {
+  return (
+    isPlainObject(msg) &&
+    hasOwn(msg, "method") &&
+    typeof msg.method === "string" &&
+    msg.method.length > 0 &&
+    !hasOwn(msg, "id") &&
+    !hasOwn(msg, "result") &&
+    !hasOwn(msg, "error")
+  );
+}
+
+function isJsonRpcResponseEnvelope(msg) {
+  return (
+    isPlainObject(msg) &&
+    !hasOwn(msg, "method") &&
+    (hasOwn(msg, "result") || hasOwn(msg, "error"))
+  );
+}
+
 /**
  * Parses Server-Sent Events (`text/event-stream`) frames returned by Streamable HTTP MCP servers
- * and extracts JSON-RPC 2.0 response messages.
+ * and separates JSON-RPC 2.0 response envelopes from server-to-client requests and notifications.
+ *
+ * Per MCP Streamable HTTP bidirectional JSON-RPC semantics, server-to-client requests (e.g. `ping`,
+ * `sampling/createMessage`) have their own ID namespace and may collide with client request IDs;
+ * they MUST NOT be misclassified as client responses.
  *
  * @param {string} rawText
- * @param {number | string} [expectedId]
- * @returns {Record<string, unknown>}
+ * @returns {{
+ *   messages: Record<string, unknown>[],
+ *   responses: Record<string, unknown>[],
+ *   serverRequests: Record<string, unknown>[],
+ *   notifications: Record<string, unknown>[]
+ * }}
  */
-export function parseSseJsonRpcResponse(rawText, expectedId) {
+export function parseSseJsonRpcMessages(rawText) {
   const frames = String(rawText ?? "").split(/\r?\n\r?\n/);
-  const parsedMessages = [];
+  const messages = [];
+  const responses = [];
+  const serverRequests = [];
+  const notifications = [];
 
   for (const frame of frames) {
     if (!frame.trim()) continue;
+    let eventName = "message";
     const dataLines = [];
     for (const line of frame.split(/\r?\n/)) {
       if (line.startsWith(":") || line.trim().length === 0) continue;
-      if (line.startsWith("data:")) {
+      if (line.startsWith("event:")) {
+        eventName = line.slice(6).trim() || "message";
+      } else if (line.startsWith("data:")) {
         dataLines.push(line.slice(5).replace(/^ /, ""));
       }
     }
-    if (dataLines.length === 0) continue;
+    if (eventName !== "message" || dataLines.length === 0) continue;
     const payload = dataLines.join("\n").trim();
     if (!payload || payload === "[DONE]") continue;
     try {
       const obj = JSON.parse(payload);
-      if (Array.isArray(obj)) {
-        for (const item of obj) {
-          if (item && typeof item === "object") {
-            parsedMessages.push(item);
-          }
+      const items = Array.isArray(obj) ? obj : [obj];
+      for (const item of items) {
+        if (!isPlainObject(item)) continue;
+        messages.push(item);
+        if (isJsonRpcResponseEnvelope(item)) {
+          responses.push(item);
+        } else if (isJsonRpcServerRequest(item)) {
+          serverRequests.push(item);
+        } else if (isJsonRpcNotification(item)) {
+          notifications.push(item);
         }
-      } else if (obj && typeof obj === "object") {
-        parsedMessages.push(obj);
       }
     } catch {
       // Ignore non-JSON SSE keepalive payloads
     }
   }
 
-  if (parsedMessages.length === 0) {
+  return { messages, responses, serverRequests, notifications };
+}
+
+/**
+ * Parses Server-Sent Events (`text/event-stream`) frames returned by Streamable HTTP MCP servers
+ * and extracts the matching JSON-RPC 2.0 response envelope, ignoring server-to-client requests
+ * (even when they share the same `id`) and notifications.
+ *
+ * @param {string} rawText
+ * @param {number | string} [expectedId]
+ * @param {{ onServerRequest?: (msg: Record<string, unknown>) => void, onNotification?: (msg: Record<string, unknown>) => void }} [hooks]
+ * @returns {Record<string, unknown>}
+ */
+export function parseSseJsonRpcResponse(rawText, expectedId, hooks = {}) {
+  const { messages, responses, serverRequests, notifications } = parseSseJsonRpcMessages(rawText);
+
+  if (typeof hooks?.onServerRequest === "function") {
+    for (const req of serverRequests) {
+      hooks.onServerRequest(req);
+    }
+  }
+  if (typeof hooks?.onNotification === "function") {
+    for (const note of notifications) {
+      hooks.onNotification(note);
+    }
+  }
+
+  if (messages.length === 0) {
     throw new Error("SSE stream contained no valid JSON-RPC 2.0 data frames");
   }
   if (expectedId !== undefined) {
-    const matched = parsedMessages.find((m) => m.id === expectedId);
+    const matched = responses.find((m) => m.id === expectedId);
     if (!matched) {
       throw new Error(
         `SSE stream contained no JSON-RPC 2.0 response matching id=${JSON.stringify(expectedId)}`
@@ -958,7 +1357,10 @@ export function parseSseJsonRpcResponse(rawText, expectedId) {
     }
     return matched;
   }
-  return parsedMessages[parsedMessages.length - 1];
+  if (responses.length === 0) {
+    throw new Error("SSE stream contained no valid JSON-RPC 2.0 response frames");
+  }
+  return responses[responses.length - 1];
 }
 
 /**
@@ -1060,6 +1462,8 @@ export class McpStreamableHttpClient {
     this.sessionId = null;
     this.nextId = 1;
     this.lastContentType = "";
+    this.serverRequests = [];
+    this.notifications = [];
   }
 
   _buildHeaders() {
@@ -1154,7 +1558,10 @@ export class McpStreamableHttpClient {
 
     let rpc;
     if (contentType.includes("text/event-stream")) {
-      rpc = parseSseJsonRpcResponse(res.text, id);
+      rpc = parseSseJsonRpcResponse(res.text, id, {
+        onServerRequest: (reqMsg) => this.serverRequests.push(reqMsg),
+        onNotification: (noteMsg) => this.notifications.push(noteMsg),
+      });
     } else {
       try {
         rpc = JSON.parse(res.text);
@@ -1543,9 +1950,6 @@ export async function runConformanceSuite({
           const actualProps = schema.properties && typeof schema.properties === "object"
             ? schema.properties
             : {};
-          const actualRequired = Array.isArray(schema.required) ? schema.required : [];
-          const actualRequiredSet = new Set(actualRequired);
-          const expectedRequiredSet = new Set(expected.required);
 
           if (containsTenantOrgIdKey(actualProps)) {
             schemaErrors.push(
@@ -1553,77 +1957,8 @@ export async function runConformanceSuite({
             );
           }
 
-          for (const reqKey of expected.required) {
-            if (!actualRequiredSet.has(reqKey)) {
-              schemaErrors.push(`${expected.name}: missing required field "${reqKey}"`);
-            }
-            if (!(reqKey in actualProps)) {
-              schemaErrors.push(`${expected.name}: missing property definition for "${reqKey}"`);
-            }
-          }
-
-          for (const extraReq of actualRequired) {
-            if (!expectedRequiredSet.has(extraReq)) {
-              schemaErrors.push(
-                `${expected.name}: unexpected extra required field "${extraReq}" breaks canonical client parity`
-              );
-            }
-          }
-
-          const expectedPropsSet = new Set(expected.properties);
-          for (const expectedProp of expected.properties) {
-            if (!(expectedProp in actualProps)) {
-              schemaErrors.push(
-                `${expected.name}: missing canonical property "${expectedProp}" from inputSchema.properties`
-              );
-            }
-          }
-          for (const actualProp of Object.keys(actualProps)) {
-            if (!expectedPropsSet.has(actualProp)) {
-              schemaErrors.push(
-                `${expected.name}: unexpected extra property "${actualProp}" in inputSchema.properties`
-              );
-            }
-          }
-
-          if (manifest.source !== "built-in-fallback" && expected.inputSchema) {
-            const expSchema = expected.inputSchema;
-            if (
-              "additionalProperties" in expSchema &&
-              schema.additionalProperties !== expSchema.additionalProperties
-            ) {
-              schemaErrors.push(
-                `${expected.name}: inputSchema.additionalProperties mismatch (expected ${JSON.stringify(expSchema.additionalProperties)}, got ${JSON.stringify(schema.additionalProperties)})`
-              );
-            }
-            if (expSchema.anyOf && JSON.stringify(schema.anyOf) !== JSON.stringify(expSchema.anyOf)) {
-              schemaErrors.push(`${expected.name}: inputSchema.anyOf constraint drifted from mcp/tools.json`);
-            }
-            if (expSchema.allOf && JSON.stringify(schema.allOf) !== JSON.stringify(expSchema.allOf)) {
-              schemaErrors.push(`${expected.name}: inputSchema.allOf constraint drifted from mcp/tools.json`);
-            }
-            const expProps = expSchema.properties ?? {};
-            for (const propName of expected.properties) {
-              const expProp = expProps[propName];
-              const actProp = actualProps[propName];
-              if (!expProp || !actProp) continue;
-              if (JSON.stringify(actProp.type) !== JSON.stringify(expProp.type)) {
-                schemaErrors.push(
-                  `${expected.name}.${propName}: type mismatch (expected ${JSON.stringify(expProp.type)}, got ${JSON.stringify(actProp.type)})`
-                );
-              }
-              if (
-                expProp.enum !== undefined &&
-                JSON.stringify(actProp.enum) !== JSON.stringify(expProp.enum)
-              ) {
-                schemaErrors.push(`${expected.name}.${propName}: enum mismatch against mcp/tools.json`);
-              }
-              if (expProp.pattern !== undefined && actProp.pattern !== expProp.pattern) {
-                schemaErrors.push(
-                  `${expected.name}.${propName}: pattern mismatch (expected ${JSON.stringify(expProp.pattern)}, got ${JSON.stringify(actProp.pattern)})`
-                );
-              }
-            }
+          if (expected.inputSchema) {
+            compareJsonSchemas(expected.inputSchema, schema, expected.name, schemaErrors);
           }
 
           if (expected.name === "subscribe_changes") {

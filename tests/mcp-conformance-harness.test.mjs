@@ -38,6 +38,7 @@ const REQUIRED_FILES = [
   ".env.example",
   "README.md",
   "README.vi.md",
+  "src/canonical-tools-fallback.mjs",
   "src/security.mjs",
   "src/harness.mjs",
   "src/mock-mcp-server.mjs",
@@ -139,13 +140,28 @@ describe("examples/mcp-conformance-harness repo-level contract (Issue #602)", ()
       CANONICAL_22_TOOLS_FALLBACK.map((t) => t.name)
     );
 
+    const loadedFallback = loadCanonicalToolManifest({ forceFallback: true });
+    assert.equal(loadedFallback.source, "built-in-fallback");
+    assert.equal(loadedFallback.tools.length, 22);
+
     for (const tool of canonicalJson.tools) {
       const fb = CANONICAL_22_TOOLS_FALLBACK.find((t) => t.name === tool.name);
+      const fbLoaded = loadedFallback.tools.find((t) => t.name === tool.name);
       assert.ok(fb, `Fallback missing tool ${tool.name}`);
       assert.deepEqual(
         fb.required,
         tool.inputSchema?.required ?? [],
         `Fallback required schema mismatch for ${tool.name}`
+      );
+      assert.deepEqual(
+        fb.inputSchema,
+        tool.inputSchema,
+        `CANONICAL_22_TOOLS_FALLBACK inputSchema mismatch for ${tool.name}`
+      );
+      assert.deepEqual(
+        fbLoaded.inputSchema,
+        tool.inputSchema,
+        `Standalone fallback loaded inputSchema mismatch for ${tool.name}`
       );
       assert.ok(
         !("tenant_org_id" in (tool.inputSchema?.properties ?? {})),
@@ -204,6 +220,53 @@ describe("examples/mcp-conformance-harness repo-level contract (Issue #602)", ()
       assert.ok(failReport.summary.failed >= 2);
     } finally {
       await broken.close();
+    }
+
+    // Prove standalone fallback mode catches nested constraint drift (search_laws.year.maximum 2100 -> 2000)
+    const drifted = await startMockMcpServer({
+      faults: {
+        mutateToolSchema: (name, schema) => {
+          if (name === "search_laws") schema.properties.year.maximum = 2000;
+        },
+      },
+    });
+    try {
+      const driftReport = await runConformanceSuite({
+        endpoint: drifted.url,
+        allowLoopback: true,
+        mode: "offline",
+        forceFallbackManifest: true,
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(driftReport.passed, false);
+      assert.equal(
+        driftReport.checks.find((c) => c.id === "mcp.tools_list.required_schemas").status,
+        "fail"
+      );
+    } finally {
+      await drifted.close();
+    }
+
+    // Prove SSE bidirectional server ping request with colliding id passes conformance
+    const sseColliding = await startMockMcpServer({
+      transportMode: "sse",
+      faults: {
+        prependServerRequestOnMethods: ["tools/list"],
+        prependServerRequestMethod: "ping",
+      },
+    });
+    try {
+      const sseReport = await runConformanceSuite({
+        endpoint: sseColliding.url,
+        allowLoopback: true,
+        mode: "offline",
+        transportMode: "sse",
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(sseReport.passed, true);
+      assert.equal(sseReport.parity.discoveredCount, 22);
+    } finally {
+      await sseColliding.close();
     }
   });
 });

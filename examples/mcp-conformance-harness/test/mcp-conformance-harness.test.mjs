@@ -11,9 +11,11 @@ import {
   CANONICAL_22_TOOLS_FALLBACK,
   FREE_TOOL_NAMES,
   PAID_TOOL_NAMES,
+  compareJsonSchemas,
   evaluateAgentGuardrail,
   guardToolInvocation,
   loadCanonicalToolManifest,
+  parseSseJsonRpcMessages,
   parseSseJsonRpcResponse,
   runConformanceSuite,
 } from "../src/harness.mjs";
@@ -114,8 +116,79 @@ describe("examples/mcp-conformance-harness — full 22-tool loopback runs", () =
         fromFallback.tools[i].required,
         `Required params mismatch for tool ${fromRepo.tools[i].name}`
       );
+      assert.deepEqual(
+        fromFallback.tools[i].inputSchema,
+        fromRepo.tools[i].inputSchema,
+        `Fallback inputSchema mismatch for tool ${fromRepo.tools[i].name}`
+      );
+      assert.deepEqual(
+        CANONICAL_22_TOOLS_FALLBACK[i].inputSchema,
+        fromRepo.tools[i].inputSchema,
+        `CANONICAL_22_TOOLS_FALLBACK inputSchema mismatch for tool ${fromRepo.tools[i].name}`
+      );
       assert.equal(fromRepo.tools[i].tier, fromFallback.tools[i].tier);
       assert.equal(fromRepo.tools[i].readOnly, fromFallback.tools[i].readOnly);
+    }
+
+    // Explicitly verify non-string property schemas are preserved in standalone fallback
+    const searchLawsFallback = fromFallback.tools.find((t) => t.name === "search_laws");
+    assert.equal(searchLawsFallback.inputSchema.properties.domains.type, "array");
+    assert.equal(searchLawsFallback.inputSchema.properties.domains.maxItems, 20);
+    assert.equal(searchLawsFallback.inputSchema.properties.limit.type, "integer");
+    assert.equal(searchLawsFallback.inputSchema.properties.year.maximum, 2100);
+  });
+
+  it("passes SSE loopback conformance when server prepends a bidirectional ping request with colliding id before tools/list response", async () => {
+    const mock = await startMockMcpServer({
+      transportMode: "sse",
+      faults: {
+        prependServerRequestOnMethods: ["tools/list"],
+        prependServerRequestMethod: "ping",
+      },
+    });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mock.url,
+        allowLoopback: true,
+        asOfDate: "2026-07-01",
+        mode: "offline",
+        transportMode: "sse",
+      });
+      assert.equal(
+        report.passed,
+        true,
+        `Expected SSE colliding server request run to pass, got failures: ${JSON.stringify(report.checks.filter((c) => c.status === "fail"))}`
+      );
+      assert.equal(report.transportMode, "sse");
+      assert.equal(report.parity.discoveredCount, 22);
+      assert.equal(report.summary.failed, 0);
+    } finally {
+      await mock.close();
+    }
+
+    // Fail closed if SSE stream contains ONLY a colliding server ping request and no actual response envelope
+    const mockOnlyPing = await startMockMcpServer({
+      transportMode: "sse",
+      faults: {
+        prependServerRequestOnMethods: ["tools/list"],
+        prependServerRequestMethod: "ping",
+        omitResponseOnMethods: ["tools/list"],
+      },
+    });
+    try {
+      const failReport = await runConformanceSuite({
+        endpoint: mockOnlyPing.url,
+        allowLoopback: true,
+        asOfDate: "2026-07-01",
+        mode: "offline",
+        transportMode: "sse",
+      });
+      assert.equal(failReport.passed, false);
+      const listCheck = failReport.checks.find((c) => c.id === "mcp.tools_list.count_and_names");
+      assert.equal(listCheck.status, "fail");
+      assert.match(listCheck.message, /matching id=/i);
+    } finally {
+      await mockOnlyPing.close();
     }
   });
 });
@@ -320,6 +393,188 @@ describe("examples/mcp-conformance-harness — negative fault-injection runs (fa
     } finally {
       await mockExtraProp.close();
     }
+  });
+
+  it("enforces recursive validation-keyword schema parity in BOTH manifest and standalone fallback modes", async () => {
+    // 1. Standalone fallback mode passes against compliant server
+    const mockFallbackClean = await startMockMcpServer({ forceFallbackManifest: true });
+    try {
+      const cleanReport = await runConformanceSuite({
+        endpoint: mockFallbackClean.url,
+        allowLoopback: true,
+        mode: "offline",
+        forceFallbackManifest: true,
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(cleanReport.passed, true);
+      assert.equal(cleanReport.manifestSource, "built-in-fallback");
+    } finally {
+      await mockFallbackClean.close();
+    }
+
+    // 2. Fault-injection matrix across numeric bounds, nested items, string length/format,
+    //    nested object required/additionalProperties, const, and standalone fallback drift
+    const mutations = [
+      {
+        label: "search_laws.year.maximum 2100 -> 2000 (manifest mode)",
+        forceFallbackManifest: false,
+        expectedPattern: /search_laws\.year\.maximum: constraint mismatch/,
+        mutate: (name, schema) => {
+          if (name === "search_laws") schema.properties.year.maximum = 2000;
+        },
+      },
+      {
+        label: "search_laws.year.maximum 2100 -> 2000 (standalone fallback mode)",
+        forceFallbackManifest: true,
+        expectedPattern: /search_laws\.year\.maximum: constraint mismatch/,
+        mutate: (name, schema) => {
+          if (name === "search_laws") schema.properties.year.maximum = 2000;
+        },
+      },
+      {
+        label: "search_laws.domains.type array -> string (standalone fallback mode)",
+        forceFallbackManifest: true,
+        expectedPattern: /search_laws\.domains: type mismatch/,
+        mutate: (name, schema) => {
+          if (name === "search_laws") schema.properties.domains.type = "string";
+        },
+      },
+      {
+        label: "search_laws.domains.items.type string -> integer",
+        forceFallbackManifest: false,
+        expectedPattern: /search_laws\.domains\.items: type mismatch/,
+        mutate: (name, schema) => {
+          if (name === "search_laws") schema.properties.domains.items.type = "integer";
+        },
+      },
+      {
+        label: "search_laws.domains.items.minLength 1 -> 2",
+        forceFallbackManifest: false,
+        expectedPattern: /search_laws\.domains\.items\.minLength: constraint mismatch/,
+        mutate: (name, schema) => {
+          if (name === "search_laws") schema.properties.domains.items.minLength = 2;
+        },
+      },
+      {
+        label: "search_laws.as_of_date.format date -> date-time",
+        forceFallbackManifest: false,
+        expectedPattern: /search_laws\.as_of_date\.format: constraint mismatch/,
+        mutate: (name, schema) => {
+          if (name === "search_laws") schema.properties.as_of_date.format = "date-time";
+        },
+      },
+      {
+        label: "search_laws.domains.maxItems 20 -> 10",
+        forceFallbackManifest: false,
+        expectedPattern: /search_laws\.domains\.maxItems: constraint mismatch/,
+        mutate: (name, schema) => {
+          if (name === "search_laws") schema.properties.domains.maxItems = 10;
+        },
+      },
+      {
+        label: "check_obligations.entity_profile.annual_revenue_vnd.minimum 0 -> 100",
+        forceFallbackManifest: false,
+        expectedPattern: /check_obligations\.entity_profile\.annual_revenue_vnd\.minimum: constraint mismatch/,
+        mutate: (name, schema) => {
+          if (name === "check_obligations") {
+            schema.properties.entity_profile.properties.annual_revenue_vnd.minimum = 100;
+          }
+        },
+      },
+      {
+        label: "check_obligations.entity_profile.additionalProperties false -> true",
+        forceFallbackManifest: false,
+        expectedPattern: /check_obligations\.entity_profile\.additionalProperties: constraint mismatch/,
+        mutate: (name, schema) => {
+          if (name === "check_obligations") {
+            schema.properties.entity_profile.additionalProperties = true;
+          }
+        },
+      },
+      {
+        label: "check_obligations.entity_profile.required drops entity_type",
+        forceFallbackManifest: false,
+        expectedPattern: /check_obligations\.entity_profile: missing required field "entity_type"/,
+        mutate: (name, schema) => {
+          if (name === "check_obligations") {
+            schema.properties.entity_profile.required = [];
+          }
+        },
+      },
+      {
+        label: "subscribe_changes.anyOf const mutation",
+        forceFallbackManifest: false,
+        expectedPattern: /subscribe_changes\.anyOf\[2\]\.subscription_scope\.const: constraint mismatch/,
+        mutate: (name, schema) => {
+          if (name === "subscribe_changes") {
+            schema.anyOf[2].properties.subscription_scope.const = "legal";
+          }
+        },
+      },
+      {
+        label: "search_laws unexpected Draft-07 dependencies constraint",
+        forceFallbackManifest: false,
+        expectedPattern: /search_laws\.dependencies: constraint mismatch/,
+        mutate: (name, schema) => {
+          if (name === "search_laws") {
+            schema.dependencies = { query: ["province"] };
+          }
+        },
+      },
+    ];
+
+    for (const tc of mutations) {
+      const mockMutated = await startMockMcpServer({
+        faults: { mutateToolSchema: tc.mutate },
+      });
+      try {
+        const report = await runConformanceSuite({
+          endpoint: mockMutated.url,
+          allowLoopback: true,
+          mode: "offline",
+          forceFallbackManifest: tc.forceFallbackManifest,
+          asOfDate: "2026-07-01",
+        });
+        assert.equal(report.passed, false, `Expected failure for mutation: ${tc.label}`);
+        const schemaCheck = report.checks.find((c) => c.id === "mcp.tools_list.required_schemas");
+        assert.equal(schemaCheck.status, "fail", `Expected schema check fail for: ${tc.label}`);
+        assert.match(schemaCheck.message, tc.expectedPattern, `Unexpected error for ${tc.label}: ${schemaCheck.message}`);
+      } finally {
+        await mockMutated.close();
+      }
+    }
+
+    // 3. Direct compareJsonSchemas checks: exclusiveMinimum/exclusiveMaximum, minItems/uniqueItems,
+    //    unexpected extra constraints, and ignoring pure annotations (description, default)
+    assert.deepEqual(
+      compareJsonSchemas(
+        { type: "integer", minimum: 1, maximum: 50, default: 10, description: "Canonical docs" },
+        { type: "integer", minimum: 1, maximum: 50, description: "Reworded docs" },
+        "search_laws.limit"
+      ),
+      []
+    );
+    assert.ok(
+      compareJsonSchemas(
+        { type: "number", exclusiveMinimum: 0, exclusiveMaximum: 100 },
+        { type: "number", exclusiveMinimum: 0, exclusiveMaximum: 99 },
+        "metric.score"
+      ).some((e) => /exclusiveMaximum/.test(e))
+    );
+    assert.ok(
+      compareJsonSchemas(
+        { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", maxLength: 32 } },
+        { type: "array", minItems: 1, uniqueItems: false, items: { type: "string", maxLength: 64 } },
+        "tags"
+      ).length === 2
+    );
+    assert.ok(
+      compareJsonSchemas(
+        { type: "string", format: "date" },
+        { type: "string", format: "date", maxLength: 8 },
+        "as_of_date"
+      ).some((e) => /maxLength/.test(e))
+    );
   });
 
   it("fails closed when target server hallucinates on fabricated citation or gets #545 Decree 01/2021 wrong", async () => {
@@ -1101,6 +1356,44 @@ describe("examples/mcp-conformance-harness — security, guardrails & JUnit XML 
           7
         ),
       /matching id=7/
+    );
+
+    // Bidirectional SSE ID collision: server-to-client request & notification sharing the same id
+    // must be recorded separately and MUST NOT be misclassified as the client response
+    const collidingStream = [
+      ': keepalive',
+      'event: message\ndata: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":50}}',
+      'event: message\ndata: {"jsonrpc":"2.0","id":2,"method":"ping","params":{}}',
+      'event: endpoint\ndata: {"jsonrpc":"2.0","id":2,"result":{"ignored_non_message_event":true}}',
+      'event: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"tools":[]}}',
+      '',
+    ].join('\n\n');
+    const seenServerReqs = [];
+    const seenNotifications = [];
+    const resolvedResponse = parseSseJsonRpcResponse(collidingStream, 2, {
+      onServerRequest: (req) => seenServerReqs.push(req),
+      onNotification: (note) => seenNotifications.push(note),
+    });
+    assert.deepEqual(resolvedResponse, { jsonrpc: "2.0", id: 2, result: { tools: [] } });
+    assert.equal(seenServerReqs.length, 1);
+    assert.equal(seenServerReqs[0].method, "ping");
+    assert.equal(seenServerReqs[0].id, 2);
+    assert.equal(seenNotifications.length, 1);
+    assert.equal(seenNotifications[0].method, "notifications/progress");
+
+    const parsedSplit = parseSseJsonRpcMessages(collidingStream);
+    assert.equal(parsedSplit.responses.length, 1);
+    assert.equal(parsedSplit.serverRequests.length, 1);
+    assert.equal(parsedSplit.notifications.length, 1);
+
+    // Stream with ONLY a colliding server request and no response envelope must fail closed
+    assert.throws(
+      () =>
+        parseSseJsonRpcResponse(
+          'event: message\ndata: {"jsonrpc":"2.0","id":2,"method":"ping"}\n\n',
+          2
+        ),
+      /matching id=2/
     );
   });
 });
