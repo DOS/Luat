@@ -56,20 +56,22 @@ function formatVnd(amount) {
 function escapeMdCell(raw) {
   return String(raw ?? "")
     .replace(/[\r\n]+/g, " ")
+    .replace(/\\/g, "\\\\")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/\|/g, "\\|")
+    .replace(/([|[\]!])/g, "\\$1")
     .replace(/`/g, "'");
 }
 
 function escapeMdInlineText(raw) {
   return String(raw ?? "")
     .replace(/[\r\n]+/g, " ")
+    .replace(/\\/g, "\\\\")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/([[\]`*_~])/g, "\\$1");
+    .replace(/([[\]!`*_~])/g, "\\$1");
 }
 
 function formatMdCodeSpan(raw) {
@@ -202,13 +204,13 @@ export function buildSarifReport(report, { lang = "en", secretsToRedact = [] } =
       });
     }
 
-    const startLine = Number.isInteger(finding.line) && finding.line >= 1 ? finding.line : 1;
-    const location = {
-      physicalLocation: {
-        artifactLocation: { uri: artifactUri },
-        region: { startLine },
-      },
+    const physicalLocation = {
+      artifactLocation: { uri: artifactUri },
     };
+    if (Number.isInteger(finding.line) && finding.line >= 1) {
+      physicalLocation.region = { startLine: finding.line };
+    }
+    const location = { physicalLocation };
     if (finding.orderId || finding.sellerId) {
       location.logicalLocations = [
         ...(finding.orderId ? [{ name: finding.orderId, kind: "order" }] : []),
@@ -388,9 +390,12 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
       for (const c of safe.citations.operative) {
         const target = c.orderId ? escapeMdCell(c.orderId) : `Line ${c.line || 1}`;
         const label = escapeMdCell(c.docNumber || c.canonicalUri || c.raw);
-        const note = escapeMdCell(
-          (c.warnings || []).join(" ") || (c.resolvedUrl ? `[luat.app](${c.resolvedUrl})` : "—")
-        );
+        const warningText = (c.warnings || []).join(" ");
+        const note = warningText
+          ? escapeMdCell(warningText)
+          : c.resolvedUrl
+            ? `[luat.app](${c.resolvedUrl})`
+            : "—";
         lines.push(
           `| ${target} | \`${label}\` | \`${escapeMdCell(c.status)}\` | \`${escapeMdCell(c.verdict)}\` | ${note} |`
         );

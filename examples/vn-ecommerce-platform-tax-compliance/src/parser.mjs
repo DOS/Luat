@@ -486,10 +486,12 @@ function normalizeRawOrderRecord(rawObj, index, defaults = {}) {
     seenRawKeys.add(desc.rawKey);
     const hasExisting = Object.hasOwn(mapped, desc.field);
     const currentVal = cleanOptionalString(rawVal);
-    if (
-      !hasExisting ||
-      desc.priority > mappedPriority[desc.field] ||
-      (cleanOptionalString(mapped[desc.field]) === null && currentVal !== null)
+    if (!hasExisting) {
+      mapped[desc.field] = rawVal;
+      mappedPriority[desc.field] = currentVal !== null ? desc.priority : -1;
+    } else if (
+      currentVal !== null &&
+      (cleanOptionalString(mapped[desc.field]) === null || desc.priority > mappedPriority[desc.field])
     ) {
       mapped[desc.field] = rawVal;
       mappedPriority[desc.field] = desc.priority;
@@ -500,13 +502,13 @@ function normalizeRawOrderRecord(rawObj, index, defaults = {}) {
     cleanOptionalString(mapped.order_id) ?? `ORD-${String(index + 1).padStart(3, "0")}`;
   const platformHasPayment = parseOptionalBoolean(
     mapped.platform_has_payment,
-    defaults.defaultPlatformHasPayment ?? true
+    defaults.defaultPlatformHasPayment !== undefined ? defaults.defaultPlatformHasPayment : true
   );
   const einvoiceIssued = parseOptionalBoolean(mapped.einvoice_issued, undefined);
 
   return {
     row_index: index + 1,
-    source_line: defaults.sourceLine ?? index + 1,
+    source_line: defaults.sourceLine ?? null,
     order_id: orderId,
     platform: cleanOptionalString(mapped.platform) ?? defaults.defaultPlatform ?? "unknown",
     platform_has_payment: platformHasPayment,
@@ -639,7 +641,7 @@ export function parseJsonSettlements(
       batchPlatform = cleanOptionalString(parsed.platform);
     }
     const envHasPay = parseOptionalBoolean(parsed.platform_has_payment, undefined);
-    if (typeof envHasPay === "boolean") {
+    if (envHasPay !== undefined) {
       batchHasPayment = envHasPay;
     }
     const envDate = cleanOptionalString(

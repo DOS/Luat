@@ -300,6 +300,66 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
     assert.ok(edgeMap.get("EDGE-3").findings.some((f) => f.ruleId === "settlement-date-invalid"));
     assert.ok(edgeMap.get("EDGE-3").findings.some((f) => f.ruleId === "corporate-einvoice-unverified"));
     assert.ok(edgeMap.get("EDGE-4").findings.some((f) => f.ruleId === "hkd-tax-method-invalid"));
+
+    // Blank higher-priority alias column must NEVER erase a populated lower-priority alias column (both column orders)
+    const aliasOrder1 =
+      "order_id,phuong_phap_tinh_thue,hkd_tax_method,seller_type,residency_status,seller_cccd,supply_category,gross_revenue_vnd,vat_withheld_vnd,pit_withheld_vnd,settlement_date\r\n" +
+      'AL-1,"Thuế khoán",,household_business,resident,001095012345,goods,10000000,100000,50000,2026-07-15\r\n';
+    const aliasOrder2 =
+      "order_id,hkd_tax_method,phuong_phap_tinh_thue,seller_type,residency_status,seller_cccd,supply_category,gross_revenue_vnd,vat_withheld_vnd,pit_withheld_vnd,settlement_date\r\n" +
+      'AL-2,,"Thuế khoán",household_business,resident,001095012345,goods,10000000,100000,50000,2026-07-15\r\n';
+    const alRes1 = await auditSettlementBatch({ input: aliasOrder1, format: "csv", offline: true });
+    const alRes2 = await auditSettlementBatch({ input: aliasOrder2, format: "csv", offline: true });
+    assert.ok(alRes1.allFindings.some((f) => f.ruleId === "hkd-law-108-2025-presumptive-obsolete"));
+    assert.ok(alRes2.allFindings.some((f) => f.ruleId === "hkd-law-108-2025-presumptive-obsolete"));
+
+    // Unrecognized per-row cited_doc_number & malformed annual_revenue_vnd & invalid envelope platform_has_payment / as_of_date
+    const failClosedJson = await auditSettlementBatch({
+      input: {
+        batch_id: "FAIL-CLOSED-EDGE",
+        platform_has_payment: "maybe",
+        orders: [
+          {
+            order_id: "FC-1",
+            seller_type: "household_business",
+            residency_status: "resident",
+            seller_cccd: "001095012345",
+            supply_category: "goods",
+            gross_revenue_vnd: 10_000_000,
+            vat_withheld_vnd: 100_000,
+            pit_withheld_vnd: 50_000,
+            annual_revenue_vnd: "1.200.000.000",
+            cited_doc_number: "Nghị định 117",
+            settlement_date: "2026-07-15",
+            einvoice_issued: false,
+          },
+        ],
+      },
+      offline: true,
+    });
+    assert.equal(failClosedJson.decision, "HOLD");
+    assert.ok(failClosedJson.allFindings.some((f) => f.ruleId === "platform-payment-flag-invalid"));
+    assert.ok(failClosedJson.allFindings.some((f) => f.ruleId === "annual-revenue-invalid"));
+    assert.ok(failClosedJson.allFindings.some((f) => f.ruleId === "citation-unrecognized"));
+    assert.equal(failClosedJson.citations.totalCitations, 1);
+
+    // JSON findings omit fake physical region in SARIF and rely on logicalLocations
+    const jsonSarif = buildSarifReport(failClosedJson);
+    assert.equal(jsonSarif.runs[0].results[0].locations[0].physicalLocation.region, undefined);
+    assert.ok(jsonSarif.runs[0].results[0].locations[0].logicalLocations.some((l) => l.name === "FC-1"));
+
+    // Invalid JSON batch envelope as_of_date throws rather than silently falling back to today
+    await assert.rejects(
+      () =>
+        auditSettlementBatch({
+          input: {
+            as_of_date: "2025-06-31",
+            orders: [{ order_id: "BAD-DT", seller_type: "corporate", gross_revenue_vnd: 1000 }],
+          },
+          offline: true,
+        }),
+      /Invalid batch as_of_date/
+    );
   });
 
   it("audits legacy vs compliant policy documents with expired statute detection & VBHN separation", async () => {
@@ -344,7 +404,7 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       content: [
         "# Scoped Corporate Exclusion Policy",
         "Registered with MOIT at https://moit.gov.vn/tin-tuc/2025/abc (Decree 52/2013/NĐ-CP & 85/2021/NĐ-CP).",
-        "The platform does not withhold VAT/PIT for corporate sellers.",
+        "The platform does not withhold VAT/PIT for corporate sellers; household sellers are withheld under Decree 117/2025/NĐ-CP.",
         "Sàn không khấu trừ thuế đối với doanh nghiệp đã đăng ký MST.",
         "Sellers must file their own tax return on time.",
       ].join("\n"),
@@ -492,13 +552,14 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
     assert.ok(md.includes("Decree 117/2025/NĐ-CP"));
     assert.ok(md.includes("Không phải tư vấn pháp lý"));
 
-    // Markdown injection escaping in detailed findings
+    // Markdown injection escaping in table cells and detailed findings (including backslashes & image links)
     const xssReport = await auditSettlementBatch({
       input: {
         orders: [
           {
             order_id: "<script>alert(1)</script>",
-            seller_id: "[evil](https://evil.example)",
+            platform: "![img](https://evil.example/x.png)",
+            seller_id: "\\[evil\\](https://evil.example)",
             seller_type: "household_business",
             residency_status: "resident",
             supply_category: "goods",
@@ -514,6 +575,9 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
     const xssMd = formatMarkdownReport(xssReport);
     assert.ok(!xssMd.includes("<script>"));
     assert.ok(xssMd.includes("&lt;script&gt;"));
+    assert.ok(!xssMd.includes("![img](https://evil.example/x.png)"));
+    assert.ok(xssMd.includes("\\!\\[img\\]"));
+    assert.ok(!xssMd.includes("\\\\[evil\\\\](https://evil.example)"));
 
     const jsonStr = formatJsonReport(report);
     assert.equal(JSON.parse(jsonStr).decision, "HOLD");
@@ -596,6 +660,42 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
             );
             return;
           }
+          if (body.cited_doc_number === "91/2022/NĐ-CP") {
+            res.end(
+              JSON.stringify({
+                verdict: "supported",
+                citation_exists: true,
+                effective_on_date: null,
+                evidence_pack: {
+                  query_as_of_date: body.as_of_date,
+                  answer_mode: "extractive",
+                  confidence: "high",
+                  evidence: [{ node_uri: "vn/nd/2022/91-nd-cp", doc_number: body.cited_doc_number }],
+                  wiki_context: [],
+                  warnings: [],
+                },
+              })
+            );
+            return;
+          }
+          if (body.cited_doc_number === "40/2021/TT-BTC") {
+            res.end(
+              JSON.stringify({
+                verdict: "supported",
+                citation_exists: true,
+                effective_on_date: true,
+                evidence_pack: {
+                  query_as_of_date: body.as_of_date,
+                  answer_mode: "extractive",
+                  confidence: "insufficient_evidence",
+                  evidence: [{ node_uri: "vn/tt/2021/40-2021-tt-btc", doc_number: body.cited_doc_number }],
+                  wiki_context: [],
+                  warnings: [],
+                },
+              })
+            );
+            return;
+          }
           res.end(
             JSON.stringify({
               verdict: "supported",
@@ -604,7 +704,7 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
               evidence_pack: {
                 query_as_of_date: body.as_of_date,
                 answer_mode: "extractive",
-                confidence: 0.99,
+                confidence: "high",
                 evidence: [{ node_uri: "vn/nd/2025/117-nd-cp", doc_number: body.cited_doc_number }],
                 wiki_context: [],
                 warnings: [],
@@ -643,7 +743,7 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
               entity_profile: {
                 tax_code: body.tax_code,
                 tax_status_code: entry.overall === "tax_status_abnormal" ? "03" : "00",
-                tax_status_label: entry.overall,
+                tax_status_verbatim: entry.overall,
                 degraded: entry.degraded,
               },
               overall_status: entry.overall,
@@ -716,6 +816,19 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
       assert.ok(prePolicyRes.allFindings.some((f) => f.ruleId === "citation-not-yet-effective"));
       assert.ok(prePolicyRes.allFindings.some((f) => f.ruleId === "dos-api-impact-failed"));
       assert.equal(prePolicyRes.complianceImpact.mode, "live_error");
+
+      // Fail-closed live citations: effective_on_date=null and confidence="insufficient_evidence" must HOLD
+      const unconfRes = await auditPolicyDocument({
+        content: "Citing 91/2022/NĐ-CP and 40/2021/TT-BTC with MOIT online.gov.vn and refund policy.",
+        asOfDate: "2026-07-15",
+        offline: false,
+        apiKey: mockKey,
+        baseUrl,
+        allowLoopback: true,
+      });
+      assert.equal(unconfRes.decision, "HOLD");
+      const unconfFindings = unconfRes.allFindings.filter((f) => f.ruleId === "citation-unverified-live");
+      assert.equal(unconfFindings.length, 2);
 
       // Live risk fail-closed across no_adverse_record, tax_status_abnormal, status_unverified, and degraded:true
       const batchRes = await auditSettlementBatch({

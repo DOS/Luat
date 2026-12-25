@@ -912,7 +912,7 @@ export function buildOfflineBusinessRiskFixture(taxCode, nowIso = new Date().toI
         tax_code: taxCode,
         company_name: "CÔNG TY TNHH TMĐT RỦI RO MẪU (OFFLINE FIXTURE)",
         tax_status_code: "06",
-        tax_status_label: "NNT không hoạt động tại địa chỉ đã đăng ký",
+        tax_status_verbatim: "NNT không hoạt động tại địa chỉ đã đăng ký",
         degraded: false,
       },
       overall_status: "adverse_bulletin_recorded",
@@ -940,7 +940,7 @@ export function buildOfflineBusinessRiskFixture(taxCode, nowIso = new Date().toI
         tax_code: taxCode,
         company_name: null,
         tax_status_code: null,
-        tax_status_label: "Không tìm thấy thông tin NNT",
+        tax_status_verbatim: "Không tìm thấy thông tin NNT",
         degraded: false,
       },
       overall_status: "not_found",
@@ -959,7 +959,7 @@ export function buildOfflineBusinessRiskFixture(taxCode, nowIso = new Date().toI
       tax_code: taxCode,
       company_name: "CÔNG TY CỔ PHẦN THƯƠNG MẠI ĐIỆN TỬ MẪU (OFFLINE)",
       tax_status_code: "00",
-      tax_status_label: "NNT đang hoạt động (đã được cấp GCN ĐKT)",
+      tax_status_verbatim: "NNT đang hoạt động (đã được cấp GCN ĐKT)",
       degraded: false,
     },
     overall_status: "no_adverse_record",
@@ -1477,6 +1477,53 @@ export class DosLawEcommerceClient {
       };
     }
 
+    const confidence = apiData.evidence_pack?.confidence;
+    if (
+      verdict !== "supported" ||
+      apiData.citation_exists !== true ||
+      apiData.effective_on_date !== true ||
+      confidence === "insufficient_evidence"
+    ) {
+      return {
+        ...citation,
+        mode: "live",
+        asOfDate: validDate,
+        docNumber,
+        canonicalUri: firstUri,
+        verdict,
+        status: "UNVERIFIED_LIVE",
+        severity: "high",
+        verified: false,
+        superseded: false,
+        isVbhn: false,
+        resolvedUrl,
+        warnings: Array.isArray(apiData.evidence_pack?.warnings) ? apiData.evidence_pack.warnings : [],
+        finding: {
+          source: "citation",
+          ruleId: "citation-unverified-live",
+          category: "citation_verification",
+          severity: "high",
+          line: citation.line ?? null,
+          orderId: citation.orderId || null,
+          sellerId: citation.sellerId || null,
+          excerpt: citation.claimText || citation.raw,
+          title: {
+            en: `Fail-closed HOLD: citation ${docNumber} could not be confirmed effective on ${validDate} (effective_on_date=${String(apiData.effective_on_date)}, confidence=${String(confidence ?? "unknown")})`,
+            vi: `Tạm dừng an toàn (HOLD): không đủ căn cứ xác nhận hiệu lực của ${docNumber} tại ngày ${validDate} (effective_on_date=${String(apiData.effective_on_date)}, confidence=${String(confidence ?? "unknown")})`,
+          },
+          riskSummary: {
+            en: "DOS Legal Core did not confirm effective_on_date=true with sufficient evidence. Fail closed until manually verified.",
+            vi: "DOS Legal Core chưa xác nhận đủ bằng chứng hiệu lực tại ngày kiểm tra. Tạm dừng để đối chiếu thủ công.",
+          },
+          remediation: {
+            en: "Verify exact statute and effective period directly on https://luat.app/.",
+            vi: "Đối chiếu trực tiếp văn bản và thời điểm hiệu lực trên https://luat.app/.",
+          },
+          statutoryRefs: [docNumber],
+        },
+      };
+    }
+
     return {
       ...citation,
       mode: "live",
@@ -1845,10 +1892,17 @@ export async function auditSettlementBatch({
     defaultSettlementDate: null,
   });
 
-  const batchDefaultDate =
-    explicitAsOf ||
-    (parsedBatch.batch_as_of_date ? normalizeIsoDate(parsedBatch.batch_as_of_date) : null) ||
-    fallbackToday;
+  let normalizedBatchDate = null;
+  if (parsedBatch.batch_as_of_date !== null && parsedBatch.batch_as_of_date !== undefined) {
+    normalizedBatchDate = normalizeIsoDate(parsedBatch.batch_as_of_date);
+    if (!normalizedBatchDate) {
+      throw new Error(
+        `Invalid batch as_of_date "${String(parsedBatch.batch_as_of_date)}" (expected valid YYYY-MM-DD or DD/MM/YYYY date).`
+      );
+    }
+  }
+
+  const batchDefaultDate = explicitAsOf || normalizedBatchDate || fallbackToday;
 
   const client = offline
     ? null
@@ -1867,7 +1921,7 @@ export async function auditSettlementBatch({
 
   for (const order of parsedBatch.orders) {
     const orderFindings = [];
-    const physicalLine = order.source_line ?? order.row_index;
+    const physicalLine = order.source_line ?? null;
     const pushFinding = (f) => {
       const full = {
         ...f,
@@ -2277,6 +2331,28 @@ export async function auditSettlementBatch({
           statutoryRefs: ["108/2025/QH15"],
         });
       }
+      if (Number.isNaN(order.annual_revenue_vnd)) {
+        pushFinding({
+          source: "law_108_2025",
+          ruleId: "annual-revenue-invalid",
+          category: "input_validation",
+          severity: "high",
+          excerpt: `order_id=${order.order_id} seller_id=${order.seller_id} annual_revenue_vnd invalid`,
+          title: {
+            en: `Malformed annual_revenue_vnd on order ${order.order_id} (cannot verify 1B VND HKD e-invoice threshold)`,
+            vi: `Sai định dạng doanh thu năm (annual_revenue_vnd) tại đơn ${order.order_id} (không thể kiểm tra ngưỡng hóa đơn điện tử HKD 1 tỷ VNĐ)`,
+          },
+          riskSummary: {
+            en: "Annual revenue must be an unambiguous non-negative VND number without dot-grouped thousands separators to evaluate Decree 70/2025 -> 254/2026 HKD e-invoice obligations.",
+            vi: "Doanh thu năm phải là số tiền VNĐ chuẩn không dấu phân cách hàng nghìn để xác định nghĩa vụ hóa đơn điện tử HKD theo NĐ 70/2025 -> 254/2026.",
+          },
+          remediation: {
+            en: "Provide annual_revenue_vnd as a plain number (e.g. 1200000000 instead of 1.200.000.000).",
+            vi: "Nhập annual_revenue_vnd dạng số chuẩn (ví dụ: 1200000000 thay vì 1.200.000.000).",
+          },
+          statutoryRefs: ["108/2025/QH15", timeline.operative_einvoice_decree],
+        });
+      }
       if (order.seller_type === "household_business" && timeline.hkd_law_108_art_52_active) {
         const highRevenueHkd =
           (typeof order.annual_revenue_vnd === "number" &&
@@ -2392,6 +2468,10 @@ export async function auditSettlementBatch({
 
           const overallStatus = businessRisk?.overall_status ?? "status_unverified";
           const isDegraded = businessRisk?.entity_profile?.degraded === true;
+          const taxStatusText =
+            businessRisk?.entity_profile?.tax_status_verbatim ??
+            businessRisk?.entity_profile?.tax_status_label ??
+            null;
 
           if (
             overallStatus === "adverse_bulletin_recorded" ||
@@ -2402,10 +2482,10 @@ export async function auditSettlementBatch({
               ruleId: "corporate-seller-tax-risk-adverse",
               category: "corporate_tax_risk",
               severity: "critical",
-              excerpt: `order_id=${order.order_id} mst=${mstValidation.tax_code} status=${businessRisk.entity_profile?.tax_status_label || overallStatus}`,
+              excerpt: `order_id=${order.order_id} mst=${mstValidation.tax_code} status=${taxStatusText || overallStatus}`,
               title: {
                 en: `Adverse GDT tax bulletin recorded for corporate seller MST ${mstValidation.tax_code}`,
-                vi: `Cảnh báo rủi ro thuế cho MST doanh nghiệp ${mstValidation.tax_code} (${businessRisk.entity_profile?.tax_status_label || "có thông báo rủi ro"})`,
+                vi: `Cảnh báo rủi ro thuế cho MST doanh nghiệp ${mstValidation.tax_code} (${taxStatusText || "có thông báo rủi ro"})`,
               },
               riskSummary: {
                 en: "Active adverse taxpayer notice (e.g. abandoned registered address or invoice suspension) creates severe non-deductible VAT and fraudulent e-invoice exposure.",
@@ -2423,7 +2503,7 @@ export async function auditSettlementBatch({
               ruleId: "corporate-seller-tax-status-abnormal",
               category: "corporate_tax_risk",
               severity: "critical",
-              excerpt: `order_id=${order.order_id} mst=${mstValidation.tax_code} overall_status=tax_status_abnormal tax_status=${businessRisk.entity_profile?.tax_status_label || "abnormal"}`,
+              excerpt: `order_id=${order.order_id} mst=${mstValidation.tax_code} overall_status=tax_status_abnormal tax_status=${taxStatusText || "abnormal"}`,
               title: {
                 en: `Abnormal GDT taxpayer status recorded for corporate seller MST ${mstValidation.tax_code}`,
                 vi: `Tình trạng hoạt động bất thường cho MST doanh nghiệp ${mstValidation.tax_code}`,
@@ -2608,19 +2688,64 @@ export async function auditSettlementBatch({
       }
     }
 
-    // 6. Optional per-row statutory citation check
+    // 6. Optional per-row statutory citation check (fail-closed if non-empty value has no recognized citation)
     if (order.cited_doc_number) {
       const extracted = extractLegalCitations([order.cited_doc_number]);
-      for (const cit of extracted.all) {
-        const verifiedCit = await verifySingleCitation(
-          { ...cit, orderId: order.order_id, sellerId: order.seller_id, line: physicalLine },
-          effectiveDate,
-          { offline, client }
-        );
-        citationVerifications.push(verifiedCit);
-        if (verifiedCit.finding) {
-          orderFindings.push(verifiedCit.finding);
-          allFindings.push(verifiedCit.finding);
+      if (extracted.all.length === 0) {
+        const unrecFinding = {
+          source: "citation",
+          ruleId: "citation-unrecognized",
+          category: "citation_verification",
+          severity: "high",
+          line: physicalLine,
+          orderId: order.order_id,
+          sellerId: order.seller_id,
+          excerpt: order.cited_doc_number,
+          title: {
+            en: `Unrecognized statutory citation "${order.cited_doc_number}" on order ${order.order_id}`,
+            vi: `Trích dẫn văn bản không đúng quy cách "${order.cited_doc_number}" tại đơn ${order.order_id}`,
+          },
+          riskSummary: {
+            en: "Non-empty cited_doc_number could not be parsed as a Vietnamese statutory document number (e.g. 117/2025/NĐ-CP) or Canonical ELI/AKN URI.",
+            vi: "Giá trị cited_doc_number không khớp định dạng số hiệu văn bản quy phạm pháp luật (vd: 117/2025/NĐ-CP) hoặc Canonical URI.",
+          },
+          remediation: {
+            en: "Provide the full official document number (e.g. 117/2025/NĐ-CP) or Canonical URI.",
+            vi: "Nhập đầy đủ số hiệu văn bản chính thức (ví dụ: 117/2025/NĐ-CP) hoặc Canonical URI.",
+          },
+          statutoryRefs: [],
+        };
+        citationVerifications.push({
+          kind: "unrecognized",
+          raw: order.cited_doc_number,
+          docNumber: order.cited_doc_number,
+          orderId: order.order_id,
+          sellerId: order.seller_id,
+          line: physicalLine,
+          verdict: "unrecognized",
+          status: "UNRECOGNIZED",
+          severity: "high",
+          verified: false,
+          superseded: false,
+          isVbhn: false,
+          resolvedUrl: null,
+          warnings: ["Unrecognized citation format."],
+          finding: unrecFinding,
+        });
+        orderFindings.push(unrecFinding);
+        allFindings.push(unrecFinding);
+      } else {
+        for (const cit of extracted.all) {
+          const verifiedCit = await verifySingleCitation(
+            { ...cit, orderId: order.order_id, sellerId: order.seller_id, line: physicalLine },
+            effectiveDate,
+            { offline, client }
+          );
+          citationVerifications.push(verifiedCit);
+          if (verifiedCit.finding) {
+            orderFindings.push(verifiedCit.finding);
+            allFindings.push(verifiedCit.finding);
+          }
         }
       }
     }
@@ -2657,7 +2782,11 @@ export async function auditSettlementBatch({
             tax_code: businessRisk.tax_code,
             overall_status: businessRisk.overall_status,
             tax_status_code: businessRisk.entity_profile?.tax_status_code ?? null,
-            tax_status_label: businessRisk.entity_profile?.tax_status_label ?? null,
+            tax_status_verbatim:
+              businessRisk.entity_profile?.tax_status_verbatim ??
+              businessRisk.entity_profile?.tax_status_label ??
+              null,
+            degraded: Boolean(businessRisk.entity_profile?.degraded),
             active_signals: (businessRisk.confirmed_signals || []).length,
             official_deep_links: businessRisk.official_deep_links ?? {},
           }
@@ -2787,7 +2916,7 @@ function auditPolicyClauses(text, asOfDate) {
   };
 
   // Rule 1: Payment-enabled platform disclaiming Decree 117/2025/NĐ-CP VAT/PIT withholding on/after 2025-07-01
-  // Skip clauses that specifically describe lawful exclusions (corporate sellers or non-payment platforms).
+  // Evaluate per clause (split on `;` and `.`) so lawful corporate/non-payment exclusions on the same line never false-positive.
   if (timeline.decree_117_2025_active) {
     const noWithholdRe =
       /(?:platform\s+does\s+not\s+withhold|no\s+vat\/pit\s+withholding|sàn\s+không\s+khấu\s+trừ\s+thuế|không\s+thực\s+hiện\s+khấu\s+trừ\s+thuế)/i;
@@ -2796,14 +2925,16 @@ function auditPolicyClauses(text, asOfDate) {
     const mentionsHkdOrIndividualRe =
       /(?:household|individual|hộ\s+kinh\s+doanh|hkd|cá\s+nhân)/i;
     let noWithholdHit = null;
-    for (let i = 0; i < lines.length; i += 1) {
-      const normLine = normalizeCitationText(lines[i]);
-      if (!noWithholdRe.test(normLine)) continue;
-      if (scopedExclusionRe.test(normLine) && !mentionsHkdOrIndividualRe.test(normLine)) {
-        continue;
+    for (let i = 0; i < lines.length && !noWithholdHit; i += 1) {
+      const clauses = normalizeCitationText(lines[i]).split(/[;.]+/);
+      for (const clause of clauses) {
+        if (!noWithholdRe.test(clause)) continue;
+        if (scopedExclusionRe.test(clause) && !mentionsHkdOrIndividualRe.test(clause)) {
+          continue;
+        }
+        noWithholdHit = { line: i + 1, excerpt: lines[i].trim().slice(0, 240) };
+        break;
       }
-      noWithholdHit = { line: i + 1, excerpt: lines[i].trim().slice(0, 240) };
-      break;
     }
     if (noWithholdHit) {
       findings.push({
