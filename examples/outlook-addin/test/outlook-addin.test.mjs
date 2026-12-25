@@ -2236,5 +2236,22 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       );
       assert.equal(audit.overall_verdict, "ALLOW", `Expected ALLOW for: ${sigMstBody}`);
     }
+
+    // 44. Currency-less labeled totals with `M`, `B`, `K` (`Invoice total: 12M`, `Tổng cộng: 12M`, `Total: 1.2B`)
+    for (const [shortScaleBody, expected] of [
+      ["MST: 0101234567. Invoice total: 12M. Shipping fee: 500,000 VND", 12_000_000],
+      ["MST: 0101234567. Tổng cộng: 12M", 12_000_000],
+      ["MST: 0101234567. Total: 1.2B", 1_200_000_000],
+      ["MST: 0101234567. Total: 6,500K", 6_500_000],
+    ]) {
+      const ext = extractEmailEntities({ subject: "Summary", body: shortScaleBody });
+      assert.equal(ext.maxInvoiceAmountVnd, expected, `Expected ${expected} from: ${shortScaleBody}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Summary", body: shortScaleBody },
+        { offline: true, asOfDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN", `Expected mandatory cashless WARN for: ${shortScaleBody}`);
+      assert.equal(audit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+    }
   });
 });

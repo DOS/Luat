@@ -916,9 +916,9 @@ export function extractEmailEntities(email, options = {}) {
     }
   }
 
-  // Currency-less labeled English-scaled totals (`Invoice total: 12 million`, `Total amount: 6,500 thousand`, `Grand total: 1.2 billion`)
+  // Currency-less labeled English-scaled totals (`Invoice total: 12 million`, `Invoice total: 12M`, `Tổng cộng: 12M`, `Total: 1.2B`, `Total amount: 6,500 thousand`)
   const labeledEnglishScaledRe = new RegExp(
-    `(?:^|[\\s([,;:|])${totalLabelPat}(?:[ \\t]{0,4}\\(([^)\\n]{1,48})\\))?(?:[ \\t]{0,4}:[ \\t]{0,4}|[ \\t]{1,4}(?:(?:là|is)[ \\t]{1,4})?)(${englishNumPat})[ \\t]{0,4}(thousand|million|billion|mn|bn)(?![A-Za-z0-9À-ỹĐđ])${fxLookahead}${nonMoneyCountLookahead}`,
+    `(?:^|[\\s([,;:|])${totalLabelPat}(?:[ \\t]{0,4}\\(([^)\\n]{1,48})\\))?(?:[ \\t]{0,4}:[ \\t]{0,4}|[ \\t]{1,4}(?:(?:là|is)[ \\t]{1,4})?)(${englishNumPat})[ \\t]{0,4}${englishScaleUnitPat}(?![A-Za-z0-9À-ỹĐđ])${fxLookahead}${nonMoneyCountLookahead}`,
     "gi"
   );
   while ((m = labeledEnglishScaledRe.exec(textForAmountScan)) !== null) {
@@ -1047,9 +1047,9 @@ export function extractEmailEntities(email, options = {}) {
       }
     }
 
-    // Fail-closed fallback for remaining unlabeled English-scaled figures in invoice context (`payment of 12 million`)
+    // Fail-closed fallback for remaining unlabeled English-scaled figures in invoice context (`payment of 12 million`, `deposit 12M`)
     const unclassifiedEngScaleRe = new RegExp(
-      `(?:^|[^\\d.,])(${englishNumPat})[ \\t]{1,4}(thousand|million|billion|mn|bn)(?![A-Za-z0-9À-ỹĐđ])${fxLookahead}${nonMoneyCountLookahead}`,
+      `(?:^|[^\\d.,])(${englishNumPat})(?:[ \\t]{1,4}(thousand|million|billion|mn|bn)|[ \\t]{0,2}(M|B))(?![A-Za-z0-9À-ỹĐđ])${fxLookahead}${nonMoneyCountLookahead}`,
       "gi"
     );
     while ((m = unclassifiedEngScaleRe.exec(textWithoutMatchedTaxSpans)) !== null) {
@@ -1059,8 +1059,9 @@ export function extractEmailEntities(email, options = {}) {
       const beforeSlice = textWithoutMatchedTaxSpans.slice(Math.max(lineStart, numStart - 24), numStart);
       if (fxBeforeRe.test(beforeSlice)) continue;
       const baseVal = parseScaledEnglishNumber(m[1]);
-      if (baseVal !== null) {
-        const scaledVal = Math.round(baseVal * scaleToMultiplier(m[2]));
+      const scaleTok = m[2] || m[3] || "";
+      if (baseVal !== null && scaleTok) {
+        const scaledVal = Math.round(baseVal * scaleToMultiplier(scaleTok));
         if (maxUnclassifiedGroupedAmountVnd === null || scaledVal > maxUnclassifiedGroupedAmountVnd) {
           maxUnclassifiedGroupedAmountVnd = scaledVal;
         }
