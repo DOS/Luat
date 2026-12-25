@@ -459,7 +459,7 @@ function normalizeRawProductRecord(rawObj, index, defaults = {}) {
       mapped.ad_confirmation_number,
       "ad_confirmation_number",
     ),
-    has_advertising: parseOptionalBoolean(mapped.has_advertising, "has_advertising", false),
+    has_advertising: parseOptionalBoolean(mapped.has_advertising, "has_advertising", null),
     label_or_ad_copy: cleanOptionalString(mapped.label_or_ad_copy, "label_or_ad_copy") ?? "",
     hs_code: cleanOptionalString(mapped.hs_code, "hs_code"),
     fta_claimed: cleanOptionalString(mapped.fta_claimed, "fta_claimed"),

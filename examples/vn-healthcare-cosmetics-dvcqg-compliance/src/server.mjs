@@ -849,7 +849,7 @@ export function createHealthcareComplianceServer(auditorOrOptions = {}, serverOp
       ? auditorOrOptions
       : new VnHealthcareDvcqgAuditor(auditorOrOptions);
 
-  const opts =
+  const rawOpts =
     auditorOrOptions instanceof VnHealthcareDvcqgAuditor
       ? serverOptions
       : {
@@ -859,6 +859,15 @@ export function createHealthcareComplianceServer(auditorOrOptions = {}, serverOp
           nowMs: auditorOrOptions.nowMs,
           ...serverOptions,
         };
+
+  // Auto-enforce HMAC signature verification whenever webhookSecret is configured unless explicitly opted out
+  const opts = {
+    ...rawOpts,
+    requireWebhookSignature:
+      rawOpts.requireWebhookSignature === undefined
+        ? Boolean(auditor.webhookSecret)
+        : Boolean(rawOpts.requireWebhookSignature),
+  };
 
   if (opts.requireWebhookSignature) {
     assertStrongSecret(auditor.webhookSecret, "COMPLIANCE_WEBHOOK_SECRET");

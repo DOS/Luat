@@ -174,9 +174,9 @@ export const PROHIBITED_CURATIVE_CLAIM_PATTERNS = Object.freeze([
   }),
   Object.freeze({
     id: "en-curative-claims",
-    label: "cures disease / treats cancer / replaces medicine / miracle cure",
+    label: "cures disease(s) / treats cancer(s) / replaces medicine(s) / miracle cure(s)",
     regex: buildUnicodeBoundaryRegex(
-      "(?:cures?\\s+(?:disease|cancer|diabetes|illness|hypertension)|treats?\\s+(?:cancer|disease|diabetes|hypertension)|replaces?\\s+(?:medicine|prescription\\s+drugs?)|miracle\\s+cure|clinical\\s+cure)",
+      "(?:cures?\\s+(?:diseases?|cancers?|diabetes|illness(?:es)?|hypertension)|treats?\\s+(?:cancers?|diseases?|diabetes|illness(?:es)?|hypertension)|replaces?\\s+(?:medicines?|prescription\\s+drugs?)|miracle\\s+cures?|clinical\\s+cures?)",
     ),
     basis: ["15/2018/NĐ-CP", "16/2012/QH13", "06/2011/TT-BYT"],
   }),
@@ -192,17 +192,25 @@ export const ALLOWED_REGISTRATION_TYPES = Object.freeze({
 });
 
 /**
- * Strip Markdown emphasis/blockquote markers, inline HTML tags, HTML non-breaking space
- * entities, and zero-width characters while preserving newlines so obfuscated markup can
- * neither evade prohibited-claim detection nor break multi-line blockquote disclaimers.
+ * Strip Markdown emphasis/blockquote markers, HTML comments, inline HTML tags, HTML non-breaking
+ * space entities, and zero-width characters while preserving newlines.
+ * `collapseInline=false` replaces tags/emphasis with spaces (separating words around `<br>`),
+ * whereas `collapseInline=true` removes inline tags/comments/emphasis directly so intra-word
+ * obfuscation (`ch<b>ữa</b> bệnh`, `ch**ữa** bệnh`, `chữa<!-- --> bệnh`) is normalized cleanly.
  */
-function stripMarkdownFormattingPreservingOffsets(nfcText) {
+function stripMarkupPreservingLines(nfcText, { collapseInline = false } = {}) {
+  const inlineReplacement = collapseInline ? "" : " ";
   return nfcText
     .replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "")
     .replace(/(?:&nbsp;|&#160;|&#x0*a0;)/gi, " ")
-    .replace(/<\/?[a-zA-Z][^>\r\n]{0,120}>/g, (tag) => " ".repeat(tag.length))
+    .replace(/<!--[\s\S]*?-->/g, (comment) =>
+      comment.replace(/[^\r\n]/g, collapseInline ? "" : " "),
+    )
+    .replace(/<\/?[a-zA-Z][^>\r\n]*>/g, (tag) =>
+      collapseInline ? "" : " ".repeat(tag.length),
+    )
     .replace(/(^|\n)([ \t]*>+[ \t]*)/g, (_, nl, prefix) => `${nl}${" ".repeat(prefix.length)}`)
-    .replace(/[*_~`]/g, " ");
+    .replace(/[*_~`]/g, inlineReplacement);
 }
 
 const PATIENT_SAFETY_CAUTION_RE =
@@ -213,8 +221,10 @@ const PATIENT_SAFETY_CAUTION_RE =
  * ("Người đang điều trị bệnh cần hỏi ý kiến bác sĩ") while preserving newline positions
  * so compliant health-supplement warnings never false-positive as curative claims.
  */
-function maskMandatoryDisclaimerPreservingLines(rawText) {
-  const plain = stripMarkdownFormattingPreservingOffsets(String(rawText ?? "").normalize("NFC"));
+function maskMandatoryDisclaimerPreservingLines(rawText, { collapseInline = false } = {}) {
+  const plain = stripMarkupPreservingLines(String(rawText ?? "").normalize("NFC"), {
+    collapseInline,
+  });
   return plain
     .replace(NEGATED_DISCLAIMER_RE, (match) => match.replace(/[^\r\n]/g, " "))
     .replace(PATIENT_SAFETY_CAUTION_RE, (match) => match.replace(/[^\r\n]/g, " "));
@@ -231,39 +241,44 @@ function lineNumberAtOffset(text, offset) {
 /**
  * Scan marketing/labeling text for prohibited curative/medical claims on cosmetics,
  * functional foods/health supplements, and ordinary foods.
- * Uses NFC Unicode normalization, Markdown formatting stripping, Unicode-aware boundaries,
- * and full-text scanning so decomposed Vietnamese, Markdown emphasis, or claims wrapped
- * across newlines cannot evade detection.
+ * Uses NFC Unicode normalization, dual-pass markup stripping (spaced + intra-word collapsed),
+ * Unicode-aware boundaries, and full-text scanning so decomposed Vietnamese, inline HTML/comments,
+ * Markdown emphasis, or claims wrapped across newlines cannot evade detection.
  */
 export function scanProhibitedClaims(rawText) {
   const nfcText = String(rawText ?? "").normalize("NFC");
-  const masked = maskMandatoryDisclaimerPreservingLines(nfcText);
+  const variants = [
+    maskMandatoryDisclaimerPreservingLines(nfcText, { collapseInline: false }),
+    maskMandatoryDisclaimerPreservingLines(nfcText, { collapseInline: true }),
+  ];
   const origLines = nfcText.split(/\r?\n/);
   const matches = [];
   const seen = new Set();
 
-  for (const pattern of PROHIBITED_CURATIVE_CLAIM_PATTERNS) {
-    pattern.regex.lastIndex = 0;
-    let m;
-    while ((m = pattern.regex.exec(masked)) !== null) {
-      const matchedPhrase = m[0].replace(/\s+/g, " ").trim();
-      const line = lineNumberAtOffset(masked, m.index);
-      const dedupeKey = `${line}:${pattern.id}:${matchedPhrase.toLowerCase()}`;
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
-      const lineExcerpt = (origLines[line - 1] ?? matchedPhrase).trim();
-      const excerpt =
-        lineExcerpt.toLowerCase().includes(matchedPhrase.toLowerCase())
-          ? lineExcerpt.slice(0, 240)
-          : `${lineExcerpt} (${matchedPhrase})`.slice(0, 240);
-      matches.push({
-        patternId: pattern.id,
-        label: pattern.label,
-        matchedPhrase,
-        line,
-        excerpt,
-        statutoryRefs: pattern.basis,
-      });
+  for (const masked of variants) {
+    for (const pattern of PROHIBITED_CURATIVE_CLAIM_PATTERNS) {
+      pattern.regex.lastIndex = 0;
+      let m;
+      while ((m = pattern.regex.exec(masked)) !== null) {
+        const matchedPhrase = m[0].replace(/\s+/g, " ").trim();
+        const line = lineNumberAtOffset(masked, m.index);
+        const dedupeKey = `${line}:${pattern.id}:${matchedPhrase.toLowerCase()}`;
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+        const lineExcerpt = (origLines[line - 1] ?? matchedPhrase).trim();
+        const excerpt =
+          lineExcerpt.toLowerCase().includes(matchedPhrase.toLowerCase())
+            ? lineExcerpt.slice(0, 240)
+            : `${lineExcerpt} (${matchedPhrase})`.slice(0, 240);
+        matches.push({
+          patternId: pattern.id,
+          label: pattern.label,
+          matchedPhrase,
+          line,
+          excerpt,
+          statutoryRefs: pattern.basis,
+        });
+      }
     }
   }
   matches.sort((a, b) => a.line - b.line);
@@ -276,12 +291,16 @@ export function scanProhibitedClaims(rawText) {
  * "Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh".
  */
 export function checkMandatorySupplementDisclaimer(rawText) {
-  const normalized = stripMarkdownFormattingPreservingOffsets(String(rawText ?? "").normalize("NFC"))
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
+  const nfc = String(rawText ?? "").normalize("NFC");
   const target = MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER.normalize("NFC").toLowerCase();
-  return normalized.includes(target);
+  for (const collapseInline of [false, true]) {
+    const normalized = stripMarkupPreservingLines(nfc, { collapseInline })
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+    if (normalized.includes(target)) return true;
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -2551,35 +2570,75 @@ export class VnHealthcareDvcqgAuditor {
         }
       }
 
-      // 4. Prohibited curative/medical claims scan on cosmetics, health supplements & ordinary foods
+      // 3b. Flag unknown advertising status when copy is supplied without has_advertising or ad_confirmation_number
       if (
-        product.label_or_ad_copy &&
+        product.has_advertising === null &&
+        product.label_or_ad_copy.length > 0 &&
+        !product.ad_confirmation_number &&
         (product.category === "cosmetics" ||
           product.category === "health_supplement" ||
-          product.category === "ordinary_food")
+          product.category === "medical_device" ||
+          product.category === "pharmacy")
       ) {
-        const claimMatches = scanProhibitedClaims(product.label_or_ad_copy);
-        for (const match of claimMatches) {
-          addFinding({
-            source: "claim_scanner",
-            ruleId: "prohibited-curative-claim",
-            category: "advertising_claims",
-            severity: "critical",
-            excerpt: match.excerpt,
-            title: {
-              en: `Prohibited curative/medical claim on ${product.category}: "${match.matchedPhrase}"`,
-              vi: `Nội dung quảng cáo/nhãn ${product.category} chứa tuyên bố chữa bệnh bị cấm: "${match.matchedPhrase}"`,
-            },
-            riskSummary: {
-              en: "Decree 15/2018/NĐ-CP Art. 27, Advertising Law 16/2012/QH13 Art. 8, and Circular 06/2011/TT-BYT strictly prohibit claiming cosmetics or food/supplements cure, treat, or replace medicine.",
-              vi: "Điều 27 NĐ 15/2018/NĐ-CP, Điều 8 Luật Quảng cáo 16/2012/QH13 và TT 06/2011/TT-BYT nghiêm cấm quảng cáo mỹ phẩm/thực phẩm có tác dụng chữa bệnh, điều trị hoặc thay thế thuốc.",
-            },
-            remediation: {
-              en: `Remove prohibited phrase "${match.matchedPhrase}" and align claims strictly with approved MOH dossier wording.`,
-              vi: `Gỡ bỏ cụm từ bị cấm "${match.matchedPhrase}" và chỉ sử dụng công dụng đúng theo hồ sơ đã công bố/xác nhận.`,
-            },
-            statutoryRefs: match.statutoryRefs,
-          });
+        addFinding({
+          source: "dossier_rule",
+          ruleId: "advertising-status-unknown",
+          category: "advertising_gate",
+          severity: "medium",
+          excerpt: `${product.product_id}: label_or_ad_copy present, has_advertising omitted`,
+          title: {
+            en: `Product "${product.product_id}" includes label/ad copy with has_advertising omitted`,
+            vi: `Sản phẩm "${product.product_id}" có nội dung nhãn/quảng cáo nhưng bỏ trống cờ has_advertising`,
+          },
+          riskSummary: {
+            en: "Cannot determine whether the supplied text is label-only or active advertising copy requiring MOH/DOH confirmation (XNQC).",
+            vi: "Không thể xác định nội dung cung cấp chỉ là nhãn sản phẩm hay nội dung quảng cáo cần Giấy xác nhận nội dung quảng cáo (XNQC).",
+          },
+          remediation: {
+            en: "Explicitly set has_advertising to true (with ad_confirmation_number) or false.",
+            vi: "Khai báo rõ has_advertising là true (kèm ad_confirmation_number) hoặc false.",
+          },
+          statutoryRefs: ["15/2018/NĐ-CP", "09/2015/TT-BYT", "16/2012/QH13"],
+        });
+      }
+
+      // 4. Prohibited curative/medical claims scan on product_name AND label_or_ad_copy
+      if (
+        product.category === "cosmetics" ||
+        product.category === "health_supplement" ||
+        product.category === "ordinary_food"
+      ) {
+        const scanTargets = [];
+        if (product.product_name) {
+          scanTargets.push({ fieldLabel: "product_name", text: product.product_name });
+        }
+        if (product.label_or_ad_copy) {
+          scanTargets.push({ fieldLabel: "label_or_ad_copy", text: product.label_or_ad_copy });
+        }
+        for (const target of scanTargets) {
+          const claimMatches = scanProhibitedClaims(target.text);
+          for (const match of claimMatches) {
+            addFinding({
+              source: "claim_scanner",
+              ruleId: "prohibited-curative-claim",
+              category: "advertising_claims",
+              severity: "critical",
+              excerpt: `${target.fieldLabel}: ${match.excerpt}`,
+              title: {
+                en: `Prohibited curative/medical claim in ${target.fieldLabel} on ${product.category}: "${match.matchedPhrase}"`,
+                vi: `Nội dung ${target.fieldLabel} của ${product.category} chứa tuyên bố chữa bệnh bị cấm: "${match.matchedPhrase}"`,
+              },
+              riskSummary: {
+                en: "Decree 15/2018/NĐ-CP Art. 27, Advertising Law 16/2012/QH13 Art. 8, and Circular 06/2011/TT-BYT strictly prohibit claiming cosmetics or food/supplements cure, treat, or replace medicine.",
+                vi: "Điều 27 NĐ 15/2018/NĐ-CP, Điều 8 Luật Quảng cáo 16/2012/QH13 và TT 06/2011/TT-BYT nghiêm cấm quảng cáo hoặc đặt tên mỹ phẩm/thực phẩm có tác dụng chữa bệnh, điều trị hoặc thay thế thuốc.",
+              },
+              remediation: {
+                en: `Remove prohibited phrase "${match.matchedPhrase}" from ${target.fieldLabel} and align strictly with approved MOH dossier wording.`,
+                vi: `Gỡ bỏ cụm từ bị cấm "${match.matchedPhrase}" khỏi ${target.fieldLabel} và chỉ sử dụng công dụng đúng theo hồ sơ đã công bố/xác nhận.`,
+              },
+              statutoryRefs: match.statutoryRefs,
+            });
+          }
         }
       }
 
@@ -2988,12 +3047,12 @@ export class VnHealthcareDvcqgAuditor {
     if (hasAdvertising) {
       const nfcCopy = String(rawText ?? "").normalize("NFC");
       const hasXnqcRef =
-        /(?:\b\d{1,6}\/\d{4}\/(?:[A-ZĐ]{2,12}-)?XNQC(?:-[A-ZĐ]{2,12})?\b|\bXNQC[-:\s#]+\d{1,6}(?:\/\d{2,4})?(?:\/[A-Z0-9Đ-]+)?\b|giấy\s+xác\s+nhận\s+nội\s+dung\s+quảng\s+cáo\s*[:#-]?\s*`?\d{1,6}\/\d{4}\/[A-Z0-9Đ-]{2,})/iu.test(
+        /(?:\b\d{1,6}\/\d{4}\/(?:[A-ZĐ]{2,12}-)?XNQC(?:-[A-ZĐ]{2,12})?\b|\bXNQC[-:\s#]+\d{1,6}(?:\/\d{2,4})?(?:\/[A-Z0-9Đ-]+)?\b|giấy\s+xác\s+nhận\s+nội\s+dung\s+quảng\s+cáo\s*(?:[:#-]\s*)?`?\d{1,6}\/\d{4}\/[A-Z0-9Đ-]{2,})/iu.test(
           nfcCopy,
         );
       const hasDeviceDisclosureRef =
         hasXnqcRef ||
-        /(?:dmec\.moh\.gov\.vn\/\S+|công\s+khai\s+nội\s+dung\s+quảng\s+cáo\s*[:#-]?\s*`?[A-Z0-9/_-]*\d{2,}[A-Z0-9/_-]*)/iu.test(
+        /(?:dmec\.moh\.gov\.vn\/[^\s`"'<>]{2,120}|công\s+khai\s+nội\s+dung\s+quảng\s+cáo\s*(?:[:#-]\s*)?`?[A-Z0-9/_-]{0,32}\d{2,}[A-Z0-9/_-]{0,32})/iu.test(
           nfcCopy,
         );
 

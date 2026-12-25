@@ -241,6 +241,11 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
       ["Viên uống chữa\nbệnh đau đầu mãn tính.", "vn-chua-benh"],
       ["Viên uống **chữa** bệnh dạ dày.", "vn-chua-benh"],
       ["Viên uống <b>chữa</b> bệnh và chữa&nbsp;bệnh cùng chữa\u200B bệnh.", "vn-chua-benh"],
+      ["Viên uống ch<b>ữa</b> bệnh và ch**ữa** bệnh và chữa<!-- comment --> bệnh.", "vn-chua-benh"],
+      ["Viên uống chữa<br>bệnh dạ dày.", "vn-chua-benh"],
+      ["This cream cures diseases fast.", "en-curative-claims"],
+      ["Supplement treats diseases and cures cancers.", "en-curative-claims"],
+      ["Formula replaces medicines naturally.", "en-curative-claims"],
       ["Sản phẩm giúp điều trị bệnh đau dạ dày.".normalize("NFD"), "vn-dieu-tri"],
     ];
     for (const [text, expectedPatternId] of phraseExpectations) {
@@ -571,6 +576,56 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
     );
     assert.equal(typoBatch.products[0].decision, "WARN");
     assert.ok(typoBatch.products[0].findings.some((f) => f.ruleId === "unknown-dossier-field"));
+
+    // Name-only curative claim (empty label_or_ad_copy, has_advertising=false) must STILL trigger HOLD
+    const nameOnlyClaim = await auditor.auditDossierBatch(
+      {
+        as_of_date: "2026-07-01",
+        products: [
+          {
+            product_id: "COS-NAME-CLAIM",
+            product_name: "Kem chữa bệnh viêm da",
+            category: "cosmetics",
+            registration_number: "999/25/CBMP-QLD",
+            registration_type: "cosmetic_notification",
+            has_advertising: false,
+          },
+        ],
+      },
+      { asOfDate: "2026-07-01" },
+    );
+    assert.equal(nameOnlyClaim.decision, "HOLD");
+    assert.ok(nameOnlyClaim.allFindings.some((f) => f.ruleId === "prohibited-curative-claim"));
+
+    // Omitted has_advertising with label_or_ad_copy present must emit WARN advertising-status-unknown
+    const omittedAdStatus = await auditor.auditDossierBatch(
+      {
+        as_of_date: "2026-07-01",
+        products: [
+          {
+            product_id: "SUP-OMIT-AD",
+            product_name: "Vitamin D3 Daily",
+            category: "health_supplement",
+            registration_number: "4567/2025/ĐKSP",
+            registration_type: "product_registration",
+            ad_copy: `Hỗ trợ bổ sung Vitamin D3. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
+          },
+        ],
+      },
+      { asOfDate: "2026-07-01" },
+    );
+    assert.equal(omittedAdStatus.decision, "WARN");
+    assert.ok(omittedAdStatus.allFindings.some((f) => f.ruleId === "advertising-status-unknown"));
+
+    // ReDoS time-bounded test: 100k spaces after "giấy xác nhận nội dung quảng cáo" must finish in < 200ms
+    const redosStart = Date.now();
+    const redosRes = await auditor.auditCopyText(
+      `giấy xác nhận nội dung quảng cáo${" ".repeat(100_000)}không có số. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
+      { category: "health_supplement", hasAdvertising: true, asOfDate: "2026-07-01" },
+    );
+    const redosElapsed = Date.now() - redosStart;
+    assert.ok(redosElapsed < 200, `ReDoS check took ${redosElapsed}ms (expected < 200ms)`);
+    assert.ok(redosRes.allFindings.some((f) => f.ruleId === "advertising-missing-confirmation"));
 
     // Invalid explicit --category must throw instead of silently falling back
     await assert.rejects(
@@ -1205,6 +1260,20 @@ describe("Hardened Loopback HTTP Server & CLI Integration", () => {
       assert.equal(adBadRes.status, 400);
     } finally {
       await new Promise((r) => serverWithDefault.close(r));
+    }
+
+    // 13. Passing webhookSecret without explicit requireWebhookSignature auto-enforces 401 on unauthenticated calls
+    const autoHmacServer = createHealthcareComplianceServer({
+      offline: true,
+      webhookSecret,
+    });
+    await new Promise((r) => autoHmacServer.listen(0, "127.0.0.1", r));
+    try {
+      const { port } = autoHmacServer.address();
+      const unauth = await fetch(`http://127.0.0.1:${port}/v1/healthcare/procedures/2.002043`);
+      assert.equal(unauth.status, 401);
+    } finally {
+      await new Promise((r) => autoHmacServer.close(r));
     }
   });
 
