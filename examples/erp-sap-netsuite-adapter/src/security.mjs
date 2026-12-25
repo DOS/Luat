@@ -492,6 +492,20 @@ export function sanitizeCaseLawItems(caseLawResponse) {
 // ---------------------------------------------------------------------------
 
 async function readBoundedResponseText(response, maxBytes) {
+  const rawContentLength =
+    typeof response.headers?.get === "function"
+      ? response.headers.get("content-length")
+      : (response.headers?.["content-length"] ?? response.headers?.["Content-Length"] ?? null);
+  if (typeof rawContentLength === "string" && /^\d+$/.test(rawContentLength.trim())) {
+    const declaredBytes = Number(rawContentLength.trim());
+    if (declaredBytes > maxBytes) {
+      await response.body?.cancel?.().catch(() => {});
+      const err = new Error(`Upstream response exceeded maximum size of ${maxBytes} bytes.`);
+      err.code = "UPSTREAM_RESPONSE_TOO_LARGE";
+      throw err;
+    }
+  }
+
   if (!response.body || typeof response.body.getReader !== "function") {
     const text = await response.text();
     if (Buffer.byteLength(text, "utf8") > maxBytes) {
@@ -739,7 +753,8 @@ export class DeliveryReplayCache {
 
   getState(deliveryId, nowMs = Date.now()) {
     this.prune(nowMs);
-    const entry = this.entries.get(deliveryId);
+    const key = String(deliveryId).toLowerCase();
+    const entry = this.entries.get(key);
     return entry && entry.expiresAt > nowMs ? entry.state : null;
   }
 
@@ -747,27 +762,40 @@ export class DeliveryReplayCache {
     return this.getState(deliveryId, nowMs) !== null;
   }
 
-  record(deliveryId, nowMs = Date.now(), state = "done") {
-    this.prune(nowMs);
-    if (!this.entries.has(deliveryId) && this.entries.size >= this.maxEntries) {
-      const oldestKey = this.entries.keys().next().value;
-      if (oldestKey !== undefined) {
-        this.entries.delete(oldestKey);
+  #evictOldestDone() {
+    for (const [id, entry] of this.entries.entries()) {
+      if (entry.state !== "in_flight") {
+        this.entries.delete(id);
+        return true;
       }
     }
-    this.entries.set(deliveryId, { state, expiresAt: nowMs + this.ttlMs });
+    return false;
+  }
+
+  record(deliveryId, nowMs = Date.now(), state = "done") {
+    this.prune(nowMs);
+    const key = String(deliveryId).toLowerCase();
+    if (this.entries.has(key)) {
+      this.entries.delete(key);
+    } else if (this.entries.size >= this.maxEntries) {
+      if (!this.#evictOldestDone()) {
+        return false;
+      }
+    }
+    this.entries.set(key, { state, expiresAt: nowMs + this.ttlMs });
+    return true;
   }
 
   markInFlight(deliveryId, nowMs = Date.now()) {
-    this.record(deliveryId, nowMs, "in_flight");
+    return this.record(deliveryId, nowMs, "in_flight");
   }
 
   markDone(deliveryId, nowMs = Date.now()) {
-    this.record(deliveryId, nowMs, "done");
+    return this.record(deliveryId, nowMs, "done");
   }
 
   delete(deliveryId) {
-    this.entries.delete(deliveryId);
+    this.entries.delete(String(deliveryId).toLowerCase());
   }
 }
 
@@ -1036,10 +1064,18 @@ export function verifyDosLegalWatchWebhook({
         message: "Duplicate X-DOS-Legal-Delivery-Id already processed.",
       };
     }
-    if (markInFlight && typeof replayCache.markInFlight === "function") {
-      replayCache.markInFlight(normalizedDeliveryId, nowMs);
-    } else {
-      replayCache.record(normalizedDeliveryId, nowMs);
+    const recorded =
+      markInFlight && typeof replayCache.markInFlight === "function"
+        ? replayCache.markInFlight(normalizedDeliveryId, nowMs)
+        : replayCache.record(normalizedDeliveryId, nowMs);
+    if (recorded === false) {
+      return {
+        ok: false,
+        status: 503,
+        code: "WEBHOOK_CACHE_SATURATED",
+        deliveryId: normalizedDeliveryId,
+        message: "Webhook deduplication cache is saturated with in-flight deliveries; please retry shortly.",
+      };
     }
   }
 

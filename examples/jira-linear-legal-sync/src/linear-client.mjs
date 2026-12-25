@@ -23,11 +23,14 @@ import {
 const EXTERNAL_LABEL_RE = /^dos-law-key-[0-9a-f]{16}$/;
 const LINEAR_ISSUE_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const SYNC_HASH_MD_RE = /Sync Hash:\*{0,2}\s*`?([0-9a-f]{64})`?/i;
+const STATUTORY_DEADLINE_MD_RE = /Statutory Deadline \(Asia\/Ho_Chi_Minh\):\*{0,2}\s*(\d{4}-\d{2}-\d{2})/i;
+const MAX_LINEAR_SEARCH_PAGES = 10;
 
 export const FIND_ISSUE_BY_EXTERNAL_MARKER_QUERY = `
-query FindLegalComplianceIssue($teamId: ID!, $marker: String!) {
+query FindLegalComplianceIssue($teamId: ID!, $marker: String!, $after: String) {
   issues(
-    first: 5
+    first: 25
+    after: $after
     filter: {
       team: { id: { eq: $teamId } }
       description: { contains: $marker }
@@ -41,6 +44,10 @@ query FindLegalComplianceIssue($teamId: ID!, $marker: String!) {
       dueDate
       priority
       url
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
     }
   }
 }
@@ -187,6 +194,25 @@ export function extractSyncHashFromMarkdown(description) {
   return match ? match[1].toLowerCase() : null;
 }
 
+export function extractStatutoryDeadlineFromMarkdown(description) {
+  if (typeof description !== "string") return null;
+  const match = STATUTORY_DEADLINE_MD_RE.exec(description);
+  return match ? match[1] : null;
+}
+
+function hasExactExternalMarker(description, externalLabel) {
+  if (typeof description !== "string" || !EXTERNAL_LABEL_RE.test(externalLabel)) {
+    return false;
+  }
+  const bulletMarkerRe = new RegExp(
+    `^\\s*[-*+]\\s+\\*\\*External Label:\\*\\*\\s*\`?${externalLabel}\`?\\s*$`,
+  );
+  const htmlMarkerRe = new RegExp(`^\\s*<!--\\s*${externalLabel}\\s*-->\\s*$`);
+  return description
+    .split(/\r?\n/)
+    .some((line) => bulletMarkerRe.test(line) || htmlMarkerRe.test(line));
+}
+
 export function buildLinearCreateInput(ticket, { teamId }) {
   const validTeamId = validateLinearTeamId(teamId);
   if (!EXTERNAL_LABEL_RE.test(ticket.externalLabel)) {
@@ -276,25 +302,31 @@ export async function upsertLinearIssue(
   const normalizedUrl = validateLinearApiUrl(apiUrl, { allowLoopback });
   const validApiKey = assertNonPlaceholderCredential(apiKey, "LINEAR_API_KEY");
 
-  const searchData = await executeLinearGraphql({
-    apiUrl: normalizedUrl,
-    apiKey: validApiKey,
-    query: FIND_ISSUE_BY_EXTERNAL_MARKER_QUERY,
-    variables: {
-      teamId: validTeamId,
-      marker: ticket.externalLabel,
-    },
-    timeoutMs,
-    maxResponseBytes,
-    fetchImpl,
-  });
+  let existing = null;
+  let after = null;
+  for (let page = 0; page < MAX_LINEAR_SEARCH_PAGES; page += 1) {
+    const searchData = await executeLinearGraphql({
+      apiUrl: normalizedUrl,
+      apiKey: validApiKey,
+      query: FIND_ISSUE_BY_EXTERNAL_MARKER_QUERY,
+      variables: {
+        teamId: validTeamId,
+        marker: ticket.externalLabel,
+        after,
+      },
+      timeoutMs,
+      maxResponseBytes,
+      fetchImpl,
+    });
 
-  const nodes = Array.isArray(searchData?.issues?.nodes) ? searchData.issues.nodes : [];
-  const exactMarker = `External Label:** \`${ticket.externalLabel}\``;
-  const existing =
-    nodes.find((node) => typeof node?.description === "string" && node.description.includes(exactMarker)) ??
-    nodes.find((node) => typeof node?.description === "string" && node.description.includes(ticket.externalLabel)) ??
-    null;
+    const nodes = Array.isArray(searchData?.issues?.nodes) ? searchData.issues.nodes : [];
+    existing = nodes.find((node) => hasExactExternalMarker(node?.description, ticket.externalLabel)) ?? null;
+    if (existing) break;
+
+    const pageInfo = searchData?.issues?.pageInfo;
+    if (!pageInfo?.hasNextPage || !pageInfo?.endCursor) break;
+    after = pageInfo.endCursor;
+  }
 
   if (existing) {
     const issueId = String(existing.id ?? "");
@@ -316,11 +348,21 @@ export async function upsertLinearIssue(
       };
     }
 
+    const previousStatutoryDeadline = extractStatutoryDeadlineFromMarkdown(existing.description);
+    const shouldClearDueDate =
+      !createInput.dueDate &&
+      Boolean(existing.dueDate) &&
+      previousStatutoryDeadline === existing.dueDate;
+
     const updateInput = {
       title: createInput.title,
       description: createInput.description,
       priority: createInput.priority,
-      ...(createInput.dueDate ? { dueDate: createInput.dueDate } : {}),
+      ...(createInput.dueDate
+        ? { dueDate: createInput.dueDate }
+        : shouldClearDueDate
+          ? { dueDate: null }
+          : {}),
     };
 
     const updateData = await executeLinearGraphql({

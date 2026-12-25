@@ -144,7 +144,10 @@ function formatProvenanceSummary(provenance) {
 
 function handleStandardLegalEvent(event, { asOfDate }) {
   const canonicalUri = event.node_uri ?? event.doc_uri ?? null;
-  const target = canonicalUri ?? event.doc_number ?? event.event_type;
+  const target =
+    canonicalUri ??
+    event.doc_number ??
+    `delivery:${String(event.delivery_id).toLowerCase()}`;
   const externalKey = `law:${target}:${event.event_type}`;
   const docLabel = event.doc_number ?? canonicalUri ?? "Vietnamese Legal Document";
   const isVbhnReference = typeof canonicalUri === "string" && canonicalUri.startsWith("vn/vbhn/");
@@ -202,7 +205,10 @@ function handleStandardLegalEvent(event, { asOfDate }) {
 
 function handleObligationImpactedEvent(event, { asOfDate }) {
   const canonicalUri = event.node_uri ?? event.doc_uri ?? null;
-  const target = canonicalUri ?? event.doc_number ?? event.domains.slice().sort().join(",");
+  const target =
+    canonicalUri ??
+    event.doc_number ??
+    `delivery:${String(event.delivery_id).toLowerCase()}`;
   const externalKey = `obligation:${target}`;
   const docLabel = event.doc_number ?? canonicalUri ?? event.domains.join(", ");
   const isVbhnReference = typeof canonicalUri === "string" && canonicalUri.startsWith("vn/vbhn/");
@@ -340,8 +346,32 @@ export function normalizeWebhookEventToTicket(event, { asOfDate = null, now = ne
   return ticket;
 }
 
+const externalKeyLocks = new Map();
+
+async function withExternalKeyLock(externalKey, fn) {
+  const prev = externalKeyLocks.get(externalKey) ?? Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => {
+    release = resolve;
+  });
+  const chained = prev.then(() => current);
+  externalKeyLocks.set(externalKey, chained);
+
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (externalKeyLocks.get(externalKey) === chained) {
+      externalKeyLocks.delete(externalKey);
+    }
+  }
+}
+
 /**
  * Dispatches a single validated canonical `WebhookEvent` to Jira Cloud, Linear, or both.
+ * Serializes concurrent upserts targeting the same `externalKey` so concurrent webhook
+ * deliveries never race to create duplicate Jira or Linear tickets.
  */
 export async function syncWebhookEvent(
   event,
@@ -358,49 +388,52 @@ export async function syncWebhookEvent(
 ) {
   const selectedProvider = validateProvider(provider);
   const ticket = normalizeWebhookEventToTicket(event, { asOfDate, now });
-  const providerResults = [];
 
-  if (selectedProvider === "jira" || selectedProvider === "both") {
-    const jiraRes = await upsertJiraIssue(ticket, {
-      baseUrl: jira.baseUrl,
-      email: jira.email,
-      apiToken: jira.apiToken,
-      projectKey: jira.projectKey ?? "LEGAL",
-      issueType: jira.issueType ?? "Task",
-      dryRun,
-      allowLoopback,
-      timeoutMs: jira.timeoutMs,
-      maxResponseBytes: jira.maxResponseBytes,
-      fetchImpl,
-    });
-    providerResults.push(jiraRes);
-  }
+  return withExternalKeyLock(ticket.externalKey, async () => {
+    const providerResults = [];
 
-  if (selectedProvider === "linear" || selectedProvider === "both") {
-    const linearRes = await upsertLinearIssue(ticket, {
-      apiUrl: linear.apiUrl,
-      apiKey: linear.apiKey,
-      teamId: linear.teamId ?? "00000000-0000-4000-8000-000000000000",
-      dryRun,
-      allowLoopback,
-      timeoutMs: linear.timeoutMs,
-      maxResponseBytes: linear.maxResponseBytes,
-      fetchImpl,
-    });
-    providerResults.push(linearRes);
-  }
+    if (selectedProvider === "jira" || selectedProvider === "both") {
+      const jiraRes = await upsertJiraIssue(ticket, {
+        baseUrl: jira.baseUrl,
+        email: jira.email,
+        apiToken: jira.apiToken,
+        projectKey: jira.projectKey ?? "LEGAL",
+        issueType: jira.issueType ?? "Task",
+        dryRun,
+        allowLoopback,
+        timeoutMs: jira.timeoutMs,
+        maxResponseBytes: jira.maxResponseBytes,
+        fetchImpl,
+      });
+      providerResults.push(jiraRes);
+    }
 
-  return {
-    deliveryId: event.delivery_id,
-    eventType: event.event_type,
-    category: ticket.category,
-    externalKey: ticket.externalKey,
-    externalLabel: ticket.externalLabel,
-    statutoryDeadline: ticket.statutoryDeadline,
-    syncHash: ticket.syncHash,
-    asOfDate: ticket.asOfDate,
-    providers: providerResults,
-  };
+    if (selectedProvider === "linear" || selectedProvider === "both") {
+      const linearRes = await upsertLinearIssue(ticket, {
+        apiUrl: linear.apiUrl,
+        apiKey: linear.apiKey,
+        teamId: linear.teamId ?? "00000000-0000-4000-8000-000000000000",
+        dryRun,
+        allowLoopback,
+        timeoutMs: linear.timeoutMs,
+        maxResponseBytes: linear.maxResponseBytes,
+        fetchImpl,
+      });
+      providerResults.push(linearRes);
+    }
+
+    return {
+      deliveryId: event.delivery_id,
+      eventType: event.event_type,
+      category: ticket.category,
+      externalKey: ticket.externalKey,
+      externalLabel: ticket.externalLabel,
+      statutoryDeadline: ticket.statutoryDeadline,
+      syncHash: ticket.syncHash,
+      asOfDate: ticket.asOfDate,
+      providers: providerResults,
+    };
+  });
 }
 
 /**

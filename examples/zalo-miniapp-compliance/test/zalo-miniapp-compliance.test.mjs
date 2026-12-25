@@ -25,7 +25,7 @@ import { dirname, join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { createBffServer } from "../src/bff-server.mjs";
+import { createBffServer, evaluateSellerInvoiceGate } from "../src/bff-server.mjs";
 import {
   MiniAppApiError,
   MiniAppSecurityError,
@@ -301,6 +301,27 @@ async function startMockDosLegalCoreServer() {
             triggering_notices: [],
             statutory_citations: [],
             warnings: ["EXECUTION_GATE_BLOCKED"],
+          });
+        }
+        if (parsedBody.tax_code === "0106666666") {
+          return sendJson(200, {
+            tax_code: "0106666666",
+            invoice_date: parsedBody.invoice_date,
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: {
+              regime_label: "Legacy weaker upstream response",
+              gate4_approved: true,
+              cashless_threshold_vnd: 20_000_000,
+              cashless_proof_required: "conditional_on_same_day_total",
+            },
+            triggering_notices: [],
+            statutory_citations: [],
+            warnings: [],
+            business_risk_summary: {
+              tax_code: "0106666666",
+              overall_status: "no_adverse_record",
+              official_deep_links: {},
+            },
           });
         }
         return sendJson(200, {
@@ -884,5 +905,118 @@ describe("4. Offline BFF Mode & CLI Preview (--offline / --json)", () => {
     assert.equal(report.invoice_risk_samples[0].cashless_gate.cashless_proof_required, "mandatory");
     assert.equal(report.disclaimer.en, BILINGUAL_DISCLAIMER.en);
     assert.equal(report.disclaimer.vi, BILINGUAL_DISCLAIMER.vi);
+  });
+});
+
+describe("5. Issue #603 Statutory Law 48/2024/QH15 5,000,000 VND Cashless Gate Unconditional Enforcement", () => {
+  it("enforces mandatory cashless proof and 5,000,000 VND threshold even when upstream returns conditional_on_same_day_total or legacy 20,000,000 VND regime", async () => {
+    // Direct unit test 1: upstream returns weaker conditional_on_same_day_total on >= 2025-07-01 invoice >= 5M VND
+    const weakUpstreamGate = evaluateSellerInvoiceGate(
+      {
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: {
+          regime_label: "Law 48/2024/QH15",
+          gate4_approved: true,
+          cashless_threshold_vnd: 5_000_000,
+          cashless_proof_required: "conditional_on_same_day_total",
+        },
+        warnings: [],
+      },
+      {
+        invoiceDate: "2025-07-01",
+        invoiceAmountVnd: 5_000_000,
+      }
+    );
+    assert.equal(weakUpstreamGate.decision, "VERIFY_CASHLESS_AND_GDT");
+    assert.equal(weakUpstreamGate.cashless_gate.threshold_vnd, 5_000_000);
+    assert.equal(weakUpstreamGate.cashless_gate.cashless_proof_required, "mandatory");
+
+    // Direct unit test 2: upstream returns legacy 20,000,000 VND threshold + conditional_on_same_day_total for >= 2025-07-01
+    const legacyRegimeGate = evaluateSellerInvoiceGate(
+      {
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: {
+          regime_label: "Legacy 20M VND regime",
+          gate4_approved: true,
+          cashless_threshold_vnd: 20_000_000,
+          cashless_proof_required: "conditional_on_same_day_total",
+        },
+        warnings: [],
+      },
+      {
+        invoiceDate: "2026-12-24",
+        invoiceAmountVnd: 6_500_000,
+      }
+    );
+    assert.equal(legacyRegimeGate.decision, "VERIFY_CASHLESS_AND_GDT");
+    assert.equal(legacyRegimeGate.cashless_gate.threshold_vnd, 5_000_000);
+    assert.equal(legacyRegimeGate.cashless_gate.cashless_proof_required, "mandatory");
+
+    // Direct unit test 3: same_day_total_vnd >= 5,000,000 with weaker upstream still enforces mandatory
+    const sameDayWeakGate = evaluateSellerInvoiceGate(
+      {
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: {
+          regime_label: "Legacy 20M VND regime",
+          gate4_approved: true,
+          cashless_threshold_vnd: 20_000_000,
+          cashless_proof_required: "recommended",
+        },
+        warnings: [],
+      },
+      {
+        invoiceDate: "2026-08-15",
+        invoiceAmountVnd: 3_000_000,
+        sameDayTotalVnd: 5_000_000,
+      }
+    );
+    assert.equal(sameDayWeakGate.decision, "VERIFY_CASHLESS_AND_GDT");
+    assert.equal(sameDayWeakGate.cashless_gate.threshold_vnd, 5_000_000);
+    assert.equal(sameDayWeakGate.cashless_gate.cashless_proof_required, "mandatory");
+
+    // Direct unit test 4: sub-5M invoice >= 2025-07-01 still reports statutory 5,000,000 VND threshold (never legacy 20M)
+    const sub5mLegacyGate = evaluateSellerInvoiceGate(
+      {
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: {
+          regime_label: "Legacy 20M VND regime",
+          gate4_approved: true,
+          cashless_threshold_vnd: 20_000_000,
+          cashless_proof_required: "conditional_on_same_day_total",
+        },
+        warnings: [],
+      },
+      {
+        invoiceDate: "2026-08-15",
+        invoiceAmountVnd: 2_500_000,
+      }
+    );
+    assert.equal(sub5mLegacyGate.decision, "PROCEED_VERIFY_DIRECTLY");
+    assert.equal(sub5mLegacyGate.cashless_gate.threshold_vnd, 5_000_000);
+    assert.equal(sub5mLegacyGate.cashless_gate.cashless_proof_required, "conditional_on_same_day_total");
+
+    // End-to-end loopback BFF test against mock DOS Legal Core returning legacy 20M + conditional_on_same_day_total
+    const mockDos = await startMockDosLegalCoreServer();
+    const bffServer = createBffServer({
+      apiKey: "dos_sk_live_server_secret_999",
+      dosLawBaseUrl: mockDos.baseUrl,
+      allowLoopback: true,
+    });
+    const bff = await startServer(bffServer);
+    try {
+      const client = new ZaloComplianceClient({ baseUrl: bff.baseUrl });
+      const res = await client.checkInvoiceRisk({
+        tax_code: "0106666666",
+        invoice_date: "2026-12-24",
+        invoice_amount_vnd: 6_500_000,
+      });
+      assert.equal(res.ok, true);
+      assert.equal(res.decision, "VERIFY_CASHLESS_AND_GDT");
+      assert.equal(res.cashless_gate.threshold_vnd, 5_000_000);
+      assert.equal(res.cashless_gate.cashless_proof_required, "mandatory");
+    } finally {
+      await bff.close();
+      await mockDos.close();
+    }
   });
 });
