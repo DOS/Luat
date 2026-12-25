@@ -23,7 +23,7 @@
     localConfigsTotal: DATA.meta?.counts?.localConfigsTotal ?? (DATA.localConfigs?.length || 13),
     customGptOpsTotal: DATA.meta?.counts?.customGptOpsTotal ?? (DATA.customGpt?.operations?.length || 10),
     errorCodesTotal: DATA.meta?.counts?.errorCodesTotal ?? (DATA.errorCodes?.length || 13),
-    skillsTotal: DATA.meta?.counts?.skillsTotal ?? 11,
+    skillsTotal: DATA.meta?.counts?.skillsTotal ?? 16,
   };
   const MCP_VER = DATA.meta?.mcpProtocolVersion ?? "2025-03-26";
 
@@ -1316,6 +1316,90 @@
         `Đã đánh giá tác động pháp lý: impact_basis=${basis}, mức ${level}, ${count} nghĩa vụ thay đổi, human_review_required=true.`,
       regImpactAnnounceError: (codes) =>
         `Đánh giá tác động pháp lý thất bại (${codes}) — đã chặn fail-closed.`,
+      statCalTitle:
+        "Trình Khám phá Lịch Nghĩa vụ Pháp lý, Thuế & BHXH (.ics RFC 5545 · #statutory-deadline-explorer)",
+      statCalDesc:
+        "Lập lịch nghĩa vụ thuế, báo cáo tài chính, BHXH/BHYT/BHTN và mốc chuyển tiếp pháp luật Việt Nam (2025–2027, Asia/Ho_Chi_Minh) hoàn toàn trên trình duyệt (0 kết nối mạng): tự động tính lùi ngày nghỉ lễ/cuối tuần theo Điều 86 Thông tư 80/2021/TT-BTC, chuyển đổi Luật Quản lý thuế 38/2019/QH14 → 108/2025/QH15 (2026-07-01), hạn BCTC kiểm toán 90 ngày (Điều 29(3) Luật 88/2015/QH13), chuyển tiếp BHXH Điều 34(4) Luật 41/2024/QH15 (2025-07-01), xem trước & tải tệp .ics chuẩn RFC 5545 (CRLF + gấp dòng 75 octet UTF-8) kèm đoạn mã CLI / REST / MCP.",
+      statCalDisclaimerTitle: "Miễn trừ trách nhiệm pháp lý & thuế:",
+      statCalDisclaimerBody:
+        "Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Thời hạn kê khai, lịch nghỉ lễ/bù và nghĩa vụ cụ thể có thể thay đổi theo thông báo chính thức của cơ quan nhà nước — luôn đối chiếu văn bản quy phạm pháp luật chính thức trên luat.app, thuedientu.gdt.gov.vn, dichvucong.baohiemxahoi.gov.vn và tham khảo luật sư hoặc chuyên gia thuế trước khi kê khai, nộp thuế hay đóng BHXH.",
+      statCalPresetsLabel: "5 hồ sơ lịch nghĩa vụ pháp lý mẫu:",
+      statCalPresetsAria: "Chọn hồ sơ lịch nghĩa vụ mẫu",
+      statCalPresetSme2026Q: "1. DN SME 2026 Theo Quý (108/2025 & NĐ 254/2026)",
+      statCalPresetSme2025M: "2. DN SME 2025 Theo Tháng (Chuyển tiếp BHXH 41/2024 & #545)",
+      statCalPresetFdiFye3: "3. DN FYE Tháng 3/2026 (BCTC 90 ngày 29/06 vs TNDN 30/06)",
+      statCalPresetHkd2026: "4. Hộ Kinh Doanh (HKD) 2026 (Kê khai từ 01/01/2026)",
+      statCalPresetInd2026: "5. Cá nhân tự quyết toán TNCN 2026 (30/04 → 04/05)",
+      statCalYearLabel: "Năm lịch nghĩa vụ (2025–2027)",
+      statCalEntityLabel: "Đối tượng & kỳ kê khai (Entity & Cadence)",
+      statCalEntityCorpQ: "SME / LLC / JSC · Kê khai Theo Quý",
+      statCalEntityCorpM: "SME / LLC / JSC · Kê khai Theo Tháng",
+      statCalEntityHkdQ: "HKD (Hộ kinh doanh) · Kê khai Theo Quý",
+      statCalEntityHkdM: "HKD (Hộ kinh doanh) · Kê khai Theo Tháng",
+      statCalEntityIndividual: "Cá nhân (Individual) · Tự quyết toán TNCN",
+      statCalFyeLabel: "Tháng kết thúc năm tài chính (FYE 1–12)",
+      statCalFyeHint:
+        "Quyết toán TNCN luôn theo năm dương lịch; TNDN & BCTC 90 ngày tính theo tháng kết thúc năm tài chính (áp dụng cho doanh nghiệp).",
+      statCalFyeDisabledNote:
+        "Tháng FYE chỉ áp dụng cho tổ chức/doanh nghiệp nộp TNDN & BCTC; HKD/Cá nhân luôn tính theo năm dương lịch.",
+      statCalEnvLabel: "Môi trường Gateway cho đoạn mã REST / MCP",
+      statCalEnvProd: "Production (api.dos.ai)",
+      statCalEnvBeta: "Beta (beta-api.dos.ai)",
+      statCalCatFilterAria: "Lọc danh sách mốc nghĩa vụ",
+      statCalCatAll: "Tất cả",
+      statCalCatTax: "Thuế GTGT/TNCN/TNDN",
+      statCalCatBhxh: "BHXH Điều 34(4)",
+      statCalCatAnnual: "Quyết toán & BCTC 90 ngày",
+      statCalCatCutover: "Mốc hiệu lực luật",
+      statCalCatRollover: "Lùi ngày TT 80 (Điều 86)",
+      statCalCopyIcsBtn: "Sao chép .ics (RFC 5545)",
+      statCalDownloadIcsBtn: "Tải tệp .ics",
+      statCalCopiedIcs: "Đã sao chép .ics!",
+      statCalDownloadedIcs: (fileName) => `Đã tạo tệp ${fileName} cục bộ (0 kết nối mạng).`,
+      statCalSummaryHeading:
+        "1. Tổng quan Lịch Nghĩa vụ, Quy tắc Lùi ngày Điều 86 & Mốc Chuyển tiếp Pháp luật",
+      statCalEventsHeading:
+        "2. Danh sách Mốc Nghĩa vụ Chi tiết (Ngày gốc vs Ngày lùi Điều 86 TT 80/2021)",
+      statCalSnippetsHeading:
+        "3. Xem trước Tệp .ics (RFC 5545 CRLF + 75-octet) & Đoạn mã CLI / REST / MCP",
+      statCalSnippetTabsAria: "Chọn tab xem trước .ics hoặc đoạn mã tích hợp lịch nghĩa vụ",
+      statCalTabIcs: "RFC 5545 .ics Preview",
+      statCalTabCli: "CLI (vn-statutory-deadline-calendar)",
+      statCalTabRest: "REST (POST /v1/law/compliance/obligations)",
+      statCalTabMcp: "MCP (check_obligations & get_recent_changes)",
+      statCalMetricTotal: "Tổng mốc lịch",
+      statCalMetricRollover: "Lùi ngày (Đ.86 / BHXH)",
+      statCalMetricTax: "Thuế & BCTC",
+      statCalMetricBhxh: "Kỳ đóng BHXH",
+      statCalMetricCutover: "Mốc hiệu lực luật",
+      statCalCutoversHeading: "Mốc chuyển tiếp pháp luật trọng yếu (2025–2026)",
+      statCalCutoversNote2027:
+        "Năm 2027 vận hành trọn năm dưới Luật Quản lý thuế 108/2025/QH15, Nghị định 254/2026/NĐ-CP (HĐĐT), Luật BHXH 41/2024/QH15 (Điều 34(4)) và Nghị định 168/2025/NĐ-CP (#545).",
+      statCalBhxhRuleNote:
+        "Chuyển tiếp BHXH Điều 34(4) Luật 41/2024/QH15: trước 2025-07-01 đóng hạn ngày làm việc cuối tháng phát sinh (Luật 58/2014); từ 2025-07-01 đóng hạn ngày làm việc cuối tháng tiếp theo.",
+      statCalTaxLawNote: (year, entityType) =>
+        entityType === "hkd" && year >= 2026
+          ? "HKD từ 2026-01-01 áp dụng kê khai theo Luật Quản lý thuế 108/2025/QH15 (bãi bỏ thuế khoán theo NQ 198/2025/QH15)."
+          : year === 2026
+            ? "Năm 2026 chuyển tiếp Luật Quản lý thuế: 38/2019/QH14 đến 2026-06-30 → 108/2025/QH15 từ 2026-07-01."
+            : year >= 2027
+              ? "Áp dụng toàn bộ Luật Quản lý thuế 108/2025/QH15 & Thông tư 80/2021/TT-BTC Điều 86."
+              : "Năm 2025 áp dụng Luật Quản lý thuế 38/2019/QH14, Nghị định 126/2020/NĐ-CP & Thông tư 80/2021/TT-BTC Điều 86.",
+      statCalRolloverBadgeTax: (nom, eff, days) => `Điều 86 TT 80/2021: ${nom} → ${eff} (+${days} ngày)`,
+      statCalRolloverBadgeBhxh: (nom, eff, days) => `Lùi về ngày làm việc: ${nom} → ${eff} (-${days} ngày)`,
+      statCalNominalLabel: "Ngày gốc",
+      statCalEffectiveLabel: "Hạn thực tế",
+      statCalNoEvents: "Không có mốc nghĩa vụ nào khớp bộ lọc danh mục hiện tại.",
+      statCalIcsNote: (count, bytes, maxLineOctets) =>
+        `Xem trước RFC 5545 (.ics): ${count} VEVENT + VALARM (-P7D/-P1D) + VTIMEZONE Asia/Ho_Chi_Minh · ${bytes} byte UTF-8 · CRLF strict · dòng dài nhất ${maxLineOctets}/75 octet.`,
+      statCalCliNote:
+        "Sinh tệp .ics / JSON / Markdown cục bộ hoặc chạy server đăng ký lịch .ics qua examples/vn-statutory-deadline-calendar (0 dependency ngoài).",
+      statCalRestNote: (env) =>
+        `Đích ${env === "beta" ? "Beta (beta-api.dos.ai)" : "Production (api.dos.ai)"} · Làm giàu Gate 4 (human_approved) qua POST /v1/law/compliance/obligations & POST /v1/law/recent-changes · dùng $DOS_API_KEY, KHÔNG gửi tenant_org_id.`,
+      statCalMcpNote: (env) =>
+        `Streamable HTTP MCP 2025-03-26 (${env === "beta" ? "beta-api.dos.ai/mcp/law" : "api.dos.ai/mcp/law"}) · check_obligations & get_recent_changes · KHÔNG gửi tenant_org_id.`,
+      statCalAnnounce: (year, total, rollovers) =>
+        `Đã cập nhật lịch nghĩa vụ pháp lý năm ${year}: ${total} mốc (${rollovers} mốc điều chỉnh ngày nghỉ/cuối tuần).`,
     },
     en: {
       docTitle: `DOS/Luat — Vietnamese Legal Intelligence & MCP ${MCP_VER} Developer Portal`,
@@ -2608,6 +2692,90 @@
         `Regulatory impact updated: impact_basis=${basis}, impact_level=${level}, ${count} obligation delta(s), human_review_required=true.`,
       regImpactAnnounceError: (codes) =>
         `Regulatory impact validation failed (${codes}) — blocked fail-closed.`,
+      statCalTitle:
+        "Vietnam Statutory Legal, Tax & BHXH Deadline Calendar Explorer (.ics RFC 5545 · #statutory-deadline-explorer)",
+      statCalDesc:
+        "100% client-side (zero-network) Vietnam statutory tax, audited financial statement, BHXH/BHYT/BHTN, and regulatory cutover planner (2025–2027, Asia/Ho_Chi_Minh): computes Circular 80/2021/TT-BTC Art. 86 weekend/holiday rollovers, Tax Administration Law 38/2019/QH14 → 108/2025/QH15 cutover (2026-07-01), strictly 90-day audited FS (Law 88/2015/QH13 Art. 29(3)), BHXH Law 41/2024/QH15 Art. 34(4) transition (2025-07-01), live RFC 5545 .ics preview/copy/download (CRLF + 75-octet UTF-8 folding), and CLI / REST / MCP snippets.",
+      statCalDisclaimerTitle: "Legal & Tax Advice Disclaimer:",
+      statCalDisclaimerBody:
+        "Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — statutory deadlines, official Government holiday swaps, and enterprise-specific obligations may change. Always verify against official Vietnamese statutory texts on luat.app, thuedientu.gdt.gov.vn, and dichvucong.baohiemxahoi.gov.vn, and consult a licensed lawyer or certified tax adviser before filing.",
+      statCalPresetsLabel: "5 statutory calendar presets:",
+      statCalPresetsAria: "Select a statutory deadline calendar preset",
+      statCalPresetSme2026Q: "1. 2026 SME Quarterly (Law 108/2025 & Decree 254/2026)",
+      statCalPresetSme2025M: "2. 2025 SME Monthly (BHXH 41/2024 Art. 34(4) & #545 Cutovers)",
+      statCalPresetFdiFye3: "3. 2026 Corporate FYE Mar 31 (90-Day FS Jun 29 vs CIT Jun 30)",
+      statCalPresetHkd2026: "4. 2026 HKD Household Business (Self-Declaration from 2026-01-01)",
+      statCalPresetInd2026: "5. 2026 Individual PIT Self-Finalization (Apr 30 → May 4)",
+      statCalYearLabel: "Calendar Year (2025–2027)",
+      statCalEntityLabel: "Entity & Filing Cadence",
+      statCalEntityCorpQ: "SME / LLC / JSC · Quarterly Filing",
+      statCalEntityCorpM: "SME / LLC / JSC · Monthly Filing",
+      statCalEntityHkdQ: "HKD (Household Business) · Quarterly Filing",
+      statCalEntityHkdM: "HKD (Household Business) · Monthly Filing",
+      statCalEntityIndividual: "Individual · Annual PIT Self-Finalization",
+      statCalFyeLabel: "Fiscal Year-End Month (FYE 1–12)",
+      statCalFyeHint:
+        "Annual PIT finalization always stays anchored to the calendar year; corporate CIT finalization & 90-day audited FS follow your Fiscal Year-End month.",
+      statCalFyeDisabledNote:
+        "FYE month applies to corporate CIT & audited FS filings; HKD and Individual profiles follow the calendar year.",
+      statCalEnvLabel: "Gateway Environment for REST / MCP Snippets",
+      statCalEnvProd: "Production (api.dos.ai)",
+      statCalEnvBeta: "Beta (beta-api.dos.ai)",
+      statCalCatFilterAria: "Filter statutory deadline events",
+      statCalCatAll: "All",
+      statCalCatTax: "VAT / PIT / CIT",
+      statCalCatBhxh: "BHXH Art. 34(4)",
+      statCalCatAnnual: "Annual & 90-Day FS",
+      statCalCatCutover: "Statutory Cutovers",
+      statCalCatRollover: "Art. 86 Rollovers",
+      statCalCopyIcsBtn: "Copy .ics (RFC 5545)",
+      statCalDownloadIcsBtn: "Download .ics",
+      statCalCopiedIcs: "Copied .ics!",
+      statCalDownloadedIcs: (fileName) => `Generated ${fileName} locally (zero network calls).`,
+      statCalSummaryHeading:
+        "1. Schedule Summary, Art. 86 Rollover Rules & Major Statutory Cutovers",
+      statCalEventsHeading:
+        "2. Chronological Deadlines (Original Date vs Circular 80/2021 Art. 86 Rollover)",
+      statCalSnippetsHeading:
+        "3. Live RFC 5545 .ics Preview (CRLF + 75-Octet Folding) & CLI / REST / MCP Snippets",
+      statCalSnippetTabsAria: "Choose .ics preview or statutory calendar integration snippet tab",
+      statCalTabIcs: "RFC 5545 .ics Preview",
+      statCalTabCli: "CLI (vn-statutory-deadline-calendar)",
+      statCalTabRest: "REST (POST /v1/law/compliance/obligations)",
+      statCalTabMcp: "MCP (check_obligations & get_recent_changes)",
+      statCalMetricTotal: "Total Events",
+      statCalMetricRollover: "Rollovers (Art. 86 / BHXH)",
+      statCalMetricTax: "Tax & Audited FS",
+      statCalMetricBhxh: "BHXH Periods",
+      statCalMetricCutover: "Law Cutovers",
+      statCalCutoversHeading: "Major Statutory Regulatory Cutovers (2025–2026)",
+      statCalCutoversNote2027:
+        "2027 operates full-year under Tax Administration Law 108/2025/QH15, Decree 254/2026/ND-CP (E-Invoices), Social Insurance Law 41/2024/QH15 (Art. 34(4)), and Decree 168/2025/ND-CP (#545).",
+      statCalBhxhRuleNote:
+        "BHXH Art. 34(4) Law 41/2024/QH15 transition: < 2025-07-01 due last working day of current month (Law 58/2014); >= 2025-07-01 due last working day of following month.",
+      statCalTaxLawNote: (year, entityType) =>
+        entityType === "hkd" && year >= 2026
+          ? "HKD household businesses operate under Tax Administration Law 108/2025/QH15 self-declaration from 2026-01-01 (presumptive tax abolished by Resolution 198/2025/QH15)."
+          : year === 2026
+            ? "2026 Tax Administration cutover: Law 38/2019/QH14 through 2026-06-30 → Law 108/2025/QH15 from 2026-07-01."
+            : year >= 2027
+              ? "Full-year operative Tax Administration Law 108/2025/QH15 & Circular 80/2021/TT-BTC Art. 86."
+              : "2025 operative Tax Administration Law 38/2019/QH14, Decree 126/2020/ND-CP & Circular 80/2021/TT-BTC Art. 86.",
+      statCalRolloverBadgeTax: (nom, eff, days) => `Art. 86 Cir. 80/2021: ${nom} → ${eff} (+${days}d)`,
+      statCalRolloverBadgeBhxh: (nom, eff, days) => `Last working day: ${nom} → ${eff} (-${days}d)`,
+      statCalNominalLabel: "Original",
+      statCalEffectiveLabel: "Effective Due",
+      statCalNoEvents: "No statutory deadlines match the active category filter.",
+      statCalIcsNote: (count, bytes, maxLineOctets) =>
+        `RFC 5545 (.ics) preview: ${count} VEVENTs + VALARM (-P7D/-P1D) + VTIMEZONE Asia/Ho_Chi_Minh · ${bytes} UTF-8 bytes · strict CRLF · max physical line ${maxLineOctets}/75 octets.`,
+      statCalCliNote:
+        "Generate local .ics / JSON / Markdown schedules or run a local .ics subscription server via examples/vn-statutory-deadline-calendar (zero external dependencies).",
+      statCalRestNote: (env) =>
+        `${env === "beta" ? "Beta (beta-api.dos.ai)" : "Production (api.dos.ai)"} target · Gate 4 (human_approved) live enrichment via POST /v1/law/compliance/obligations & POST /v1/law/recent-changes · uses $DOS_API_KEY, zero tenant_org_id.`,
+      statCalMcpNote: (env) =>
+        `Streamable HTTP MCP 2025-03-26 (${env === "beta" ? "beta-api.dos.ai/mcp/law" : "api.dos.ai/mcp/law"}) · check_obligations & get_recent_changes · zero tenant_org_id.`,
+      statCalAnnounce: (year, total, rollovers) =>
+        `Updated ${year} statutory deadline calendar: ${total} events (${rollovers} weekend/holiday rollover adjustments).`,
     },
   };
 
@@ -2670,6 +2838,11 @@
     regImpactEnv: "prod",
     regImpactSnippetTab: "rest",
     regImpactDirty: false,
+    statCalPreset: "sme_2026_quarterly",
+    statCalCategory: "all",
+    statCalSnippetTab: "ics",
+    statCalEnv: "prod",
+    statCalDirty: false,
   };
 
   function t(key, ...args) {
@@ -14628,6 +14801,8 @@
                 rule_code: "ENT_REG_DOSSIER_2025",
                 domain: "business-registration",
                 title: "Nộp hồ sơ theo Nghị định 01/2021/NĐ-CP và mẫu Thông tư 01/2021/TT-BKHĐT",
+                titleVi: "Nộp hồ sơ theo Nghị định 01/2021/NĐ-CP và mẫu Thông tư 01/2021/TT-BKHĐT",
+                titleEn: "Submit registration dossier under Decree 01/2021/ND-CP and Circular 01/2021/TT-BKHDT forms",
                 due_date: null,
                 status: "human_approved",
                 source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000005451"]),
@@ -14641,6 +14816,8 @@
                 rule_code: "ENT_REG_DOSSIER_2025",
                 domain: "business-registration",
                 title: "Nộp hồ sơ theo Nghị định 168/2025/NĐ-CP và mẫu Thông tư 68/2025/TT-BTC",
+                titleVi: "Nộp hồ sơ theo Nghị định 168/2025/NĐ-CP và mẫu Thông tư 68/2025/TT-BTC",
+                titleEn: "Submit registration dossier under Decree 168/2025/ND-CP and Circular 68/2025/TT-BTC forms",
                 due_date: "2025-07-01",
                 status: "human_approved",
                 source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000005452"]),
@@ -14763,6 +14940,8 @@
                 rule_code: "VAT_CASHLESS_DEDUCTION_THRESHOLD",
                 domain: "tax",
                 title: "Ngưỡng thanh toán không dùng tiền mặt >= 20.000.000 VND (Luật 13/2008/QH12)",
+                titleVi: "Ngưỡng thanh toán không dùng tiền mặt >= 20.000.000 VND (Luật 13/2008/QH12)",
+                titleEn: "Mandatory non-cash payment threshold >= 20,000,000 VND (Law 13/2008/QH12)",
                 due_date: null,
                 status: "human_approved",
                 source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000004801"]),
@@ -14773,6 +14952,8 @@
                 rule_code: "VAT_CASHLESS_DEDUCTION_THRESHOLD",
                 domain: "tax",
                 title: "Ngưỡng thanh toán không dùng tiền mặt >= 5.000.000 VND (Luật 48/2024/QH15 & NĐ 181/2025/NĐ-CP)",
+                titleVi: "Ngưỡng thanh toán không dùng tiền mặt >= 5.000.000 VND (Luật 48/2024/QH15 & NĐ 181/2025/NĐ-CP)",
+                titleEn: "Mandatory non-cash payment threshold >= 5,000,000 VND (Law 48/2024/QH15 & Decree 181/2025/ND-CP)",
                 due_date: "2025-07-01",
                 status: "human_approved",
                 source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000004802"]),
@@ -14902,6 +15083,8 @@
                 rule_code: "BHXH_PENSION_YEARS_AND_REF_LEVEL",
                 domain: "social-insurance",
                 title: "Đủ 20 năm đóng BHXH; trần đóng theo mức lương cơ sở (Luật 58/2014/QH13)",
+                titleVi: "Đủ 20 năm đóng BHXH; trần đóng theo mức lương cơ sở (Luật 58/2014/QH13)",
+                titleEn: "Minimum 20 BHXH contribution years for pension; cap anchored to statutory base salary (Law 58/2014/QH13)",
                 due_date: null,
                 status: "human_approved",
                 source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000004101"]),
@@ -14912,6 +15095,8 @@
                 rule_code: "BHXH_PENSION_YEARS_AND_REF_LEVEL",
                 domain: "social-insurance",
                 title: "Giảm xuống tối thiểu 15 năm đóng BHXH; chuyển sang mức tham chiếu (Luật 41/2024/QH15)",
+                titleVi: "Giảm xuống tối thiểu 15 năm đóng BHXH; chuyển sang mức tham chiếu (Luật 41/2024/QH15)",
+                titleEn: "Reduced to minimum 15 BHXH contribution years for pension; transitions to statutory reference level (Law 41/2024/QH15)",
                 due_date: "2025-07-01",
                 status: "human_approved",
                 source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000004102"]),
@@ -15069,11 +15254,32 @@
               domain: "tax",
               titleVi: "Nghị định điều chỉnh nội dung bắt buộc, thời điểm lập & truyền dữ liệu hóa đơn điện tử",
               titleEn: "Governing decree for mandatory e-invoice fields, issuance timing, and tax transmission",
+              beforeSnapshots: Object.freeze([
+                Object.freeze({
+                  beforeDate: "2025-06-01",
+                  snapshot: Object.freeze({
+                    rule_id: "01950000-0000-7000-8000-000000012539",
+                    rule_code: "EINVOICE_SCHEMA_AND_TRANSMISSION",
+                    domain: "tax",
+                    title: "Áp dụng Nghị định 123/2020/NĐ-CP (bản gốc trước sửa đổi Nghị định 70/2025/NĐ-CP)",
+                    titleVi: "Áp dụng Nghị định 123/2020/NĐ-CP (bản gốc trước sửa đổi Nghị định 70/2025/NĐ-CP)",
+                    titleEn: "Governed by Decree 123/2020/ND-CP (baseline prior to Decree 70/2025/ND-CP amendment)",
+                    due_date: null,
+                    status: "human_approved",
+                    source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000002540"]),
+                    details_jsonb: Object.freeze({
+                      governing_decree: "123/2020/NĐ-CP",
+                    }),
+                  }),
+                }),
+              ]),
               before: Object.freeze({
                 rule_id: "01950000-0000-7000-8000-000000012542",
                 rule_code: "EINVOICE_SCHEMA_AND_TRANSMISSION",
                 domain: "tax",
                 title: "Áp dụng Nghị định 123/2020/NĐ-CP (sửa đổi bởi Nghị định 70/2025/NĐ-CP)",
+                titleVi: "Áp dụng Nghị định 123/2020/NĐ-CP (sửa đổi bởi Nghị định 70/2025/NĐ-CP)",
+                titleEn: "Governed by Decree 123/2020/ND-CP (as amended by Decree 70/2025/ND-CP)",
                 due_date: null,
                 status: "human_approved",
                 source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000002541"]),
@@ -15086,6 +15292,8 @@
                 rule_code: "EINVOICE_SCHEMA_AND_TRANSMISSION",
                 domain: "tax",
                 title: "Thay thế hoàn toàn bằng Nghị định 254/2026/NĐ-CP từ 01/07/2026",
+                titleVi: "Thay thế hoàn toàn bằng Nghị định 254/2026/NĐ-CP từ 01/07/2026",
+                titleEn: "Fully superseded by Decree 254/2026/ND-CP effective 2026-07-01",
                 due_date: "2026-07-01",
                 status: "human_approved",
                 source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000002542"]),
@@ -15333,11 +15541,11 @@
       hasTextChange = activeCutovers.length > 0 || outsideOfflineCoverage;
     } else {
       // Custom Canonical URI outside the 4 offline presets:
-      // same-day window => no_change; wider window => unmapped_text_change (fail-closed #11148).
+      // Never fabricate a provenance UUID (keep versionAId/versionBId null even when date_a === date_b).
       hasTextChange = dateARaw < dateBRaw;
       outsideOfflineCoverage = hasTextChange;
-      versionAId = hasTextChange ? null : "01950000-0000-7000-8000-000000009001";
-      versionBId = hasTextChange ? null : "01950000-0000-7000-8000-000000009001";
+      versionAId = null;
+      versionBId = null;
       if (targetIsVbhn) {
         consolidatedRef = {
           doc_number: normalizedUri.split("/")[3].toUpperCase(),
@@ -15399,19 +15607,45 @@
           for (const ob of cut.modifiedObligations) {
             if (!matchesObligationDomain(ob.domain)) continue;
             cutMatchedCount += 1;
+            let beforeSnap = ob.before;
+            if (Array.isArray(ob.beforeSnapshots)) {
+              for (const entry of ob.beforeSnapshots) {
+                if (entry && entry.beforeDate && dateARaw < entry.beforeDate && entry.snapshot) {
+                  beforeSnap = entry.snapshot;
+                  break;
+                }
+              }
+            }
+            const afterSnap = ob.after;
+            const beforeTitle = isEn
+              ? (beforeSnap.titleEn || beforeSnap.title)
+              : (beforeSnap.titleVi || beforeSnap.title);
+            const afterTitle = isEn
+              ? (afterSnap.titleEn || afterSnap.title)
+              : (afterSnap.titleVi || afterSnap.title);
             modifiedObligations.push({
               rule_code: ob.rule_code,
               domain: ob.domain,
               title: isEn ? ob.titleEn : ob.titleVi,
               before: {
-                ...ob.before,
-                source_version_ids: [...ob.before.source_version_ids],
-                details_jsonb: { ...ob.before.details_jsonb },
+                rule_id: beforeSnap.rule_id,
+                rule_code: beforeSnap.rule_code,
+                domain: beforeSnap.domain,
+                title: beforeTitle,
+                due_date: beforeSnap.due_date,
+                status: beforeSnap.status,
+                source_version_ids: [...beforeSnap.source_version_ids],
+                details_jsonb: { ...beforeSnap.details_jsonb },
               },
               after: {
-                ...ob.after,
-                source_version_ids: [...ob.after.source_version_ids],
-                details_jsonb: { ...ob.after.details_jsonb, entity_type: entityTypeRaw },
+                rule_id: afterSnap.rule_id,
+                rule_code: afterSnap.rule_code,
+                domain: afterSnap.domain,
+                title: afterTitle,
+                due_date: afterSnap.due_date,
+                status: afterSnap.status,
+                source_version_ids: [...afterSnap.source_version_ids],
+                details_jsonb: { ...afterSnap.details_jsonb, entity_type: entityTypeRaw },
               },
               changed_fields: [...ob.changed_fields],
               change_summary: isEn ? ob.changeSummaryEn : ob.changeSummaryVi,
@@ -15776,30 +16010,55 @@
       langKey
     );
 
+    const REG_IMPACT_ERR_ID_BY_CODE = {
+      INVALID_TARGET_URI: "reg-impact-err-uri",
+      INVALID_DATE_A: "reg-impact-err-date-a",
+      INVALID_DATE_B: "reg-impact-err-date-b",
+      DATE_RANGE_INVERTED: "reg-impact-err-date-inverted",
+      INVALID_ENTITY_TYPE: "reg-impact-err-entity-type",
+      INVALID_TAX_METHOD: "reg-impact-err-tax-method",
+    };
+
+    const hasInvalidUri = evalRes.errors.includes("INVALID_TARGET_URI");
+    const hasInvalidDateA = evalRes.errors.includes("INVALID_DATE_A");
+    const hasInvalidDateB = evalRes.errors.includes("INVALID_DATE_B");
     const dateInverted = evalRes.errors.includes("DATE_RANGE_INVERTED");
+    const hasInvalidEntityType = evalRes.errors.includes("INVALID_ENTITY_TYPE");
+    const hasInvalidTaxMethod = evalRes.errors.includes("INVALID_TAX_METHOD");
+
+    uriEl.setAttribute("aria-invalid", hasInvalidUri ? "true" : "false");
     uriEl.setAttribute(
-      "aria-invalid",
-      evalRes.errors.includes("INVALID_TARGET_URI") ? "true" : "false"
+      "aria-describedby",
+      hasInvalidUri ? "reg-impact-uri-hint reg-impact-err-uri" : "reg-impact-uri-hint"
     );
-    dateAEl.setAttribute(
-      "aria-invalid",
-      evalRes.errors.includes("INVALID_DATE_A") || dateInverted ? "true" : "false"
-    );
-    dateBEl.setAttribute(
-      "aria-invalid",
-      evalRes.errors.includes("INVALID_DATE_B") || dateInverted ? "true" : "false"
-    );
+
+    dateAEl.setAttribute("aria-invalid", hasInvalidDateA || dateInverted ? "true" : "false");
+    const dateADescribedBy = ["reg-impact-date-a-hint"];
+    if (hasInvalidDateA) dateADescribedBy.push("reg-impact-err-date-a");
+    if (dateInverted) dateADescribedBy.push("reg-impact-err-date-inverted");
+    dateAEl.setAttribute("aria-describedby", dateADescribedBy.join(" "));
+
+    dateBEl.setAttribute("aria-invalid", hasInvalidDateB || dateInverted ? "true" : "false");
+    const dateBDescribedBy = ["reg-impact-date-b-hint"];
+    if (hasInvalidDateB) dateBDescribedBy.push("reg-impact-err-date-b");
+    if (dateInverted) dateBDescribedBy.push("reg-impact-err-date-inverted");
+    dateBEl.setAttribute("aria-describedby", dateBDescribedBy.join(" "));
+
     if (entityEl) {
-      entityEl.setAttribute(
-        "aria-invalid",
-        evalRes.errors.includes("INVALID_ENTITY_TYPE") ? "true" : "false"
-      );
+      entityEl.setAttribute("aria-invalid", hasInvalidEntityType ? "true" : "false");
+      if (hasInvalidEntityType) {
+        entityEl.setAttribute("aria-describedby", "reg-impact-err-entity-type");
+      } else {
+        entityEl.removeAttribute("aria-describedby");
+      }
     }
     if (taxEl) {
-      taxEl.setAttribute(
-        "aria-invalid",
-        evalRes.errors.includes("INVALID_TAX_METHOD") ? "true" : "false"
-      );
+      taxEl.setAttribute("aria-invalid", hasInvalidTaxMethod ? "true" : "false");
+      if (hasInvalidTaxMethod) {
+        taxEl.setAttribute("aria-describedby", "reg-impact-err-tax-method");
+      } else {
+        taxEl.removeAttribute("aria-describedby");
+      }
     }
 
     summaryOut.replaceChildren();
@@ -15817,7 +16076,8 @@
           msg = t("regImpactErrDateInverted", evalRes.dateA, evalRes.dateB);
         } else if (code === "INVALID_ENTITY_TYPE") msg = t("regImpactErrEntityType");
         else if (code === "INVALID_TAX_METHOD") msg = t("regImpactErrTaxMethod");
-        errorList.append(el("li", {}, msg));
+        const errId = REG_IMPACT_ERR_ID_BY_CODE[code];
+        errorList.append(el("li", errId ? { id: errId } : {}, msg));
       }
 
       summaryOut.append(
@@ -16170,6 +16430,1165 @@
         basis,
         level,
         totalDeltas
+      );
+    }
+  }
+
+  // --- Interactive Playground: Vietnam Statutory Legal, Tax & BHXH Deadline Calendar Explorer (#statutory-deadline-explorer) ---
+  const STAT_CAL_SUPPORTED_YEARS = Object.freeze([2025, 2026, 2027]);
+  const STAT_CAL_SNIPPET_TABS = Object.freeze(["ics", "cli", "rest", "mcp"]);
+  const STAT_CAL_CATEGORIES = Object.freeze(["all", "tax", "bhxh", "annual", "cutover", "rollover"]);
+  const STAT_CAL_DAY_NAMES_EN = Object.freeze([
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+  ]);
+  const STAT_CAL_ICS_DISCLAIMER_EN =
+    "Not legal advice, not tax advice, and not professional advice. For general Vietnamese statutory compliance calendar reference only — verify against official statutory texts on https://luat.app/ and consult a licensed lawyer or certified tax adviser before filing.";
+  const STAT_CAL_ICS_DISCLAIMER_VI =
+    "Không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Lịch nghĩa vụ chỉ mang tính tham khảo chung theo quy định pháp luật Việt Nam — luôn đối chiếu văn bản chính thức trên https://luat.app/ và tham khảo luật sư hoặc chuyên gia thuế trước khi kê khai.";
+
+  const STAT_CAL_LUNAR_AND_EXTENDED_HOLIDAYS = Object.freeze({
+    2025: Object.freeze([
+      { date: "2025-01-27", name_en: "Lunar New Year (Tet At Ty)", name_vi: "Nghỉ Tết Nguyên đán Ất Tỵ" },
+      { date: "2025-01-28", name_en: "Lunar New Year (Tet At Ty)", name_vi: "Nghỉ Tết Nguyên đán Ất Tỵ" },
+      { date: "2025-01-29", name_en: "Lunar New Year Day 1 (Tet At Ty)", name_vi: "Mùng 1 Tết Nguyên đán Ất Tỵ" },
+      { date: "2025-01-30", name_en: "Lunar New Year (Tet At Ty)", name_vi: "Nghỉ Tết Nguyên đán Ất Tỵ" },
+      { date: "2025-01-31", name_en: "Lunar New Year (Tet At Ty)", name_vi: "Nghỉ Tết Nguyên đán Ất Tỵ" },
+      { date: "2025-04-07", name_en: "Hung Kings' Commemoration Day (10/3 Lunar)", name_vi: "Giỗ Tổ Hùng Vương (10/3 ÂL)" },
+      { date: "2025-05-02", name_en: "Reunification & Labor Day Holiday (Swapped Working Day)", name_vi: "Nghỉ hoán đổi dịp lễ 30/4 - 1/5" },
+      { date: "2025-09-01", name_en: "National Day Holiday (Adjacent Day)", name_vi: "Nghỉ lễ Quốc khánh (ngày liền kề)" },
+    ]),
+    2026: Object.freeze([
+      { date: "2026-02-16", name_en: "Lunar New Year (Tet Binh Ngo)", name_vi: "Nghỉ Tết Nguyên đán Bính Ngọ" },
+      { date: "2026-02-17", name_en: "Lunar New Year Day 1 (Tet Binh Ngo)", name_vi: "Mùng 1 Tết Nguyên đán Bính Ngọ" },
+      { date: "2026-02-18", name_en: "Lunar New Year (Tet Binh Ngo)", name_vi: "Nghỉ Tết Nguyên đán Bính Ngọ" },
+      { date: "2026-02-19", name_en: "Lunar New Year (Tet Binh Ngo)", name_vi: "Nghỉ Tết Nguyên đán Bính Ngọ" },
+      { date: "2026-02-20", name_en: "Lunar New Year (Tet Binh Ngo)", name_vi: "Nghỉ Tết Nguyên đán Bính Ngọ" },
+      { date: "2026-04-26", name_en: "Hung Kings' Commemoration Day (10/3 Lunar)", name_vi: "Giỗ Tổ Hùng Vương (10/3 ÂL)" },
+      { date: "2026-04-27", name_en: "Hung Kings' Commemoration Day (Compensatory)", name_vi: "Nghỉ bù Giỗ Tổ Hùng Vương" },
+      { date: "2026-08-31", name_en: "National Day Holiday (Swapped Working Day)", name_vi: "Nghỉ hoán đổi dịp lễ Quốc khánh 2/9" },
+      { date: "2026-09-01", name_en: "National Day Holiday (Adjacent Day)", name_vi: "Nghỉ lễ Quốc khánh (ngày liền kề)" },
+    ]),
+    2027: Object.freeze([
+      { date: "2027-02-05", name_en: "Lunar New Year (Tet Dinh Mui)", name_vi: "Nghỉ Tết Nguyên đán Đinh Mùi" },
+      { date: "2027-02-06", name_en: "Lunar New Year Day 1 (Tet Dinh Mui)", name_vi: "Mùng 1 Tết Nguyên đán Đinh Mùi" },
+      { date: "2027-02-07", name_en: "Lunar New Year (Tet Dinh Mui)", name_vi: "Nghỉ Tết Nguyên đán Đinh Mùi" },
+      { date: "2027-02-08", name_en: "Lunar New Year (Tet Dinh Mui)", name_vi: "Nghỉ Tết Nguyên đán Đinh Mùi" },
+      { date: "2027-02-09", name_en: "Lunar New Year (Tet Dinh Mui)", name_vi: "Nghỉ Tết Nguyên đán Đinh Mùi" },
+      { date: "2027-02-10", name_en: "Lunar New Year (Compensatory Day 1)", name_vi: "Nghỉ bù Tết Nguyên đán Đinh Mùi (ngày 1)" },
+      { date: "2027-02-11", name_en: "Lunar New Year (Compensatory Day 2)", name_vi: "Nghỉ bù Tết Nguyên đán Đinh Mùi (ngày 2)" },
+      { date: "2027-04-16", name_en: "Hung Kings' Commemoration Day (10/3 Lunar)", name_vi: "Giỗ Tổ Hùng Vương (10/3 ÂL)" },
+      { date: "2027-09-03", name_en: "National Day Holiday (Adjacent Day)", name_vi: "Nghỉ lễ Quốc khánh (ngày liền kề)" },
+    ]),
+    2028: Object.freeze([
+      { date: "2028-01-25", name_en: "Lunar New Year (Tet Mau Than)", name_vi: "Nghỉ Tết Nguyên đán Mậu Thân" },
+      { date: "2028-01-26", name_en: "Lunar New Year Day 1 (Tet Mau Than)", name_vi: "Mùng 1 Tết Nguyên đán Mậu Thân" },
+      { date: "2028-01-27", name_en: "Lunar New Year (Tet Mau Than)", name_vi: "Nghỉ Tết Nguyên đán Mậu Thân" },
+      { date: "2028-01-28", name_en: "Lunar New Year (Tet Mau Than)", name_vi: "Nghỉ Tết Nguyên đán Mậu Thân" },
+      { date: "2028-01-31", name_en: "Lunar New Year (Compensatory)", name_vi: "Nghỉ bù Tết Nguyên đán Mậu Thân" },
+    ]),
+  });
+
+  const STAT_CAL_TRANSITIONS = Object.freeze([
+    Object.freeze({
+      id: "transition-2025-06-01-decree-70-2025-einvoice",
+      date: "2025-06-01",
+      category: "regulatory_cutover",
+      categories: Object.freeze(["REGULATORY_CUTOVER", "EINVOICE", "TAX"]),
+      title_en: "Cutover: Decree 70/2025/ND-CP E-Invoice Amendment Effective",
+      title_vi: "Mốc hiệu lực: Nghị định 70/2025/NĐ-CP sửa đổi Nghị định 123/2020/NĐ-CP về hóa đơn điện tử",
+      description_en:
+        "Decree 70/2025/ND-CP takes effect amending Decree 123/2020/ND-CP on e-invoices and POS cash-register e-invoices (subsequently superseded by Decree 254/2026/ND-CP on 2026-07-01).",
+      description_vi:
+        "Nghị định 70/2025/NĐ-CP bắt đầu có hiệu lực, sửa đổi Nghị định 123/2020/NĐ-CP về hóa đơn điện tử và máy tính tiền (được thay thế bởi Nghị định 254/2026/NĐ-CP từ 2026-07-01).",
+      legal_basis: Object.freeze(["vn/nd/2025/70-nd-cp", "vn/nd/2020/123-nd-cp"]),
+      official_url: "https://luat.app/",
+      alarm_days: Object.freeze([30, 7, 1]),
+    }),
+    Object.freeze({
+      id: "transition-2025-07-01-law-48-2024-vat-5m-cashless",
+      date: "2025-07-01",
+      category: "regulatory_cutover",
+      categories: Object.freeze(["REGULATORY_CUTOVER", "TAX", "VAT"]),
+      title_en: "Cutover: Law 48/2024/QH15 VAT Law & 5,000,000 VND Cashless Threshold",
+      title_vi: "Mốc hiệu lực: Luật Thuế GTGT 48/2024/QH15 & ngưỡng thanh toán không tiền mặt 5.000.000 VNĐ",
+      description_en:
+        "Amended VAT Law 48/2024/QH15 (guided by Decree 181/2025/ND-CP) lowers mandatory non-cash input VAT deduction proof from 20,000,000 VND to 5,000,000 VND.",
+      description_vi:
+        "Luật Thuế GTGT 48/2024/QH15 (hướng dẫn bởi Nghị định 181/2025/NĐ-CP) hạ ngưỡng bắt buộc chứng từ thanh toán không dùng tiền mặt từ 20.000.000 VNĐ xuống 5.000.000 VNĐ.",
+      legal_basis: Object.freeze(["vn/luat/2024/48-2024-qh15", "vn/nd/2025/181-nd-cp"]),
+      official_url: "https://luat.app/",
+      alarm_days: Object.freeze([30, 7, 1]),
+    }),
+    Object.freeze({
+      id: "transition-2025-07-01-decree-168-2025-enterprise-registration",
+      date: "2025-07-01",
+      category: "regulatory_cutover",
+      categories: Object.freeze(["REGULATORY_CUTOVER", "ENTERPRISE", "TTHC"]),
+      title_en: "Cutover: Decree 168/2025/ND-CP Enterprise Registration (#545, Replacing 01/2021)",
+      title_vi: "Mốc hiệu lực: Nghị định 168/2025/NĐ-CP Đăng ký doanh nghiệp (#545, thay thế 01/2021)",
+      description_en:
+        "Decree 168/2025/ND-CP (#545) replaces Decree 01/2021/ND-CP on enterprise registration; audit DVCQG TTHC 2.002043 checklists for expired citations.",
+      description_vi:
+        "Nghị định 168/2025/NĐ-CP (#545) thay thế Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp; rà soát bộ hồ sơ TTHC 2.002043 trên DVCQG.",
+      legal_basis: Object.freeze(["vn/nd/2025/168-nd-cp", "vn/nd/2021/01-nd-cp"]),
+      official_url: "https://dichvucong.gov.vn/",
+      alarm_days: Object.freeze([30, 7, 1]),
+    }),
+    Object.freeze({
+      id: "transition-2025-07-01-law-41-2024-bhxh",
+      date: "2025-07-01",
+      category: "regulatory_cutover",
+      categories: Object.freeze(["REGULATORY_CUTOVER", "BHXH", "LABOR"]),
+      title_en: "Cutover: Social Insurance Law 41/2024/QH15 Effective (Art. 34(4) & 4 Cohorts)",
+      title_vi: "Mốc hiệu lực: Luật Bảo hiểm xã hội 41/2024/QH15 (Điều 34(4) & mở rộng 4 nhóm đối tượng)",
+      description_en:
+        "Social Insurance Law 41/2024/QH15 supersedes Law 58/2014/QH13, expands compulsory BHXH coverage, and sets Art. 34(4) monthly remittance deadline to the last working day of the following month.",
+      description_vi:
+        "Luật Bảo hiểm xã hội 41/2024/QH15 thay thế Luật 58/2014/QH13, mở rộng diện tham gia BHXH bắt buộc và quy định Điều 34(4) hạn đóng hàng tháng chậm nhất ngày cuối tháng tiếp theo.",
+      legal_basis: Object.freeze(["vn/luat/2024/41-2024-qh15", "vn/luat/2014/58-2014-qh13"]),
+      official_url: "https://dichvucong.baohiemxahoi.gov.vn/",
+      alarm_days: Object.freeze([30, 7, 1]),
+    }),
+    Object.freeze({
+      id: "transition-2025-07-01-law-76-2025-beneficial-ownership",
+      date: "2025-07-01",
+      category: "regulatory_cutover",
+      categories: Object.freeze(["REGULATORY_CUTOVER", "ENTERPRISE", "COMPLIANCE"]),
+      title_en: "Cutover: Law 76/2025/QH15 Beneficial Ownership Declaration Effective",
+      title_vi: "Mốc hiệu lực: Luật 76/2025/QH15 — Nghĩa vụ kê khai Chủ sở hữu hưởng lợi",
+      description_en:
+        "Law 76/2025/QH15 amending the Law on Enterprises mandates Beneficial Ownership identification, record retention, and declaration.",
+      description_vi:
+        "Luật 76/2025/QH15 sửa đổi Luật Doanh nghiệp bổ sung nghĩa vụ thu thập, lưu giữ và kê khai thông tin Chủ sở hữu hưởng lợi.",
+      legal_basis: Object.freeze(["vn/luat/2025/76-2025-qh15", "vn/luat/2020/59-2020-qh14"]),
+      official_url: "https://dichvucong.gov.vn/",
+      alarm_days: Object.freeze([30, 7, 1]),
+    }),
+    Object.freeze({
+      id: "transition-2026-07-01-law-108-2025-tax-administration",
+      date: "2026-07-01",
+      category: "regulatory_cutover",
+      categories: Object.freeze(["REGULATORY_CUTOVER", "TAX"]),
+      title_en: "Cutover: Tax Administration Law 108/2025/QH15 Effective (Superseding 38/2019/QH14)",
+      title_vi: "Mốc hiệu lực: Luật Quản lý thuế 108/2025/QH15 (thay thế Luật 38/2019/QH14)",
+      description_en:
+        "Tax Administration Law 108/2025/QH15 takes effect on 2026-07-01 superseding Law 38/2019/QH14 (HKD self-declaration provisions active from 2026-01-01).",
+      description_vi:
+        "Luật Quản lý thuế 108/2025/QH15 có hiệu lực từ 2026-07-01 thay thế Luật 38/2019/QH14 (quy định kê khai HKD áp dụng từ 2026-01-01).",
+      legal_basis: Object.freeze(["vn/luat/2025/108-2025-qh15", "vn/luat/2019/38-2019-qh14"]),
+      official_url: "https://thuedientu.gdt.gov.vn/",
+      alarm_days: Object.freeze([30, 14, 7, 1]),
+    }),
+    Object.freeze({
+      id: "transition-2026-07-01-decree-254-2026-einvoice-cutover",
+      date: "2026-07-01",
+      category: "regulatory_cutover",
+      categories: Object.freeze(["REGULATORY_CUTOVER", "EINVOICE", "TAX"]),
+      title_en: "Cutover: Decree 254/2026/ND-CP E-Invoice Regime (Superseding 123/2020 & 70/2025)",
+      title_vi: "Mốc hiệu lực: Nghị định 254/2026/NĐ-CP Hóa đơn điện tử (thay thế 123/2020 & 70/2025)",
+      description_en:
+        "Decree 254/2026/ND-CP becomes Vietnam's operative e-invoice decree, superseding both Decree 123/2020/ND-CP and Decree 70/2025/ND-CP.",
+      description_vi:
+        "Nghị định 254/2026/NĐ-CP chính thức thay thế toàn bộ Nghị định 123/2020/NĐ-CP và Nghị định 70/2025/NĐ-CP về hóa đơn, chứng từ điện tử.",
+      legal_basis: Object.freeze(["vn/nd/2026/254-nd-cp", "vn/nd/2020/123-nd-cp", "vn/nd/2025/70-nd-cp"]),
+      official_url: "https://hoadondientu.gdt.gov.vn/",
+      alarm_days: Object.freeze([30, 14, 7, 1]),
+    }),
+  ]);
+
+  const STAT_CAL_ENTITY_OPTIONS = Object.freeze({
+    corp_quarterly: Object.freeze({ entity_type: "sme", filing_cadence: "quarterly", tax_method: "deduction" }),
+    corp_monthly: Object.freeze({ entity_type: "sme", filing_cadence: "monthly", tax_method: "deduction" }),
+    hkd_quarterly: Object.freeze({ entity_type: "hkd", filing_cadence: "quarterly", tax_method: "direct" }),
+    hkd_monthly: Object.freeze({ entity_type: "hkd", filing_cadence: "monthly", tax_method: "direct" }),
+    individual: Object.freeze({ entity_type: "individual", filing_cadence: "quarterly", tax_method: "direct" }),
+  });
+
+  const STAT_CAL_PRESETS = Object.freeze({
+    sme_2026_quarterly: Object.freeze({
+      id: "sme_2026_quarterly",
+      year: 2026,
+      entityOption: "corp_quarterly",
+      fyeMonth: 12,
+      category: "all",
+    }),
+    sme_2025_monthly_bhxh: Object.freeze({
+      id: "sme_2025_monthly_bhxh",
+      year: 2025,
+      entityOption: "corp_monthly",
+      fyeMonth: 12,
+      category: "all",
+    }),
+    fdi_2026_fye_mar: Object.freeze({
+      id: "fdi_2026_fye_mar",
+      year: 2026,
+      entityOption: "corp_quarterly",
+      fyeMonth: 3,
+      category: "annual",
+    }),
+    hkd_2026_quarterly: Object.freeze({
+      id: "hkd_2026_quarterly",
+      year: 2026,
+      entityOption: "hkd_quarterly",
+      fyeMonth: 12,
+      category: "all",
+    }),
+    individual_2026_pit: Object.freeze({
+      id: "individual_2026_pit",
+      year: 2026,
+      entityOption: "individual",
+      fyeMonth: 12,
+      category: "all",
+    }),
+  });
+
+  function statCalFormatIso(year, month, day) {
+    return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+
+  function statCalParseIso(isoDate) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoDate ?? "").trim());
+    if (!m) return null;
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    const d = new Date(Date.UTC(year, month - 1, day));
+    if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) {
+      return null;
+    }
+    return { year, month, day, utcMs: d.getTime() };
+  }
+
+  function statCalAddDays(isoDate, deltaDays) {
+    const parsed = statCalParseIso(isoDate);
+    if (!parsed) return isoDate;
+    const d = new Date(Date.UTC(parsed.year, parsed.month - 1, parsed.day + deltaDays));
+    return statCalFormatIso(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  }
+
+  function statCalLastDayOfMonth(year, month) {
+    const d = new Date(Date.UTC(year, month, 0));
+    return statCalFormatIso(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  }
+
+  function statCalDayOfWeek(isoDate) {
+    const parsed = statCalParseIso(isoDate);
+    return parsed ? new Date(parsed.utcMs).getUTCDay() : 0;
+  }
+
+  function statCalIsWeekend(isoDate) {
+    const dow = statCalDayOfWeek(isoDate);
+    return dow === 0 || dow === 6;
+  }
+
+  function resolvePortalOperativeTaxLaw(asOfDate, legacyAnchor, entityType) {
+    const cutover = entityType === "hkd" ? "2026-01-01" : "2026-07-01";
+    if (asOfDate >= cutover) {
+      return {
+        isNewLaw: true,
+        uri: "vn/luat/2025/108-2025-qh15",
+        label_en:
+          entityType === "hkd"
+            ? "Tax Administration Law 108/2025/QH15 (HKD self-declaration from 2026-01-01)"
+            : "Tax Administration Law 108/2025/QH15 (effective 2026-07-01)",
+        label_vi:
+          entityType === "hkd"
+            ? "Luật Quản lý thuế 108/2025/QH15 (kê khai HKD từ 2026-01-01)"
+            : "Luật Quản lý thuế 108/2025/QH15 (từ 2026-07-01)",
+      };
+    }
+    return {
+      isNewLaw: false,
+      uri: legacyAnchor ? `vn/luat/2019/38-2019-qh14#${legacyAnchor}` : "vn/luat/2019/38-2019-qh14",
+      label_en: "Law 38/2019/QH14",
+      label_vi: "Luật Quản lý thuế 38/2019/QH14",
+    };
+  }
+
+  function buildPortalVietnamHolidayMap(year) {
+    const map = new Map();
+    for (const targetYear of [year, year + 1]) {
+      const fixed = [
+        { date: `${targetYear}-01-01`, name_en: "New Year's Day", name_vi: "Tết Dương lịch" },
+        { date: `${targetYear}-04-30`, name_en: "Reunification Day", name_vi: "Ngày Giải phóng miền Nam 30/4" },
+        { date: `${targetYear}-05-01`, name_en: "International Workers' Day", name_vi: "Ngày Quốc tế Lao động 1/5" },
+        { date: `${targetYear}-09-02`, name_en: "National Day", name_vi: "Ngày Quốc khánh 2/9" },
+      ];
+      for (const h of fixed) map.set(h.date, h);
+      const lunarList = STAT_CAL_LUNAR_AND_EXTENDED_HOLIDAYS[targetYear] || [];
+      for (const h of lunarList) map.set(h.date, h);
+      for (const h of fixed) {
+        if (!statCalIsWeekend(h.date)) continue;
+        let comp = statCalAddDays(h.date, 1);
+        let guard = 0;
+        while ((statCalIsWeekend(comp) || map.has(comp)) && guard < 14) {
+          comp = statCalAddDays(comp, 1);
+          guard += 1;
+        }
+        if (!map.has(comp)) {
+          map.set(comp, {
+            date: comp,
+            name_en: `${h.name_en} (Compensatory)`,
+            name_vi: `Nghỉ bù ${h.name_vi}`,
+          });
+        }
+      }
+    }
+    return map;
+  }
+
+  function rolloverStatutoryTaxForward(nominalDate, holidayMap) {
+    let cursor = nominalDate;
+    const skipped = [];
+    let steps = 0;
+    while ((statCalIsWeekend(cursor) || holidayMap.has(cursor)) && steps < 31) {
+      const reasons = [];
+      if (holidayMap.has(cursor)) reasons.push(holidayMap.get(cursor).name_en);
+      if (statCalIsWeekend(cursor)) reasons.push(STAT_CAL_DAY_NAMES_EN[statCalDayOfWeek(cursor)]);
+      skipped.push(`${cursor} (${reasons.join(" / ")})`);
+      cursor = statCalAddDays(cursor, 1);
+      steps += 1;
+    }
+    return {
+      nominal_date: nominalDate,
+      effective_due_date: cursor,
+      rollover_applied: steps > 0,
+      rollover_direction: "forward",
+      rollover_days: steps,
+      skipped_days: skipped,
+      rollover_legal_basis: steps > 0 ? "vn/tt/2021/80-tt-btc#dieu_86" : null,
+    };
+  }
+
+  function resolveStatutoryLastWorkingDay(year, month, holidayMap) {
+    const nominalDate = statCalLastDayOfMonth(year, month);
+    let cursor = nominalDate;
+    const skipped = [];
+    let steps = 0;
+    while ((statCalIsWeekend(cursor) || holidayMap.has(cursor)) && steps < 31) {
+      const reasons = [];
+      if (holidayMap.has(cursor)) reasons.push(holidayMap.get(cursor).name_en);
+      if (statCalIsWeekend(cursor)) reasons.push(STAT_CAL_DAY_NAMES_EN[statCalDayOfWeek(cursor)]);
+      skipped.push(`${cursor} (${reasons.join(" / ")})`);
+      cursor = statCalAddDays(cursor, -1);
+      steps += 1;
+    }
+    return {
+      nominal_date: nominalDate,
+      effective_due_date: cursor,
+      rollover_applied: steps > 0,
+      rollover_direction: "backward_in_month",
+      rollover_days: steps,
+      skipped_days: skipped,
+      rollover_legal_basis: null,
+    };
+  }
+
+  function generatePortalStatutorySchedule(rawInput = {}) {
+    const rawYear = Number(rawInput.year ?? 2026);
+    const year = STAT_CAL_SUPPORTED_YEARS.includes(rawYear) ? rawYear : 2026;
+    const entityOptionKey =
+      rawInput.entityOption && STAT_CAL_ENTITY_OPTIONS[rawInput.entityOption]
+        ? rawInput.entityOption
+        : "corp_quarterly";
+    const opt = STAT_CAL_ENTITY_OPTIONS[entityOptionKey];
+    const entityType = rawInput.entityType || opt.entity_type;
+    const filingCadence = rawInput.filingCadence || opt.filing_cadence;
+    const taxMethod = rawInput.taxMethod || opt.tax_method;
+    const rawFye = Number(rawInput.fyeMonth ?? 12);
+    const fyeMonth = Number.isInteger(rawFye) && rawFye >= 1 && rawFye <= 12 ? rawFye : 12;
+
+    const holidayMap = buildPortalVietnamHolidayMap(year);
+    const isCorporate = entityType === "sme" || entityType === "llc" || entityType === "jsc" || entityType === "fdi";
+    const isHkd = entityType === "hkd";
+    const isIndividual = entityType === "individual";
+
+    const events = [];
+
+    // 1. VAT & PIT periodic filings (monthly 20th or quarterly last day of 1st month of next quarter)
+    if (isCorporate || isHkd) {
+      if (filingCadence === "monthly") {
+        for (let dueMonth = 1; dueMonth <= 12; dueMonth += 1) {
+          const periodYear = dueMonth === 1 ? year - 1 : year;
+          const periodMonth = dueMonth === 1 ? 12 : dueMonth - 1;
+          const periodLabel = `${periodYear}-${String(periodMonth).padStart(2, "0")}`;
+          const nominal = statCalFormatIso(year, dueMonth, 20);
+          const rollover = rolloverStatutoryTaxForward(nominal, holidayMap);
+          const taxLaw = resolvePortalOperativeTaxLaw(nominal, "dieu_44", entityType);
+          events.push({
+            id: `vn-tax-monthly-vat-pit-${periodLabel}-due-${year}-${String(dueMonth).padStart(2, "0")}`,
+            category: "tax_monthly",
+            group: "tax",
+            categories: ["TAX", "VAT", "PIT", "MONTHLY"],
+            period: periodLabel,
+            title_en: isHkd
+              ? `HKD Monthly VAT & PIT Declaration (${periodLabel})`
+              : `Monthly VAT & PIT Filing (${periodLabel})`,
+            title_vi: isHkd
+              ? `HKD kê khai & nộp thuế GTGT, TNCN tháng ${String(periodMonth).padStart(2, "0")}/${periodYear}`
+              : `Kê khai & nộp thuế GTGT, TNCN tháng ${String(periodMonth).padStart(2, "0")}/${periodYear}`,
+            description_en: `Monthly VAT & PIT declaration for ${periodLabel} — due by the 20th of the following month under ${taxLaw.label_en} and Decree 126/2020/ND-CP.`,
+            description_vi: `Hạn kê khai và nộp thuế GTGT, TNCN tháng ${periodLabel} — chậm nhất ngày 20 tháng tiếp theo theo ${taxLaw.label_vi} và Nghị định 126/2020/NĐ-CP.`,
+            legal_basis: [
+              taxLaw.uri,
+              "vn/nd/2020/126-nd-cp",
+              ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
+            ],
+            official_url: "https://thuedientu.gdt.gov.vn/",
+            alarm_days: [7, 1],
+            ...rollover,
+          });
+        }
+      } else {
+        const quarters = [
+          { q: 4, periodYear: year - 1, dueMonth: 1 },
+          { q: 1, periodYear: year, dueMonth: 4 },
+          { q: 2, periodYear: year, dueMonth: 7 },
+          { q: 3, periodYear: year, dueMonth: 10 },
+        ];
+        for (const { q, periodYear, dueMonth } of quarters) {
+          const periodLabel = `Q${q}/${periodYear}`;
+          const nominal = statCalLastDayOfMonth(year, dueMonth);
+          const rollover = rolloverStatutoryTaxForward(nominal, holidayMap);
+          const taxLaw = resolvePortalOperativeTaxLaw(nominal, "dieu_44", entityType);
+          events.push({
+            id: `vn-tax-quarterly-vat-pit-${periodYear}-q${q}`,
+            category: "tax_quarterly",
+            group: "tax",
+            categories: ["TAX", "VAT", "PIT", "QUARTERLY"],
+            period: periodLabel,
+            title_en: isHkd
+              ? `HKD Quarterly VAT & PIT Declaration (${periodLabel})`
+              : `Quarterly VAT & PIT Filing (${periodLabel})`,
+            title_vi: isHkd
+              ? `HKD kê khai & nộp thuế GTGT, TNCN Quý ${q}/${periodYear}`
+              : `Kê khai & nộp thuế GTGT, TNCN Quý ${q}/${periodYear}`,
+            description_en: `Quarterly VAT & PIT declaration for ${periodLabel} — due by the last day of the 1st month of the next quarter under ${taxLaw.label_en} and Decree 126/2020/ND-CP.`,
+            description_vi: `Hạn kê khai và nộp thuế GTGT, TNCN Quý ${q}/${periodYear} — chậm nhất ngày cuối tháng đầu quý tiếp theo theo ${taxLaw.label_vi} và Nghị định 126/2020/NĐ-CP.`,
+            legal_basis: [
+              taxLaw.uri,
+              "vn/nd/2020/126-nd-cp",
+              ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
+            ],
+            official_url: "https://thuedientu.gdt.gov.vn/",
+            alarm_days: [7, 1],
+            ...rollover,
+          });
+        }
+      }
+    }
+
+    // 2. Corporate Quarterly Provisional CIT (30th of 1st month of next quarter, FYE-aligned)
+    if (isCorporate) {
+      for (let fq = 1; fq <= 4; fq += 1) {
+        const qEndMonth = ((fyeMonth + fq * 3 - 1) % 12) + 1;
+        const dueMonth = (qEndMonth % 12) + 1;
+        const periodYear = dueMonth === 1 ? year - 1 : year;
+        const nominal = dueMonth === 2 ? statCalLastDayOfMonth(year, 2) : statCalFormatIso(year, dueMonth, 30);
+        const rollover = rolloverStatutoryTaxForward(nominal, holidayMap);
+        const taxLaw = resolvePortalOperativeTaxLaw(nominal, "dieu_55", entityType);
+        const isFiscalQ4 = fq === 4;
+        const periodLabel =
+          fyeMonth === 12
+            ? `Q${fq}/${periodYear}`
+            : `FQ${fq} (ending ${periodYear}-${String(qEndMonth).padStart(2, "0")})`;
+        events.push({
+          id: `vn-tax-provisional-cit-${periodYear}-q${fq}`,
+          category: "tax_provisional_cit",
+          group: "tax",
+          categories: ["TAX", "CIT", "QUARTERLY"],
+          period: periodLabel,
+          title_en: `Quarterly Provisional CIT Payment (${periodLabel})`,
+          title_vi: `Tạm nộp thuế TNDN ${fyeMonth === 12 ? `Quý ${fq}/${periodYear}` : `Quý tài chính ${fq} (${periodYear}-${String(qEndMonth).padStart(2, "0")})`}`,
+          description_en: `Provisional CIT payment for ${periodLabel} — due by the 30th under ${taxLaw.label_en} & Decree 91/2022/ND-CP.${isFiscalQ4 ? " Cumulative 4-quarter payments must reach >= 80% of annual CIT payable." : ""}`,
+          description_vi: `Hạn tạm nộp thuế TNDN kỳ ${periodLabel} — chậm nhất ngày 30 theo ${taxLaw.label_vi} & Nghị định 91/2022/NĐ-CP.${isFiscalQ4 ? " Tổng tạm nộp 4 quý tối thiểu đạt 80% thuế TNDN quyết toán năm." : ""}`,
+          legal_basis: [
+            taxLaw.uri,
+            "vn/nd/2020/126-nd-cp",
+            "vn/nd/2022/91-nd-cp",
+            ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
+          ],
+          official_url: "https://thuedientu.gdt.gov.vn/",
+          alarm_days: [7, 1],
+          ...rollover,
+        });
+      }
+    }
+
+    // 3. Annual PIT Finalization (Calendar Year: Mar 31 org / Apr 30 individual) & Corporate FYE CIT + 90-Day Audited FS
+    if (isCorporate || isIndividual) {
+      const cy = year - 1;
+      const pitNominal = isIndividual ? statCalFormatIso(year, 4, 30) : statCalFormatIso(year, 3, 31);
+      const pitRollover = rolloverStatutoryTaxForward(pitNominal, holidayMap);
+      const pitTaxLaw = resolvePortalOperativeTaxLaw(pitNominal, "dieu_44", entityType);
+      events.push({
+        id: isIndividual
+          ? `vn-tax-annual-pit-individual-finalization-cy${cy}`
+          : `vn-tax-annual-pit-finalization-cy${cy}`,
+        category: "tax_annual_pit",
+        group: "annual",
+        categories: ["TAX", "PIT", "ANNUAL"],
+        period: `CY${cy}`,
+        title_en: isIndividual
+          ? `Annual Individual PIT Self-Finalization Return (CY${cy})`
+          : `Annual PIT Finalization Return (Calendar Year ${cy})`,
+        title_vi: isIndividual
+          ? `Cá nhân tự quyết toán thuế TNCN năm ${cy}`
+          : `Quyết toán thuế TNCN năm dương lịch ${cy} (tổ chức trả thu nhập)`,
+        description_en: isIndividual
+          ? `Individual PIT self-finalization for CY${cy} — due by the last day of the 4th month (Apr 30) under ${pitTaxLaw.label_en}.`
+          : `Organization PIT finalization for CY${cy} — always calendar-year anchored, due Mar 31 under ${pitTaxLaw.label_en} & Decree 126/2020/ND-CP.`,
+        description_vi: isIndividual
+          ? `Hạn cá nhân tự quyết toán thuế TNCN năm ${cy} — chậm nhất ngày cuối tháng thứ 4 (30/04) theo ${pitTaxLaw.label_vi}.`
+          : `Hạn tổ chức trả thu nhập quyết toán thuế TNCN năm dương lịch ${cy} — chậm nhất 31/03 theo ${pitTaxLaw.label_vi} & Nghị định 126/2020/NĐ-CP.`,
+        legal_basis: [
+          pitTaxLaw.uri,
+          "vn/nd/2020/126-nd-cp",
+          ...(pitRollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
+        ],
+        official_url: "https://thuedientu.gdt.gov.vn/",
+        alarm_days: [30, 14, 7, 1],
+        ...pitRollover,
+      });
+    }
+
+    if (isCorporate) {
+      const dueMonth = ((fyeMonth + 3 - 1) % 12) + 1;
+      const fyeYear = dueMonth <= 3 ? year - 1 : year;
+      const fyeEndIso = statCalLastDayOfMonth(fyeYear, fyeMonth);
+      const fyeLabel = `FY${fyeYear} (ending ${fyeEndIso})`;
+
+      const citNominal = statCalLastDayOfMonth(year, dueMonth);
+      const citRollover = rolloverStatutoryTaxForward(citNominal, holidayMap);
+      const citTaxLaw = resolvePortalOperativeTaxLaw(citNominal, "dieu_44", entityType);
+      events.push({
+        id: `vn-tax-annual-cit-finalization-fy${fyeYear}`,
+        category: "tax_annual_cit",
+        group: "annual",
+        categories: ["TAX", "CIT", "ANNUAL"],
+        period: `FY${fyeYear}`,
+        title_en: `Annual CIT Finalization Return (${fyeLabel})`,
+        title_vi: `Quyết toán thuế TNDN năm (${fyeLabel})`,
+        description_en: `Corporate annual CIT finalization for ${fyeLabel} — due by the last day of the 3rd month post-FYE under ${citTaxLaw.label_en} & Decree 126/2020/ND-CP.`,
+        description_vi: `Hạn quyết toán thuế TNDN cho ${fyeLabel} — chậm nhất ngày cuối tháng thứ 3 sau khi kết thúc năm tài chính theo ${citTaxLaw.label_vi} & Nghị định 126/2020/NĐ-CP.`,
+        legal_basis: [
+          citTaxLaw.uri,
+          "vn/nd/2020/126-nd-cp",
+          ...(citRollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
+        ],
+        official_url: "https://thuedientu.gdt.gov.vn/",
+        alarm_days: [30, 14, 7, 1],
+        ...citRollover,
+      });
+
+      const fsNominal = statCalAddDays(fyeEndIso, 90);
+      const fsRollover = rolloverStatutoryTaxForward(fsNominal, holidayMap);
+      events.push({
+        id: `vn-accounting-annual-audited-fs-fy${fyeYear}`,
+        category: "financial_statements",
+        group: "annual",
+        categories: ["ACCOUNTING", "AUDIT", "ANNUAL"],
+        period: `FY${fyeYear}`,
+        title_en: `Annual Financial Statements & Statutory Audit Filing (${fyeLabel})`,
+        title_vi: `Nộp Báo cáo tài chính năm & Báo cáo kiểm toán độc lập (${fyeLabel})`,
+        description_en: `Annual financial statements & statutory audit report for ${fyeLabel} — strictly within 90 days after FYE under Art. 29(3) Law on Accounting 88/2015/QH13 and Law 67/2011/QH12.`,
+        description_vi: `Hạn nộp BCTC năm & báo cáo kiểm toán độc lập cho ${fyeLabel} — đúng 90 ngày kể từ ngày kết thúc năm tài chính theo Điều 29(3) Luật Kế toán 88/2015/QH13 và Luật 67/2011/QH12.`,
+        legal_basis: [
+          "vn/luat/2015/88-2015-qh13#dieu_29",
+          "vn/luat/2011/67-2011-qh12",
+          ...(fsRollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
+        ],
+        official_url: "https://thuedientu.gdt.gov.vn/",
+        alarm_days: [30, 14, 7, 1],
+        ...fsRollover,
+      });
+    }
+
+    // 4. Monthly BHXH / BHYT / BHTN (Art. 34(4) Law 41/2024/QH15 transition on 2025-07-01)
+    if (!isIndividual) {
+      for (let dueMonth = 1; dueMonth <= 12; dueMonth += 1) {
+        if (year === 2025 && dueMonth === 7) continue;
+        const dueMonthIso = `${year}-${String(dueMonth).padStart(2, "0")}`;
+        const isLegacyLaw = year === 2025 && dueMonth <= 6;
+        const periodYear = isLegacyLaw ? year : dueMonth === 1 ? year - 1 : year;
+        const periodMonth = isLegacyLaw ? dueMonth : dueMonth === 1 ? 12 : dueMonth - 1;
+        const periodLabel = `${periodYear}-${String(periodMonth).padStart(2, "0")}`;
+        const resolution = resolveStatutoryLastWorkingDay(year, dueMonth, holidayMap);
+        events.push({
+          id: `vn-bhxh-monthly-contribution-${periodLabel}-due-${dueMonthIso}`,
+          category: "bhxh_monthly",
+          group: "bhxh",
+          categories: ["BHXH", "BHYT", "BHTN", "LABOR", "MONTHLY"],
+          period: periodLabel,
+          bhxh_regime: isLegacyLaw ? "58/2014/QH13" : "41/2024/QH15 Art. 34(4)",
+          title_en: `Monthly BHXH / BHYT / BHTN Contribution (Period ${periodLabel})`,
+          title_vi: `Đóng BHXH, BHYT, BHTN bắt buộc (kỳ ${String(periodMonth).padStart(2, "0")}/${periodYear})`,
+          description_en: isLegacyLaw
+            ? `Monthly compulsory BHXH/BHYT/BHTN for ${periodLabel} — due last working day of the same month under Law 58/2014/QH13 (superseded 2025-07-01 by Law 41/2024/QH15).`
+            : `Monthly compulsory BHXH/BHYT/BHTN for ${periodLabel} — due last working day of the following month (${dueMonthIso}) under Art. 34(4) Law 41/2024/QH15.`,
+          description_vi: isLegacyLaw
+            ? `Hạn đóng BHXH, BHYT, BHTN kỳ ${String(periodMonth).padStart(2, "0")}/${periodYear} — ngày làm việc cuối tháng phát sinh theo Luật 58/2014/QH13 (thay thế bởi Luật 41/2024/QH15 từ 2025-07-01).`
+            : `Hạn đóng BHXH, BHYT, BHTN kỳ lương ${String(periodMonth).padStart(2, "0")}/${periodYear} — ngày làm việc cuối tháng tiếp theo (${dueMonthIso}) theo Điều 34(4) Luật BHXH 41/2024/QH15.`,
+          legal_basis: isLegacyLaw
+            ? ["vn/luat/2014/58-2014-qh13", "vn/luat/2024/41-2024-qh15"]
+            : ["vn/luat/2024/41-2024-qh15#dieu_34"],
+          official_url: "https://dichvucong.baohiemxahoi.gov.vn/",
+          alarm_days: [7, 1],
+          ...resolution,
+        });
+      }
+    }
+
+    // 5. Major Statutory Cutovers for target year
+    const yearTransitions = STAT_CAL_TRANSITIONS.filter((tr) => tr.date.startsWith(`${year}-`));
+    for (const tr of yearTransitions) {
+      events.push({
+        id: tr.id,
+        category: tr.category,
+        group: "cutover",
+        categories: [...tr.categories],
+        period: tr.date,
+        title_en: tr.title_en,
+        title_vi: tr.title_vi,
+        description_en: tr.description_en,
+        description_vi: tr.description_vi,
+        legal_basis: [...tr.legal_basis],
+        official_url: tr.official_url,
+        alarm_days: [...tr.alarm_days],
+        nominal_date: tr.date,
+        effective_due_date: tr.date,
+        rollover_applied: false,
+        rollover_direction: "none",
+        rollover_days: 0,
+        skipped_days: [],
+        rollover_legal_basis: null,
+      });
+    }
+
+    events.sort((a, b) => {
+      if (a.effective_due_date !== b.effective_due_date) {
+        return a.effective_due_date < b.effective_due_date ? -1 : 1;
+      }
+      if (a.nominal_date !== b.nominal_date) {
+        return a.nominal_date < b.nominal_date ? -1 : 1;
+      }
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
+
+    const summary = {
+      total_events: events.length,
+      rollover_adjusted_events: events.filter((e) => e.rollover_applied).length,
+      tax_rollover_events: events.filter((e) => e.rollover_applied && e.rollover_direction === "forward").length,
+      tax_and_fs_events: events.filter((e) => e.group === "tax" || e.group === "annual").length,
+      bhxh_events: events.filter((e) => e.group === "bhxh").length,
+      transition_events: events.filter((e) => e.group === "cutover").length,
+    };
+
+    return {
+      profile: {
+        year,
+        entity_option: entityOptionKey,
+        entity_type: entityType,
+        filing_cadence: filingCadence,
+        tax_method: taxMethod,
+        fiscal_year_end_month: fyeMonth,
+        timezone: "Asia/Ho_Chi_Minh",
+      },
+      summary,
+      events,
+      cutovers: STAT_CAL_TRANSITIONS,
+      year_cutovers: yearTransitions,
+    };
+  }
+
+  function statCalUtf8CharBytes(ch) {
+    const cp = ch.codePointAt(0);
+    if (cp <= 0x7f) return 1;
+    if (cp <= 0x7ff) return 2;
+    if (cp <= 0xffff) return 3;
+    return 4;
+  }
+
+  function statCalUtf8ByteLength(str) {
+    let total = 0;
+    for (const ch of String(str ?? "")) {
+      total += statCalUtf8CharBytes(ch);
+    }
+    return total;
+  }
+
+  function escapeStatutoryIcsText(value) {
+    return String(value ?? "")
+      .replace(/\r\n/g, "\n")
+      .replace(/\r/g, "\n")
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+      .replace(/\\/g, "\\\\")
+      .replace(/;/g, "\\;")
+      .replace(/,/g, "\\,")
+      .replace(/\n/g, "\\n");
+  }
+
+  function foldStatutoryIcsLine(logicalLine, maxOctets = 75) {
+    const clean = String(logicalLine ?? "")
+      .replace(/\r\n/g, " ")
+      .replace(/[\r\n]/g, " ")
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
+    if (statCalUtf8ByteLength(clean) <= maxOctets) return clean;
+    const lines = [];
+    let current = "";
+    let currentBytes = 0;
+    for (const ch of clean) {
+      const chBytes = statCalUtf8CharBytes(ch);
+      if (currentBytes + chBytes > maxOctets && current.length > 0) {
+        lines.push(current);
+        current = ` ${ch}`;
+        currentBytes = 1 + chBytes;
+      } else {
+        current += ch;
+        currentBytes += chBytes;
+      }
+    }
+    if (current.length > 0) lines.push(current);
+    return lines.join("\r\n");
+  }
+
+  function serializePortalScheduleToIcs(schedule) {
+    const profile = schedule?.profile || {};
+    const year = profile.year || 2026;
+    const cadence = profile.filing_cadence || "quarterly";
+    const entity = profile.entity_type || "sme";
+    const dtstamp = `${year}0101T000000Z`;
+    const calName = `Vietnam Statutory Legal, Tax & BHXH Deadlines (${year} · ${entity} · ${cadence})`;
+    const calDesc = `${STAT_CAL_ICS_DISCLAIMER_EN}\n${STAT_CAL_ICS_DISCLAIMER_VI}`;
+
+    const logicalLines = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//DOS Legal Core//VN Statutory Deadline Calendar 0.50.0//EN",
+      "CALSCALE:GREGORIAN",
+      "METHOD:PUBLISH",
+      `X-WR-CALNAME:${escapeStatutoryIcsText(calName)}`,
+      "X-WR-TIMEZONE:Asia/Ho_Chi_Minh",
+      `X-WR-CALDESC:${escapeStatutoryIcsText(calDesc)}`,
+      "BEGIN:VTIMEZONE",
+      "TZID:Asia/Ho_Chi_Minh",
+      "X-LIC-LOCATION:Asia/Ho_Chi_Minh",
+      "BEGIN:STANDARD",
+      "TZOFFSETFROM:+0700",
+      "TZOFFSETTO:+0700",
+      "TZNAME:ICT",
+      "DTSTART:19700101T000000",
+      "END:STANDARD",
+      "END:VTIMEZONE",
+    ];
+
+    for (const ev of schedule?.events || []) {
+      const uid = `${String(ev.id).toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}@luat.app`;
+      const dtstart = ev.effective_due_date.replace(/-/g, "");
+      const dtend = statCalAddDays(ev.effective_due_date, 1).replace(/-/g, "");
+      const summary = `${ev.title_en} / ${ev.title_vi}`;
+      const descParts = [
+        ev.description_en,
+        ev.description_vi,
+        "",
+        `Nominal Statutory Date: ${ev.nominal_date}`,
+        `Effective Due Date: ${ev.effective_due_date}`,
+      ];
+      if (ev.rollover_applied) {
+        descParts.push(
+          `Holiday/Weekend Rollover (${ev.rollover_direction}): moved by ${ev.rollover_days} day(s)${ev.skipped_days?.length ? ` — skipped: ${ev.skipped_days.join(", ")}` : ""}`
+        );
+      }
+      if (ev.legal_basis?.length) {
+        descParts.push(`Legal Basis: ${ev.legal_basis.join(", ")}`);
+      }
+      descParts.push("", `Disclaimer (EN): ${STAT_CAL_ICS_DISCLAIMER_EN}`, `Miễn trừ (VI): ${STAT_CAL_ICS_DISCLAIMER_VI}`);
+
+      logicalLines.push("BEGIN:VEVENT");
+      logicalLines.push(`UID:${uid}`);
+      logicalLines.push(`DTSTAMP:${dtstamp}`);
+      logicalLines.push(`DTSTART;VALUE=DATE:${dtstart}`);
+      logicalLines.push(`DTEND;VALUE=DATE:${dtend}`);
+      logicalLines.push(`SUMMARY:${escapeStatutoryIcsText(summary)}`);
+      logicalLines.push(`DESCRIPTION:${escapeStatutoryIcsText(descParts.join("\n"))}`);
+      logicalLines.push(`CATEGORIES:${(ev.categories || ["COMPLIANCE"]).map(escapeStatutoryIcsText).join(",")}`);
+      logicalLines.push("TRANSP:TRANSPARENT");
+      logicalLines.push("STATUS:CONFIRMED");
+      if (ev.official_url) logicalLines.push(`URL:${ev.official_url}`);
+      logicalLines.push(`X-DOS-NOMINAL-DATE:${ev.nominal_date}`);
+      logicalLines.push(`X-DOS-EFFECTIVE-DUE-DATE:${ev.effective_due_date}`);
+      logicalLines.push(`X-DOS-ROLLOVER-APPLIED:${ev.rollover_applied ? "TRUE" : "FALSE"}`);
+      if (ev.legal_basis?.length) {
+        logicalLines.push(`X-DOS-LEGAL-BASIS:${escapeStatutoryIcsText(ev.legal_basis.join(","))}`);
+      }
+      for (const daysBefore of ev.alarm_days || [7, 1]) {
+        logicalLines.push("BEGIN:VALARM");
+        logicalLines.push("ACTION:DISPLAY");
+        logicalLines.push(`TRIGGER:-P${daysBefore}D`);
+        logicalLines.push(
+          `DESCRIPTION:${escapeStatutoryIcsText(`Reminder (${daysBefore}d before): ${ev.title_en} — due ${ev.effective_due_date}`)}`
+        );
+        logicalLines.push("END:VALARM");
+      }
+      logicalLines.push("END:VEVENT");
+    }
+
+    logicalLines.push("END:VCALENDAR");
+    const foldedLines = logicalLines.map((line) => foldStatutoryIcsLine(line, 75));
+    const icsText = `${foldedLines.join("\r\n")}\r\n`;
+    const physicalLines = icsText.split("\r\n");
+    let maxLineOctets = 0;
+    for (const pl of physicalLines) {
+      const len = statCalUtf8ByteLength(pl);
+      if (len > maxLineOctets) maxLineOctets = len;
+    }
+    return {
+      icsText,
+      byteLength: statCalUtf8ByteLength(icsText),
+      maxLineOctets,
+      eventCount: (schedule?.events || []).length,
+      fileName: `vn-statutory-deadlines-${year}-${entity}-${cadence}-fye${String(profile.fiscal_year_end_month || 12).padStart(2, "0")}.ics`,
+    };
+  }
+
+  function buildStatutoryCalendarSnippets(schedule, opts = {}) {
+    const profile = schedule?.profile || {};
+    const year = profile.year || 2026;
+    const cadence = profile.filing_cadence || "quarterly";
+    const entityType = profile.entity_type || "sme";
+    const taxMethod = profile.tax_method || "deduction";
+    const fyeMonth = profile.fiscal_year_end_month || 12;
+    const env = opts.env === "beta" ? "beta" : "prod";
+    const baseUrl = env === "beta" ? "https://beta-api.dos.ai/v1/law" : "https://api.dos.ai/v1/law";
+    const mcpUrl = env === "beta" ? "https://beta-api.dos.ai/mcp/law" : "https://api.dos.ai/mcp/law";
+    const q = (val) => `'${escapeShellSingleQuote(String(val))}'`;
+    const outFile = `vn-deadlines-${year}-${entityType}-${cadence}.ics`;
+    const samplePeriod = `${year}-07`;
+
+    const obligationsPayload = {
+      entity_profile: {
+        entity_type: entityType,
+        tax_method: taxMethod,
+      },
+      period_ym: samplePeriod,
+    };
+
+    const recentChangesPayload = {
+      since_date: `${year}-01-01`,
+      domains: ["tax", "e-invoices", "labor", "social-insurance"],
+    };
+
+    const cliSnippet = [
+      `# 1. Generate deterministic RFC 5545 .ics calendar offline (zero external dependencies)`,
+      `node examples/vn-statutory-deadline-calendar/src/cli.mjs generate \\`,
+      `  --year ${year} \\`,
+      `  --entity-type ${q(entityType)} \\`,
+      `  --cadence ${q(cadence)} \\`,
+      `  --tax-method ${q(taxMethod)} \\`,
+      `  --fye-month ${fyeMonth} \\`,
+      `  --format ics \\`,
+      `  --offline \\`,
+      `  --output ${q(outFile)}`,
+      "",
+      `# 2. Optional live Gate 4 (human_approved) enrichment via DOS Legal Core ($DOS_API_KEY)`,
+      `DOS_API_KEY="$DOS_API_KEY" node examples/vn-statutory-deadline-calendar/src/cli.mjs generate \\`,
+      `  --year ${year} --entity-type ${q(entityType)} --cadence ${q(cadence)} --fye-month ${fyeMonth} \\`,
+      `  --format ics --live --output ${q(outFile)}`,
+    ].join("\n");
+
+    const restSnippet = [
+      `# 1. Query Gate 4 human_approved compliance obligations (tenant_org_id strictly server-bound)`,
+      `curl -sS -X POST ${q(`${baseUrl}/compliance/obligations`)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  -H 'Accept: application/json' \\`,
+      `  --data-raw ${q(JSON.stringify(obligationsPayload))}`,
+      "",
+      `# 2. Check upcoming statutory cutovers & official notices (flag preliminary: true as tentative)`,
+      `curl -sS -X POST ${q(`${baseUrl}/recent-changes`)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  -H 'Accept: application/json' \\`,
+      `  --data-raw ${q(JSON.stringify(recentChangesPayload))}`,
+    ].join("\n");
+
+    const mcpRpcPayload = {
+      jsonrpc: "2.0",
+      id: "stat-cal-1",
+      method: "tools/call",
+      params: {
+        name: "check_obligations",
+        arguments: obligationsPayload,
+      },
+    };
+
+    const mcpSnippet = [
+      `# Streamable HTTP MCP 2025-03-26: check_obligations (${mcpUrl})`,
+      `curl -sS -X POST ${q(mcpUrl)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  -H 'Accept: application/json, text/event-stream' \\`,
+      `  -H 'MCP-Protocol-Version: 2025-03-26' \\`,
+      `  --data-raw ${q(JSON.stringify(mcpRpcPayload))}`,
+    ].join("\n");
+
+    return {
+      baseUrl,
+      mcpUrl,
+      snippets: {
+        cli: cliSnippet,
+        rest: restSnippet,
+        mcp: mcpSnippet,
+      },
+    };
+  }
+
+  let statCalLastIcsBundle = null;
+
+  function applyStatutoryCalendarPreset(presetKey, shouldRender = true) {
+    const preset = STAT_CAL_PRESETS[presetKey] || STAT_CAL_PRESETS.sme_2026_quarterly;
+    state.statCalPreset = preset.id;
+    state.statCalCategory = preset.category || "all";
+    state.statCalDirty = false;
+    const yearEl = document.getElementById("stat-cal-year-select");
+    const entityEl = document.getElementById("stat-cal-entity-select");
+    const fyeEl = document.getElementById("stat-cal-fye-select");
+    if (yearEl) yearEl.value = String(preset.year);
+    if (entityEl) entityEl.value = preset.entityOption;
+    if (fyeEl) fyeEl.value = String(preset.fyeMonth);
+    if (shouldRender) {
+      renderStatutoryDeadlineExplorer();
+    }
+  }
+
+  function renderStatutoryDeadlineExplorer() {
+    const yearEl = document.getElementById("stat-cal-year-select");
+    const entityEl = document.getElementById("stat-cal-entity-select");
+    const fyeEl = document.getElementById("stat-cal-fye-select");
+    const fyeHintEl = document.getElementById("stat-cal-fye-hint");
+    const envEl = document.getElementById("stat-cal-env-select");
+    const summaryOut = document.getElementById("stat-cal-summary-output");
+    const eventsOut = document.getElementById("stat-cal-events-output");
+    const snippetsOut = document.getElementById("stat-cal-snippets-output");
+    const tabsBarEl = document.getElementById("stat-cal-snippet-tabs");
+    const announcerEl = document.getElementById("stat-cal-status-announcer");
+    if (!yearEl || !entityEl || !fyeEl || !summaryOut || !eventsOut || !snippetsOut) {
+      return;
+    }
+
+    for (const btn of document.querySelectorAll(".stat-cal-preset-btn")) {
+      btn.setAttribute(
+        "aria-pressed",
+        String(!state.statCalDirty && btn.dataset.statCalPreset === state.statCalPreset)
+      );
+    }
+
+    const activeCat = STAT_CAL_CATEGORIES.includes(state.statCalCategory)
+      ? state.statCalCategory
+      : "all";
+    state.statCalCategory = activeCat;
+    for (const catBtn of document.querySelectorAll(".stat-cal-cat-btn")) {
+      catBtn.setAttribute("aria-pressed", String(catBtn.dataset.statCalCat === activeCat));
+    }
+
+    const activeTab = STAT_CAL_SNIPPET_TABS.includes(state.statCalSnippetTab)
+      ? state.statCalSnippetTab
+      : "ics";
+    state.statCalSnippetTab = activeTab;
+    if (tabsBarEl) {
+      for (const tabBtn of tabsBarEl.querySelectorAll('[role="tab"]')) {
+        const isSel = tabBtn.dataset.tabKey === activeTab;
+        tabBtn.setAttribute("aria-selected", String(isSel));
+        tabBtn.setAttribute("tabindex", isSel ? "0" : "-1");
+      }
+      snippetsOut.setAttribute("aria-labelledby", `stat-cal-tab-${activeTab}`);
+    }
+
+    const entityOption = entityEl.value || "corp_quarterly";
+    const isCorpOption = entityOption === "corp_quarterly" || entityOption === "corp_monthly";
+    fyeEl.disabled = !isCorpOption;
+    if (fyeHintEl) {
+      fyeHintEl.textContent = isCorpOption ? t("statCalFyeHint") : t("statCalFyeDisabledNote");
+    }
+
+    const schedule = generatePortalStatutorySchedule({
+      year: Number(yearEl.value || 2026),
+      entityOption,
+      fyeMonth: Number(fyeEl.value || 12),
+    });
+    const icsBundle = serializePortalScheduleToIcs(schedule);
+    statCalLastIcsBundle = icsBundle;
+    const isEn = state.lang === "en";
+
+    summaryOut.replaceChildren();
+    eventsOut.replaceChildren();
+    snippetsOut.replaceChildren();
+
+    // Summary metrics grid
+    const metricsGrid = el("div", { className: "stat-cal-metrics-grid" });
+    for (const metric of [
+      { cls: "", count: String(schedule.summary.total_events), label: t("statCalMetricTotal") },
+      { cls: "is-rollover", count: String(schedule.summary.rollover_adjusted_events), label: t("statCalMetricRollover") },
+      { cls: "", count: String(schedule.summary.tax_and_fs_events), label: t("statCalMetricTax") },
+      { cls: "is-bhxh", count: String(schedule.summary.bhxh_events), label: t("statCalMetricBhxh") },
+      { cls: "is-cutover", count: String(schedule.summary.transition_events), label: t("statCalMetricCutover") },
+    ]) {
+      metricsGrid.append(
+        el(
+          "div",
+          { className: `stat-cal-metric-tile ${metric.cls}`.trim() },
+          el("span", { className: "reg-impact-metric-count" }, metric.count),
+          el("span", { className: "field-hint" }, metric.label)
+        )
+      );
+    }
+    summaryOut.append(metricsGrid);
+
+    summaryOut.append(
+      el(
+        "div",
+        { className: "reg-impact-provenance-box" },
+        el("div", { className: "kv-label" }, `${schedule.profile.year} · ${schedule.profile.entity_type.toUpperCase()} · ${schedule.profile.filing_cadence} · FYE M${schedule.profile.fiscal_year_end_month} · ${schedule.profile.timezone}`),
+        el("p", { className: "field-hint" }, t("statCalTaxLawNote", schedule.profile.year, schedule.profile.entity_type)),
+        el("p", { className: "field-hint" }, t("statCalBhxhRuleNote"))
+      )
+    );
+
+    // Major Statutory Cutover Cards (highlight active year's cutovers + always display key 2025-07-01 / 2026-07-01 reference cards)
+    summaryOut.append(el("div", { className: "kv-label" }, t("statCalCutoversHeading")));
+    if (schedule.year_cutovers.length === 0) {
+      summaryOut.append(el("p", { className: "snippet-note" }, t("statCalCutoversNote2027")));
+    }
+    const highlightCutovers =
+      schedule.year_cutovers.length > 0
+        ? schedule.year_cutovers
+        : STAT_CAL_TRANSITIONS.filter((tr) => tr.date === "2025-07-01" || tr.date === "2026-07-01");
+    const cutoverList = el("div", { className: "stat-cal-cutover-list" });
+    for (const tr of highlightCutovers) {
+      cutoverList.append(
+        el(
+          "div",
+          { className: "stat-cal-cutover-card", "data-cutover-date": tr.date },
+          el(
+            "div",
+            { className: "stat-cal-event-head" },
+            el("strong", {}, isEn ? tr.title_en : tr.title_vi),
+            el("span", { className: "badge badge-paid" }, tr.date)
+          ),
+          el("p", { className: "field-hint" }, isEn ? tr.description_en : tr.description_vi),
+          el(
+            "div",
+            { className: "cite-eval-citation-meta" },
+            ...tr.legal_basis.map((uri) => el("code", {}, uri))
+          )
+        )
+      );
+    }
+    summaryOut.append(cutoverList);
+
+    // Right column: Filtered Deadlines List
+    const filteredEvents = schedule.events.filter((ev) => {
+      if (activeCat === "all") return true;
+      if (activeCat === "rollover") return ev.rollover_applied;
+      return ev.group === activeCat;
+    });
+
+    if (filteredEvents.length === 0) {
+      eventsOut.append(el("p", { className: "snippet-note" }, t("statCalNoEvents")));
+    } else {
+      const list = el("div", { className: "stat-cal-events-list" });
+      for (const ev of filteredEvents) {
+        const badgeNodes = [el("span", { className: "badge" }, ev.period)];
+        if (ev.bhxh_regime) {
+          badgeNodes.push(el("span", { className: "badge badge-free" }, ev.bhxh_regime));
+        }
+        const dateRow = el(
+          "div",
+          { className: "stat-cal-date-row" },
+          el("strong", {}, `${t("statCalEffectiveLabel")}: ${ev.effective_due_date}`)
+        );
+        if (ev.rollover_applied) {
+          const rolloverText =
+            ev.rollover_direction === "forward"
+              ? t("statCalRolloverBadgeTax", ev.nominal_date, ev.effective_due_date, ev.rollover_days)
+              : t("statCalRolloverBadgeBhxh", ev.nominal_date, ev.effective_due_date, ev.rollover_days);
+          dateRow.append(
+            el("span", { className: "stat-cal-rollover-badge", "data-rollover-kind": ev.rollover_direction }, `↪ ${rolloverText}`)
+          );
+        } else {
+          dateRow.append(el("span", { className: "field-hint" }, `(${t("statCalNominalLabel")}: ${ev.nominal_date})`));
+        }
+
+        const card = el(
+          "div",
+          {
+            className: `stat-cal-event-card is-${ev.group}`,
+            "data-event-id": ev.id,
+            "data-event-group": ev.group,
+          },
+          el(
+            "div",
+            { className: "stat-cal-event-head" },
+            el("strong", {}, isEn ? ev.title_en : ev.title_vi),
+            el("div", { className: "einvoice-gate-badges" }, ...badgeNodes)
+          ),
+          dateRow,
+          el("p", { className: "field-hint" }, isEn ? ev.description_en : ev.description_vi),
+          ev.rollover_applied && ev.skipped_days?.length
+            ? el("p", { className: "field-hint" }, `Skipped: ${ev.skipped_days.join(", ")}`)
+            : null,
+          el(
+            "div",
+            { className: "cite-eval-citation-meta" },
+            ...(ev.legal_basis || []).map((uri) => el("code", {}, uri))
+          )
+        );
+        list.append(card);
+      }
+      eventsOut.append(list);
+    }
+
+    // Bottom panel: Live RFC 5545 .ics Preview or CLI / REST / MCP snippets
+    const env = envEl && envEl.value === "beta" ? "beta" : "prod";
+    state.statCalEnv = env;
+    const snipBundle = buildStatutoryCalendarSnippets(schedule, { env });
+    let activeCode = "";
+    let noteText = "";
+    if (activeTab === "ics") {
+      activeCode = icsBundle.icsText;
+      noteText = t("statCalIcsNote", icsBundle.eventCount, icsBundle.byteLength, icsBundle.maxLineOctets);
+    } else if (activeTab === "cli") {
+      activeCode = snipBundle.snippets.cli;
+      noteText = t("statCalCliNote");
+    } else if (activeTab === "rest") {
+      activeCode = snipBundle.snippets.rest;
+      noteText = t("statCalRestNote", env);
+    } else {
+      activeCode = snipBundle.snippets.mcp;
+      noteText = t("statCalMcpNote", env);
+    }
+
+    snippetsOut.append(
+      el("p", { className: "snippet-note" }, noteText),
+      makeCopyableCode(
+        `stat-cal-snippet-code-${activeTab}`,
+        activeCode,
+        `${t("copyBtn")} ${activeTab}`
+      )
+    );
+
+    if (announcerEl) {
+      announcerEl.textContent = t(
+        "statCalAnnounce",
+        schedule.profile.year,
+        schedule.summary.total_events,
+        schedule.summary.rollover_adjusted_events
       );
     }
   }
@@ -21496,6 +22915,7 @@
     renderEinvoiceRiskPlayground();
     renderTthcDriftExplorer();
     renderRegulatoryImpactPlayground();
+    renderStatutoryDeadlineExplorer();
     renderWebhookTester();
     renderWalkthroughs();
   }
@@ -22419,6 +23839,132 @@
     });
   }
 
+  // --- Wire Statutory Legal, Tax & BHXH Deadline Calendar Explorer (#statutory-deadline-explorer) ---
+  const statCalFormEl = document.getElementById("stat-cal-form");
+  const statCalYearEl = document.getElementById("stat-cal-year-select");
+  const statCalEntityEl = document.getElementById("stat-cal-entity-select");
+  const statCalFyeEl = document.getElementById("stat-cal-fye-select");
+  const statCalEnvEl = document.getElementById("stat-cal-env-select");
+  const statCalTabsBar = document.getElementById("stat-cal-snippet-tabs");
+  const statCalCopyIcsBtn = document.getElementById("stat-cal-copy-ics-btn");
+  const statCalDownloadIcsBtn = document.getElementById("stat-cal-download-ics-btn");
+  const statCalAnnouncerEl = document.getElementById("stat-cal-status-announcer");
+
+  if (statCalFormEl) {
+    statCalFormEl.addEventListener("submit", (event) => {
+      event.preventDefault();
+      renderStatutoryDeadlineExplorer();
+    });
+  }
+  for (const selEl of [statCalYearEl, statCalEntityEl, statCalFyeEl]) {
+    if (selEl) {
+      selEl.addEventListener("change", () => {
+        state.statCalDirty = true;
+        renderStatutoryDeadlineExplorer();
+      });
+    }
+  }
+  if (statCalEnvEl) {
+    statCalEnvEl.addEventListener("change", () => {
+      renderStatutoryDeadlineExplorer();
+    });
+  }
+  for (const btn of document.querySelectorAll(".stat-cal-preset-btn")) {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.statCalPreset) {
+        applyStatutoryCalendarPreset(btn.dataset.statCalPreset, true);
+      }
+    });
+  }
+  for (const catBtn of document.querySelectorAll(".stat-cal-cat-btn")) {
+    catBtn.addEventListener("click", () => {
+      if (catBtn.dataset.statCalCat) {
+        state.statCalCategory = catBtn.dataset.statCalCat;
+        renderStatutoryDeadlineExplorer();
+      }
+    });
+  }
+  if (statCalTabsBar) {
+    for (const tabBtn of statCalTabsBar.querySelectorAll('[role="tab"]')) {
+      tabBtn.addEventListener("click", () => {
+        if (tabBtn.dataset.tabKey) {
+          state.statCalSnippetTab = tabBtn.dataset.tabKey;
+          renderStatutoryDeadlineExplorer();
+        }
+      });
+    }
+    wireTablistKeyboard(statCalTabsBar, (tabKey) => {
+      if (tabKey) {
+        state.statCalSnippetTab = tabKey;
+        renderStatutoryDeadlineExplorer();
+      }
+    });
+  }
+  if (statCalCopyIcsBtn) {
+    statCalCopyIcsBtn.addEventListener("click", async () => {
+      if (!statCalLastIcsBundle) renderStatutoryDeadlineExplorer();
+      if (!statCalLastIcsBundle) return;
+      const text = statCalLastIcsBundle.icsText;
+      let copied = false;
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          await navigator.clipboard.writeText(text);
+          copied = true;
+        }
+      } catch {
+        copied = false;
+      }
+      if (!copied) {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          copied = typeof document.execCommand === "function" && document.execCommand("copy");
+          ta.remove();
+        } catch {
+          copied = false;
+        }
+      }
+      if (copied) {
+        const origLabel = t("statCalCopyIcsBtn");
+        statCalCopyIcsBtn.textContent = t("statCalCopiedIcs");
+        if (statCalAnnouncerEl) statCalAnnouncerEl.textContent = t("statCalCopiedIcs");
+        setTimeout(() => {
+          statCalCopyIcsBtn.textContent = origLabel;
+        }, 1800);
+      }
+    });
+  }
+  if (statCalDownloadIcsBtn) {
+    statCalDownloadIcsBtn.addEventListener("click", () => {
+      if (!statCalLastIcsBundle) renderStatutoryDeadlineExplorer();
+      if (!statCalLastIcsBundle) return;
+      const { icsText, fileName } = statCalLastIcsBundle;
+      if (
+        typeof Blob === "function" &&
+        typeof URL !== "undefined" &&
+        typeof URL.createObjectURL === "function"
+      ) {
+        const blob = new Blob([icsText], { type: "text/calendar;charset=utf-8" });
+        const objectUrl = URL.createObjectURL(blob);
+        const link = el("a", { href: objectUrl, download: fileName, style: "display:none" });
+        document.body.append(link);
+        if (typeof link.click === "function") link.click();
+        link.remove();
+        setTimeout(() => {
+          if (typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(objectUrl);
+        }, 1000);
+      }
+      if (statCalAnnouncerEl) {
+        statCalAnnouncerEl.textContent = t("statCalDownloadedIcs", fileName);
+      }
+    });
+  }
+
   const whSecretEl = document.getElementById("wh-secret");
   const whTimestampEl = document.getElementById("wh-timestamp");
   const whBodyEl = document.getElementById("wh-body");
@@ -22607,6 +24153,20 @@
     buildRegulatoryImpactSnippets,
     applyRegulatoryImpactPreset,
     renderRegulatoryImpactPlayground,
+    STAT_CAL_SUPPORTED_YEARS,
+    STAT_CAL_SNIPPET_TABS,
+    STAT_CAL_CATEGORIES,
+    STAT_CAL_TRANSITIONS,
+    STAT_CAL_PRESETS,
+    buildPortalVietnamHolidayMap,
+    rolloverStatutoryTaxForward,
+    resolveStatutoryLastWorkingDay,
+    generatePortalStatutorySchedule,
+    foldStatutoryIcsLine,
+    serializePortalScheduleToIcs,
+    buildStatutoryCalendarSnippets,
+    applyStatutoryCalendarPreset,
+    renderStatutoryDeadlineExplorer,
     computeBrowserHmacSha256,
     constantTimeEqual,
     getSandboxTargets,

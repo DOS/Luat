@@ -995,7 +995,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(data.meta.counts.restOpsTotal, 37);
       assert.equal(data.meta.counts.restPathsTotal, 34);
       assert.equal(data.meta.counts.mcpToolsTotal, 22);
-      assert.equal(data.meta.counts.skillsTotal, 12);
+      assert.equal(data.meta.counts.skillsTotal, 16);
 
       const builtHtml = readFileSync(join(tempOut, "index.html"), "utf8");
       const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
@@ -1038,7 +1038,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(viBodyText.includes("22 công cụ MCP"));
       assert.ok(viBodyText.includes("37 thao tác REST v1"));
       assert.ok(viBodyText.includes("34 đường dẫn"));
-      assert.ok(viBodyText.includes("12 Agent Skills"));
+      assert.ok(viBodyText.includes("16 Agent Skills"));
       assert.ok(viBodyText.includes("Tất cả (22)"));
       assert.ok(viBodyText.includes("Tất cả (37)"));
       assert.ok(viBodyText.includes("17 Miễn phí · 5 Trả phí"));
@@ -1074,7 +1074,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(enBodyText.includes("22 MCP Tools"));
       assert.ok(enBodyText.includes("37 REST v1"));
       assert.ok(enBodyText.includes("34 paths"));
-      assert.ok(enBodyText.includes("12 Agent Skills"));
+      assert.ok(enBodyText.includes("16 Agent Skills"));
       assert.ok(enBodyText.includes("All (22)"));
       assert.ok(enBodyText.includes("All (37)"));
       assert.ok(enBodyText.includes("17 Free · 5 Paid"));
@@ -4963,7 +4963,52 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       );
       assert.equal(p4.response.diff_summary.consolidated_source_doc_number, "12/VBHN-BTC");
 
+      // Regression (P2 #1): English localization of modified_obligations before/after titles across all 4 presets
+      for (const [label, res] of [
+        ["enterprise_545", p1],
+        ["vat_cashless_5m", p2],
+        ["social_insurance_bhxh", p3],
+        ["einvoice_decree_254", p4],
+      ]) {
+        assert.ok(res.response.modified_obligations.length >= 1, `${label} must have modified_obligations`);
+        for (const mod of res.response.modified_obligations) {
+          assert.equal(
+            /Nghị định|Ngưỡng|Luật|Áp dụng|Thay thế|Nộp hồ sơ|Giảm xuống|Đủ 20 năm/.test(mod.before.title),
+            false,
+            `${label}: English mode leaked Vietnamese into before.title: "${mod.before.title}"`
+          );
+          assert.equal(
+            /Nghị định|Ngưỡng|Luật|Áp dụng|Thay thế|Nộp hồ sơ|Giảm xuống|Đủ 20 năm/.test(mod.after.title),
+            false,
+            `${label}: English mode leaked Vietnamese into after.title: "${mod.after.title}"`
+          );
+          assert.equal("titleVi" in mod.before, false, `${label}: before must not leak internal titleVi`);
+          assert.equal("titleEn" in mod.before, false, `${label}: before must not leak internal titleEn`);
+          assert.equal("titleVi" in mod.after, false, `${label}: after must not leak internal titleVi`);
+          assert.equal("titleEn" in mod.after, false, `${label}: after must not leak internal titleEn`);
+        }
+      }
+
+      // Regression (P2 #2): unverified custom URI with date_a === date_b keeps version_a_id/version_b_id null (no fabricated UUID)
+      const customSameDay = portal.evaluateRegulatoryImpact(
+        {
+          targetUri: "vn/luat/2025/91-2025-qh15",
+          dateA: "2026-01-01",
+          dateB: "2026-01-01",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(customSameDay, "Custom unverified URI same-day window");
+      assert.equal(customSameDay.response.impact_basis, "no_change");
+      assert.equal(customSameDay.response.diff_summary.version_a_id, null);
+      assert.equal(customSameDay.response.diff_summary.version_b_id, null);
+      assert.deepEqual(Array.from(customSameDay.response.source_version_ids), []);
+
       // Preset 4 spanning both 2025-06-01 (Decree 70) and 2026-07-01 (Decree 254) -> critical impact with both acts
+      // Regression (P2 #3): before snapshot resolves accurately at date_a (2025-01-01 baseline ...2540, NOT Decree 70 ...2541)
       const p4Multi = portal.evaluateRegulatoryImpact(
         {
           presetId: "einvoice_decree_254",
@@ -4979,6 +5024,18 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assertStrictSchemaParity(p4Multi, "Preset 4 multi-cutover");
       assert.equal(p4Multi.response.impact_level, "critical");
       assert.equal(p4Multi.response.diff_summary.operative_amending_acts.length, 2);
+      const p4MultiMod = p4Multi.response.modified_obligations.find(
+        (m) => m.rule_code === "EINVOICE_SCHEMA_AND_TRANSMISSION"
+      );
+      assert.ok(p4MultiMod, "Preset 4 multi-cutover missing EINVOICE_SCHEMA_AND_TRANSMISSION");
+      assert.deepEqual(Array.from(p4MultiMod.before.source_version_ids), ["01950000-0000-7000-8000-000000002540"]);
+      assert.equal(p4MultiMod.before.details_jsonb.governing_decree, "123/2020/NĐ-CP");
+      assert.ok(p4MultiMod.before.title.includes("prior to Decree 70/2025"));
+      const p4SingleMod = p4.response.modified_obligations.find(
+        (m) => m.rule_code === "EINVOICE_SCHEMA_AND_TRANSMISSION"
+      );
+      assert.deepEqual(Array.from(p4SingleMod.before.source_version_ids), ["01950000-0000-7000-8000-000000002541"]);
+      assert.equal(p4SingleMod.before.details_jsonb.governing_decree, "123/2020/NĐ-CP + 70/2025/NĐ-CP");
 
       // #11148 State 1: no_change (same regime window before cutover or date_a === date_b)
       const p4NoChange = portal.evaluateRegulatoryImpact(
@@ -5352,32 +5409,64 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       // Restore Preset 4 before inverted-date test
       document.querySelector('.reg-impact-preset-btn[data-reg-impact-preset="einvoice_decree_254"]').click();
 
-      // Quick-test button: inverted dates (date_a > date_b) -> sets aria-invalid="true" on BOTH dates and blocks snippets
+      // Quick-test button: inverted dates (date_a > date_b) -> sets aria-invalid="true", links aria-describedby error ID & blocks snippets
       document.getElementById("reg-impact-test-inverted-btn").click();
       assert.equal(dateAInput.getAttribute("aria-invalid"), "true");
       assert.equal(dateBInput.getAttribute("aria-invalid"), "true");
+      assert.ok((dateAInput.getAttribute("aria-describedby") || "").includes("reg-impact-err-date-inverted"));
+      assert.ok((dateBInput.getAttribute("aria-describedby") || "").includes("reg-impact-err-date-inverted"));
+      assert.ok(document.getElementById("reg-impact-err-date-inverted"), "Missing #reg-impact-err-date-inverted error item");
       assert.ok(summaryOut.textContent.includes("DATE_RANGE_INVERTED"));
       assert.equal(snippetsOut.textContent.includes("curl -sS"), false);
 
-      // Reset preset and click all 4 snippet tabs + Beta gateway switch
+      // Invalid URI links aria-describedby to #reg-impact-err-uri and clears once reset
+      uriInput.value = "bad-uri#frag";
+      uriInput.dispatchEvent({ type: "input", target: uriInput });
+      assert.equal(uriInput.getAttribute("aria-invalid"), "true");
+      assert.equal(uriInput.getAttribute("aria-describedby"), "reg-impact-uri-hint reg-impact-err-uri");
+      assert.ok(document.getElementById("reg-impact-err-uri"), "Missing #reg-impact-err-uri error item");
+
+      // Reset preset and verify error associations cleared + WAI-ARIA aria-controls & dynamic aria-labelledby on all 4 tabs
       document.getElementById("reg-impact-reset-btn").click();
+      assert.equal(uriInput.getAttribute("aria-invalid"), "false");
+      assert.equal(uriInput.getAttribute("aria-describedby"), "reg-impact-uri-hint");
       assert.equal(dateAInput.getAttribute("aria-invalid"), "false");
+      assert.equal(dateAInput.getAttribute("aria-describedby"), "reg-impact-date-a-hint");
       assert.equal(dateBInput.getAttribute("aria-invalid"), "false");
+      assert.equal(dateBInput.getAttribute("aria-describedby"), "reg-impact-date-b-hint");
       for (const [tabKey, expectedSub] of [
         ["rest", "https://api.dos.ai/v1/law/compliance/impact"],
         ["mcp", '"name":"assess_regulatory_impact"'],
         ["cli", "dos-law-check mcp-test"],
         ["sdk", "assessRegulatoryImpact"],
       ]) {
-        document.getElementById(`reg-impact-tab-${tabKey}`).click();
+        const tabBtn = document.getElementById(`reg-impact-tab-${tabKey}`);
         assert.equal(
-          document.getElementById(`reg-impact-tab-${tabKey}`).getAttribute("aria-selected"),
-          "true"
+          tabBtn.getAttribute("aria-controls"),
+          "reg-impact-snippets-output",
+          `#reg-impact-tab-${tabKey} must set aria-controls="reg-impact-snippets-output"`
+        );
+        tabBtn.click();
+        assert.equal(tabBtn.getAttribute("aria-selected"), "true");
+        assert.equal(
+          snippetsOut.getAttribute("aria-labelledby"),
+          `reg-impact-tab-${tabKey}`,
+          `#reg-impact-snippets-output aria-labelledby must dynamically track reg-impact-tab-${tabKey}`
         );
         assert.ok(snippetsOut.textContent.includes(expectedSub));
         assert.equal(/dos_sk_[A-Za-z0-9]{20,}/.test(snippetsOut.textContent), false);
         assert.equal(snippetsOut.textContent.includes('"tenant_org_id"'), false);
       }
+
+      // Regression (P2 #6): responsive minmax(min(100%, ...), 1fr) grids prevent 375px + large-font overflow
+      assert.ok(
+        css.includes(".reg-impact-controls-grid") && css.includes("minmax(min(100%, 15rem), 1fr)"),
+        "site/styles.css must use minmax(min(100%, 15rem), 1fr) on .reg-impact-controls-grid"
+      );
+      assert.ok(
+        css.includes(".reg-impact-before-after") && css.includes("minmax(min(100%, 12rem), 1fr)"),
+        "site/styles.css must use minmax(min(100%, 12rem), 1fr) on .reg-impact-before-after"
+      );
 
       const envSelect = document.getElementById("reg-impact-env-select");
       envSelect.value = "beta";
@@ -5416,6 +5505,195 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
           `${uri} (${dateA}->${dateB}) must render unverified-offline operative acts note`
         );
       }
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
+
+  it("renders Interactive Vietnam Statutory Legal, Tax & BHXH Deadline Calendar Explorer (#statutory-deadline-explorer) with 2025-2027 schedules, Art. 86 rollovers, BHXH Art. 34(4), 90-day FS, RFC 5545 .ics folding, WAI-ARIA tabs, zero network/innerHTML & EN/VI disclaimers", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-stat-cal-"));
+    try {
+      buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      const css = readFileSync(join(REPO_ROOT, "site/styles.css"), "utf8");
+
+      assert.ok(
+        css.includes(".stat-cal-controls-grid") && css.includes("minmax(min(100%, 14rem), 1fr)"),
+        "site/styles.css must use responsive minmax(min(100%, ...), 1fr) on #statutory-deadline-explorer"
+      );
+
+      const { document, portal } = bootPortalInVm(html, appJs);
+
+      for (const id of [
+        "statutory-deadline-explorer",
+        "stat-cal-heading",
+        "stat-cal-disclaimer",
+        "stat-cal-form",
+        "stat-cal-year-select",
+        "stat-cal-entity-select",
+        "stat-cal-fye-select",
+        "stat-cal-env-select",
+        "stat-cal-category-filter",
+        "stat-cal-copy-ics-btn",
+        "stat-cal-download-ics-btn",
+        "stat-cal-status-announcer",
+        "stat-cal-summary-output",
+        "stat-cal-events-output",
+        "stat-cal-snippet-tabs",
+        "stat-cal-snippets-output",
+        "stat-cal-tab-ics",
+        "stat-cal-tab-cli",
+        "stat-cal-tab-rest",
+        "stat-cal-tab-mcp",
+      ]) {
+        assert.ok(document.getElementById(id), `Missing statutory calendar explorer element #${id}`);
+      }
+
+      // 1. 2026 Corporate Quarterly: Apr 30 Q1 VAT/PIT rolls over past Reunification/Labor Day/weekend -> 2026-05-04
+      const s2026Q = portal.generatePortalStatutorySchedule({
+        year: 2026,
+        entityOption: "corp_quarterly",
+        fyeMonth: 12,
+      });
+      const q1Vat2026 = s2026Q.events.find((e) => e.id === "vn-tax-quarterly-vat-pit-2026-q1");
+      assert.ok(q1Vat2026, "Missing 2026 Q1 VAT/PIT event");
+      assert.equal(q1Vat2026.nominal_date, "2026-04-30");
+      assert.equal(q1Vat2026.effective_due_date, "2026-05-04");
+      assert.equal(q1Vat2026.rollover_applied, true);
+      assert.equal(q1Vat2026.rollover_legal_basis, "vn/tt/2021/80-tt-btc#dieu_86");
+      // Tax Administration Law 38/2019 -> 108/2025/QH15 cutover on 2026-07-01
+      const q2Vat2026 = s2026Q.events.find((e) => e.id === "vn-tax-quarterly-vat-pit-2026-q2");
+      assert.ok(q2Vat2026.legal_basis.includes("vn/luat/2025/108-2025-qh15"));
+      assert.ok(q1Vat2026.legal_basis.includes("vn/luat/2019/38-2019-qh14#dieu_44"));
+      // 2026-07-01 statutory cutovers present
+      assert.ok(s2026Q.events.some((e) => e.id === "transition-2026-07-01-law-108-2025-tax-administration"));
+      assert.ok(s2026Q.events.some((e) => e.id === "transition-2026-07-01-decree-254-2026-einvoice-cutover"));
+      assert.equal(s2026Q.summary.bhxh_events, 12);
+
+      // 2. 2025 Corporate Monthly: BHXH Art. 34(4) transition (< 2025-07-01 same month, >= 2025-07-01 following month) + 2025-07-01 cutovers
+      const s2025M = portal.generatePortalStatutorySchedule({
+        year: 2025,
+        entityOption: "corp_monthly",
+        fyeMonth: 12,
+      });
+      assert.equal(s2025M.summary.bhxh_events, 11, "2025 BHXH transition has 11 due dates (July skipped as June due Jun 30, July due Aug 29)");
+      const bhxhJun2025 = s2025M.events.find((e) => e.id === "vn-bhxh-monthly-contribution-2025-06-due-2025-06");
+      const bhxhJul2025 = s2025M.events.find((e) => e.id === "vn-bhxh-monthly-contribution-2025-07-due-2025-08");
+      assert.ok(bhxhJun2025 && bhxhJun2025.effective_due_date === "2025-06-30");
+      assert.equal(bhxhJun2025.bhxh_regime, "58/2014/QH13");
+      assert.ok(bhxhJul2025 && bhxhJul2025.effective_due_date === "2025-08-29");
+      assert.equal(bhxhJul2025.bhxh_regime, "41/2024/QH15 Art. 34(4)");
+      assert.ok(s2025M.events.some((e) => e.id === "transition-2025-07-01-law-41-2024-bhxh"));
+      assert.ok(s2025M.events.some((e) => e.id === "transition-2025-07-01-decree-168-2025-enterprise-registration"));
+
+      // 3. Non-calendar FYE (Mar 31): CIT finalization Jun 30 vs strictly 90-day Audited FS Jun 29 (Law 88/2015 Art. 29(3))
+      const sFyeMar = portal.generatePortalStatutorySchedule({
+        year: 2026,
+        entityOption: "corp_quarterly",
+        fyeMonth: 3,
+      });
+      const citMar = sFyeMar.events.find((e) => e.category === "tax_annual_cit");
+      const fsMar = sFyeMar.events.find((e) => e.category === "financial_statements");
+      const pitMar = sFyeMar.events.find((e) => e.category === "tax_annual_pit");
+      assert.equal(citMar.nominal_date, "2026-06-30");
+      assert.equal(fsMar.nominal_date, "2026-06-29");
+      assert.equal(pitMar.nominal_date, "2026-03-31", "PIT finalization must stay calendar-year anchored (Mar 31)");
+
+      // 4. HKD 2026 (Law 108/2025 active from 2026-01-01) & Individual PIT (Apr 30 -> May 4, zero BHXH/CIT)
+      const sHkd = portal.generatePortalStatutorySchedule({
+        year: 2026,
+        entityOption: "hkd_quarterly",
+        fyeMonth: 12,
+      });
+      const hkdQ4 = sHkd.events.find((e) => e.id === "vn-tax-quarterly-vat-pit-2025-q4");
+      assert.ok(hkdQ4.legal_basis.includes("vn/luat/2025/108-2025-qh15"));
+      assert.equal(sHkd.events.some((e) => e.category === "tax_provisional_cit"), false);
+
+      const sInd = portal.generatePortalStatutorySchedule({
+        year: 2026,
+        entityOption: "individual",
+        fyeMonth: 12,
+      });
+      const indPit = sInd.events.find((e) => e.category === "tax_annual_pit");
+      assert.equal(indPit.nominal_date, "2026-04-30");
+      assert.equal(indPit.effective_due_date, "2026-05-04");
+      assert.equal(sInd.summary.bhxh_events, 0);
+
+      // 5. RFC 5545 .ics serializer: strict CRLF, <= 75 UTF-8 octets per physical line, UTF-8 Vietnamese diacritics preserved
+      const icsBundle = portal.serializePortalScheduleToIcs(s2026Q);
+      assert.ok(icsBundle.icsText.startsWith("BEGIN:VCALENDAR\r\n"));
+      assert.ok(icsBundle.icsText.endsWith("END:VCALENDAR\r\n"));
+      assert.equal(icsBundle.icsText.replace(/\r\n/g, "").includes("\n"), false, ".ics must use strict CRLF only");
+      assert.ok(icsBundle.maxLineOctets <= 75, `Expected max line <= 75 octets, got ${icsBundle.maxLineOctets}`);
+      for (const line of icsBundle.icsText.split("\r\n")) {
+        assert.ok(Buffer.byteLength(line, "utf8") <= 75, `Line exceeded 75 UTF-8 octets: ${line}`);
+      }
+      const unfolded = icsBundle.icsText.replace(/\r\n[ \t]/g, "");
+      assert.ok(unfolded.includes("BEGIN:VTIMEZONE"));
+      assert.ok(unfolded.includes("TZID:Asia/Ho_Chi_Minh"));
+      assert.ok(unfolded.includes("BEGIN:VEVENT"));
+      assert.ok(unfolded.includes("BEGIN:VALARM"));
+      assert.ok(unfolded.includes("Quyết toán thuế"));
+      assert.ok(unfolded.includes("Not legal advice\\, not tax advice\\, and not professional advice"));
+      assert.ok(unfolded.includes("Không phải tư vấn pháp lý\\, không phải tư vấn thuế"));
+
+      // 6. DOM interactions: presets, category filter, WAI-ARIA tabs, Beta switch, Download button, VI/EN disclaimers
+      const summaryOut = document.getElementById("stat-cal-summary-output");
+      const eventsOut = document.getElementById("stat-cal-events-output");
+      const snippetsOut = document.getElementById("stat-cal-snippets-output");
+      const fyeSelect = document.getElementById("stat-cal-fye-select");
+
+      document.querySelector('.stat-cal-preset-btn[data-stat-cal-preset="fdi_2026_fye_mar"]').click();
+      assert.equal(fyeSelect.value, "3");
+      assert.equal(fyeSelect.disabled, false);
+      assert.ok(eventsOut.textContent.includes("2026-06-29"));
+      assert.ok(eventsOut.textContent.includes("2026-06-30"));
+
+      document.querySelector('.stat-cal-preset-btn[data-stat-cal-preset="individual_2026_pit"]').click();
+      assert.equal(fyeSelect.disabled, true);
+      assert.ok(eventsOut.textContent.includes("2026-04-30 → 2026-05-04"));
+
+      document.querySelector('.stat-cal-preset-btn[data-stat-cal-preset="sme_2026_quarterly"]').click();
+      document.querySelector('.stat-cal-cat-btn[data-stat-cal-cat="rollover"]').click();
+      assert.ok(eventsOut.textContent.includes("2026-04-30 → 2026-05-04"));
+
+      for (const [tabKey, expectedSub] of [
+        ["ics", "BEGIN:VCALENDAR"],
+        ["cli", "examples/vn-statutory-deadline-calendar/src/cli.mjs"],
+        ["rest", "https://api.dos.ai/v1/law/compliance/obligations"],
+        ["mcp", '"name":"check_obligations"'],
+      ]) {
+        const tabBtn = document.getElementById(`stat-cal-tab-${tabKey}`);
+        assert.equal(tabBtn.getAttribute("aria-controls"), "stat-cal-snippets-output");
+        tabBtn.click();
+        assert.equal(tabBtn.getAttribute("aria-selected"), "true");
+        assert.equal(snippetsOut.getAttribute("aria-labelledby"), `stat-cal-tab-${tabKey}`);
+        assert.ok(snippetsOut.textContent.includes(expectedSub));
+        assert.equal(/dos_sk_[A-Za-z0-9]{20,}/.test(snippetsOut.textContent), false);
+        assert.equal(snippetsOut.textContent.includes('"tenant_org_id"'), false);
+      }
+
+      const envSelect = document.getElementById("stat-cal-env-select");
+      envSelect.value = "beta";
+      envSelect.dispatchEvent({ type: "change", target: envSelect });
+      document.getElementById("stat-cal-tab-rest").click();
+      assert.ok(snippetsOut.textContent.includes("https://beta-api.dos.ai/v1/law/compliance/obligations"));
+
+      document.getElementById("stat-cal-download-ics-btn").click();
+      assert.ok(document.getElementById("stat-cal-status-announcer").textContent.includes(".ics"));
+
+      // Verify VI & EN disclaimers
+      const disclaimerEl = document.getElementById("stat-cal-disclaimer");
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));
+      assert.ok(disclaimerEl.textContent.includes("không thay thế tư vấn chuyên môn"));
+
+      portal.setLanguage("en", false);
+      assert.ok(disclaimerEl.textContent.includes("Not legal advice"));
+      assert.ok(disclaimerEl.textContent.includes("not tax advice"));
+      assert.ok(disclaimerEl.textContent.includes("not professional advice"));
+      assert.ok(summaryOut.textContent.includes("108/2025/QH15"));
     } finally {
       rmSync(tempOut, { recursive: true, force: true });
     }

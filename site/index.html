@@ -2429,6 +2429,7 @@
                     class="tab-btn"
                     role="tab"
                     aria-selected="true"
+                    aria-controls="reg-impact-snippets-output"
                     tabindex="0"
                     data-tab-key="rest"
                     data-i18n="regImpactTabRest"
@@ -2441,6 +2442,7 @@
                     class="tab-btn"
                     role="tab"
                     aria-selected="false"
+                    aria-controls="reg-impact-snippets-output"
                     tabindex="-1"
                     data-tab-key="mcp"
                     data-i18n="regImpactTabMcp"
@@ -2453,6 +2455,7 @@
                     class="tab-btn"
                     role="tab"
                     aria-selected="false"
+                    aria-controls="reg-impact-snippets-output"
                     tabindex="-1"
                     data-tab-key="cli"
                     data-i18n="regImpactTabCli"
@@ -2465,6 +2468,7 @@
                     class="tab-btn"
                     role="tab"
                     aria-selected="false"
+                    aria-controls="reg-impact-snippets-output"
                     tabindex="-1"
                     data-tab-key="sdk"
                     data-i18n="regImpactTabSdk"
@@ -2477,6 +2481,184 @@
                   class="playground-output"
                   role="tabpanel"
                   aria-labelledby="reg-impact-tab-rest"
+                  tabindex="0"
+                ></div>
+              </div>
+            </article>
+
+            <article id="statutory-deadline-explorer" class="track-card">
+              <div class="track-header">
+                <h3 id="stat-cal-heading" data-i18n="statCalTitle">Trình Khám phá Lịch Nghĩa vụ Pháp lý, Thuế &amp; BHXH (.ics RFC 5545 · #statutory-deadline-explorer)</h3>
+                <span class="badge badge-free" data-i18n="badgeClientOnly">● 100% Trình duyệt</span>
+              </div>
+              <p class="track-desc" data-i18n="statCalDesc">
+                Lập lịch nghĩa vụ thuế, báo cáo tài chính, BHXH/BHYT/BHTN và mốc chuyển tiếp pháp luật Việt Nam (<code>2025</code>–<code>2027</code>, <code>Asia/Ho_Chi_Minh</code>) hoàn toàn trên trình duyệt (0 kết nối mạng): tự động tính lùi ngày nghỉ lễ/cuối tuần theo <strong>Điều 86 Thông tư 80/2021/TT-BTC</strong>, chuyển đổi Luật Quản lý thuế <code>38/2019/QH14</code> → <code>108/2025/QH15</code> (<code>2026-07-01</code>), hạn BCTC kiểm toán <strong>90 ngày</strong> (Điều 29(3) Luật <code>88/2015/QH13</code>), chuyển tiếp BHXH <strong>Điều 34(4) Luật 41/2024/QH15</strong> (<code>2025-07-01</code>), xem trước &amp; tải tệp <code>.ics</code> chuẩn <strong>RFC 5545</strong> (<code>CRLF</code> + gấp dòng 75 octet UTF-8) kèm đoạn mã CLI / REST / MCP.
+              </p>
+
+              <div id="stat-cal-disclaimer" class="callout callout-warn" role="note">
+                <strong data-i18n="statCalDisclaimerTitle">Miễn trừ trách nhiệm pháp lý &amp; thuế:</strong>
+                <span data-i18n="statCalDisclaimerBody">
+                  Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Thời hạn kê khai, lịch nghỉ lễ/bù và nghĩa vụ cụ thể có thể thay đổi theo thông báo chính thức của cơ quan nhà nước — luôn đối chiếu văn bản quy phạm pháp luật chính thức trên luat.app, thuedientu.gdt.gov.vn, dichvucong.baohiemxahoi.gov.vn và tham khảo luật sư hoặc chuyên gia thuế trước khi kê khai, nộp thuế hay đóng BHXH.
+                </span>
+              </div>
+
+              <div class="playground-presets">
+                <span class="preset-label" data-i18n="statCalPresetsLabel">5 hồ sơ lịch nghĩa vụ pháp lý mẫu:</span>
+                <div class="filter-pills" role="group" aria-label="Chọn hồ sơ lịch nghĩa vụ mẫu" data-i18n-aria="statCalPresetsAria">
+                  <button type="button" class="pill-btn stat-cal-preset-btn" data-stat-cal-preset="sme_2026_quarterly" aria-pressed="true" data-i18n="statCalPresetSme2026Q">1. DN SME 2026 Theo Quý (108/2025 &amp; NĐ 254/2026)</button>
+                  <button type="button" class="pill-btn stat-cal-preset-btn" data-stat-cal-preset="sme_2025_monthly_bhxh" aria-pressed="false" data-i18n="statCalPresetSme2025M">2. DN SME 2025 Theo Tháng (Chuyển tiếp BHXH 41/2024 &amp; #545)</button>
+                  <button type="button" class="pill-btn stat-cal-preset-btn" data-stat-cal-preset="fdi_2026_fye_mar" aria-pressed="false" data-i18n="statCalPresetFdiFye3">3. DN FYE Tháng 3/2026 (BCTC 90 ngày 29/06 vs TNDN 30/06)</button>
+                  <button type="button" class="pill-btn stat-cal-preset-btn" data-stat-cal-preset="hkd_2026_quarterly" aria-pressed="false" data-i18n="statCalPresetHkd2026">4. Hộ Kinh Doanh (HKD) 2026 (Kê khai từ 01/01/2026)</button>
+                  <button type="button" class="pill-btn stat-cal-preset-btn" data-stat-cal-preset="individual_2026_pit" aria-pressed="false" data-i18n="statCalPresetInd2026">5. Cá nhân tự quyết toán TNCN 2026 (30/04 → 04/05)</button>
+                </div>
+              </div>
+
+              <form id="stat-cal-form" aria-labelledby="stat-cal-heading" novalidate>
+                <div class="composer-grid stat-cal-controls-grid">
+                  <div class="playground-field">
+                    <label for="stat-cal-year-select" data-i18n="statCalYearLabel">Năm lịch nghĩa vụ (2025–2027)</label>
+                    <select id="stat-cal-year-select" name="year" class="search-input mono-input">
+                      <option value="2025">2025</option>
+                      <option value="2026" selected>2026</option>
+                      <option value="2027">2027</option>
+                    </select>
+                  </div>
+
+                  <div class="playground-field">
+                    <label for="stat-cal-entity-select" data-i18n="statCalEntityLabel">Đối tượng &amp; kỳ kê khai (Entity &amp; Cadence)</label>
+                    <select id="stat-cal-entity-select" name="entity_profile_preset" class="search-input mono-input">
+                      <option value="corp_quarterly" selected data-i18n="statCalEntityCorpQ">SME / LLC / JSC · Kê khai Theo Quý</option>
+                      <option value="corp_monthly" data-i18n="statCalEntityCorpM">SME / LLC / JSC · Kê khai Theo Tháng</option>
+                      <option value="hkd_quarterly" data-i18n="statCalEntityHkdQ">HKD (Hộ kinh doanh) · Kê khai Theo Quý</option>
+                      <option value="hkd_monthly" data-i18n="statCalEntityHkdM">HKD (Hộ kinh doanh) · Kê khai Theo Tháng</option>
+                      <option value="individual" data-i18n="statCalEntityIndividual">Cá nhân (Individual) · Tự quyết toán TNCN</option>
+                    </select>
+                  </div>
+
+                  <div class="playground-field">
+                    <label for="stat-cal-fye-select" data-i18n="statCalFyeLabel">Tháng kết thúc năm tài chính (FYE 1–12)</label>
+                    <select id="stat-cal-fye-select" name="fiscal_year_end_month" class="search-input mono-input">
+                      <option value="1">1 (01/31)</option>
+                      <option value="2">2 (02/28–29)</option>
+                      <option value="3">3 (03/31)</option>
+                      <option value="4">4 (04/30)</option>
+                      <option value="5">5 (05/31)</option>
+                      <option value="6">6 (06/30)</option>
+                      <option value="7">7 (07/31)</option>
+                      <option value="8">8 (08/31)</option>
+                      <option value="9">9 (09/30)</option>
+                      <option value="10">10 (10/31)</option>
+                      <option value="11">11 (11/30)</option>
+                      <option value="12" selected>12 (12/31)</option>
+                    </select>
+                    <span id="stat-cal-fye-hint" class="field-hint" data-i18n="statCalFyeHint">Quyết toán TNCN luôn theo năm dương lịch; TNDN &amp; BCTC 90 ngày tính theo tháng kết thúc năm tài chính (áp dụng cho doanh nghiệp).</span>
+                  </div>
+
+                  <div class="playground-field">
+                    <label for="stat-cal-env-select" data-i18n="statCalEnvLabel">Môi trường Gateway cho đoạn mã REST / MCP</label>
+                    <select id="stat-cal-env-select" name="env" class="search-input mono-input">
+                      <option value="prod" data-i18n="statCalEnvProd">Production (api.dos.ai)</option>
+                      <option value="beta" data-i18n="statCalEnvBeta">Beta (beta-api.dos.ai)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="stat-cal-toolbar">
+                  <div id="stat-cal-category-filter" class="filter-pills" role="group" aria-label="Lọc danh sách mốc nghĩa vụ" data-i18n-aria="statCalCatFilterAria">
+                    <button type="button" class="pill-btn stat-cal-cat-btn" data-stat-cal-cat="all" aria-pressed="true" data-i18n="statCalCatAll">Tất cả</button>
+                    <button type="button" class="pill-btn stat-cal-cat-btn" data-stat-cal-cat="tax" aria-pressed="false" data-i18n="statCalCatTax">Thuế GTGT/TNCN/TNDN</button>
+                    <button type="button" class="pill-btn stat-cal-cat-btn" data-stat-cal-cat="bhxh" aria-pressed="false" data-i18n="statCalCatBhxh">BHXH Điều 34(4)</button>
+                    <button type="button" class="pill-btn stat-cal-cat-btn" data-stat-cal-cat="annual" aria-pressed="false" data-i18n="statCalCatAnnual">Quyết toán &amp; BCTC 90 ngày</button>
+                    <button type="button" class="pill-btn stat-cal-cat-btn" data-stat-cal-cat="cutover" aria-pressed="false" data-i18n="statCalCatCutover">Mốc hiệu lực luật</button>
+                    <button type="button" class="pill-btn stat-cal-cat-btn" data-stat-cal-cat="rollover" aria-pressed="false" data-i18n="statCalCatRollover">Lùi ngày TT 80 (Điều 86)</button>
+                  </div>
+                  <div class="stat-cal-export-actions">
+                    <button type="button" id="stat-cal-copy-ics-btn" class="btn" data-i18n="statCalCopyIcsBtn">Sao chép .ics (RFC 5545)</button>
+                    <button type="button" id="stat-cal-download-ics-btn" class="btn btn-primary" data-i18n="statCalDownloadIcsBtn">Tải tệp .ics</button>
+                  </div>
+                </div>
+              </form>
+
+              <p id="stat-cal-status-announcer" class="visually-hidden" role="status" aria-live="polite"></p>
+
+              <div class="playground-split">
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="statCalSummaryHeading">1. Tổng quan Lịch Nghĩa vụ, Quy tắc Lùi ngày Điều 86 &amp; Mốc Chuyển tiếp Pháp luật</h4>
+                  <div id="stat-cal-summary-output" class="playground-output"></div>
+                </div>
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="statCalEventsHeading">2. Danh sách Mốc Nghĩa vụ Chi tiết (Ngày gốc vs Ngày lùi Điều 86 TT 80/2021)</h4>
+                  <div id="stat-cal-events-output" class="playground-output"></div>
+                </div>
+              </div>
+
+              <div class="inspector-subpanel stat-cal-snippets-panel">
+                <h4 data-i18n="statCalSnippetsHeading">3. Xem trước Tệp .ics (RFC 5545 CRLF + 75-octet) &amp; Đoạn mã CLI / REST / MCP</h4>
+                <div
+                  id="stat-cal-snippet-tabs"
+                  class="tabs-bar stat-cal-tabs-bar"
+                  role="tablist"
+                  aria-label="Chọn tab xem trước .ics hoặc đoạn mã tích hợp lịch nghĩa vụ"
+                  data-i18n-aria="statCalSnippetTabsAria"
+                >
+                  <button
+                    type="button"
+                    id="stat-cal-tab-ics"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="true"
+                    aria-controls="stat-cal-snippets-output"
+                    tabindex="0"
+                    data-tab-key="ics"
+                    data-i18n="statCalTabIcs"
+                  >
+                    RFC 5545 .ics Preview
+                  </button>
+                  <button
+                    type="button"
+                    id="stat-cal-tab-cli"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="false"
+                    aria-controls="stat-cal-snippets-output"
+                    tabindex="-1"
+                    data-tab-key="cli"
+                    data-i18n="statCalTabCli"
+                  >
+                    CLI (vn-statutory-deadline-calendar)
+                  </button>
+                  <button
+                    type="button"
+                    id="stat-cal-tab-rest"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="false"
+                    aria-controls="stat-cal-snippets-output"
+                    tabindex="-1"
+                    data-tab-key="rest"
+                    data-i18n="statCalTabRest"
+                  >
+                    REST (POST /v1/law/compliance/obligations)
+                  </button>
+                  <button
+                    type="button"
+                    id="stat-cal-tab-mcp"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="false"
+                    aria-controls="stat-cal-snippets-output"
+                    tabindex="-1"
+                    data-tab-key="mcp"
+                    data-i18n="statCalTabMcp"
+                  >
+                    MCP (check_obligations &amp; get_recent_changes)
+                  </button>
+                </div>
+                <div
+                  id="stat-cal-snippets-output"
+                  class="playground-output"
+                  role="tabpanel"
+                  aria-labelledby="stat-cal-tab-ics"
                   tabindex="0"
                 ></div>
               </div>

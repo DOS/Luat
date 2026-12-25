@@ -42,8 +42,11 @@ const MCP_TOOLS_PATH = join(REPO_ROOT, "mcp/tools.json");
 const EXPECTED_SKILLS = [
   "vn-admin-procedures",
   "vn-citation-verify",
+  "vn-cloud-drive-legal-audit",
   "vn-compliance-check",
   "vn-contract-review",
+  "vn-customs-co-audit",
+  "vn-hr-bhxh-41-2024",
   "vn-hs-tariff",
   "vn-invoice-vendor-risk-check",
   "vn-labor-hr-check",
@@ -51,6 +54,7 @@ const EXPECTED_SKILLS = [
   "vn-legal-templates",
   "vn-precedent-research",
   "vn-regulatory-impact",
+  "vn-statutory-calendar",
   "vn-tax-deadline-check",
 ];
 
@@ -1201,7 +1205,7 @@ describe("DOS/Luat 11 Vietnamese Legal Agent Skills & index tables", () => {
   const mcpToolsJson = JSON.parse(readFileSync(MCP_TOOLS_PATH, "utf8"));
   const validToolNames = new Set(mcpToolsJson.tools.map((t) => t.name));
 
-  it("includes all 12 skill directories with valid YAML frontmatter and exact tool names", () => {
+  it("includes all 16 skill directories with valid YAML frontmatter and exact tool names", () => {
     assert.equal(validToolNames.size, 22);
 
     const actualDirs = readdirSync(SKILLS_DIR, { withFileTypes: true })
@@ -1445,7 +1449,7 @@ describe("DOS/Luat 11 Vietnamese Legal Agent Skills & index tables", () => {
       const tableRows = md
         .split(/\r?\n/)
         .filter((line) => line.startsWith("| **`vn-"));
-      assert.equal(tableRows.length, 12, `${label} expected 12 skill table rows`);
+      assert.equal(tableRows.length, 16, `${label} expected 16 skill table rows`);
       assert.equal(
         /\b16 (?:tools|công cụ)\b/.test(md),
         false,
