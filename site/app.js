@@ -17280,8 +17280,8 @@
     };
 
     const recentChangesPayload = {
-      since_date: `${year}-01-01`,
-      domains: ["tax", "e-invoices", "labor", "social-insurance"],
+      since_date: `${year - 1}-01-01`,
+      domains: ["tax", "e-invoices", "labor", "social_insurance"],
     };
 
     const cliSnippet = [
@@ -17298,7 +17298,7 @@
       "",
       `# 2. Optional live Gate 4 (human_approved) enrichment via DOS Legal Core ($DOS_API_KEY)`,
       `DOS_API_KEY="$DOS_API_KEY" node examples/vn-statutory-deadline-calendar/src/cli.mjs generate \\`,
-      `  --year ${year} --entity-type ${q(entityType)} --cadence ${q(cadence)} --fye-month ${fyeMonth} \\`,
+      `  --year ${year} --entity-type ${q(entityType)} --cadence ${q(cadence)} --tax-method ${q(taxMethod)} --fye-month ${fyeMonth} \\`,
       `  --format ics --live --output ${q(outFile)}`,
     ].join("\n");
 
@@ -17328,14 +17328,32 @@
       },
     };
 
+    const mcpRecentChangesRpcPayload = {
+      jsonrpc: "2.0",
+      id: "stat-cal-2",
+      method: "tools/call",
+      params: {
+        name: "get_recent_changes",
+        arguments: recentChangesPayload,
+      },
+    };
+
     const mcpSnippet = [
-      `# Streamable HTTP MCP 2025-03-26: check_obligations (${mcpUrl})`,
+      `# 1. Streamable HTTP MCP 2025-03-26: check_obligations (${mcpUrl})`,
       `curl -sS -X POST ${q(mcpUrl)} \\`,
       `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
       `  -H 'Content-Type: application/json' \\`,
       `  -H 'Accept: application/json, text/event-stream' \\`,
       `  -H 'MCP-Protocol-Version: 2025-03-26' \\`,
       `  --data-raw ${q(JSON.stringify(mcpRpcPayload))}`,
+      "",
+      `# 2. Streamable HTTP MCP 2025-03-26: get_recent_changes (${mcpUrl})`,
+      `curl -sS -X POST ${q(mcpUrl)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  -H 'Accept: application/json, text/event-stream' \\`,
+      `  -H 'MCP-Protocol-Version: 2025-03-26' \\`,
+      `  --data-raw ${q(JSON.stringify(mcpRecentChangesRpcPayload))}`,
     ].join("\n");
 
     return {

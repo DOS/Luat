@@ -85,6 +85,9 @@ describe("DOS/Luat 16 Vietnam Enterprise Agent Skills Parity (Issue #653)", () =
   });
 
   it("enforces @dos.ai/law@0.50.0 anchor, bilingual EN+VI disclaimers, and Closed-Core boundaries on the 4 new skills", () => {
+    const toolSchemas = new Map(
+      mcpToolsJson.tools.map((t) => [t.name, new Set(Object.keys(t.inputSchema?.properties || {}))])
+    );
     for (const dirName of NEW_4_SKILLS) {
       const rel = `skills/${dirName}/SKILL.md`;
       const content = readFileSync(join(REPO_ROOT, rel), "utf8");
@@ -98,6 +101,29 @@ describe("DOS/Luat 16 Vietnam Enterprise Agent Skills Parity (Issue #653)", () =
         /never pass `tenant_org_id`|never pass `tenant_org_id` in/i.test(content),
         `${rel} must explicitly forbid client-supplied tenant_org_id`
       );
+      assert.equal(
+        content.includes('"social-insurance"'),
+        false,
+        `${rel} must use canonical domain slug "social_insurance", not "social-insurance"`
+      );
+
+      // Verify documented MCP tool call signatures only reference allowed inputSchema.properties
+      for (const match of content.matchAll(/`([a-z][a-z0-9_]+)\(([^)`]+)\)`/g)) {
+        const [, toolName, rawArgs] = match;
+        const allowedProps = toolSchemas.get(toolName);
+        if (!allowedProps) continue;
+        // Strip bracketed array literals like ["a", "b"] before splitting top-level args
+        const stripped = rawArgs.replace(/\[[^\]]*\]/g, "[]");
+        for (const argPart of stripped.split(",")) {
+          const argKeyMatch = argPart.trim().match(/^([a-z][a-z0-9_]*)(?:\s*:|$)/);
+          if (!argKeyMatch) continue;
+          const argKey = argKeyMatch[1];
+          assert.ok(
+            allowedProps.has(argKey),
+            `${rel} documents invalid parameter '${argKey}' on MCP tool '${toolName}' (allowed: ${[...allowedProps].join(", ")})`
+          );
+        }
+      }
     }
   });
 

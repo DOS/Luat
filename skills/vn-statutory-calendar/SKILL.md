@@ -42,14 +42,14 @@ Plan and verify enterprise Vietnamese statutory tax, accounting, social insuranc
 
 ### 1. Query Human-Approved Enterprise Obligations — `check_obligations` (Paid Tier)
 
-For each target compliance month (`period_ym`: `"YYYY-MM"`), call `check_obligations(entity_profile, period_ym, domains: ["tax", "e-invoices", "accounting", "labor", "social-insurance"])`:
+For each target compliance month (`period_ym`: `"YYYY-MM"`), call `check_obligations(entity_profile, period_ym)` (note: `check_obligations` has `additionalProperties: false` and accepts only `entity_profile` and `period_ym` — filter returned `obligations[].domain` client-side for `tax`, `e-invoices`, `accounting`, `labor`, `social_insurance`):
 
 - Validate `entity_type` (`sme`, `llc`, `jsc`, `fdi`, `hkd`, `individual`, `other`) and `tax_method` (`deduction`, `direct`, or `presumptive` only for `hkd` prior to `2026-01-01`).
 - Accept only `status === "human_approved"` rules with immutable Gold `source_version_ids`.
 
 ### 2. Surface Upcoming Regulatory Cutovers & Verify Effectiveness — `get_recent_changes`, `check_effectiveness`, `verify_citation`, `assess_regulatory_impact`
 
-1. Call `get_recent_changes(since_date, domains: ["tax", "e-invoices", "labor", "social-insurance", "enterprise"])` to detect newly promulgated cutovers or Government holiday extension notices (marking `preliminary: true` items as tentative).
+1. Call `get_recent_changes(since_date, domains: ["tax", "e-invoices", "labor", "social_insurance", "enterprise"])` (looking back to `${year - 1}-01-01` so statutes promulgated in the prior year but effective in `year`, such as Law `108/2025/QH15`, are captured; mark `preliminary: true` items as tentative).
 2. Call `check_effectiveness(doc_uri_or_node_uri, as_of_date)` and `verify_citation` to confirm operative statutory basis (`38/2019/QH14` vs `108/2025/QH15`, `58/2014/QH13` vs `41/2024/QH15`, `123/2020/NĐ-CP` vs `254/2026/NĐ-CP`).
 3. Call `assess_regulatory_impact` across major transition dates when stakeholders need obligation delta memos, and optionally register ongoing Legal Watch alerts via `subscribe_changes` (public `https://` `webhook_url`, HMAC-SHA256 verified).
 

@@ -5660,9 +5660,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
 
       for (const [tabKey, expectedSub] of [
         ["ics", "BEGIN:VCALENDAR"],
-        ["cli", "examples/vn-statutory-deadline-calendar/src/cli.mjs"],
+        ["cli", "--tax-method 'deduction'"],
         ["rest", "https://api.dos.ai/v1/law/compliance/obligations"],
-        ["mcp", '"name":"check_obligations"'],
+        ["mcp", '"name":"get_recent_changes"'],
       ]) {
         const tabBtn = document.getElementById(`stat-cal-tab-${tabKey}`);
         assert.equal(tabBtn.getAttribute("aria-controls"), "stat-cal-snippets-output");
@@ -5672,7 +5672,17 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         assert.ok(snippetsOut.textContent.includes(expectedSub));
         assert.equal(/dos_sk_[A-Za-z0-9]{20,}/.test(snippetsOut.textContent), false);
         assert.equal(snippetsOut.textContent.includes('"tenant_org_id"'), false);
+        assert.equal(snippetsOut.textContent.includes('"social-insurance"'), false);
       }
+
+      // Verify live CLI --tax-method parity, prior-year since_date lookback, canonical social_insurance & both MCP calls
+      const snips2026 = portal.buildStatutoryCalendarSnippets(s2026Q, { env: "prod" });
+      assert.ok(snips2026.snippets.cli.includes("--tax-method 'deduction' --fye-month 12"));
+      assert.ok(snips2026.snippets.rest.includes('"since_date":"2025-01-01"'));
+      assert.ok(snips2026.snippets.rest.includes('"social_insurance"'));
+      assert.ok(snips2026.snippets.mcp.includes('"name":"check_obligations"'));
+      assert.ok(snips2026.snippets.mcp.includes('"name":"get_recent_changes"'));
+      assert.ok(snips2026.snippets.mcp.includes('"since_date":"2025-01-01"'));
 
       const envSelect = document.getElementById("stat-cal-env-select");
       envSelect.value = "beta";

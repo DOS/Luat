@@ -42,8 +42,8 @@ Audit Vietnamese employment contracts, HR handbooks, and employee onboarding bat
 
 ### 2. Evaluate Before-vs-After Transition Impact — `assess_regulatory_impact` & `check_obligations`
 
-1. Call `assess_regulatory_impact(node_uri: "vn/luat/2014/58-2014-qh13/art-2/cl-1", date_a: "2025-06-30", date_b: <as_of_date>, entity_profile, domains: ["labor", "social-insurance"])` (Paid Tier) to quantify added/modified/removed HR obligations across the `2025-07-01` cutover — inspect `impact_basis` (`#11148`, never downgrade `unmapped_text_change` to `"low"`) and separate `operative_amending_acts` from `VBHN`.
-2. Call `check_obligations(entity_profile, period_ym, domains: ["labor", "social-insurance"])` (Paid Tier) to retrieve `status: "human_approved"` rules backed by Gold `source_version_ids`.
+1. Call `assess_regulatory_impact(node_uri: "vn/luat/2014/58-2014-qh13/art-2/cl-1", date_a: "2025-06-30", date_b: <as_of_date>, entity_profile, domains: ["labor", "social_insurance"])` (Paid Tier) to quantify added/modified/removed HR obligations across the `2025-07-01` cutover — inspect `impact_basis` (`#11148`, never downgrade `unmapped_text_change` to `"low"`) and separate `operative_amending_acts` from `VBHN`.
+2. Call `check_obligations(entity_profile, period_ym)` (Paid Tier; `additionalProperties: false` — filter returned `obligations[].domain` client-side for `"labor"` and `"social_insurance"`) to retrieve `status: "human_approved"` rules backed by Gold `source_version_ids`.
 
 ### 3. Cross-Check Official HR & Labor Contract Templates — `search_templates` & `get_template`
 
