@@ -196,6 +196,8 @@ export async function handleHrHttpRequest(
     allowLoopback = false,
     fetchImpl = globalThis.fetch,
     maxBodyBytes = MAX_HTTP_BODY_BYTES,
+    defaultAsOfDate = null,
+    defaultReferenceLevelVnd = DEFAULT_BHXH_REFERENCE_LEVEL_VND,
     nowImpl = () => new Date(),
   } = config;
 
@@ -293,7 +295,7 @@ export async function handleHrHttpRequest(
       const report = await auditHrDocument({
         content: body.content,
         filename: sanitizeInlineFilename(body.filename),
-        asOfDate: body.as_of_date ?? null,
+        asOfDate: body.as_of_date ?? defaultAsOfDate ?? null,
         includeImpact: Boolean(body.include_impact),
         includeTemplates: Boolean(body.include_templates),
         entityProfile: body.entity_profile,
@@ -346,10 +348,14 @@ export async function handleHrHttpRequest(
     const body = await parseJsonRequestBody(req, res, { maxBodyBytes, sendJson });
     if (!body) return;
     try {
+      const queryAsOfOverride = parsedUrl.searchParams.get("as_of_date");
+      const batchInput =
+        !body.as_of_date && defaultAsOfDate ? { ...body, as_of_date: defaultAsOfDate } : body;
       const report = await auditOnboardingBatch({
-        batch: body,
-        asOfDate: body.as_of_date ?? null,
-        referenceLevelVnd: body.reference_level_vnd ?? DEFAULT_BHXH_REFERENCE_LEVEL_VND,
+        batch: batchInput,
+        // Match CLI behavior: body.as_of_date is batch default; only explicit ?as_of_date= overrides per-employee dates
+        asOfDate: queryAsOfOverride ?? null,
+        referenceLevelVnd: body.reference_level_vnd ?? defaultReferenceLevelVnd,
         includeImpact: Boolean(body.include_impact),
         includeTemplates: Boolean(body.include_templates),
         offline,
@@ -565,6 +571,21 @@ export async function handleHrHttpRequest(
       return;
     }
     try {
+      if (
+        offline &&
+        docUri.toLowerCase() !== "vn/luat/2024/41-2024-qh15" &&
+        docUri.toLowerCase() !== "vn/luat/2014/58-2014-qh13"
+      ) {
+        sendJson(400, {
+          ok: false,
+          error: {
+            code: "UNSUPPORTED_OFFLINE_IMPACT_URI",
+            message: `Offline impact fixture supports vn/luat/2024/41-2024-qh15 or vn/luat/2014/58-2014-qh13 (got "${docUri}"). Run in live mode for other statutes.`,
+          },
+          disclaimer: BILINGUAL_DISCLAIMER,
+        });
+        return;
+      }
       const impact = offline
         ? buildOfflineBhxhImpact({
             dateA,

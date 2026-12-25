@@ -12,7 +12,7 @@ Tham chiếu Văn bản hợp nhất 19/VBHN-VPQH (`vn/vbhn/2019/19-vbhn-vpqh`).
 
 ## Điều 2. Thời giờ làm việc và làm thêm giờ
 1. Thời giờ làm việc tiêu chuẩn: 48 giờ/tuần.
-2. Người lao động đồng ý làm thêm giờ tối đa 60 giờ/tháng và 260 giờ/năm theo yêu cầu kinh doanh.
+2. Người lao động đồng ý làm thêm giờ tối đa 65 giờ/tháng và 260 giờ/năm theo yêu cầu kinh doanh.
 
 ## Điều 3. Bảo hiểm xã hội (BHXH)
 1. Hai bên thỏa thuận không tham gia BHXH bắt buộc; Công ty chi trả phụ cấp tiền mặt thay cho đóng BHXH đối với nhân viên bán thời gian.

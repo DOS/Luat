@@ -52,9 +52,11 @@ import {
 } from "./security.mjs";
 
 export const BHXH_LAW_41_2024_EFFECTIVE_DATE = "2025-07-01";
+export const RES_17_2022_EFFECTIVE_DATE = "2022-04-01";
 export const DECREE_168_2025_EFFECTIVE_DATE = "2025-07-01";
 export const DEFAULT_BHXH_REFERENCE_LEVEL_VND = 2_340_000; // Decree 73/2024/NĐ-CP base salary / Art. 7 & 141 Law 41/2024/QH15
 export const MAX_MONTHLY_OVERTIME_HOURS = 40;
+export const MAX_MONTHLY_OVERTIME_HOURS_RES_17 = 60; // Resolution 17/2022/UBTVQH15 (conditional)
 export const MAX_ANNUAL_OVERTIME_HOURS_STANDARD = 200;
 export const MAX_ANNUAL_OVERTIME_HOURS_SPECIAL = 300;
 export const MAX_SALARY_VND = 1e12;
@@ -291,15 +293,17 @@ function normalizeDocNumber(raw) {
     .replace(/\/QD-/, "/QĐ-");
 }
 
-function normalizeForMatch(text) {
+function normalizeCitationText(text) {
   return String(text ?? "")
     .normalize("NFC")
     .replace(/[\u00AD\u001F]/g, "")
     .replace(/[\u2010\u2011\u2012\u2212\u001E]/g, "-")
     .replace(/\u00D0/g, "Đ")
-    .replace(/\u00F0/g, "đ")
-    .toLowerCase()
-    .replace(/\s+/g, " ");
+    .replace(/\u00F0/g, "đ");
+}
+
+function normalizeForMatch(text) {
+  return normalizeCitationText(text).toLowerCase().replace(/\s+/g, " ");
 }
 
 function lookupOfflineFixture(citation) {
@@ -332,7 +336,7 @@ export function extractLegalCitations(lines) {
   const seen = new Set();
 
   for (let i = 0; i < lines.length; i += 1) {
-    const rawLine = String(lines[i] ?? "");
+    const rawLine = normalizeCitationText(lines[i] ?? "");
     const lineNum = i + 1;
     const excerpt = rawLine.trim().slice(0, 320);
 
@@ -868,8 +872,11 @@ export class DosLawHrClient {
     }
     const rawClaim = String(citation.claimText || `Reference to ${docNumber}`).trim() || `Reference to ${docNumber}`;
     const claimText = redactSecrets(rawClaim, this.getSecretsToRedact()).slice(0, 1000);
-    const claimHash = createHash("sha256").update(claimText).digest("hex").slice(0, 12);
-    const cacheKey = `cit:${docNumber}:${citation.citedArticle || ""}:${validDate}:${claimHash}`;
+    // For onboarding batches, deduplicate identical (docNumber, article, date) lookups across employees
+    const cacheClaimKey = citation.batchDedupe
+      ? "batch"
+      : createHash("sha256").update(claimText).digest("hex").slice(0, 12);
+    const cacheKey = `cit:${docNumber}:${citation.citedArticle || ""}:${validDate}:${cacheClaimKey}`;
 
     let apiData = this.cache.get(cacheKey);
     if (!apiData) {
@@ -1035,6 +1042,34 @@ export class DosLawHrClient {
         remediation: {
           en: "Replace VBHN citation with the operative primary statute(s) and amending acts.",
           vi: "Thay trích dẫn VBHN bằng văn bản quy phạm pháp luật gốc đang có hiệu lực.",
+        },
+      };
+    } else if (verdict === "supported" && apiData.effective_on_date === null) {
+      status = "EFFECTIVENESS_UNVERIFIED";
+      severity = "medium";
+      warnings.push(
+        `DOS Legal API returned effective_on_date=null for ${docNumber} as of ${validDate}; verify manually.`
+      );
+      finding = {
+        source: "citation",
+        ruleId: "citation-effectiveness-unverified",
+        category: "citation_verification",
+        severity: "medium",
+        line: citation.line || 1,
+        employeeId: citation.employeeId || null,
+        employeeIndex: citation.employeeIndex ?? null,
+        excerpt: claimText,
+        title: {
+          en: `Citation ${docNumber} point-in-time effectiveness is unverified (effective_on_date=null)`,
+          vi: `Chưa xác định được hiệu lực tại ngày ${validDate} của văn bản ${docNumber} (effective_on_date=null)`,
+        },
+        riskSummary: {
+          en: `DOS Legal API could not confirm point-in-time effectiveness for ${docNumber} on ${validDate}.`,
+          vi: `DOS Legal API không thể xác nhận trạng thái hiệu lực tại ngày ${validDate} của ${docNumber}.`,
+        },
+        remediation: {
+          en: `Verify point-in-time effectiveness of ${docNumber} via POST /v1/law/effectiveness or https://luat.app/.`,
+          vi: `Kiểm tra hiệu lực tại thời điểm áp dụng của ${docNumber} qua POST /v1/law/effectiveness hoặc https://luat.app/.`,
         },
       };
     } else if (verdict === "partially_supported") {
@@ -1465,9 +1500,9 @@ export function evaluateContractClauses(lines, asOfDate) {
   const DURATION_DAYS_RE = /(?<!\d)(\d{1,5})\s*(?:ngày|days?)(?![\p{L}\p{N}])/giu;
   const DURATION_MONTHS_RE = /(?<!\d)(\d{1,3})\s*(?:tháng|months?)(?![\p{L}\p{N}])/giu;
   const OT_MONTH_RE =
-    /(?:làm\s*thêm\s*giờ|(?:số|thời)?\s*giờ\s*làm\s*thêm|overtime|tăng\s*ca)[^.\n]{0,60}?(?<!\d)(\d{1,5})\s*(?:giờ|hours?|h)\s*\/\s*(?:tháng|month)/iu;
+    /(?:làm\s*thêm\s*giờ|(?:số|thời)?\s*giờ\s*làm\s*thêm|overtime|tăng\s*ca)[^.\n]{0,60}?(?<!\d)(\d{1,5})\s*(?:giờ|hours?|h)\s*(?:\/\s*|trong\s+(?:(?:0?1|một)\s+)?|mỗi\s+|một\s+|per\s+)(?:tháng|month)/iu;
   const OT_YEAR_RE =
-    /(?:làm\s*thêm\s*giờ|(?:số|thời)?\s*giờ\s*làm\s*thêm|overtime|tăng\s*ca)[^.\n]{0,90}?(?<!\d)(\d{1,5})\s*(?:giờ|hours?|h)\s*\/\s*(?:năm|year)/iu;
+    /(?:làm\s*thêm\s*giờ|(?:số|thời)?\s*giờ\s*làm\s*thêm|overtime|tăng\s*ca)[^.\n]{0,90}?(?<!\d)(\d{1,5})\s*(?:giờ|hours?|h)\s*(?:\/\s*|trong\s+(?:(?:0?1|một)\s+)?|mỗi\s+|một\s+|per\s+)(?:năm|year)/iu;
   const AT_WILL_TERMINATION_RE =
     /(?:ngay\s*lập\s*tức\s*không\s*cần\s*báo\s*trước|không\s*cần\s*báo\s*trước\s*và\s*không\s*cần\s*lý\s*do|terminate\s+immediately\s+without\s+notice|at-will\s+termination|without\s+prior\s+notice\s+or\s+cause)/iu;
   const BHXH_OPTOUT_RE =
@@ -1476,14 +1511,29 @@ export function evaluateContractClauses(lines, asOfDate) {
     /(?:không\s*được|nghiêm\s*cấm|cấm|must\s+not|shall\s+not|prohibited\s+from|cannot)/iu;
   const TERMINATION_NOTICE_RE =
     /(?:báo\s*trước(?:\s*ít\s*nhất|\s*tối\s*thiểu)?|advance\s+notice(?:\s+of)?)\s*(?<!\d)(\d{1,4})\s*(?:ngày|days?)/iu;
+  const EXEC_ROLE_RE =
+    /(?:vị\s*trí|chức\s*danh|chức\s*vụ|vai\s*trò|role|position|title)\s*[:\-]?\s*(?:tổng\s*)?(?:giám\s*đốc|người\s*quản\s*lý\s*doanh\s*nghiệp|enterprise\s+(?:executive|manager))|\b(?:người\s*quản\s*lý\s*doanh\s*nghiệp|enterprise\s+executive|enterprise\s+manager)\b/iu;
 
-  const fullDocNorm = normalizeForMatch(lines.join(" "));
-  const docIsIndefinite =
+  const fullDocNorm = normalizeForMatch(lines.join("\n"));
+  const hasDocIndefinite =
     fullDocNorm.includes("không xác định thời hạn") || fullDocNorm.includes("indefinite term");
-  const docIsExecutive =
-    fullDocNorm.includes("quản lý doanh nghiệp") ||
-    fullDocNorm.includes("enterprise executive") ||
-    fullDocNorm.includes("enterprise manager");
+  const hasDocDefinite =
+    /(?:hợp\s*đồng\s*(?:lao\s*động\s*)?xác\s*định\s*thời\s*hạn|definite[\s-]term\s*contract)/iu.test(fullDocNorm);
+  const definiteMonthsMatch =
+    /(?:xác\s*định\s*thời\s*hạn|definite[\s-]term)[^.\n]{0,40}?(?<!\d)(\d{1,2})\s*(?:tháng|months?)/iu.exec(
+      fullDocNorm
+    );
+  // Only apply document-level fallback when the document describes a single unambiguous contract type
+  const unambiguousDocTermType =
+    hasDocIndefinite && !hasDocDefinite
+      ? "indefinite"
+      : !hasDocIndefinite && hasDocDefinite
+        ? definiteMonthsMatch && Number(definiteMonthsMatch[1]) < 12
+          ? "short_definite"
+          : "definite_12_plus"
+        : null;
+  const unambiguousDocExec =
+    EXEC_ROLE_RE.test(fullDocNorm) && !fullDocNorm.includes("nhân viên") && !fullDocNorm.includes("kỹ sư");
 
   for (let i = 0; i < lines.length; i += 1) {
     const rawLine = String(lines[i] ?? "");
@@ -1493,11 +1543,7 @@ export function evaluateContractClauses(lines, asOfDate) {
     if (!excerpt) continue;
 
     // 1. Probation cap checks (Art. 25, Labor Code 45/2019/QH14)
-    const isExecutiveLine =
-      norm.includes("quản lý doanh nghiệp") ||
-      norm.includes("giám đốc") ||
-      norm.includes("executive") ||
-      norm.includes("enterprise manager");
+    const isExecutiveLine = EXEC_ROLE_RE.test(norm);
     const isVocationalLine =
       norm.includes("trung cấp") || norm.includes("công nhân kỹ thuật") || norm.includes("vocational");
     const isOtherRoleLine =
@@ -1679,19 +1725,37 @@ export function evaluateContractClauses(lines, asOfDate) {
       const noticeMatch = TERMINATION_NOTICE_RE.exec(norm);
       if (noticeMatch) {
         const noticeDays = Number(noticeMatch[1]);
+        const lineShortDefinite =
+          /(?:dưới\s*12\s*tháng|<\s*12\s*tháng|under\s*12\s*months|<\s*12\s*months)/iu.test(norm);
         const lineIndefinite =
-          norm.includes("không xác định thời hạn") || norm.includes("indefinite") || docIsIndefinite;
+          norm.includes("không xác định thời hạn") || norm.includes("indefinite");
         const lineDefinite12Plus =
-          norm.includes("xác định thời hạn") || norm.includes("definite");
-        const minNotice =
-          isExecutiveLine || docIsExecutive
-            ? 120
-            : lineIndefinite
-              ? 45
-              : lineDefinite12Plus
-                ? 30
-                : 3;
-        if (Number.isFinite(noticeDays) && noticeDays < minNotice) {
+          !lineShortDefinite &&
+          !lineIndefinite &&
+          (norm.includes("xác định thời hạn") || norm.includes("definite"));
+
+        let minNotice = null;
+        if (isExecutiveLine) {
+          minNotice = lineShortDefinite ? 3 : 120;
+        } else if (lineShortDefinite) {
+          minNotice = 3;
+        } else if (lineIndefinite) {
+          minNotice = 45;
+        } else if (lineDefinite12Plus) {
+          minNotice = 30;
+        } else if (unambiguousDocExec) {
+          minNotice = unambiguousDocTermType === "short_definite" ? 3 : 120;
+        } else if (unambiguousDocTermType === "indefinite") {
+          minNotice = 45;
+        } else if (unambiguousDocTermType === "definite_12_plus") {
+          minNotice = 30;
+        } else if (unambiguousDocTermType === "short_definite") {
+          minNotice = 3;
+        } else {
+          minNotice = 3;
+        }
+
+        if (Number.isFinite(noticeDays) && minNotice !== null && noticeDays < minNotice) {
           findings.push({
             source: "clause",
             ruleId: "labor-termination-notice-insufficient",
@@ -1806,6 +1870,14 @@ export function validateEmployeeRecord(
     throw new Error(`employees[${idx}] (${employeeId}) probation_days must be an integer 0..1000`);
   }
 
+  if (
+    workerType === "part_time" &&
+    (raw.monthly_salary_vnd === undefined || raw.monthly_salary_vnd === null)
+  ) {
+    throw new Error(
+      `employees[${idx}] (${employeeId}) monthly_salary_vnd is required for part_time workers to evaluate Law 41/2024/QH15 Art. 2(1)(l)`
+    );
+  }
   const monthlySalaryVnd = raw.monthly_salary_vnd ?? 0;
   if (
     typeof monthlySalaryVnd !== "number" ||
@@ -1818,6 +1890,12 @@ export function validateEmployeeRecord(
 
   if (typeof raw.bhxh_enrolled !== "boolean") {
     throw new Error(`employees[${idx}] (${employeeId}) bhxh_enrolled must be a boolean`);
+  }
+
+  if (raw.special_overtime_sector !== undefined && typeof raw.special_overtime_sector !== "boolean") {
+    throw new Error(
+      `employees[${idx}] (${employeeId}) special_overtime_sector must be a boolean when provided`
+    );
   }
 
   let qualificationTier = null;
@@ -2234,30 +2312,79 @@ export function evaluateEmployeeCompliance(
     }
   }
 
-  // 3. Statutory overtime caps (Labor Code 45/2019/QH14 Art. 107 & Decree 145/2020/NĐ-CP)
-  if (emp.overtime_hours_month > MAX_MONTHLY_OVERTIME_HOURS) {
+  // 3. Statutory overtime caps (Labor Code 45/2019/QH14 Art. 107, Decree 145/2020/NĐ-CP & Resolution 17/2022/UBTVQH15)
+  const res17Active = emp.as_of_date >= RES_17_2022_EFFECTIVE_DATE;
+  if (emp.overtime_hours_month > MAX_MONTHLY_OVERTIME_HOURS_RES_17) {
     findings.push({
       source: "onboarding",
       ruleId: "labor-overtime-monthly-cap",
       category: "labor_overtime",
-      severity: "high",
+      severity: "critical",
       line: 1,
       employeeId: emp.employee_id,
-      excerpt: `${emp.employee_id}: overtime_hours_month=${emp.overtime_hours_month} > ${MAX_MONTHLY_OVERTIME_HOURS}`,
-      statutoryRefs: ["45/2019/QH14 (Điều 107)", "145/2020/NĐ-CP (Điều 60-62)"],
+      excerpt: `${emp.employee_id}: overtime_hours_month=${emp.overtime_hours_month} > ${MAX_MONTHLY_OVERTIME_HOURS_RES_17}`,
+      statutoryRefs: ["45/2019/QH14 (Điều 107)", "17/2022/UBTVQH15"],
       title: {
-        en: `[${emp.employee_id}] Monthly overtime (${emp.overtime_hours_month}h) exceeds statutory 40h/month cap`,
-        vi: `[${emp.employee_id}] Giờ làm thêm tháng (${emp.overtime_hours_month}h) vượt trần 40 giờ/tháng`,
+        en: `[${emp.employee_id}] Monthly overtime (${emp.overtime_hours_month}h) exceeds absolute 60h/month ceiling`,
+        vi: `[${emp.employee_id}] Giờ làm thêm tháng (${emp.overtime_hours_month}h) vượt trần tuyệt đối 60 giờ/tháng`,
       },
       riskSummary: {
-        en: "Art. 107 Labor Code 45/2019/QH14 caps overtime at 40 hours per month.",
-        vi: "Điều 107 Bộ luật Lao động 45/2019/QH14 giới hạn làm thêm tối đa 40 giờ/tháng.",
+        en: "Monthly overtime exceeds both Labor Code 45/2019/QH14 Art. 107 (40h/month) and Resolution 17/2022/UBTVQH15 (60h/month maximum).",
+        vi: "Số giờ làm thêm tháng vượt cả trần 40 giờ/tháng (Điều 107 BLLĐ 2019) và trần tối đa 60 giờ/tháng (Nghị quyết 17/2022/UBTVQH15).",
       },
       remediation: {
-        en: "Adjust shift scheduling so monthly overtime stays <= 40 hours.",
-        vi: "Điều chỉnh lịch ca để tổng làm thêm tháng <= 40 giờ.",
+        en: "Reduce monthly overtime to <= 40h/month (or <= 60h/month only when eligible under Resolution 17/2022/UBTVQH15).",
+        vi: "Giảm giờ làm thêm tháng xuống <= 40 giờ/tháng (hoặc <= 60 giờ/tháng chỉ khi đủ điều kiện Nghị quyết 17/2022/UBTVQH15).",
       },
     });
+  } else if (emp.overtime_hours_month > MAX_MONTHLY_OVERTIME_HOURS) {
+    if (res17Active && emp.special_overtime_sector) {
+      findings.push({
+        source: "onboarding",
+        ruleId: "labor-overtime-monthly-res17-conditional",
+        category: "labor_overtime",
+        severity: "medium",
+        line: 1,
+        employeeId: emp.employee_id,
+        excerpt: `${emp.employee_id}: overtime_hours_month=${emp.overtime_hours_month} (41..60h, special_overtime_sector=true, as_of=${emp.as_of_date})`,
+        statutoryRefs: ["45/2019/QH14 (Điều 107)", "17/2022/UBTVQH15 (Điều 2)"],
+        title: {
+          en: `[${emp.employee_id}] Monthly overtime (${emp.overtime_hours_month}h) relies on Resolution 17/2022/UBTVQH15 (41-60h/month) — verify worker consent & exclusions`,
+          vi: `[${emp.employee_id}] Làm thêm ${emp.overtime_hours_month} giờ/tháng áp dụng Nghị quyết 17/2022/UBTVQH15 (41-60h) — cần đối chiếu đồng thuận & nhóm loại trừ`,
+        },
+        riskSummary: {
+          en: "Resolution 17/2022/UBTVQH15 conditionally allows 41-60h/month overtime where the 300h/year regime applies, subject to employee consent, excluded-worker restrictions, and provincial notice.",
+          vi: "Nghị quyết 17/2022/UBTVQH15 cho phép làm thêm trên 40 đến 60 giờ/tháng khi thuộc diện 300 giờ/năm, với điều kiện người lao động đồng ý, không thuộc nhóm loại trừ và có thông báo cơ quan lao động.",
+        },
+        remediation: {
+          en: "Verify worker is not in an excluded group under Resolution 17/2022/UBTVQH15 and retain written consent.",
+          vi: "Xác nhận người lao động không thuộc nhóm loại trừ của Nghị quyết 17/2022/UBTVQH15 và lưu văn bản đồng ý.",
+        },
+      });
+    } else {
+      findings.push({
+        source: "onboarding",
+        ruleId: "labor-overtime-monthly-cap",
+        category: "labor_overtime",
+        severity: "high",
+        line: 1,
+        employeeId: emp.employee_id,
+        excerpt: `${emp.employee_id}: overtime_hours_month=${emp.overtime_hours_month} > ${MAX_MONTHLY_OVERTIME_HOURS}`,
+        statutoryRefs: ["45/2019/QH14 (Điều 107)", "145/2020/NĐ-CP (Điều 60-62)", "17/2022/UBTVQH15"],
+        title: {
+          en: `[${emp.employee_id}] Monthly overtime (${emp.overtime_hours_month}h) exceeds standard 40h/month cap`,
+          vi: `[${emp.employee_id}] Giờ làm thêm tháng (${emp.overtime_hours_month}h) vượt trần tiêu chuẩn 40 giờ/tháng`,
+        },
+        riskSummary: {
+          en: "Art. 107 Labor Code 45/2019/QH14 caps standard monthly overtime at 40h/month (41-60h requires documented 300h/year Resolution 17/2022/UBTVQH15 eligibility).",
+          vi: "Điều 107 BLLĐ 45/2019/QH14 giới hạn làm thêm tiêu chuẩn tối đa 40 giờ/tháng (mức 41-60 giờ đòi hỏi đủ điều kiện 300 giờ/năm theo Nghị quyết 17/2022/UBTVQH15).",
+        },
+        remediation: {
+          en: "Adjust shift scheduling so monthly overtime stays <= 40h, or verify & document Resolution 17/2022/UBTVQH15 eligibility.",
+          vi: "Điều chỉnh lịch ca để làm thêm <= 40 giờ/tháng, hoặc xác minh & lập hồ sơ đủ điều kiện Nghị quyết 17/2022/UBTVQH15.",
+        },
+      });
+    }
   }
 
   const annualLimit = emp.special_overtime_sector
@@ -2744,6 +2871,7 @@ export async function auditOnboardingBatch({
           line: 1,
           employeeId: emp.employee_id,
           employeeIndex: idx,
+          batchDedupe: true,
           asOfDate: emp.as_of_date,
           claimText: `Employee ${emp.employee_id} (${emp.worker_type}) cites ${rawDoc}`,
           invalidSyntax: Boolean(syntaxError),
@@ -2761,6 +2889,7 @@ export async function auditOnboardingBatch({
           line: 1,
           employeeId: emp.employee_id,
           employeeIndex: idx,
+          batchDedupe: true,
           asOfDate: emp.as_of_date,
           claimText: `Employee ${emp.employee_id} (${emp.worker_type}) cites ${normalizedNum}`,
           invalidSyntax: false,

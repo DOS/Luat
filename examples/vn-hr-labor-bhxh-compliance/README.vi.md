@@ -17,7 +17,7 @@ English guide: [README.md](./README.md)
     - Trước ngày `2025-07-01`, các nhóm mở rộng theo `41/2024/QH15` nhận cảnh báo chuyển tiếp `WARN` (không chặn `HOLD`).
   - **Bộ luật Lao động `45/2019/QH14` (`vn/bl/2019/45-2019-qh14`) & Nghị định `145/2020/NĐ-CP` (`vn/nd/2020/145-nd-cp`):**
     - **Trần thời gian thử việc (Điều 24.3 & Điều 25):** cấm thử việc với HĐLĐ `< 1 tháng`; giới hạn tối đa `180 ngày` (người quản lý doanh nghiệp), `60 ngày` (cao đẳng trở lên), `30 ngày` (trung cấp/công nhân kỹ thuật), và `6 ngày làm việc` (công việc khác).
-    - **Trần làm thêm giờ (Điều 107 & NĐ `145/2020/NĐ-CP` Điều 60–62):** tối đa `40 giờ/tháng`, `200 giờ/năm` (`300 giờ/năm` chỉ với ngành nghề đặc biệt và phải thông báo cơ quan lao động cấp tỉnh).
+    - **Trần làm thêm giờ (Điều 107, NĐ `145/2020/NĐ-CP` Điều 60–62 & Nghị quyết `17/2022/UBTVQH15`):** tiêu chuẩn `40 giờ/tháng` (`41–60 giờ/tháng` cảnh báo có điều kiện `WARN` khi `special_overtime_sector: true` theo NQ `17/2022/UBTVQH15`; `> 60 giờ/tháng` chặn `HOLD`), `200 giờ/năm` (`300 giờ/năm` chỉ với ngành nghề đặc biệt và phải thông báo cơ quan lao động cấp tỉnh).
     - **Đơn phương chấm dứt & thời hạn báo trước (Điều 35 & Điều 36):** phát hiện điều khoản sa thải/chấm dứt ngay không báo trước và thời hạn báo trước thấp hơn luật định (`45 ngày` HĐLĐ không xác định thời hạn, `30 ngày` HĐLĐ 12–36 tháng, `3 ngày làm việc` HĐLĐ `< 12 tháng`).
   - **Chuyển đổi Nghị định Đăng ký doanh nghiệp `#545` & Tách biệt VBHN:**
     - Phát hiện Nghị định `01/2021/NĐ-CP` (`vn/nd/2021/01-nd-cp`) hết hiệu lực từ `2025-07-01` -> thay thế bằng **`168/2025/NĐ-CP`** (`vn/nd/2025/168-nd-cp`).

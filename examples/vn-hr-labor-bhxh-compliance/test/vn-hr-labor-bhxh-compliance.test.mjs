@@ -536,45 +536,130 @@ describe("vn-hr-labor-bhxh-compliance: HR contract & BHXH 41/2024/QH15 point-in-
     assert.equal(preOverride.asOfDate, "2025-06-30");
     assert.equal(preOverride.employees.find((e) => e.employee_id === "EMP-002").as_of_date, "2025-06-30");
     assert.equal(preOverride.employees.find((e) => e.employee_id === "EMP-002").decision, "WARN");
+
+    // Missing monthly_salary_vnd on part_time must fail closed (never silently default to 0)
+    await assert.rejects(
+      () =>
+        auditOnboardingBatch({
+          batch: {
+            employees: [
+              {
+                employee_id: "PT-NO-SALARY",
+                worker_type: "part_time",
+                contract_term_months: 12,
+                probation_days: 0,
+                bhxh_enrolled: false,
+              },
+            ],
+          },
+          asOfDate: "2026-07-01",
+          offline: true,
+        }),
+      /monthly_salary_vnd is required for part_time/i
+    );
+
+    // Non-boolean special_overtime_sector must be rejected
+    await assert.rejects(
+      () =>
+        auditOnboardingBatch({
+          batch: {
+            employees: [
+              {
+                employee_id: "BAD-BOOL",
+                worker_type: "full_time",
+                contract_term_months: 12,
+                probation_days: 0,
+                monthly_salary_vnd: 10_000_000,
+                bhxh_enrolled: true,
+                special_overtime_sector: "false",
+              },
+            ],
+          },
+          asOfDate: "2026-07-01",
+          offline: true,
+        }),
+      /special_overtime_sector must be a boolean/i
+    );
+
+    // Resolution 17/2022/UBTVQH15 conditional 41-60h/month WARN for special_overtime_sector=true, >60h HOLD
+    const res17Report = await auditOnboardingBatch({
+      batch: {
+        employees: [
+          {
+            employee_id: "OT-RES17-WARN",
+            worker_type: "full_time",
+            contract_term_months: 12,
+            probation_days: 0,
+            monthly_salary_vnd: 15_000_000,
+            bhxh_enrolled: true,
+            overtime_hours_month: 50,
+            overtime_hours_year: 190,
+            special_overtime_sector: true,
+          },
+          {
+            employee_id: "OT-OVER-60-HOLD",
+            worker_type: "full_time",
+            contract_term_months: 12,
+            probation_days: 0,
+            monthly_salary_vnd: 15_000_000,
+            bhxh_enrolled: true,
+            overtime_hours_month: 65,
+            overtime_hours_year: 190,
+            special_overtime_sector: true,
+          },
+        ],
+      },
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(res17Report.employees.find((e) => e.employee_id === "OT-RES17-WARN").decision, "WARN");
+    assert.equal(res17Report.employees.find((e) => e.employee_id === "OT-OVER-60-HOLD").decision, "HOLD");
   });
 
-  it("handles Vietnamese clause edge cases (giờ làm thêm, probation calendar dates, multi-duration, 1000d, other-role 6d cap, negation, document notice)", async () => {
-    // 1. False positive calendar date & negated prohibitions should ALLOW
+  it("handles Vietnamese clause edge cases (giờ làm thêm, trong 01 tháng, multi-tier policy notice, 24m->5d notice, Giám đốc phrasing, Unicode Ð)", async () => {
+    // 1. False positive calendar date, negated prohibitions, & multi-tier HR notice policy should ALLOW
     const cleanDoc = await auditHrDocument({
       content: [
         "Căn cứ Bộ luật Lao động 45/2019/QH14.",
         "Thử việc từ ngày 15 tháng 7 năm 2026 đến ngày 15 tháng 8 năm 2026.",
         "Hai bên không được trả tiền mặt thay cho đóng BHXH bắt buộc.",
         "Công ty không được chấm dứt hợp đồng ngay lập tức không cần báo trước.",
+        "Đơn phương chấm dứt HĐLĐ không xác định thời hạn báo trước 45 ngày.",
+        "Đơn phương chấm dứt HĐLĐ xác định thời hạn báo trước 30 ngày.",
+        "Đơn phương chấm dứt HĐLĐ xác định thời hạn dưới 12 tháng báo trước 3 ngày.",
       ].join("\n"),
       asOfDate: "2026-07-01",
       offline: true,
     });
     assert.equal(cleanDoc.decision, "ALLOW", `Unexpected findings: ${JSON.stringify(cleanDoc.allFindings)}`);
 
-    // 2. Violating edge cases: "giờ làm thêm", "3 tháng, báo trước 3 ngày", "1000 ngày", "lao động phổ thông 30 ngày", insufficient notice
+    // 2. Violating edge cases: "trong 01 tháng", "trong một năm", "per month", "theo quyết định của Giám đốc", Unicode Ð
     const badDoc = await auditHrDocument({
       content: [
-        "Hợp đồng lao động không xác định thời hạn.",
-        "Thời giờ làm thêm tối đa 60 giờ/tháng và 400 giờ/năm.",
+        "Căn cứ Nghị định 01/2021/N\u00D0-CP.",
+        "Hợp đồng lao động xác định thời hạn 24 tháng.",
+        "Làm thêm giờ tối đa 60 giờ trong 01 tháng và 400 giờ trong một năm.",
+        "Overtime up to 65 hours per month.",
+        "Thử việc 90 ngày theo quyết định của Giám đốc.",
         "Thử việc 3 tháng, báo trước 3 ngày.",
         "Lao động phổ thông thử việc 30 ngày.",
         "Thử việc 1000 ngày.",
-        "Khi đơn phương chấm dứt hợp đồng lao động, công ty chỉ cần báo trước 5 ngày.",
+        "Khi đơn phương chấm dứt hợp đồng lao động, báo trước 5 ngày.",
       ].join("\n"),
       asOfDate: "2026-07-01",
       offline: true,
     });
     assert.equal(badDoc.decision, "HOLD");
     const ids = new Set(badDoc.allFindings.map((f) => f.ruleId));
+    assert.ok(ids.has("citation-expired-superseded"), "Must catch Unicode Ð in 01/2021/NÐ-CP");
     assert.ok(ids.has("labor-overtime-monthly-cap"));
     assert.ok(ids.has("labor-overtime-annual-cap"));
     assert.ok(ids.has("labor-probation-cap-exceeded"));
-    assert.ok(ids.has("labor-termination-notice-insufficient"));
+    assert.ok(ids.has("labor-termination-notice-insufficient"), "Must catch 5-day notice on 24-month contract");
     assert.equal(
       badDoc.allFindings.filter((f) => f.ruleId === "labor-probation-cap-exceeded").length,
-      3,
-      "Expected 3 probation findings (3 months=90d, unskilled 30d>6d, 1000d>180d)"
+      4,
+      "Expected 4 probation findings (90d by Director decision, 3m=90d, unskilled 30d>6d, 1000d>180d)"
     );
   });
 
@@ -754,6 +839,17 @@ describe("vn-hr-labor-bhxh-compliance: HR contract & BHXH 41/2024/QH15 point-in-
         );
         return;
       }
+      if (body.cited_doc_number === "145/2020/NĐ-CP") {
+        res.end(
+          JSON.stringify({
+            verdict: "supported",
+            citation_exists: true,
+            effective_on_date: null,
+            evidence_pack: { evidence: [{ doc_uri: "vn/nd/2020/145-nd-cp" }], warnings: [] },
+          })
+        );
+        return;
+      }
       res.end(
         JSON.stringify({
           verdict: "supported",
@@ -784,6 +880,16 @@ describe("vn-hr-labor-bhxh-compliance: HR contract & BHXH 41/2024/QH15 point-in-
       });
       assert.equal(r2.decision, "HOLD");
       assert.ok(r2.allFindings.some((f) => f.ruleId === "citation-not-yet-effective" && f.severity === "high"));
+
+      const r3 = await auditHrDocument({
+        content: "Căn cứ Nghị định 145/2020/NĐ-CP.",
+        asOfDate: "2026-07-01",
+        offline: false,
+        baseUrl: `${origin}/v1/law`,
+        allowLoopback: true,
+      });
+      assert.equal(r3.decision, "WARN");
+      assert.ok(r3.allFindings.some((f) => f.ruleId === "citation-effectiveness-unverified" && f.severity === "medium"));
     });
   });
 
@@ -941,6 +1047,33 @@ describe("vn-hr-labor-bhxh-compliance: HTTP server & CLI gates", () => {
       assert.equal(effRes.status, 200);
       assert.equal((await effRes.json()).result.verdict, "expired");
 
+      // CLI/HTTP mixed-dates parity: batch default 2025-06-30 with employee dated 2025-07-01 -> HOLD on both
+      const mixedBatch = {
+        batch_id: "mixed-dates-parity",
+        as_of_date: "2025-06-30",
+        employees: [
+          {
+            employee_id: "MGR-MIXED",
+            worker_type: "enterprise_manager_no_salary",
+            contract_term_months: null,
+            probation_days: 0,
+            monthly_salary_vnd: 0,
+            bhxh_enrolled: false,
+            as_of_date: "2025-07-01",
+          },
+        ],
+      };
+      const directMixed = await auditOnboardingBatch({ batch: mixedBatch, offline: true });
+      const httpMixedRes = await fetch(`${origin}/v1/hr/audit/onboarding`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(mixedBatch),
+      });
+      assert.equal(httpMixedRes.status, 200);
+      const httpMixed = await httpMixedRes.json();
+      assert.equal(directMixed.decision, "HOLD");
+      assert.equal(httpMixed.decision, "HOLD");
+
       const impactRes = await fetch(`${origin}/v1/hr/compliance/impact`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -948,6 +1081,19 @@ describe("vn-hr-labor-bhxh-compliance: HTTP server & CLI gates", () => {
       });
       assert.equal(impactRes.status, 200);
       assert.equal((await impactRes.json()).impact.human_review_required, true);
+
+      // Unsupported offline impact URI returns 400
+      const unsupportedImpact = await fetch(`${origin}/v1/hr/compliance/impact`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          doc_uri: "vn/bl/2019/45-2019-qh14",
+          date_a: "2025-06-30",
+          date_b: "2026-07-01",
+        }),
+      });
+      assert.equal(unsupportedImpact.status, 400);
+      assert.equal((await unsupportedImpact.json()).error.code, "UNSUPPORTED_OFFLINE_IMPACT_URI");
 
       const tplRes = await fetch(`${origin}/v1/hr/templates?as_of_date=2026-07-01`);
       assert.equal(tplRes.status, 200);

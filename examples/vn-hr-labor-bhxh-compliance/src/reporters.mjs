@@ -250,6 +250,19 @@ export function formatSarifReport(report, { lang = "en", secretsToRedact = [] } 
   return `${JSON.stringify(sarif, null, 2)}\n`;
 }
 
+function escapeMdCell(raw) {
+  return String(raw ?? "")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\|/g, "\\|")
+    .replace(/`/g, "'");
+}
+
+function formatMdCodeSpan(raw) {
+  const clean = String(raw ?? "").replace(/[\r\n]+/g, " ");
+  if (!clean.includes("`")) return `\`${clean}\``;
+  return `\`\` ${clean.replace(/`/g, "'")} \`\``;
+}
+
 export function formatMarkdownReport(report, { lang = "bilingual", secretsToRedact = [] } = {}) {
   const safe = redactObjectDeep(report, secretsToRedact);
   const lines = [];
@@ -263,12 +276,12 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
 
   if (safe.document) {
     lines.push(
-      `- **Document:** \`${safe.document.relPath}\` (${safe.document.format.toUpperCase()}, ${safe.document.byteSize} bytes)`
+      `- **Document:** ${formatMdCodeSpan(safe.document.relPath)} (${safe.document.format.toUpperCase()}, ${safe.document.byteSize} bytes)`
     );
   }
   if (safe.batch) {
     lines.push(
-      `- **Onboarding Batch:** \`${safe.batch.batchId}\` (\`${safe.batch.relPath}\`, ${safe.batch.employeeCount} employees — ALLOW: **${safe.batch.decisionCounts.allow}**, WARN: **${safe.batch.decisionCounts.warn}**, HOLD: **${safe.batch.decisionCounts.hold}**)`
+      `- **Onboarding Batch:** ${formatMdCodeSpan(safe.batch.batchId)} (${formatMdCodeSpan(safe.batch.relPath)}, ${safe.batch.employeeCount} employees — ALLOW: **${safe.batch.decisionCounts.allow}**, WARN: **${safe.batch.decisionCounts.warn}**, HOLD: **${safe.batch.decisionCounts.hold}**)`
     );
     lines.push(
       `- **BHXH Reference Level:** \`${Number(safe.referenceLevelVnd).toLocaleString("en-US")} VND/month\``
@@ -292,7 +305,7 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
     for (const emp of safe.employees) {
       const term = emp.contract_term_months === null ? "Indefinite" : String(emp.contract_term_months);
       lines.push(
-        `| \`${emp.employee_id}\` | \`${emp.worker_type}\` | ${term} | ${emp.probation_days} | ${Number(emp.monthly_salary_vnd).toLocaleString("en-US")} | ${emp.bhxh_enrolled ? "Yes" : "No"} | **${emp.decision}** | ${emp.findings.length} |`
+        `| \`${escapeMdCell(emp.employee_id)}\` | \`${escapeMdCell(emp.worker_type)}\` | ${term} | ${emp.probation_days} | ${Number(emp.monthly_salary_vnd).toLocaleString("en-US")} | ${emp.bhxh_enrolled ? "Yes" : "No"} | **${emp.decision}** | ${emp.findings.length} |`
       );
     }
     lines.push("");
@@ -305,14 +318,16 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
     lines.push("");
   } else {
     for (const f of safe.allFindings) {
-      const targetMeta = f.employeeId ? `Employee \`${f.employeeId}\`` : `Line ${f.line || 1}`;
+      const targetMeta = f.employeeId
+        ? `Employee ${formatMdCodeSpan(f.employeeId)}`
+        : `Line ${f.line || 1}`;
       lines.push(
-        `### [${String(f.severity || "medium").toUpperCase()}] \`${f.ruleId}\` (${targetMeta}, category: \`${f.category}\`)`
+        `### [${String(f.severity || "medium").toUpperCase()}] \`${escapeMdCell(f.ruleId)}\` (${targetMeta}, category: \`${escapeMdCell(f.category)}\`)`
       );
       lines.push("");
       lines.push(`- **Issue:** ${pickLocalizedText(f.title, lang)}`);
       if (f.excerpt) {
-        lines.push(`- **Evidence / Excerpt:** \`${String(f.excerpt).replace(/[\r\n]+/g, " ")}\``);
+        lines.push(`- **Evidence / Excerpt:** ${formatMdCodeSpan(f.excerpt)}`);
       }
       lines.push(`- **Risk Summary:** ${pickLocalizedText(f.riskSummary, lang)}`);
       lines.push(`- **Remediation:** ${pickLocalizedText(f.remediation, lang)}`);

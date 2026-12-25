@@ -17,7 +17,7 @@ Vietnamese guide: [README.vi.md](./README.vi.md)
     - Before `2025-07-01`, expanded `41/2024/QH15` cohorts receive non-blocking `WARN` transition advisories rather than `HOLD`.
   - **Labor Code `45/2019/QH14` (`vn/bl/2019/45-2019-qh14`) & Decree `145/2020/NĐ-CP` (`vn/nd/2020/145-nd-cp`):**
     - **Probation caps (Art. 24(3) & Art. 25):** prohibits probation on contracts `< 1 month`; caps probation at `180 days` (enterprise executive), `60 days` (college+), `30 days` (vocational/intermediate), and `6 working days` (other).
-    - **Overtime caps (Art. 107 & Decree `145/2020/NĐ-CP` Art. 60–62):** `40h/month`, `200h/year` standard (`300h/year` only for eligible special sectors with provincial labor authority notification).
+    - **Overtime caps (Art. 107, Decree `145/2020/NĐ-CP` Art. 60–62 & Resolution `17/2022/UBTVQH15`):** `40h/month` standard (`41–60h/month` conditional `WARN` when `special_overtime_sector: true` under Resolution `17/2022/UBTVQH15`; `> 60h/month` critical `HOLD`), `200h/year` standard (`300h/year` only for eligible special sectors with provincial labor authority notification).
     - **Unilateral termination & notice (Art. 35 & Art. 36):** flags unlawful at-will / immediate termination clauses and insufficient notice periods (`45 days` indefinite, `30 days` 12–36 months, `3 working days` `< 12 months`).
   - **`#545` Enterprise Registration Decree Transition & VBHN Separation:**
     - Flags expired Decree `01/2021/NĐ-CP` (`vn/nd/2021/01-nd-cp`) on/after `2025-07-01` -> replaced by **`168/2025/NĐ-CP`** (`vn/nd/2025/168-nd-cp`).

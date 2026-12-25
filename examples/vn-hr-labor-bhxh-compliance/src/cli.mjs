@@ -254,6 +254,8 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
         apiKey,
         baseUrl: opts.baseUrl,
         allowLoopback: opts.allowLoopback,
+        defaultAsOfDate: opts.asOfDate,
+        defaultReferenceLevelVnd: opts.referenceLevelVnd,
       });
       await new Promise((resolveListen, rejectListen) => {
         server.once("error", rejectListen);
