@@ -302,6 +302,8 @@ export async function handleCheckerHttpRequest(
         level: parsedUrl.searchParams.get("level") ?? undefined,
         regime: parsedUrl.searchParams.get("regime") ?? undefined,
         as_of: parsedUrl.searchParams.get("as_of") ?? undefined,
+        page: parsedUrl.searchParams.get("page") ?? undefined,
+        limit: parsedUrl.searchParams.get("limit") ?? undefined,
       },
       { nowMs: currentNowMs },
     );

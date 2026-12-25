@@ -54,7 +54,15 @@ export * from "./security.mjs";
 export * from "./parser.mjs";
 
 const SCT_LIABLE_HEADINGS = Object.freeze(
-  new Set(["8703", "2203", "2204", "2205", "2206", "2207", "2208", "2402", "2403"]),
+  new Set([
+    "2203", "2204", "2205", "2206", "2207", "2208",
+    "2402", "2403",
+    "2710",
+    "8415",
+    "8703", "8711",
+    "8802", "8903",
+    "9504",
+  ]),
 );
 
 const DECISION_RANK = Object.freeze({
@@ -843,22 +851,25 @@ function buildOfflineCitationFixture(request) {
   }
 
   const KNOWN_STATUTES = [
-    { keys: ["48/2024/QH15", "48/2024"], num: "48/2024/QH15", uri: "vn/luat/2024/48-2024-qh15", eff: "2025-07-01", type: "luat", excerpt: "Luật Thuế giá trị gia tăng 2024 (hiệu lực từ 01/07/2025)." },
-    { keys: ["181/2025/ND-CP", "181/2025"], num: "181/2025/NĐ-CP", uri: "vn/nd/2025/181-nd-cp", eff: "2025-07-01", type: "nd", excerpt: "Nghị định 181/2025/NĐ-CP quy định chi tiết thi hành Luật Thuế GTGT 48/2024/QH15." },
-    { keys: ["168/2025/ND-CP", "168/2025"], num: "168/2025/NĐ-CP", uri: "vn/nd/2025/168-nd-cp", eff: "2025-07-01", type: "nd", excerpt: "Nghị định 168/2025/NĐ-CP về đăng ký doanh nghiệp (thay thế 01/2021/NĐ-CP)." },
-    { keys: ["26/2023/ND-CP", "26/2023"], num: "26/2023/NĐ-CP", uri: "vn/nd/2023/26-nd-cp", eff: "2023-07-15", type: "nd", excerpt: "Nghị định 26/2023/NĐ-CP về Biểu thuế xuất khẩu, Biểu thuế nhập khẩu ưu đãi (MFN)." },
-    { keys: ["116/2022/ND-CP", "116/2022"], num: "116/2022/NĐ-CP", uri: "vn/nd/2022/116-nd-cp", eff: "2022-12-30", type: "nd", excerpt: "Nghị định 116/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt EVFTA." },
-    { keys: ["126/2022/ND-CP", "126/2022"], num: "126/2022/NĐ-CP", uri: "vn/nd/2022/126-nd-cp", eff: "2022-12-30", type: "nd", excerpt: "Nghị định 126/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt ATIGA." },
-    { keys: ["115/2022/ND-CP", "115/2022"], num: "115/2022/NĐ-CP", uri: "vn/nd/2022/115-nd-cp", eff: "2022-12-30", type: "nd", excerpt: "Nghị định 115/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt CPTPP." },
-    { keys: ["118/2022/ND-CP", "118/2022"], num: "118/2022/NĐ-CP", uri: "vn/nd/2022/118-nd-cp", eff: "2022-12-30", type: "nd", excerpt: "Nghị định 118/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt ACFTA." },
-    { keys: ["129/2022/ND-CP", "129/2022"], num: "129/2022/NĐ-CP", uri: "vn/nd/2022/129-nd-cp", eff: "2022-12-30", type: "nd", excerpt: "Nghị định 129/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt RCEP." },
+    { keys: ["13/2008/QH12", "13/2008"], num: "13/2008/QH12", uri: "vn/luat/2008/13-2008-qh12", eff: "2009-01-01", exp: "2025-07-01", type: "luat", excerpt: "Luật Thuế giá trị gia tăng 2008 (hết hiệu lực từ 01/07/2025, thay thế bởi Luật 48/2024/QH15)." },
+    { keys: ["48/2024/QH15", "48/2024"], num: "48/2024/QH15", uri: "vn/luat/2024/48-2024-qh15", eff: "2025-07-01", exp: null, type: "luat", excerpt: "Luật Thuế giá trị gia tăng 2024 (hiệu lực từ 01/07/2025)." },
+    { keys: ["181/2025/ND-CP", "181/2025"], num: "181/2025/NĐ-CP", uri: "vn/nd/2025/181-nd-cp", eff: "2025-07-01", exp: null, type: "nd", excerpt: "Nghị định 181/2025/NĐ-CP quy định chi tiết thi hành Luật Thuế GTGT 48/2024/QH15." },
+    { keys: ["168/2025/ND-CP", "168/2025"], num: "168/2025/NĐ-CP", uri: "vn/nd/2025/168-nd-cp", eff: "2025-07-01", exp: null, type: "nd", excerpt: "Nghị định 168/2025/NĐ-CP về đăng ký doanh nghiệp (thay thế 01/2021/NĐ-CP)." },
+    { keys: ["26/2023/ND-CP", "26/2023"], num: "26/2023/NĐ-CP", uri: "vn/nd/2023/26-nd-cp", eff: "2023-07-15", exp: null, type: "nd", excerpt: "Nghị định 26/2023/NĐ-CP về Biểu thuế xuất khẩu, Biểu thuế nhập khẩu ưu đãi (MFN)." },
+    { keys: ["116/2022/ND-CP", "116/2022"], num: "116/2022/NĐ-CP", uri: "vn/nd/2022/116-nd-cp", eff: "2022-12-30", exp: null, type: "nd", excerpt: "Nghị định 116/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt EVFTA." },
+    { keys: ["126/2022/ND-CP", "126/2022"], num: "126/2022/NĐ-CP", uri: "vn/nd/2022/126-nd-cp", eff: "2022-12-30", exp: null, type: "nd", excerpt: "Nghị định 126/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt ATIGA." },
+    { keys: ["115/2022/ND-CP", "115/2022"], num: "115/2022/NĐ-CP", uri: "vn/nd/2022/115-nd-cp", eff: "2022-12-30", exp: null, type: "nd", excerpt: "Nghị định 115/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt CPTPP." },
+    { keys: ["118/2022/ND-CP", "118/2022"], num: "118/2022/NĐ-CP", uri: "vn/nd/2022/118-nd-cp", eff: "2022-12-30", exp: null, type: "nd", excerpt: "Nghị định 118/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt ACFTA." },
+    { keys: ["129/2022/ND-CP", "129/2022"], num: "129/2022/NĐ-CP", uri: "vn/nd/2022/129-nd-cp", eff: "2022-12-30", exp: null, type: "nd", excerpt: "Nghị định 129/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt RCEP." },
   ];
 
   for (const st of KNOWN_STATUTES) {
     if (st.keys.includes(normDoc)) {
-      const effective = asOfDate >= st.eff;
+      const notYet = asOfDate < st.eff;
+      const expired = Boolean(st.exp && asOfDate >= st.exp);
+      const effective = !notYet && !expired;
       return {
-        verdict: effective ? "supported" : "not_yet_effective",
+        verdict: expired ? "expired" : notYet ? "not_yet_effective" : "supported",
         citation_exists: true,
         effective_on_date: effective,
         evidence_pack: {
@@ -874,7 +885,11 @@ function buildOfflineCitationFixture(request) {
             },
           ],
           wiki_context: [],
-          warnings: effective ? [] : [`${st.num} takes effect on ${st.eff}.`],
+          warnings: expired
+            ? [`${st.num} expired on ${st.exp}.`]
+            : notYet
+              ? [`${st.num} takes effect on ${st.eff}.`]
+              : [],
         },
       };
     }
@@ -1111,6 +1126,34 @@ export class VnCustomsCoChecker {
         data: null,
       };
     }
+    let pageNum = 1;
+    if (query.page !== undefined && query.page !== null && query.page !== "") {
+      const p = Number(query.page);
+      if (!Number.isInteger(p) || p < 1 || p > 200) {
+        return {
+          ok: false,
+          status: 400,
+          error: { code: "INVALID_PAGE", message: "page must be an integer between 1 and 200." },
+          data: null,
+        };
+      }
+      pageNum = p;
+      params.set("page", String(p));
+    }
+    let limitNum = 20;
+    if (query.limit !== undefined && query.limit !== null && query.limit !== "") {
+      const l = Number(query.limit);
+      if (!Number.isInteger(l) || l < 1 || l > 50) {
+        return {
+          ok: false,
+          status: 400,
+          error: { code: "INVALID_LIMIT", message: "limit must be an integer between 1 and 50." },
+          data: null,
+        };
+      }
+      limitNum = l;
+      params.set("limit", String(l));
+    }
     if (query.as_of) params.set("as_of", asOf);
 
     if (this.offline) {
@@ -1167,11 +1210,13 @@ export class VnCustomsCoChecker {
             best_fta_co_form: bestFta?.co_form ?? null,
           };
         });
+      const startIdx = (pageNum - 1) * limitNum;
+      const pagedItems = items.slice(startIdx, startIdx + limitNum);
       return {
         ok: true,
         status: 200,
         error: null,
-        data: { items, total: items.length, page: 1, limit: 20, as_of: asOf },
+        data: { items: pagedItems, total: items.length, page: pageNum, limit: limitNum, as_of: asOf },
       };
     }
 
@@ -1723,7 +1768,7 @@ export class VnCustomsCoChecker {
     const rawCifUsd = line?.cif_value_usd;
     const usedDefaultFx =
       Boolean(line?.fx_rate_from_default) ||
-      (line?.fx_rate_vnd === undefined && this.defaultFxRateVnd !== undefined);
+      (line?.fx_rate_vnd == null && this.defaultFxRateVnd !== undefined);
     const rawFx = line?.fx_rate_vnd ?? this.defaultFxRateVnd;
 
     if (rawCifVnd !== undefined) {
@@ -1986,11 +2031,19 @@ export class VnCustomsCoChecker {
           );
         }
       } else if (SCT_LIABLE_HEADINGS.has(hsDigits.slice(0, 4))) {
+        taxRatesResolved = false;
+        addFinding(
+          "HOLD",
+          "TAX_RATE_UNRESOLVED",
+          `HOLD — HS ${hsDetail.code_formatted} falls under excisable heading ${hsDigits.slice(0, 4)} but no SCT rate was returned; supply explicit sct_rate_pct or verify Special Consumption Tax rules before filing.`,
+          `TẠM DỪNG (HOLD) — Mã HS ${hsDetail.code_formatted} thuộc nhóm hàng chịu thuế TTĐB (${hsDigits.slice(0, 4)}) nhưng không có thuế suất TTĐB trả về; cần cung cấp sct_rate_pct hợp lệ hoặc xác minh biểu thuế TTĐB.`,
+        );
+      } else {
         addFinding(
           "WARN",
-          "SCT_RATE_MISSING_EXCISABLE_HEADING",
-          `WARN — HS ${hsDetail.code_formatted} falls under excisable heading ${hsDigits.slice(0, 4)} but no SCT rate was returned; verify Special Consumption Tax applicability.`,
-          `CẢNH BÁO (WARN) — Mã HS ${hsDetail.code_formatted} thuộc nhóm hàng chịu thuế TTĐB (${hsDigits.slice(0, 4)}) nhưng chưa có dữ liệu thuế suất TTĐB; cần kiểm tra nghĩa vụ thuế TTĐB.`,
+          "SCT_RATE_NOT_RETURNED",
+          `WARN — Upstream tariff schedule omitted an explicit SCT row for HS ${hsDetail.code_formatted}; assuming 0% SCT — confirm item is not excisable.`,
+          `CẢNH BÁO (WARN) — Biểu thuế trả về không có dòng thuế TTĐB cho mã HS ${hsDetail.code_formatted}; tạm tính 0% TTĐB — cần xác nhận hàng hóa không thuộc diện chịu thuế TTĐB.`,
         );
       }
 
@@ -2186,8 +2239,10 @@ export class VnCustomsCoChecker {
             code = "CITED_STATUTE_UNVERIFIED";
           } else if (verdict === "not_yet_effective") {
             code = "CITED_STATUTE_NOT_YET_EFFECTIVE";
-          } else if (verdict === "expired" || citRes.data.effective_on_date === false) {
+          } else if (verdict === "expired") {
             code = "CITED_STATUTE_EXPIRED";
+          } else if (citRes.data.effective_on_date === false) {
+            code = "CITED_STATUTE_NOT_EFFECTIVE_ON_DATE";
           } else {
             code = "CITED_STATUTE_UNVERIFIED";
           }
@@ -2210,9 +2265,17 @@ export class VnCustomsCoChecker {
       }
     }
 
+    const SAVINGS_BLOCKING_CODES = new Set([
+      "TARIFF_QUOTA_UNRESOLVED",
+      "CIF_CURRENCY_MISMATCH",
+      "INVALID_CIF_VALUE",
+      "MISSING_OR_INVALID_FX_RATE",
+      "TAX_RATE_UNRESOLVED",
+      "CLAIMED_FTA_RATE_UNAVAILABLE",
+    ]);
     const savingsEligible =
       coValidation.ok === true &&
-      !findings.some((f) => f.severity === "HOLD" && f.code === "TARIFF_QUOTA_UNRESOLVED");
+      !findings.some((f) => f.severity === "HOLD" && SAVINGS_BLOCKING_CODES.has(f.code));
 
     return {
       line_id: lineId,

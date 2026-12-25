@@ -435,6 +435,21 @@ describe("3. Offline Compliance Batch Engine, DVCQG TTHC #545 Drift, VBHN & Repo
     });
     assert.equal(wrongSuffixLine.decision, "HOLD");
     assert.ok(wrongSuffixLine.findings.some((f) => f.code === "CITED_STATUTE_UNVERIFIED"));
+
+    const pre2025Verify = await checker.evaluateShipmentLine(
+      {
+        line_id: "PRE-2025-VAT",
+        hs_code: "8517.13.00",
+        origin_country: "CN",
+        cif_value_vnd: 10_000_000,
+        fta_claimed: "MFN",
+        declaration_date: "2025-01-15",
+      },
+      { verifyStatutoryCitations: true },
+    );
+    assert.equal(pre2025Verify.decision, "ALLOW");
+    assert.equal(pre2025Verify.citation_check.cited_doc_number, "13/2008/QH12");
+    assert.equal(pre2025Verify.citation_check.verdict, "supported");
   });
 
   it("fails closed (HOLD) on invalid HS code, missing FX rate, unknown HS code, or unavailable FTA rate", async () => {
@@ -721,6 +736,7 @@ describe("4. Security Hardening (SSRF, Redirects, Pre-HTTP dos_sk_, 413 Body Cap
             rates: [
               { regime: "MFN", rate_pct: 0, source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx" },
               { regime: "VAT", rate_pct: 10, source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx" },
+              { regime: "SCT", rate_pct: 0, source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx" },
               { regime: "ACFTA", rate_pct: 0, co_form: "Form E", source_url: "https://evil.example.com/bad" },
             ],
           }),
@@ -753,8 +769,24 @@ describe("4. Security Hardening (SSRF, Redirects, Pre-HTTP dos_sk_, 413 Body Cap
         );
         return;
       }
+      if (url.pathname === "/v1/law/hs-codes/27101221") {
+        // Excisable fuel heading (2710) with missing SCT row -> MUST HOLD TAX_RATE_UNRESOLVED!
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            code: "27101221",
+            code_formatted: "2710.12.21",
+            rates: [
+              { regime: "MFN", rate_pct: 20 },
+              { regime: "VAT", rate_pct: 10 },
+              { regime: "ATIGA", rate_pct: 0, co_form: "Form D" },
+            ],
+          }),
+        );
+        return;
+      }
       if (url.pathname === "/v1/law/hs-codes/87032363") {
-        // Return null SCT / MFN / VAT rates depending on query param to test fail-closed TAX_RATE_UNRESOLVED
+        // Return null SCT / MFN / VAT / missing SCT rates depending on query param to test fail-closed TAX_RATE_UNRESOLVED
         const scenario = url.searchParams.get("as_of");
         const rates =
           scenario === "2026-02-01"
@@ -769,10 +801,16 @@ describe("4. Security Hardening (SSRF, Redirects, Pre-HTTP dos_sk_, 413 Body Cap
                   { regime: "MFN", rate_pct: null, rate_text: "Specific" },
                   { regime: "VAT", rate_pct: 10 },
                 ]
-              : [
-                  { regime: "MFN", rate_pct: 64 },
-                  { regime: "VAT", rate_pct: null, rate_text: "Exempt/TBD" },
-                ];
+              : scenario === "2026-02-04"
+                ? [
+                    { regime: "MFN", rate_pct: 64 },
+                    { regime: "VAT", rate_pct: 10 },
+                    { regime: "ATIGA", rate_pct: 0, co_form: "Form D" },
+                  ]
+                : [
+                    { regime: "MFN", rate_pct: 64 },
+                    { regime: "VAT", rate_pct: null, rate_text: "Exempt/TBD" },
+                  ];
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ code: "87032363", code_formatted: "8703.23.63", rates }));
         return;
@@ -1035,6 +1073,35 @@ describe("4. Security Hardening (SSRF, Redirects, Pre-HTTP dos_sk_, 413 Body Cap
       });
       assert.equal(nullVat.decision, "HOLD");
       assert.ok(nullVat.findings.some((f) => f.code === "TAX_RATE_UNRESOLVED"));
+
+      // Missing SCT row on excisable headings 8703 (cars) and 2710 (fuel) -> fail-closed HOLD TAX_RATE_UNRESOLVED
+      const missingSctCar = await checker.evaluateShipmentLine({
+        line_id: "MISSING-SCT-8703",
+        hs_code: "8703.23.63",
+        origin_country: "TH",
+        cif_value_vnd: 765_000_000,
+        fta_claimed: "ATIGA",
+        co_form: "Form D",
+        co_number: "D-01",
+        declaration_date: "2026-02-04",
+      });
+      assert.equal(missingSctCar.decision, "HOLD");
+      assert.ok(missingSctCar.findings.some((f) => f.code === "TAX_RATE_UNRESOLVED"));
+      assert.equal(missingSctCar.claimed_calculation, null);
+
+      const missingSctFuel = await checker.evaluateShipmentLine({
+        line_id: "MISSING-SCT-2710",
+        hs_code: "2710.12.21",
+        origin_country: "SG",
+        cif_value_vnd: 200_000_000,
+        fta_claimed: "ATIGA",
+        co_form: "Form D",
+        co_number: "D-02",
+        declaration_date: "2026-07-15",
+      });
+      assert.equal(missingSctFuel.decision, "HOLD");
+      assert.ok(missingSctFuel.findings.some((f) => f.code === "TAX_RATE_UNRESOLVED"));
+      assert.equal(missingSctFuel.claimed_calculation, null);
 
       // Live POST /v1/law/hs-codes/calculate call
       const calcLive = await checker.calculateHsTariff({
