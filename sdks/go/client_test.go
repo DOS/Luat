@@ -30,7 +30,7 @@ func TestConstantsAndParityLists(t *testing.T) {
 	if DefaultMCPURL != "https://api.dos.ai/mcp/law" {
 		t.Errorf("DefaultMCPURL = %q", DefaultMCPURL)
 	}
-	if SDKVersion != "0.46.0" {
+	if SDKVersion != "0.47.0" {
 		t.Errorf("SDKVersion = %q", SDKVersion)
 	}
 	if len(LawErrorCodes) != 13 {

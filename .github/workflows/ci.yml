@@ -70,6 +70,8 @@ jobs:
       - run: node --test examples/zalo-miniapp-compliance/test/*.test.mjs tests/zalo-miniapp-compliance.test.mjs
       - run: node --test examples/contract-redline-cli/test/*.test.mjs tests/contract-redline-cli.test.mjs
       - run: node --test tests/sheets-excel-hs-tthc.test.mjs
+      - run: node --test examples/eval-langfuse-phoenix/test/*.test.mjs tests/eval-langfuse-phoenix.test.mjs
+      - run: node --test examples/mcp-conformance-harness/test/*.test.mjs tests/mcp-conformance-harness.test.mjs
       - run: node --test examples/observability-otel-ts/test/otel-ts.test.mjs
       - run: node --test tests/erp-and-chat-bots.test.mjs
       - run: node --test tests/erp-and-bots-catalog-q.test.mjs
@@ -213,6 +215,8 @@ jobs:
       - run: dart run examples/flutter-dart/test/law_mobile_client_test.dart
       - run: deno check --config examples/deno-deploy/deno.json examples/deno-deploy/src/main.ts examples/deno-deploy/tests/app_test.ts
       - run: deno test --config examples/deno-deploy/deno.json --allow-net=127.0.0.1 --no-prompt examples/deno-deploy/tests/app_test.ts
+      - run: node --test examples/eval-langfuse-phoenix/test/*.test.mjs tests/eval-langfuse-phoenix.test.mjs
+      - run: node --test examples/mcp-conformance-harness/test/*.test.mjs tests/mcp-conformance-harness.test.mjs
 
   go-sdk:
     name: Go SDK (sdks/go)

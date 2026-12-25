@@ -124,7 +124,7 @@ https://luat.app/privacy
 
 ## Pre-Publish Review Checklist
 
-- [ ] **Manifest V3 & Version**: Confirm `manifest_version: 3`, matching extension name (`DOS.AI Vietnamese Law & Precedents`), and bumped SemVer version (`0.46.0`).
+- [ ] **Manifest V3 & Version**: Confirm `manifest_version: 3`, matching extension name (`DOS.AI Vietnamese Law & Precedents`), and bumped SemVer version (`0.47.0`).
 - [ ] **Icons Ready**: Verify real PNG files exist at exact pixel dimensions `16×16`, `48×48`, and `128×128` (`icons/icon-16.png`, `icons/icon-48.png`, `icons/icon-128.png`) and match `manifest.json`.
 - [ ] **Screenshots Ready**: Capture at least 1–3 current screenshots at `1280×800` (no misleading mockups) demonstrating citation verification, Án lệ / templates, and MST vendor risk `HOLD`/`REFUSE` gates.
 - [ ] **Permissions Minimal & Justified**: Verify zero `<all_urls>` permission; confirm all 4 permissions (`contextMenus`, `sidePanel`, `storage`, `alarms`) and both `host_permissions` (`https://api.dos.ai/*`, `https://beta-api.dos.ai/*`) match `manifest.json` and the table above.
@@ -136,6 +136,7 @@ https://luat.app/privacy
 
 | Version | Date | Changes | Status |
 | --- | --- | --- | --- |
+| 0.47.0 | 2026-12-25 | Synchronized Wave `v0.47.0` ecosystem parity (Langfuse & Arize Phoenix Vietnamese Legal Citation Eval Adapter, 22-Tool Streamable HTTP `MCP 2025-03-26` Conformance & Agent Guardrail Harness, Enterprise Starters & Helm/Terraform `NetworkPolicy` hardening + disjoint DOS Claw draft namespace, and Docs Portal `#citation-eval-playground` Interactive Legal AI Citation Faithfulness Checker). | Draft |
 | 0.46.0 | 2026-12-24 | Synchronized Wave `v0.46.0` ecosystem parity (Gmail Workspace Add-on starter, Zalo Mini App & Vietnam E-Commerce Seller Compliance starter, Standalone Contract Redline & Corporate Legal Playbook CLI starter, Google Sheets & Excel Office Scripts full HS/FTA & DVCQG TTHC parity, and Docs Portal `#hs-fta-calculator` Interactive Customs Duty & Tax Playground). | Draft |
 | 0.45.0 | 2026-12-24 | Synchronized Wave `v0.45.0` ecosystem parity (GitLab CI & Bitbucket Pipelines Legal Compliance Gate Templates, Jira Cloud & Linear Legal Watch HMAC Webhook Sync, Confluence Cloud Legal Knowledge Base Sync, Enterprise MCP Gateway Helm Chart & Terraform Blueprint, Docs Portal `#webhook-simulator`, and GitHub Actions Node 24 upgrade). | Draft |
 | 0.44.0 | 2026-12-24 | Synchronized Wave `v0.44.0` ecosystem parity (DOS Claw Release Auto-Announcer, Lark Base / Bitable Legal Register Sync, SAP Business One & Oracle NetSuite ERP Compliance Adapter, DOS Claw / OpenClaw Legal Assistant & Multi-Channel Release Broadcaster Blueprint, JetBrains IDEs MCP & External Citation Auditor Kit, and Docs Portal `#api-usage-estimator`). | Draft |

@@ -6648,7 +6648,7 @@
         params: {
           protocolVersion: "2025-03-26",
           capabilities: {},
-          clientInfo: { name: "dos-luat-usage-plan", version: "0.46.0" },
+          clientInfo: { name: "dos-luat-usage-plan", version: "0.47.0" },
         },
       });
       const initializedPayload = JSON.stringify({

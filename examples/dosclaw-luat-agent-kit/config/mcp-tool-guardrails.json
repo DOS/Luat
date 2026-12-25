@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "kitVersion": "0.46.0",
+  "kitVersion": "0.47.0",
   "protocolVersion": "2025-03-26",
   "transport": "streamable-http",
   "mcpEndpoint": "https://api.dos.ai/mcp/law",
