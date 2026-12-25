@@ -155,6 +155,9 @@ describe("examples/ruby-rails repo-level contract & hygiene (Issue #651)", () =>
   it("passes Ruby syntax checks and pure-stdlib Minitest suite when Ruby >= 3.2 is installed", (t) => {
     const ruby = findRuby32Plus();
     if (!ruby) {
+      if (process.env.REQUIRE_RUBY_TESTS === "1") {
+        assert.fail("Ruby >= 3.2 is required when REQUIRE_RUBY_TESTS=1");
+      }
       t.skip("Ruby >= 3.2 not installed in this environment");
       return;
     }

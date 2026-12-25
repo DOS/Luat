@@ -142,10 +142,12 @@ module DosLawRails
       normalized
     end
 
+    # Inclusive TTL boundary (`<` rather than `<=`) ensures a delivery processed at
+    # `t=0` remains deduplicated at `t = ttl_seconds` (matching verifier's `<= tolerance`).
     def evict_expired_locked(current_time)
       evicted = 0
       @entries.delete_if do |_k, entry|
-        if entry.expires_at <= current_time
+        if entry.expires_at < current_time
           evicted += 1
           true
         else

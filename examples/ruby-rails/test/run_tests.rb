@@ -189,8 +189,11 @@ class DosLawRailsTest < Minitest::Test
     assert cache.release(id3)
     assert_equal :acquired, cache.acquire(id3)
 
-    # TTL expiration evicts entries cleanly
-    now += 601
+    # Exact TTL boundary (+600s) MUST still deduplicate; +601s expires cleanly
+    now += 600
+    assert_equal :duplicate_in_flight, cache.acquire(id2), "Entry must remain deduplicated at exact +600s boundary"
+
+    now += 1
     assert_equal 0, cache.size
     assert_equal :acquired, cache.acquire(id2)
   end
@@ -365,6 +368,38 @@ class DosLawRailsTest < Minitest::Test
     )
     assert_equal "HOLD", malformed_err["decision"]
     assert_includes malformed_err["reasons"], "INVALID_PAYLOAD"
+
+    # Mismatched tax_code or invoice_date in api_response -> fail-closed HOLD
+    mismatch_tax = guard.evaluate_invoice_vendor_risk(
+      tax_code: "0101234567",
+      invoice_date: "2026-07-15",
+      invoice_amount_vnd: 6_000_000,
+      payment_method: "bank_transfer",
+      api_response: { "tax_code" => "0309999999", "invoice_date" => "2026-07-15", "temporal_verdict" => "no_notice_recorded_verify_directly", "triggering_notices" => [] }
+    )
+    assert_equal "HOLD", mismatch_tax["decision"]
+    assert_includes mismatch_tax["reasons"], "INVOICE_RESPONSE_MISMATCH"
+
+    mismatch_date = guard.evaluate_invoice_vendor_risk(
+      tax_code: "0101234567",
+      invoice_date: "2026-07-15",
+      invoice_amount_vnd: 6_000_000,
+      payment_method: "bank_transfer",
+      api_response: { "tax_code" => "0101234567", "invoice_date" => "2026-07-14", "temporal_verdict" => "no_notice_recorded_verify_directly", "triggering_notices" => [] }
+    )
+    assert_equal "HOLD", mismatch_date["decision"]
+    assert_includes mismatch_date["reasons"], "INVOICE_RESPONSE_MISMATCH"
+
+    # Missing or non-Array triggering_notices -> fail-closed HOLD
+    missing_notices = guard.evaluate_invoice_vendor_risk(
+      tax_code: "0101234567",
+      invoice_date: "2026-07-15",
+      invoice_amount_vnd: 6_000_000,
+      payment_method: "bank_transfer",
+      api_response: { "temporal_verdict" => "no_notice_recorded_verify_directly" }
+    )
+    assert_equal "HOLD", missing_notices["decision"]
+    assert_includes missing_notices["reasons"], "INVALID_PAYLOAD"
 
     # >= 5,000,000 VND with nil payment_method -> WARN
     unverified_pm = guard.evaluate_invoice_vendor_risk(
@@ -622,6 +657,19 @@ class DosLawRailsTest < Minitest::Test
     )
     assert_equal "HOLD", bad_regime_type["decision"]
     assert_includes bad_regime_type["reasons"], "INVALID_HS_REGIME"
+
+    # Mismatched HS code in response -> fail-closed HOLD
+    hs_mismatch = guard.evaluate_hs_tariff(
+      hs_code: "8471.30.20",
+      regime: "EVFTA",
+      hs_response: {
+        "code" => "85171300",
+        "source_url" => "https://customs.gov.vn/tariff/85171300",
+        "rates" => [{ "regime" => "EVFTA", "rate" => "0%" }]
+      }
+    )
+    assert_equal "HOLD", hs_mismatch["decision"]
+    assert_includes hs_mismatch["reasons"], "HS_CODE_MISMATCH"
   end
 
   # ---------------------------------------------------------------------------
@@ -641,6 +689,8 @@ class DosLawRailsTest < Minitest::Test
         raise NotImplementedError, "timeout-like Exception subclass"
       when :throw_warden
         throw :warden, :unauthorized
+      when :status_429
+        return [429, { "Content-Type" => "application/json" }, ['{"ok":false}']]
       end
 
       event = env[DosLawRails::RackWebhookMiddleware::ENV_EVENT_KEY]
@@ -750,6 +800,12 @@ class DosLawRailsTest < Minitest::Test
     end
     assert_equal :unauthorized, caught
     refute mw.replay_cache.duplicate?(retry_id), "In-flight lock must be released on throw"
+
+    # Non-2xx downstream status (e.g., 429) releases replay lock so retry succeeds!
+    failure_mode = :status_429
+    st, _hdrs, _body = mw.call(retry_env.merge("rack.input" => StringIO.new(retry_raw)))
+    assert_equal 429, st
+    refute mw.replay_cache.duplicate?(retry_id), "In-flight lock must be released on 429"
 
     # Subsequent retry now succeeds with 200!
     failure_mode = nil

@@ -163,7 +163,8 @@ module DosLawRails
       marked_done = false
       begin
         status, headers, body = @app.call(env)
-        if status.to_i < 500
+        # Mark done ONLY on 2xx success; release on 404/408/429/5xx so retries succeed.
+        if status.to_i >= 200 && status.to_i < 300
           @replay_cache.mark_done(delivery_id)
           marked_done = true
         end

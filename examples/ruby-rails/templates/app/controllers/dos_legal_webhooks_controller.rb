@@ -33,7 +33,21 @@ class DosLegalWebhooksController < ActionController::API
       return
     end
 
-    outcome = dispatch_verified_event(branch, event)
+    unless DosLawRails.webhook_handler.respond_to?(:call)
+      # Fail-closed (501): RackWebhookMiddleware releases the delivery_id lock
+      # on non-2xx responses so upstream retries once a real handler is wired.
+      render json: {
+        ok: false,
+        error: {
+          code: "WEBHOOK_HANDLER_NOT_CONFIGURED",
+          message: "Configure DosLawRails.webhook_handler in config/initializers/dos_law.rb before accepting events."
+        }
+      }, status: :not_implemented
+      return
+    end
+
+    action_plan = build_event_action_plan(branch, event)
+    outcome = DosLawRails.webhook_handler.call(branch, event, action_plan)
 
     render json: {
       ok: true,
@@ -87,7 +101,7 @@ class DosLegalWebhooksController < ActionController::API
     end
   end
 
-  def dispatch_verified_event(branch, event)
+  def build_event_action_plan(branch, event)
     case branch
     when "ObligationImpactedWebhookEvent"
       # Event: `legal.obligation.impacted`

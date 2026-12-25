@@ -185,8 +185,36 @@ module DosLawRails
       warnings.concat(cashless["warnings"])
 
       response_hash = api_response.is_a?(Hash) ? api_response : {}
+      if response_hash.key?("tax_code") && response_hash["tax_code"].to_s.strip != tax_code.strip
+        return hold_invoice_result(
+          tax_code: tax_code.strip,
+          invoice_date: clean_date,
+          execution_gate_blocked: false,
+          reasons: ["INVOICE_RESPONSE_MISMATCH"],
+          warnings: ["Upstream api_response tax_code '#{response_hash['tax_code']}' does not match requested tax_code '#{tax_code.strip}'; fail-closed HOLD_PAYMENT."]
+        )
+      end
+      if response_hash.key?("invoice_date") && Security.normalize_iso_date(response_hash["invoice_date"].to_s) != clean_date
+        return hold_invoice_result(
+          tax_code: tax_code.strip,
+          invoice_date: clean_date,
+          execution_gate_blocked: false,
+          reasons: ["INVOICE_RESPONSE_MISMATCH"],
+          warnings: ["Upstream api_response invoice_date '#{response_hash['invoice_date']}' does not match requested invoice_date '#{clean_date}'; fail-closed HOLD_PAYMENT."]
+        )
+      end
+
       verdict = response_hash["temporal_verdict"].is_a?(String) ? response_hash["temporal_verdict"].strip : "unknown_verdict"
-      triggering_notices = response_hash["triggering_notices"].is_a?(Array) ? response_hash["triggering_notices"] : []
+      unless response_hash["triggering_notices"].is_a?(Array)
+        return hold_invoice_result(
+          tax_code: tax_code.strip,
+          invoice_date: clean_date,
+          execution_gate_blocked: false,
+          reasons: ["INVALID_PAYLOAD"],
+          warnings: ["Upstream api_response missing required triggering_notices Array; fail-closed HOLD_PAYMENT."]
+        )
+      end
+      triggering_notices = response_hash["triggering_notices"]
 
       if verdict == "verification_required_unapproved_rule"
         execution_gate_blocked = true
@@ -781,7 +809,41 @@ module DosLawRails
         end
       end
 
+      if !hs_response.nil? && !hs_response.is_a?(Hash)
+        return {
+          "decision" => "HOLD",
+          "allowed" => false,
+          "fail_closed" => true,
+          "normalized_hs_code" => normalized,
+          "regime" => norm_regime,
+          "is_fta_regime" => !norm_regime.nil? && Security.hs_fta_regime?(norm_regime),
+          "fta_co_verification_required" => false,
+          "source_url" => nil,
+          "source_url_verified" => false,
+          "reasons" => ["INVALID_PAYLOAD"],
+          "warnings" => ["Malformed hs_response field; expected JSON object."],
+          "disclaimer" => DosLawRails::BILINGUAL_DISCLAIMER
+        }
+      end
+
       resp = hs_response.is_a?(Hash) ? hs_response : {}
+      if resp.key?("code") && Security.normalize_hs_code_input(resp["code"].to_s) != normalized
+        return {
+          "decision" => "HOLD",
+          "allowed" => false,
+          "fail_closed" => true,
+          "normalized_hs_code" => normalized,
+          "regime" => norm_regime,
+          "is_fta_regime" => !norm_regime.nil? && Security.hs_fta_regime?(norm_regime),
+          "fta_co_verification_required" => false,
+          "source_url" => nil,
+          "source_url_verified" => false,
+          "reasons" => ["HS_CODE_MISMATCH"],
+          "warnings" => ["Upstream HS response code '#{resp['code']}' does not match requested HS code '#{normalized}'; fail-closed HOLD."],
+          "disclaimer" => DosLawRails::BILINGUAL_DISCLAIMER
+        }
+      end
+
       effective_regime = norm_regime || (resp["best_fta_regime"].is_a?(String) ? resp["best_fta_regime"].strip.upcase : nil)
       is_fta = !effective_regime.nil? && Security.hs_fta_regime?(effective_regime)
 

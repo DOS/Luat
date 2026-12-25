@@ -13,6 +13,6 @@ require_relative "dos_law_rails/demo_server"
 
 module DosLawRails
   class << self
-    attr_accessor :compliance_guard, :replay_cache, :api_base_url
+    attr_accessor :compliance_guard, :replay_cache, :api_base_url, :webhook_handler
   end
 end

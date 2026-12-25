@@ -31,6 +31,27 @@ DosLawRails.replay_cache = DosLawRails::WebhookReplayCache.new(
 
 DosLawRails.compliance_guard = DosLawRails::LegalComplianceGuard.new
 
+# Wire your domain job dispatcher here (fail-closed: DosLegalWebhooksController
+# returns 501 and releases the replay lock until a handler is configured so no
+# webhook event is ever silently acknowledged and dropped).
+#
+# Example:
+#   DosLawRails.webhook_handler = lambda do |branch, event, action_plan|
+#     case branch
+#     when "ObligationImpactedWebhookEvent"
+#       ReassessComplianceObligationsJob.perform_later(event)
+#     when "StandardLegalWebhookEvent"
+#       SyncLegalDocumentCacheJob.perform_later(event)
+#     when "BusinessRiskDetectedWebhookEvent"
+#       HoldSupplierPaymentsJob.perform_later(event)
+#     when "BusinessStatusChangedWebhookEvent"
+#       AuditSupplierTaxStatusJob.perform_later(event)
+#     else
+#       ManualWebhookReviewJob.perform_later(event)
+#     end
+#     action_plan
+#   end
+
 webhook_secret = ENV["DOS_LEGAL_WEBHOOK_SECRET"]
 
 if defined?(Rails) && Rails.respond_to?(:application) && Rails.application
