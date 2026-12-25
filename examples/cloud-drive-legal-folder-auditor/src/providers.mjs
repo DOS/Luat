@@ -200,6 +200,7 @@ export class LocalFolderProvider {
   constructor({
     folderDir,
     excludeDirs = DEFAULT_EXCLUDE_DIRS,
+    excludePaths = [],
     maxFiles = DEFAULT_MAX_FILES,
     maxDepth = DEFAULT_MAX_DEPTH,
     maxTotalBytes = DEFAULT_MAX_TOTAL_BYTES,
@@ -208,6 +209,9 @@ export class LocalFolderProvider {
     this.source = "local";
     this.rootDir = assertSafeWorkspaceRoot(folderDir);
     this.excludeDirs = excludeDirs instanceof Set ? excludeDirs : new Set(excludeDirs);
+    this.excludePaths = new Set(
+      (Array.isArray(excludePaths) ? excludePaths : []).filter((p) => typeof p === "string" && p)
+    );
     this.maxFiles = maxFiles;
     this.maxDepth = maxDepth;
     this.maxTotalBytes = maxTotalBytes;
@@ -225,6 +229,7 @@ export class LocalFolderProvider {
 
     const readLocalFile = (realTarget, relPath, format) => {
       if (visitedRealFiles.has(realTarget)) return;
+      if (this.excludePaths.has(realTarget)) return;
       if (hasExcludedSegment(this.rootDir, realTarget, this.excludeDirs)) return;
       if (documents.length >= this.maxFiles) {
         throw new Error(`Folder file limit exceeded (max ${this.maxFiles} documents)`);

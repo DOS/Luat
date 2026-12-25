@@ -313,6 +313,13 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
 
     const resolvedFolderDir =
       opts.source === "local" ? resolve(opts.workspaceRoot, opts.folderDir) : null;
+    const excludedLocalPaths = [];
+    if (opts.outPath) {
+      const safeOutPreview = resolveSafeWorkspacePath(opts.workspaceRoot, opts.outPath, {
+        mustExist: false,
+      });
+      excludedLocalPaths.push(safeOutPreview.absPath);
+    }
 
     const report = await auditFolder({
       source: opts.source,
@@ -329,6 +336,7 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
       sharePointAccessToken,
       sharePointGraphBaseUrl: opts.sharePointGraphBaseUrl || undefined,
       cachePath: opts.cachePath,
+      excludePaths: excludedLocalPaths,
       allowLoopback: opts.allowLoopback,
       maxFiles: opts.maxFiles,
     });

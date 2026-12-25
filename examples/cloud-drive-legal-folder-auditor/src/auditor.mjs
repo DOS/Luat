@@ -456,7 +456,10 @@ const QUANTITY_OR_CURRENCY_SUFFIX_RE =
 
 const HS_EXPLICIT_LABEL_RE =
   /(?:m[aã][^\S\r\n]+hs|hs[^\S\r\n]*codes?|hs[^\S\r\n]*tariff|bi[eể]u[^\S\r\n]+thu[eế][^\S\r\n]+hs|\bhs\b)/iu;
+const HS_WHOLE_HEADER_RE = /^(?:m[aã](?:[^\S\r\n]+s[oố])?[^\S\r\n]+hs|hs[^\S\r\n]*codes?|hs[^\S\r\n]*tariff|hs)$/iu;
+const TTHC_WHOLE_HEADER_RE = /^(?:m[aã](?:[^\S\r\n]+s[oố])?[^\S\r\n]+tthc|m[aã][^\S\r\n]+th[uủ][^\S\r\n]+t[uụ]c|tthc)$/iu;
 const HS_WHOLE_CELL_CODE_RE = /^(\d{4}\.\d{2}(?:\.\d{2})?|\d{6}|\d{8})$/;
+const HS_LEADING_BULLET_CODE_RE = /^(\d{4}\.\d{2}\.\d{2}|\d{8})(?=$|[\s:-])/;
 
 function looksLikeCompactCalendarDate(digits) {
   if (digits.length !== 8) return false;
@@ -567,7 +570,9 @@ function stripLeadingBulletLinear(str) {
   let activeTthcSection = false;
   let activeHsSection = false;
   let activeTthcTableCol = -1;
+  let activeTthcHeaderExact = false;
   let activeHsTableCol = -1;
+  let activeHsHeaderExact = false;
 
   for (let i = 0; i < lines.length; i += 1) {
     const lineNum = i + 1;
@@ -576,7 +581,9 @@ function stripLeadingBulletLinear(str) {
     if (!trimmedLine) {
       // Blank lines terminate tables and carried label sections cleanly
       activeHsTableCol = -1;
+      activeHsHeaderExact = false;
       activeTthcTableCol = -1;
+      activeTthcHeaderExact = false;
       activeHsSection = false;
       activeTthcSection = false;
       continue;
@@ -599,7 +606,9 @@ function stripLeadingBulletLinear(str) {
         .split("|")
         .map((c) => c.replace(/[*_`]/g, "").trim());
       const isSeparatorRow = mdCells.every((c) => /^:?-{2,}:?$/.test(c));
-      if (!isSeparatorRow) {
+      const nonEmptyCount = mdCells.filter((c) => c.length > 0).length;
+      // Skip single-cell merged title rows (e.g. `| Danh mục mã HS nhập khẩu | | |`) from locking columns
+      if (!isSeparatorRow && nonEmptyCount >= 2) {
         const nextTrimmed = i + 1 < lines.length ? String(lines[i + 1] ?? "").trim() : "";
         const nextIsSeparator =
           nextTrimmed.includes("|") &&
@@ -608,27 +617,47 @@ function stripLeadingBulletLinear(str) {
             .split("|")
             .every((c) => /^:?-{2,}:?$/.test(c.trim()));
 
-        if (activeHsTableCol === -1 || nextIsSeparator) {
-          const hsColIdx = mdCells.findIndex((c) => HS_EXPLICIT_LABEL_RE.test(c));
-          if (hsColIdx !== -1 && mdCells.every((c) => !cellContainsHsCode(c))) {
-            activeHsTableCol = hsColIdx;
+        const exactHsIdx = mdCells.findIndex((c) => HS_WHOLE_HEADER_RE.test(c));
+        const weakHsIdx = exactHsIdx === -1 ? mdCells.findIndex((c) => HS_EXPLICIT_LABEL_RE.test(c)) : -1;
+        const rowHasNoHsCodes = mdCells.every((c) => !cellContainsHsCode(c));
+        if (rowHasNoHsCodes) {
+          if (exactHsIdx !== -1 && (activeHsTableCol === -1 || !activeHsHeaderExact || nextIsSeparator)) {
+            activeHsTableCol = exactHsIdx;
+            activeHsHeaderExact = true;
+          } else if (weakHsIdx !== -1 && (activeHsTableCol === -1 || nextIsSeparator)) {
+            activeHsTableCol = weakHsIdx;
+            activeHsHeaderExact = false;
           } else if (nextIsSeparator) {
             activeHsTableCol = -1;
+            activeHsHeaderExact = false;
           }
         }
 
-        if (activeTthcTableCol === -1 || nextIsSeparator) {
-          const tthcColIdx = mdCells.findIndex((c) => TTHC_CONTEXT_LINE_RE.test(c));
-          if (tthcColIdx !== -1 && mdCells.every((c) => !/^[123]\.\d{6}/.test(c))) {
-            activeTthcTableCol = tthcColIdx;
+        const exactTthcIdx = mdCells.findIndex((c) => TTHC_WHOLE_HEADER_RE.test(c));
+        const weakTthcIdx =
+          exactTthcIdx === -1 ? mdCells.findIndex((c) => TTHC_CONTEXT_LINE_RE.test(c)) : -1;
+        const rowHasNoTthcCodes = mdCells.every((c) => !/^[123]\.\d{6}/.test(c));
+        if (rowHasNoTthcCodes) {
+          if (
+            exactTthcIdx !== -1 &&
+            (activeTthcTableCol === -1 || !activeTthcHeaderExact || nextIsSeparator)
+          ) {
+            activeTthcTableCol = exactTthcIdx;
+            activeTthcHeaderExact = true;
+          } else if (weakTthcIdx !== -1 && (activeTthcTableCol === -1 || nextIsSeparator)) {
+            activeTthcTableCol = weakTthcIdx;
+            activeTthcHeaderExact = false;
           } else if (nextIsSeparator) {
             activeTthcTableCol = -1;
+            activeTthcHeaderExact = false;
           }
         }
       }
     } else {
       activeHsTableCol = -1;
+      activeHsHeaderExact = false;
       activeTthcTableCol = -1;
+      activeTthcHeaderExact = false;
     }
 
     const strippedBulletLine =
@@ -852,15 +881,18 @@ function stripLeadingBulletLinear(str) {
       }
     } else if (activeHsSection && !isMdTableRow && strippedBulletLine) {
       const cleanCell = strippedBulletLine.replace(/[*_`]/g, "").trim();
-      const cellMatch = HS_WHOLE_CELL_CODE_RE.exec(cleanCell);
+      const cellMatch =
+        HS_WHOLE_CELL_CODE_RE.exec(cleanCell) || HS_LEADING_BULLET_CODE_RE.exec(cleanCell);
       if (cellMatch) {
         const rawTok = cellMatch[1];
         const digits = normalizeHsCodeInput(rawTok);
-        // Require 8 digits and reject plausible compact calendar dates (1990..2050) in uncolumned carried cells
+        const trailing = cleanCell.slice(rawTok.length);
+        // Require 8 digits, reject calendar dates (1990..2050), and reject quantity/currency suffixes
         if (
           digits &&
           digits.length === 8 &&
-          !(!rawTok.includes(".") && looksLikeCompactCalendarDate(digits))
+          !(!rawTok.includes(".") && looksLikeCompactCalendarDate(digits)) &&
+          !QUANTITY_OR_CURRENCY_SUFFIX_RE.test(trailing)
         ) {
           const key = `${digits}@${lineNum}`;
           if (!seenHs.has(key)) {
@@ -871,7 +903,11 @@ function stripLeadingBulletLinear(str) {
               hsCode: digits,
               hsCodeFormatted: formatHsCodeDigits(digits),
               line: lineNum,
-              claimText: buildMatchClaimWindow(rawLine, Math.max(0, rawLine.indexOf(rawTok)), rawTok.length),
+              claimText: buildMatchClaimWindow(
+                rawLine,
+                Math.max(0, rawLine.indexOf(rawTok)),
+                rawTok.length
+              ),
               isVbhn: false,
             });
           }
@@ -2526,6 +2562,7 @@ export async function auditFolder({
   sharePointGraphBaseUrl = undefined,
   cachePath = null,
   cacheStore = null,
+  excludePaths = [],
   allowLoopback = false,
   maxFiles = undefined,
   maxRetries = undefined,
@@ -2556,6 +2593,7 @@ export async function auditFolder({
     allowLoopback,
     timeoutMs,
     ...(maxFiles !== undefined ? { maxFiles } : {}),
+    ...(Array.isArray(excludePaths) && excludePaths.length > 0 ? { excludePaths } : {}),
     fetchImpl,
   });
 

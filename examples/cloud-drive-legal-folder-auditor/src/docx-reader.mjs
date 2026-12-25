@@ -255,6 +255,7 @@ export function extractParagraphsFromDocumentXml(xml) {
   let currentRowCells = null;
   let currentCellBuf = null;
   let currentCellSpan = 1;
+  let fallbackDepth = 0;
 
   const pushParagraphText = (rawText) => {
     const cleaned = rawText.replace(/\r/g, "");
@@ -273,15 +274,28 @@ export function extractParagraphsFromDocumentXml(xml) {
   };
 
   const tagRe = new RegExp(
-    `<(\\/?)${tagPrefix}(p|t|tab|br|cr|noBreakHyphen|tbl|tr|tc|gridSpan)(?=[\\s/>])([^<>]*)>`,
+    `<(\\/?)(?:(mc:Fallback)|${tagPrefix}(p|t|tab|br|cr|noBreakHyphen|tbl|tr|tc|gridSpan))(?=[\\s/>])([^<>]*)>`,
     "g"
   );
   let m;
   while ((m = tagRe.exec(xml)) !== null) {
     const isClosing = m[1] === "/";
-    const tagName = m[2];
-    const rawAttrs = m[3] || "";
+    const isFallbackTag = Boolean(m[2]);
+    const tagName = m[3] || "";
+    const rawAttrs = m[4] || "";
     const isSelfClosing = !isClosing && rawAttrs.trimEnd().endsWith("/");
+
+    if (isFallbackTag) {
+      if (!isClosing && !isSelfClosing) {
+        fallbackDepth += 1;
+      } else if (isClosing && fallbackDepth > 0) {
+        fallbackDepth -= 1;
+      }
+      continue;
+    }
+    if (fallbackDepth > 0) {
+      continue;
+    }
 
     if (inText) {
       if (isClosing && tagName === "t") {
@@ -635,8 +649,9 @@ export function parseDocxBuffer(buffer, customLimits = {}) {
 
   let remainingXmlBudget = limits.maxUncompressedXmlBytes;
 
-  // Resolve custom officeDocument target (e.g. `word/document2.xml`) from `_rels/.rels` when present
-  if (!documentEntry && relsEntry) {
+  // Always resolve `_rels/.rels` officeDocument relationship FIRST when present,
+  // so a decoy `word/document.xml` cannot override a declared `word/document2.xml` main part.
+  if (relsEntry) {
     const relsBuf = readValidatedXmlEntry(relsEntry, Math.min(remainingXmlBudget, 256 * 1024));
     remainingXmlBudget -= relsBuf.length;
     const relsXml = relsBuf.toString("utf8");
@@ -655,16 +670,20 @@ export function parseDocxBuffer(buffer, customLimits = {}) {
       if (!targetMatch) continue;
       const normalizedTarget = validateZipEntryName(targetMatch[1].replace(/^\/+/, ""));
       const candidate = allEntriesByName.get(normalizedTarget);
-      if (candidate) {
-        if (candidate.uncompressedSize > limits.maxUncompressedXmlBytes) {
-          throw new DocxSecurityError(
-            `${normalizedTarget} declared size (${candidate.uncompressedSize} bytes) exceeds cap (${limits.maxUncompressedXmlBytes} bytes)`,
-            "ZIP_BOMB_XML_SIZE"
-          );
-        }
-        documentEntry = candidate;
-        break;
+      if (!candidate) {
+        throw new DocxSecurityError(
+          `Declared officeDocument target "${normalizedTarget}" is missing from .docx archive`,
+          "MISSING_DOCUMENT_XML"
+        );
       }
+      if (candidate.uncompressedSize > limits.maxUncompressedXmlBytes) {
+        throw new DocxSecurityError(
+          `${normalizedTarget} declared size (${candidate.uncompressedSize} bytes) exceeds cap (${limits.maxUncompressedXmlBytes} bytes)`,
+          "ZIP_BOMB_XML_SIZE"
+        );
+      }
+      documentEntry = candidate;
+      break;
     }
   }
 

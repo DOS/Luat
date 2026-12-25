@@ -1822,11 +1822,34 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
         data: `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document2.xml"/></Relationships>`,
       },
       {
+        name: "word/document.xml",
+        data: `<w:document><w:body><w:p><w:r><w:t>Benign decoy</w:t></w:r></w:p></w:body></w:document>`,
+      },
+      {
         name: "word/document2.xml",
-        data: `<w:document><w:body><w:p><w:r><w:t>Custom part Decree 01/2021/NĐ-CP</w:t></w:r></w:p></w:body></w:document>`,
+        data: `<w:document><w:body><w:p><w:r><w:t>Custom part Decree 01/2021/NĐ-CP</w:t></w:r></w:p><mc:AlternateContent><mc:Choice><w:p><w:r><w:t>Choice 58/2014/QH13</w:t></w:r></w:p></mc:Choice><mc:Fallback><w:p><w:r><w:t>Fallback 58/2014/QH13</w:t></w:r></w:p></mc:Fallback></mc:AlternateContent></w:body></w:document>`,
       },
     ]);
-    assert.match(parseDocxBuffer(doc2Zip).text, /01\/2021\/NĐ-CP/);
+    const doc2Parsed = parseDocxBuffer(doc2Zip);
+    assert.match(doc2Parsed.text, /01\/2021\/NĐ-CP/);
+    assert.ok(!doc2Parsed.text.includes("Benign decoy"), "_rels/.rels target must win over decoy word/document.xml");
+    assert.ok(!doc2Parsed.text.includes("Fallback"), "mc:Fallback must be skipped to prevent duplicate findings");
+
+    // 15. DOCX merged title row (`gridSpan=3`) before real header `| STT | Mã HS | Tên hàng |` + bullet `- 84713020: Laptop`
+    const mergedTitleXml =
+      `<w:tbl>` +
+      `<w:tr><w:tc><w:tcPr><w:gridSpan w:val="3"/></w:tcPr><w:p><w:r><w:t>Danh mục mã HS nhập khẩu</w:t></w:r></w:p></w:tc></w:tr>` +
+      `<w:tr><w:tc><w:p><w:r><w:t>STT</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Mã HS</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Tên hàng</w:t></w:r></w:p></w:tc></w:tr>` +
+      `<w:tr><w:tc><w:p><w:r><w:t>1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>84713020</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Laptop</w:t></w:r></w:p></w:tc></w:tr>` +
+      `</w:tbl>` +
+      `<w:p><w:r><w:t>Mã HS:</w:t></w:r></w:p>` +
+      `<w:p><w:r><w:t>- 09012110: Cà phê rang</w:t></w:r></w:p>`;
+    const mergedDocx = buildDocxBuffer([], { extraXml: mergedTitleXml });
+    const mergedEntities = extractLegalEntities(parseDocxBuffer(mergedDocx).paragraphs);
+    assert.deepEqual(
+      mergedEntities.hsCodes.map((h) => h.hsCode),
+      ["84713020", "09012110"]
+    );
   });
 
   it("flags SharePoint remoteItem shortcuts as document-not-audited and refuses to overwrite non-cache --cache files", async () => {
