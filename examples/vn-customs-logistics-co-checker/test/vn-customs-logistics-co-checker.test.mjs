@@ -636,7 +636,17 @@ describe("3. Offline Compliance Batch Engine, DVCQG TTHC #545 Drift, VBHN & Repo
     assert.equal((await checker.searchHsCodes({ level: 5 })).status, 400);
     assert.equal((await checker.searchHsCodes({ chapter: "999" })).status, 400);
 
-    // calculateHsTariff rejects non-numeric exchange_rate_vnd and allows null exchange_rate_vnd for VND
+    // calculateHsTariff rejects non-number cif_value ("500.000", true, [5]) and implausible FX < 1000
+    for (const badCif of ["500.000", true, [5]]) {
+      assert.equal(
+        (await checker.calculateHsTariff({ hs_code: "8517.13.00", cif_value: badCif, currency: "VND" })).status,
+        400,
+      );
+    }
+    assert.equal(
+      (await checker.calculateHsTariff({ hs_code: "8517.13.00", cif_value: 1000, currency: "USD", exchange_rate_vnd: 25.5 })).status,
+      400,
+    );
     assert.equal(
       (await checker.calculateHsTariff({ hs_code: "8517.13.00", cif_value: 1000000, currency: "VND", exchange_rate_vnd: "abc" })).status,
       400,
@@ -790,6 +800,21 @@ describe("4. Security Hardening (SSRF, Redirects, Pre-HTTP dos_sk_, 413 Body Cap
               { regime: "MFN", rate_pct: 40, in_quota_rate_pct: 40, out_quota_rate_pct: 85 },
               { regime: "VAT", rate_pct: 5 },
               { regime: "ATIGA", rate_pct: 5, in_quota_rate_pct: 5, out_quota_rate_pct: 85, co_form: "Form D" },
+            ],
+          }),
+        );
+        return;
+      }
+      if (url.pathname === "/v1/law/hs-codes/87021010") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            code: "87021010",
+            code_formatted: "8702.10.10",
+            rates: [
+              { regime: "MFN", rate_pct: 50 },
+              { regime: "VAT", rate_pct: 10 },
+              { regime: "ATIGA", rate_pct: 0, co_form: "Form D" },
             ],
           }),
         );
@@ -1114,6 +1139,20 @@ describe("4. Security Hardening (SSRF, Redirects, Pre-HTTP dos_sk_, 413 Body Cap
       assert.equal(missingSctCar.decision, "HOLD");
       assert.ok(missingSctCar.findings.some((f) => f.code === "TAX_RATE_UNRESOLVED"));
       assert.equal(missingSctCar.claimed_calculation, null);
+
+      const missingSctMinibus = await checker.evaluateShipmentLine({
+        line_id: "MISSING-SCT-8702",
+        hs_code: "8702.10.10",
+        origin_country: "TH",
+        cif_value_vnd: 800_000_000,
+        fta_claimed: "ATIGA",
+        co_form: "Form D",
+        co_number: "D-03",
+        declaration_date: "2026-07-15",
+      });
+      assert.equal(missingSctMinibus.decision, "HOLD");
+      assert.ok(missingSctMinibus.findings.some((f) => f.code === "TAX_RATE_UNRESOLVED"));
+      assert.equal(missingSctMinibus.claimed_calculation, null);
 
       const missingSctFuel = await checker.evaluateShipmentLine({
         line_id: "MISSING-SCT-2710",

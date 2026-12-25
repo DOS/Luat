@@ -34,6 +34,7 @@ export const DEFAULT_REPLAY_TOLERANCE_SECONDS = 300;
 export const LAW_48_2024_EFFECTIVE_DATE = "2025-07-01"; // VAT Law 48/2024/QH15 + Decree 181/2025/NĐ-CP
 export const DECREE_168_2025_EFFECTIVE_DATE = "2025-07-01"; // #545 Decree 168/2025/NĐ-CP replacing 01/2021/NĐ-CP
 export const MAX_CIF_VALUE = 1e15;
+export const MIN_FX_RATE_VND = 1000;
 export const MAX_FX_RATE_VND = 1e9;
 
 /**

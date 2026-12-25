@@ -13,7 +13,8 @@ import { BILINGUAL_DISCLAIMER, redactSecrets } from "./security.mjs";
 function escapeMarkdownCell(value) {
   return String(value ?? "")
     .replace(/\r?\n/g, " ")
-    .replace(/\|/g, "\\|")
+    .replace(/\\/g, "\\\\")
+    .replace(/([|`[\]!<>])/g, "\\$1")
     .trim();
 }
 

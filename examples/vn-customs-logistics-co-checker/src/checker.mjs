@@ -30,6 +30,7 @@ import {
   HS_TARIFF_REGIMES,
   LAW_48_2024_EFFECTIVE_DATE,
   MAX_CIF_VALUE,
+  MIN_FX_RATE_VND,
   MAX_FX_RATE_VND,
   PACKAGE_VERSION,
   PREFERENTIAL_FTA_REGIMES,
@@ -59,7 +60,7 @@ const SCT_LIABLE_HEADINGS = Object.freeze(
     "2402", "2403",
     "2710",
     "8415",
-    "8703", "8704", "8711",
+    "8702", "8703", "8704", "8711",
     "8802", "8903",
     "9504",
   ]),
@@ -1354,12 +1355,12 @@ export class VnCustomsCoChecker {
         data: null,
       };
     }
-    const cifValue = Number(request?.cif_value);
-    if (!Number.isFinite(cifValue) || cifValue <= 0 || cifValue > MAX_CIF_VALUE) {
+    const cifValue = request?.cif_value;
+    if (typeof cifValue !== "number" || !Number.isFinite(cifValue) || cifValue <= 0 || cifValue > MAX_CIF_VALUE) {
       return {
         ok: false,
         status: 400,
-        error: { code: "INVALID_CIF_VALUE", message: "cif_value must be a finite positive number." },
+        error: { code: "INVALID_CIF_VALUE", message: "cif_value must be a finite positive JSON number." },
         data: null,
       };
     }
@@ -1377,7 +1378,7 @@ export class VnCustomsCoChecker {
       if (
         typeof request.exchange_rate_vnd !== "number" ||
         !Number.isFinite(request.exchange_rate_vnd) ||
-        request.exchange_rate_vnd <= 0 ||
+        request.exchange_rate_vnd < MIN_FX_RATE_VND ||
         request.exchange_rate_vnd > MAX_FX_RATE_VND
       ) {
         return {
@@ -1385,7 +1386,7 @@ export class VnCustomsCoChecker {
           status: 400,
           error: {
             code: "INVALID_FX_RATE",
-            message: "exchange_rate_vnd must be a finite positive number <= 1e9.",
+            message: `exchange_rate_vnd must be a finite number between ${MIN_FX_RATE_VND} and ${MAX_FX_RATE_VND}.`,
           },
           data: null,
         };
@@ -1799,12 +1800,12 @@ export class VnCustomsCoChecker {
             `Invalid cif_value_usd (${String(rawCifUsd)}). Must be a positive finite number.`,
             `Trị giá CIF (USD) không hợp lệ (${String(rawCifUsd)}). Phải là số dương hợp lệ.`,
           );
-        } else if (typeof rawFx !== "number" || !Number.isFinite(rawFx) || rawFx <= 0 || rawFx > MAX_FX_RATE_VND) {
+        } else if (typeof rawFx !== "number" || !Number.isFinite(rawFx) || rawFx < MIN_FX_RATE_VND || rawFx > MAX_FX_RATE_VND) {
           addFinding(
             "HOLD",
             "MISSING_OR_INVALID_FX_RATE",
-            `HOLD — Both cif_value_usd and cif_value_vnd were provided without a valid fx_rate_vnd (got ${String(rawFx)}); cannot verify currency consistency.`,
-            `TẠM DỪNG (HOLD) — Khai báo đồng thời cif_value_usd và cif_value_vnd nhưng thiếu hoặc sai tỷ giá fx_rate_vnd (${String(rawFx)}); không thể đối chiếu khớp trị giá.`,
+            `HOLD — Both cif_value_usd and cif_value_vnd were provided without a valid fx_rate_vnd >= ${MIN_FX_RATE_VND} (got ${String(rawFx)}); cannot verify currency consistency.`,
+            `TẠM DỪNG (HOLD) — Khai báo đồng thời cif_value_usd và cif_value_vnd nhưng thiếu hoặc sai tỷ giá fx_rate_vnd >= ${MIN_FX_RATE_VND} (${String(rawFx)}); không thể đối chiếu khớp trị giá.`,
           );
         } else if (cifValueVnd !== null) {
           if (usedDefaultFx) {
@@ -1835,12 +1836,12 @@ export class VnCustomsCoChecker {
           `Invalid cif_value_usd (${String(rawCifUsd)}). Must be a positive finite number.`,
           `Trị giá CIF (USD) không hợp lệ (${String(rawCifUsd)}). Phải là số dương hợp lệ.`,
         );
-      } else if (typeof rawFx !== "number" || !Number.isFinite(rawFx) || rawFx <= 0 || rawFx > MAX_FX_RATE_VND) {
+      } else if (typeof rawFx !== "number" || !Number.isFinite(rawFx) || rawFx < MIN_FX_RATE_VND || rawFx > MAX_FX_RATE_VND) {
         addFinding(
           "HOLD",
           "MISSING_OR_INVALID_FX_RATE",
-          `USD CIF value requires a positive fx_rate_vnd (got ${String(rawFx)}).`,
-          `Trị giá CIF theo USD bắt buộc có tỷ giá hải quan fx_rate_vnd hợp lệ (nhận được ${String(rawFx)}).`,
+          `USD CIF value requires a valid fx_rate_vnd >= ${MIN_FX_RATE_VND} (got ${String(rawFx)}).`,
+          `Trị giá CIF theo USD bắt buộc có tỷ giá hải quan fx_rate_vnd >= ${MIN_FX_RATE_VND} hợp lệ (nhận được ${String(rawFx)}).`,
         );
       } else {
         if (usedDefaultFx) {
