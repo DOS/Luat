@@ -465,7 +465,7 @@ function findAllIdentifierIndices(textUpper, identifiers) {
 }
 
 const CLAUSE_SPLIT_RE =
-  /(?:;\s*|\.(?=\s|$)\s*|,(?!\d)\s*(?:(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s*)?|\s+(?<![\p{L}\p{N}])(?:but|however|and|nhưng|và)(?![\p{L}\p{N}])\s+)/giu;
+  /(?:;\s*|\.(?=\s|$)\s*|,(?!\d|\s*(?:which\s+)?(?:replaces?|supersedes?|superseded|repeals?|repealed|replacing|superseding|thay\s+thế|bãi\s+bỏ)(?![\p{L}\p{N}]))\s*(?:(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s*)?|\s+(?<![\p{L}\p{N}])(?:but|however|and|nhưng|và)(?![\p{L}\p{N}])\s+)/giu;
 
 function splitReplacementClauses(text) {
   CLAUSE_SPLIT_RE.lastIndex = 0;
@@ -520,7 +520,12 @@ function isSingleOccurrenceHistoricalReplacement(
       if (successorIdx < expiredIdx) {
         const between = clause.slice(successorIdx, expiredIdx);
         ACTIVE_REPLACEMENT_RE.lastIndex = 0;
-        if (!ACTIVE_REPLACEMENT_RE.test(between) || NEGATED_REPLACEMENT_RE.test(between)) {
+        PASSIVE_REPLACEMENT_RE.lastIndex = 0;
+        if (
+          !ACTIVE_REPLACEMENT_RE.test(between) ||
+          PASSIVE_REPLACEMENT_RE.test(between) ||
+          NEGATED_REPLACEMENT_RE.test(between)
+        ) {
           return false;
         }
       } else {
@@ -1854,27 +1859,27 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
   const amlHistoricalRe =
     /(?:thay thế|replaced|formerly|previously|trước đây|tăng từ|raised from|old threshold)/i;
 
-  const waivedBioRe =
-    /(?:(?:sms\s*)?otp[- ]?only|chỉ\s*(?:cần|dùng)\s*otp|(?:không\s*(?:yêu cầu|bắt buộc|cần)|miễn)\s*(?:xác thực\s*)?sinh trắc học|biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:optional|not\s*required|waived)|without\s*(?:mandatory\s*)?biometric)/i;
+  const waivedBioGlobalRe =
+    /(?:(?:sms\s*)?otp[- ]?only|chỉ\s*(?:cần|dùng)\s*otp|(?:không\s*(?:yêu cầu|bắt buộc|cần)|miễn)\s*(?:xác thực\s*)?sinh trắc học|biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:optional|not\s*required|waived)|without\s*(?:mandatory\s*)?biometric)/giu;
   const bioProhibitionAfterWaiverRe =
-    /(?:(?:is|are|will\s+be|must\s+be|bị|sẽ\s+bị)\s+(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|từ\s+chối|chặn)|(?:is|are)\s+not\s+(?:permitted|allowed)|không\s+(?:được\s+phép|chấp\s+nhận|thực\s+hiện))/iu;
+    /(?:(?:is|are|will\s+be|must\s+be|bị|sẽ\s+bị)\s+(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|từ\s+chối|chặn|(?:nghiêm\s+)?cấm)|(?:is|are)\s+not\s+(?:permitted|allowed)|không\s+(?:được(?:\s+phép|\s+thực\s+hiện)?|chấp\s+nhận))/iu;
   const bioPermissionVerbRe =
     /(?<![\p{L}\p{N}])(?:accepted|allowed|permitted|enabled|supported|used|available|may(?!\s+not(?![\p{L}\p{N}]))|can(?!['’]t(?![\p{L}\p{N}])|\s+not(?![\p{L}\p{N}]))|chấp\s+nhận|cho\s+phép|(?<!không\s)được\s+phép)(?![\p{L}\p{N}])/iu;
   const bioProhibitionBeforeWaiverRe =
     /(?<![\p{L}\p{N}])(?:prohibit(?:s|ed)?|forbid(?:s|den)?|disallow(?:s|ed)?|reject(?:s|ed)?|block(?:s|ed)?|not\s+(?:permitted|allowed|authorized|accepted)|cannot|can['’]t|can\s+not|must\s+not|may\s+not|cấm|từ\s+chối|chặn|không\s+(?:được(?:\s+phép|\s+thực\s+hiện)?|chấp\s+nhận|cho\s+phép))(?![\p{L}\p{N}])/iu;
   const negatedProhibitionVerbRe =
     /(?<![\p{L}\p{N}])(?:not|never|won['’]t|will\s+not|shall\s+not|do\s+not|does\s+not|không)\s+(?:be\s+)?(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|cấm|từ\s+chối|chặn)(?![\p{L}\p{N}])/iu;
+  const subjectRefusalClauseRe =
+    /(?:(?<![\p{L}\p{N}])(?:who|that|which)\s+(?:cannot|can['’]t|can\s+not|refuse(?:s|d)?)|(?<![\p{L}\p{N}])khách\s+hàng\s+(?:từ\s+chối|không\s+thể))/iu;
   const bioAfterSplitRe =
     /(?:,(?!\d)|;)|(?<![\p{L}\p{N}])(?:and|but|or|while|whereas|và|nhưng)(?![\p{L}\p{N}])/iu;
   const bioBeforeSplitRe =
-    /(?:,(?!\d)|;)|(?<![\p{L}\p{N}])(?:and|but|or|while|whereas|và|nhưng|may(?!\s+not(?![\p{L}\p{N}]))|can(?!['’]t(?![\p{L}\p{N}])|\s+not(?![\p{L}\p{N}]))|(?<!không\s)được\s+phép|có\s+thể)(?![\p{L}\p{N}])/iu;
+    /(?:,(?!\d)|;)|(?<![\p{L}\p{N}])(?:and|but|or|while|whereas|và|nhưng|may(?!\s+not(?![\p{L}\p{N}]))|can(?!['’]t(?![\p{L}\p{N}])|\s+not(?![\p{L}\p{N}]))|(?<!(?:not|cannot|can['’]t|never)\s+)(?:use|using)|(?<!không\s)được\s+phép|có\s+thể)(?![\p{L}\p{N}])/iu;
   const bioKeywordRe = /(?:biometric|sinh\s+trắc\s+học)/iu;
 
-  const isBiometricWaiverProhibited = (clause) => {
-    const m = waivedBioRe.exec(clause);
-    if (!m) return false;
-    const before = clause.slice(0, m.index);
-    const after = clause.slice(m.index + m[0].length);
+  const isSingleWaiverMatchProhibited = (clause, match) => {
+    const before = clause.slice(0, match.index);
+    const after = clause.slice(match.index + match[0].length);
 
     // Scope `immediateAfter` to the waiver's own predicate (stop at commas, semicolons, conjunctions)
     const immediateAfter = after.split(bioAfterSplitRe)[0] || "";
@@ -1887,13 +1892,25 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
     }
 
     // Scope `immediateBefore` to the predicate immediately governing the waiver phrase
-    // (stop at commas, conjunctions, or an intervening permissive modal)
+    // (stop at commas, conjunctions, or an intervening permissive modal/execution verb)
     const beforeSegments = before.split(bioBeforeSplitRe);
-    const immediateBefore = (beforeSegments[beforeSegments.length - 1] || "").slice(-60);
-    if (negatedProhibitionVerbRe.test(immediateBefore)) {
+    const immediateBefore = (beforeSegments[beforeSegments.length - 1] || "").slice(-80);
+    if (
+      negatedProhibitionVerbRe.test(immediateBefore) ||
+      subjectRefusalClauseRe.test(immediateBefore)
+    ) {
       return false;
     }
     return bioProhibitionBeforeWaiverRe.test(immediateBefore);
+  };
+
+  const findUnprohibitedBiometricWaiver = (clause) => {
+    for (const m of clause.matchAll(waivedBioGlobalRe)) {
+      if (!isSingleWaiverMatchProhibited(clause, m)) {
+        return m;
+      }
+    }
+    return null;
   };
   const below10mCapRe =
     /(?:dưới|under|below|up\s*to|tối\s*đa|<=|≤|không\s*quá)\s*10(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million)(?![\p{L}\p{N}]))/iu;
@@ -1964,7 +1981,7 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
       if (asOfDate >= SBV_BIOMETRIC_EFFECTIVE_DATE) {
         const bioBasis = getBiometricStatutoryBasis(asOfDate);
         for (const clause of clauses) {
-          if (!waivedBioRe.test(clause) || isBiometricWaiverProhibited(clause)) {
+          if (!findUnprohibitedBiometricWaiver(clause)) {
             continue;
           }
           if (below10mCapRe.test(clause)) {
