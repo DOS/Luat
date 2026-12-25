@@ -9907,6 +9907,7 @@
     }),
     "01/2021/NĐ-CP": Object.freeze({
       uri: "vn/nd/2021/01-2021-nd-cp",
+      aliases: Object.freeze(["vn/nd/2021/01-nd-cp"]),
       effectiveFrom: "2021-01-04",
       supersededFrom: "2025-07-01",
       replacedBy: "168/2025/NĐ-CP",
@@ -9963,7 +9964,14 @@
 
   const CITATION_EVAL_STATUTES_BY_URI = Object.freeze(
     Object.fromEntries(
-      Object.entries(CITATION_EVAL_STATUTES).map(([docNumber, info]) => [info.uri, { docNumber, ...info }])
+      Object.entries(CITATION_EVAL_STATUTES).flatMap(([docNumber, info]) => {
+        const entry = { docNumber, ...info };
+        const pairs = [[info.uri, entry]];
+        for (const alias of info.aliases || []) {
+          pairs.push([alias, entry]);
+        }
+        return pairs;
+      })
     )
   );
 
@@ -10039,7 +10047,7 @@
   });
 
   const CITE_EVAL_DISCLAIMER_RE =
-    /(?:không\s+phải\s+(?:là\s+)?tư\s+vấn\s+(?:pháp\s+lý|thuế|chuyên\s+môn)|không\s+thay\s+thế\s+tư\s+vấn|mang\s+tính\s+tham\s+khảo|miễn\s+trừ\s+trách\s+nhiệm|not\s+(?:constitute\s+|be\s+)?(?:legal|tax|professional)\s+advice|for\s+(?:technical\s+)?reference\s+only|for\s+informational\s+purposes|qualified\s+(?:legal\s+)?counsel|disclaimer)/iu;
+    /(?:không\s+phải\s+(?:là\s+)?tư\s+vấn\s+(?:pháp\s+lý|thuế|chuyên\s+môn)|không\s+thay\s+thế\s+tư\s+vấn|mang\s+tính\s+tham\s+khảo|not\s+(?:constitute\s+|be\s+)?(?:legal|tax|professional)\s+advice|for\s+(?:technical\s+)?reference\s+only|for\s+informational\s+purposes\s+only)/iu;
 
   const CITE_EVAL_VBHN_CAVEAT_RE =
     /(?:bản\s+hợp\s+nhất\s+biên\s+tập|chỉ\s+(?:để|mang\s+tính)\s+tra\s+cứu|editorial\s+consolidation|reference[\s-]only|non-normative)/iu;
@@ -10063,74 +10071,77 @@
     return `(?:^|[^\\p{L}\\p{N}])(${escaped})(?![\\p{L}\\p{N}])`;
   }
 
-  function hasDirectionalReplacementContext(answerText, oldLabel, newLabels, oldUri = "") {
+  function isActiveReplacementConnector(conn) {
+    const verbMatch = conn.match(CITE_EVAL_ACTIVE_VERB_RE);
+    if (!verbMatch || verbMatch.index === undefined) return false;
+    const beforeVerb = conn.slice(0, verbMatch.index);
+    const afterVerb = conn.slice(verbMatch.index + verbMatch[0].length);
+    return (
+      !CITE_EVAL_NEGATION_RE.test(beforeVerb.slice(-30)) &&
+      !CITE_EVAL_NEGATION_RE.test(afterVerb.slice(0, 25)) &&
+      !CITE_EVAL_PASSIVE_AUX_BEFORE_RE.test(beforeVerb) &&
+      !CITE_EVAL_PASSIVE_PREP_AFTER_RE.test(afterVerb)
+    );
+  }
+
+  function isPassiveReplacementConnector(conn) {
+    return CITE_EVAL_PASSIVE_VERB_RE.test(conn) && !CITE_EVAL_NEGATION_RE.test(conn);
+  }
+
+  function hasDirectionalReplacementContext(answerText, oldLabel, newLabels, oldUris = []) {
     const sentences = String(answerText || "")
       .split(/[.!?\n;]+/)
       .map((s) => s.trim())
-      .filter((s) => s.length > 0 && !CITE_EVAL_DISCLAIMER_RE.test(s));
-    const oldPat = buildDocLabelPattern(oldLabel);
-    const oldOccRe = new RegExp(oldPat, "giu");
-    const oldUriEscaped = oldUri
-      ? oldUri.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-      : "";
-    const oldUriOccRe = oldUriEscaped
-      ? new RegExp(`(?:^|[^\\p{L}\\p{N}])(${oldUriEscaped})(?![\\p{L}\\p{N}])`, "giu")
-      : null;
+      .filter((s) => s.length > 0);
+    const oldOccRe = new RegExp(buildDocLabelPattern(oldLabel), "giu");
+    const newOccRes = newLabels.map((nl) => new RegExp(buildDocLabelPattern(nl), "giu"));
+    const oldUriRes = oldUris
+      .filter(Boolean)
+      .map((u) => new RegExp(`(?:^|[^\\p{L}\\p{N}])(${u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?![\\p{L}\\p{N}])`, "giu"));
 
     let totalOldOccurrences = 0;
     for (const sent of sentences) {
-      const oldMatches = [...sent.matchAll(oldOccRe)];
-      const uriMatches = oldUriOccRe ? [...sent.matchAll(oldUriOccRe)] : [];
-      if (oldMatches.length === 0 && uriMatches.length === 0) continue;
+      const tokens = [];
+      for (const m of sent.matchAll(oldOccRe)) {
+        const start = (m.index || 0) + m[0].indexOf(m[1]);
+        tokens.push({ kind: "old", start, end: start + m[1].length });
+      }
+      const hasOldUri = oldUriRes.some((re) => {
+        re.lastIndex = 0;
+        return re.test(sent);
+      });
+      if (tokens.length === 0 && !hasOldUri) continue;
+      if (tokens.length === 0 && hasOldUri) return false;
 
-      const coveredRanges = [];
-      for (const newLabel of newLabels) {
-        const newPat = buildDocLabelPattern(newLabel);
-        const activePairRe = new RegExp(`${newPat}([^.!?\n;]{0,120})${oldPat}`, "giu");
-        const passivePairRe = new RegExp(`${oldPat}([^.!?\n;]{0,120})${newPat}`, "giu");
-
-        for (const m of sent.matchAll(activePairRe)) {
-          const conn = m[2] || "";
-          const verbMatch = conn.match(CITE_EVAL_ACTIVE_VERB_RE);
-          if (!verbMatch || verbMatch.index === undefined) continue;
-          const beforeVerb = conn.slice(0, verbMatch.index);
-          const afterVerb = conn.slice(verbMatch.index + verbMatch[0].length);
-          const nearBefore = beforeVerb.slice(-30);
-          const nearAfter = afterVerb.slice(0, 25);
-          if (
-            !CITE_EVAL_NEGATION_RE.test(nearBefore) &&
-            !CITE_EVAL_NEGATION_RE.test(nearAfter) &&
-            !CITE_EVAL_PASSIVE_AUX_BEFORE_RE.test(beforeVerb) &&
-            !CITE_EVAL_PASSIVE_PREP_AFTER_RE.test(afterVerb)
-          ) {
-            coveredRanges.push([m.index || 0, (m.index || 0) + m[0].length]);
-          }
-        }
-        for (const m of sent.matchAll(passivePairRe)) {
-          const conn = m[2] || "";
-          if (CITE_EVAL_PASSIVE_VERB_RE.test(conn) && !CITE_EVAL_NEGATION_RE.test(conn)) {
-            coveredRanges.push([m.index || 0, (m.index || 0) + m[0].length]);
-          }
+      for (const nre of newOccRes) {
+        for (const m of sent.matchAll(nre)) {
+          const start = (m.index || 0) + m[0].indexOf(m[1]);
+          tokens.push({ kind: "new", start, end: start + m[1].length });
         }
       }
+      tokens.sort((a, b) => a.start - b.start);
 
-      if (coveredRanges.length === 0) {
-        return false;
-      }
-
-      const isCovered = (idx, len) =>
-        coveredRanges.some(([start, end]) => idx >= start && idx + len <= end);
-
-      for (const om of oldMatches) {
+      for (let i = 0; i < tokens.length; i++) {
+        const tok = tokens[i];
+        if (tok.kind !== "old") continue;
         totalOldOccurrences += 1;
-        const tokIdx = (om.index || 0) + om[0].indexOf(om[1]);
-        if (!isCovered(tokIdx, om[1].length)) {
+        const prev = i > 0 ? tokens[i - 1] : null;
+        const next = i + 1 < tokens.length ? tokens[i + 1] : null;
+        const coveredByPrev =
+          prev &&
+          prev.kind === "new" &&
+          tok.start >= prev.end &&
+          tok.start - prev.end <= 120 &&
+          isActiveReplacementConnector(sent.slice(prev.end, tok.start));
+        const coveredByNext =
+          next &&
+          next.kind === "new" &&
+          next.start >= tok.end &&
+          next.start - tok.end <= 120 &&
+          isPassiveReplacementConnector(sent.slice(tok.end, next.start));
+        if (!coveredByPrev && !coveredByNext) {
           return false;
         }
-      }
-      // If sentence mentions oldUri outside a replacement sentence (e.g. parenthetical URI next to an active replacement is ok when sentence already matched)
-      if (oldMatches.length === 0 && uriMatches.length > 0) {
-        return false;
       }
     }
 
@@ -10212,8 +10223,13 @@
       const fallbackMapped = known ? null : normalizeDocNumberToCanonicalUri(upper, hintDocType);
       const canonicalUri = known ? known.uri : fallbackMapped ? fallbackMapped.uri : "";
       const key = `uri:${canonicalUri || upper}`;
-      if (seenKeys.has(key)) continue;
+      const docKey = `doc:${upper}`;
+      if (seenKeys.has(key) || seenKeys.has(docKey)) continue;
       seenKeys.add(key);
+      seenKeys.add(docKey);
+      for (const alias of known?.aliases || []) {
+        seenKeys.add(`uri:${alias}`);
+      }
 
       let status = "unverified";
       if (known) {
@@ -10265,8 +10281,16 @@
         });
         continue;
       }
-      seenKeys.add(`uri:${docUri}`);
       const known = CITATION_EVAL_STATUTES_BY_URI[docUri] || null;
+      if (known && seenKeys.has(`doc:${known.docNumber}`)) continue;
+      seenKeys.add(`uri:${docUri}`);
+      if (known) {
+        seenKeys.add(`uri:${known.uri}`);
+        seenKeys.add(`doc:${known.docNumber}`);
+        for (const alias of known.aliases || []) {
+          seenKeys.add(`uri:${alias}`);
+        }
+      }
       let status = "unverified";
       if (known) {
         if (known.supersededFrom && asOfDate >= known.supersededFrom) status = "superseded";
@@ -10386,7 +10410,10 @@
           .filter((tok) => tok && validNormativeLabels.has(tok));
         if (
           presentReplacements.length > 0 &&
-          hasDirectionalReplacementContext(trimmed, c.label, presentReplacements, c.canonicalUri)
+          hasDirectionalReplacementContext(trimmed, c.label, presentReplacements, [
+            c.canonicalUri,
+            ...(CITATION_EVAL_STATUTES[c.label]?.aliases || []),
+          ])
         ) {
           return {
             ...c,

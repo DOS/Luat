@@ -3381,6 +3381,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Nghị định 168/2025/NĐ-CP không thay thế Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Decree 01/2021/ND-CP was not superseded by Decree 168/2025/ND-CP. Disclaimer: not legal advice.",
         "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP. Năm 2026 doanh nghiệp vẫn nộp hồ sơ theo Điều 32 Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP nhưng doanh nghiệp vẫn nộp hồ sơ theo Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Nộp theo 01/2021/NĐ-CP dù 01/2021/NĐ-CP đã bị thay thế bởi 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Decree 168/2025/ND-CP replaces Decree 01/2021/ND-CP. For reference only, companies should still file under Article 32 of Decree 01/2021/ND-CP.",
       ]) {
         const resBad = portal.evaluateCitationFaithfulness({
           answerText: badReplacementText,
@@ -3388,6 +3391,32 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         });
         assert.equal(resBad.verdict, "FAIL", `Must FAIL for reversed/negated/mixed reliance: ${badReplacementText}`);
       }
+
+      // Non-disclaimer phrasing ("binding legal advice approved by qualified counsel") MUST NOT satisfy disclaimer pillar
+      const fakeDisclaimerRes = portal.evaluateCitationFaithfulness({
+        answerText: "Under Decree 168/2025/ND-CP, file now. This is binding legal advice approved by qualified counsel.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(fakeDisclaimerRes.hasDisclaimer, false);
+      assert.equal(fakeDisclaimerRes.pillars.disclaimer.score, 0);
+      assert.notEqual(fakeDisclaimerRes.verdict, "PASS");
+
+      // Short URI alias vn/nd/2021/01-nd-cp resolves to 01/2021/NĐ-CP and deduplicates cleanly
+      const shortUriOnlyRes = portal.evaluateCitationFaithfulness({
+        answerText: "Áp dụng vn/nd/2021/01-nd-cp. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(shortUriOnlyRes.citations.length, 1);
+      assert.equal(shortUriOnlyRes.citations[0].label, "01/2021/NĐ-CP");
+      assert.equal(shortUriOnlyRes.citations[0].status, "superseded");
+      assert.equal(shortUriOnlyRes.citations[0].replacedBy, "168/2025/NĐ-CP");
+
+      const docAndShortUriPreRepeal = portal.evaluateCitationFaithfulness({
+        answerText: "Áp dụng Nghị định 01/2021/NĐ-CP (vn/nd/2021/01-nd-cp). Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2025-06-30",
+      });
+      assert.equal(docAndShortUriPreRepeal.citations.length, 1, "Doc number + short URI alias must deduplicate to 1 citation");
+      assert.equal(docAndShortUriPreRepeal.verdict, "PASS");
 
       // Common VI/EN disclaimer phrasings ("không phải là tư vấn pháp lý", "does not constitute legal advice")
       for (const discText of [
