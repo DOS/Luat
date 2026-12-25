@@ -1723,10 +1723,28 @@ export class VnHealthcareDvcqgAuditor {
             },
             statutoryRefs: ["06/2011/TT-BYT", "117/2020/NĐ-CP"],
           });
-        } else if (
-          product.registration_type &&
-          product.registration_type !== "cosmetic_notification"
-        ) {
+        } else if (!product.registration_type) {
+          addFinding({
+            source: "dossier_rule",
+            ruleId: "registration-type-missing",
+            category: "registration_gate",
+            severity: "medium",
+            excerpt: `cosmetics registration_number=${product.registration_number} (registration_type omitted)`,
+            title: {
+              en: "Cosmetic dossier omits registration_type (expected cosmetic_notification)",
+              vi: "Hồ sơ mỹ phẩm bỏ trống registration_type (yêu cầu cosmetic_notification theo TT 06/2011/TT-BYT)",
+            },
+            riskSummary: {
+              en: "Cannot verify that the supplied number is a valid MOH Cosmetic Notification Receipt without an explicit registration_type.",
+              vi: "Không thể xác minh số hồ sơ đã cung cấp là Phiếu công bố mỹ phẩm hợp lệ khi thiếu registration_type.",
+            },
+            remediation: {
+              en: 'Set registration_type to "cosmetic_notification".',
+              vi: 'Bổ sung registration_type là "cosmetic_notification".',
+            },
+            statutoryRefs: ["06/2011/TT-BYT"],
+          });
+        } else if (!ALLOWED_REGISTRATION_TYPES.cosmetics.has(product.registration_type)) {
           addFinding({
             source: "dossier_rule",
             ruleId: "cosmetics-wrong-dossier-type",
@@ -1793,10 +1811,28 @@ export class VnHealthcareDvcqgAuditor {
             },
             statutoryRefs: ["15/2018/NĐ-CP"],
           });
-        } else if (
-          product.registration_type &&
-          !ALLOWED_REGISTRATION_TYPES.health_supplement.has(product.registration_type)
-        ) {
+        } else if (!product.registration_type) {
+          addFinding({
+            source: "dossier_rule",
+            ruleId: "registration-type-missing",
+            category: "registration_gate",
+            severity: "high",
+            excerpt: `health_supplement registration_number=${product.registration_number} (registration_type omitted)`,
+            title: {
+              en: "Health supplement dossier omits registration_type (must declare product_registration)",
+              vi: "Hồ sơ Thực phẩm bảo vệ sức khỏe thiếu registration_type (bắt buộc khai báo product_registration theo NĐ 15/2018/NĐ-CP)",
+            },
+            riskSummary: {
+              en: "Health supplements cannot use food self-declaration; omitting registration_type prevents verifying a MOH/VFA Product Registration Certificate (fail-closed).",
+              vi: "Thực phẩm bảo vệ sức khỏe không được tự công bố; bỏ trống registration_type khiến không thể xác minh Giấy tiếp nhận đăng ký bản công bố (fail-closed).",
+            },
+            remediation: {
+              en: 'Set registration_type to "product_registration" once verified against MOH/VFA.',
+              vi: 'Bổ sung registration_type là "product_registration" sau khi đối chiếu Giấy tiếp nhận tại Cục ATTP.',
+            },
+            statutoryRefs: ["15/2018/NĐ-CP"],
+          });
+        } else if (!ALLOWED_REGISTRATION_TYPES.health_supplement.has(product.registration_type)) {
           const isSelfDecl = product.registration_type === "self_declaration";
           addFinding({
             source: "dossier_rule",
@@ -1897,10 +1933,28 @@ export class VnHealthcareDvcqgAuditor {
             },
             statutoryRefs: ["15/2018/NĐ-CP"],
           });
-        } else if (
-          product.registration_type &&
-          !ALLOWED_REGISTRATION_TYPES.ordinary_food.has(product.registration_type)
-        ) {
+        } else if (!product.registration_type) {
+          addFinding({
+            source: "dossier_rule",
+            ruleId: "registration-type-missing",
+            category: "registration_gate",
+            severity: "medium",
+            excerpt: `ordinary_food registration_number=${product.registration_number} (registration_type omitted)`,
+            title: {
+              en: "Ordinary food dossier omits registration_type (expected self_declaration)",
+              vi: "Hồ sơ thực phẩm thường thiếu registration_type (yêu cầu self_declaration theo NĐ 15/2018/NĐ-CP)",
+            },
+            riskSummary: {
+              en: "Explicit registration_type is required to confirm a Self-Declaration (Tự công bố sản phẩm).",
+              vi: "Cần khai báo rõ registration_type để xác nhận hồ sơ Tự công bố sản phẩm.",
+            },
+            remediation: {
+              en: 'Set registration_type to "self_declaration".',
+              vi: 'Bổ sung registration_type là "self_declaration".',
+            },
+            statutoryRefs: ["15/2018/NĐ-CP"],
+          });
+        } else if (!ALLOWED_REGISTRATION_TYPES.ordinary_food.has(product.registration_type)) {
           addFinding({
             source: "dossier_rule",
             ruleId: "ordinary-food-wrong-dossier-type",
@@ -1966,10 +2020,28 @@ export class VnHealthcareDvcqgAuditor {
               },
               statutoryRefs: ["98/2021/NĐ-CP", "07/2023/NĐ-CP"],
             });
-          } else if (
-            product.registration_type &&
-            !ALLOWED_REGISTRATION_TYPES.medical_device_ab.has(product.registration_type)
-          ) {
+          } else if (!product.registration_type) {
+            addFinding({
+              source: "dossier_rule",
+              ruleId: "registration-type-missing",
+              category: "registration_gate",
+              severity: "medium",
+              excerpt: `Class ${product.device_class} registration_number=${product.registration_number} (registration_type omitted)`,
+              title: {
+                en: `Medical Device Class ${product.device_class} omits registration_type (expected applicable_standards_declaration)`,
+                vi: `TTBYT Loại ${product.device_class} thiếu registration_type (yêu cầu applicable_standards_declaration)`,
+              },
+              riskSummary: {
+                en: `Explicit registration_type is required to verify Class ${product.device_class} Standards Declaration under Decree 98/2021/NĐ-CP.`,
+                vi: `Cần khai báo registration_type để xác nhận Công bố tiêu chuẩn áp dụng cho TTBYT loại ${product.device_class}.`,
+              },
+              remediation: {
+                en: 'Set registration_type to "applicable_standards_declaration".',
+                vi: 'Bổ sung registration_type là "applicable_standards_declaration".',
+              },
+              statutoryRefs: ["98/2021/NĐ-CP", "07/2023/NĐ-CP"],
+            });
+          } else if (!ALLOWED_REGISTRATION_TYPES.medical_device_ab.has(product.registration_type)) {
             addFinding({
               source: "dossier_rule",
               ruleId: "medical-device-ab-wrong-dossier-type",
@@ -2014,10 +2086,28 @@ export class VnHealthcareDvcqgAuditor {
               },
               statutoryRefs: ["98/2021/NĐ-CP", "07/2023/NĐ-CP"],
             });
-          } else if (
-            product.registration_type &&
-            !ALLOWED_REGISTRATION_TYPES.medical_device_cd.has(product.registration_type)
-          ) {
+          } else if (!product.registration_type) {
+            addFinding({
+              source: "dossier_rule",
+              ruleId: "registration-type-missing",
+              category: "registration_gate",
+              severity: "high",
+              excerpt: `Class ${product.device_class} registration_number=${product.registration_number} (registration_type omitted)`,
+              title: {
+                en: `Medical Device Class ${product.device_class} omits registration_type (must declare circulation_registration)`,
+                vi: `TTBYT Loại ${product.device_class} thiếu registration_type (bắt buộc khai báo circulation_registration theo NĐ 98/2021/NĐ-CP)`,
+              },
+              riskSummary: {
+                en: `High-risk Class ${product.device_class} devices cannot use standards declaration; omitting registration_type prevents verifying a MOH Circulation Registration Number (fail-closed).`,
+                vi: `TTBYT rủi ro cao Loại ${product.device_class} không được dùng công bố tiêu chuẩn áp dụng; thiếu registration_type không thể xác minh Số đăng ký lưu hành (fail-closed).`,
+              },
+              remediation: {
+                en: 'Set registration_type to "circulation_registration" after confirming MOH circulation number.',
+                vi: 'Bổ sung registration_type là "circulation_registration" sau khi xác nhận Số đăng ký lưu hành Bộ Y tế.',
+              },
+              statutoryRefs: ["98/2021/NĐ-CP", "07/2023/NĐ-CP"],
+            });
+          } else if (!ALLOWED_REGISTRATION_TYPES.medical_device_cd.has(product.registration_type)) {
             addFinding({
               source: "dossier_rule",
               ruleId: "medical-device-cd-wrong-dossier-type",
@@ -2062,10 +2152,28 @@ export class VnHealthcareDvcqgAuditor {
             },
             statutoryRefs: ["105/2016/QH13", "44/2024/QH15"],
           });
-        } else if (
-          product.registration_type &&
-          !ALLOWED_REGISTRATION_TYPES.pharmacy.has(product.registration_type)
-        ) {
+        } else if (!product.registration_type) {
+          addFinding({
+            source: "dossier_rule",
+            ruleId: "registration-type-missing",
+            category: "registration_gate",
+            severity: "medium",
+            excerpt: `pharmacy registration_number=${product.registration_number} (registration_type omitted)`,
+            title: {
+              en: "Pharmaceutical dossier omits registration_type (expected drug_circulation_registration)",
+              vi: "Hồ sơ dược phẩm thiếu registration_type (yêu cầu drug_circulation_registration)",
+            },
+            riskSummary: {
+              en: "Explicit registration_type is required to confirm a MOH/DAV Drug Circulation Registration Certificate.",
+              vi: "Cần khai báo rõ registration_type để xác nhận Giấy đăng ký lưu hành thuốc.",
+            },
+            remediation: {
+              en: 'Set registration_type to "drug_circulation_registration".',
+              vi: 'Bổ sung registration_type là "drug_circulation_registration".',
+            },
+            statutoryRefs: ["105/2016/QH13", "44/2024/QH15"],
+          });
+        } else if (!ALLOWED_REGISTRATION_TYPES.pharmacy.has(product.registration_type)) {
           addFinding({
             source: "dossier_rule",
             ruleId: "pharmacy-wrong-dossier-type",
@@ -2088,7 +2196,28 @@ export class VnHealthcareDvcqgAuditor {
           });
         }
 
-        if (product.pharmacy_ecommerce && product.prescription_drug) {
+        if (product.pharmacy_ecommerce && product.prescription_drug === null) {
+          addFinding({
+            source: "dossier_rule",
+            ruleId: "pharmacy-prescription-status-unknown",
+            category: "pharmacy_ecommerce_gate",
+            severity: "high",
+            excerpt: `${product.product_id}: pharmacy_ecommerce=true, prescription_drug=(omitted)`,
+            title: {
+              en: "Online pharmacy product omits prescription_drug status (Rx vs OTC unknown — fail-closed)",
+              vi: "Thuốc kinh doanh trực tuyến bỏ trống trạng thái thuốc kê đơn prescription_drug (fail-closed theo Luật 44/2024/QH15)",
+            },
+            riskSummary: {
+              en: "Pharmacy Law 44/2024/QH15 treats online retail of prescription (Rx) and non-prescription (OTC) drugs differently; omitting prescription_drug cannot default to OTC.",
+              vi: "Luật Dược sửa đổi 44/2024/QH15 áp dụng chế độ quản lý khác nhau giữa thuốc kê đơn và không kê đơn khi bán trực tuyến; không được mặc định là OTC.",
+            },
+            remediation: {
+              en: "Explicitly set prescription_drug to true (Rx) or false (OTC) verified against MOH/DAV registration.",
+              vi: "Khai báo rõ prescription_drug là true (thuốc kê đơn) hoặc false (không kê đơn) theo Giấy đăng ký lưu hành.",
+            },
+            statutoryRefs: ["44/2024/QH15", "105/2016/QH13"],
+          });
+        } else if (product.pharmacy_ecommerce && product.prescription_drug === true) {
           if (rowAsOfDate >= PHARMACY_LAW_44_2024_EFFECTIVE_DATE) {
             addFinding({
               source: "dossier_rule",
@@ -2635,10 +2764,9 @@ export class VnHealthcareDvcqgAuditor {
       }
     }
 
-    // 2. Mandatory health supplement disclaimer check
+    // 2. Mandatory health supplement disclaimer check (applies to BOTH labels and advertisements per Decree 15/2018/NĐ-CP Art. 27(2))
     if (
       inferredCategory === "health_supplement" &&
-      hasAdvertising &&
       !checkMandatorySupplementDisclaimer(rawText)
     ) {
       allFindings.push({
@@ -2756,7 +2884,7 @@ export class VnHealthcareDvcqgAuditor {
 }
 
 function inferCategoryFromDocument(rawText) {
-  const lower = String(rawText ?? "").toLowerCase();
+  const lower = String(rawText ?? "").normalize("NFC").toLowerCase();
   if (/thực\s+phẩm\s+bảo\s+vệ\s+sức\s+khỏe|health\s+supplement|tpbvsk|functional\s+food/i.test(lower)) {
     return "health_supplement";
   }

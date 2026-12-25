@@ -366,7 +366,8 @@ export async function handleHealthcareHttpRequest(
     }
 
     try {
-      const asOfDate = resolveRequestAsOfDate();
+      const explicitQueryDate = parsedUrl.searchParams.get("as_of_date") ?? defaultAsOfDate;
+      const asOfDate = explicitQueryDate ? validateIsoDate(explicitQueryDate, "as_of_date") : null;
       const report = await auditor.auditDossierBatch(rawText, {
         format: inputFormat,
         asOfDate,

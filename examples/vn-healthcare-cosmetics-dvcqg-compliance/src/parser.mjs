@@ -250,9 +250,20 @@ function parseOptionalBoolean(raw, fieldName, defaultValue = false) {
   );
 }
 
-function cleanOptionalString(raw) {
+function cleanOptionalString(raw, fieldName = "field") {
   if (raw === undefined || raw === null) return null;
-  const trimmed = String(raw).trim();
+  if (typeof raw === "number") {
+    if (!Number.isFinite(raw)) {
+      throw new Error(`Invalid non-finite number for "${fieldName}".`);
+    }
+    return String(raw);
+  }
+  if (typeof raw !== "string") {
+    throw new Error(
+      `Invalid value type "${typeof raw}" for "${fieldName}" (expected string or finite number).`,
+    );
+  }
+  const trimmed = raw.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
 
@@ -412,34 +423,44 @@ function normalizeRawProductRecord(rawObj, index, defaults = {}) {
   }
 
   const productId =
-    cleanOptionalString(mapped.product_id) ?? `PROD-${String(index + 1).padStart(3, "0")}`;
-  const rawCategory = cleanOptionalString(mapped.category);
+    cleanOptionalString(mapped.product_id, "product_id") ??
+    `PROD-${String(index + 1).padStart(3, "0")}`;
+  const rawCategory = cleanOptionalString(mapped.category, "category");
   const category = rawCategory ? normalizeProductCategory(rawCategory) : null;
-  const rawDeviceClass = cleanOptionalString(mapped.device_class);
+  const rawDeviceClass = cleanOptionalString(mapped.device_class, "device_class");
   const deviceClass = rawDeviceClass ? normalizeDeviceClass(rawDeviceClass) : null;
 
   return {
     product_id: productId,
-    product_name: cleanOptionalString(mapped.product_name) ?? "",
+    product_name: cleanOptionalString(mapped.product_name, "product_name") ?? "",
     category,
     raw_category: rawCategory,
     device_class: deviceClass,
     raw_device_class: rawDeviceClass,
-    registration_number: cleanOptionalString(mapped.registration_number),
-    registration_type: normalizeRegistrationType(mapped.registration_type),
-    registration_expiry_date: cleanOptionalString(mapped.registration_expiry_date),
-    ad_confirmation_number: cleanOptionalString(mapped.ad_confirmation_number),
+    registration_number: cleanOptionalString(mapped.registration_number, "registration_number"),
+    registration_type: normalizeRegistrationType(
+      cleanOptionalString(mapped.registration_type, "registration_type"),
+    ),
+    registration_expiry_date: cleanOptionalString(
+      mapped.registration_expiry_date,
+      "registration_expiry_date",
+    ),
+    ad_confirmation_number: cleanOptionalString(
+      mapped.ad_confirmation_number,
+      "ad_confirmation_number",
+    ),
     has_advertising: parseOptionalBoolean(mapped.has_advertising, "has_advertising", false),
-    label_or_ad_copy: cleanOptionalString(mapped.label_or_ad_copy) ?? "",
-    hs_code: cleanOptionalString(mapped.hs_code),
-    fta_claimed: cleanOptionalString(mapped.fta_claimed),
-    origin_country: cleanOptionalString(mapped.origin_country),
-    procedure_code: cleanOptionalString(mapped.procedure_code),
-    cited_doc_number: cleanOptionalString(mapped.cited_doc_number),
+    label_or_ad_copy: cleanOptionalString(mapped.label_or_ad_copy, "label_or_ad_copy") ?? "",
+    hs_code: cleanOptionalString(mapped.hs_code, "hs_code"),
+    fta_claimed: cleanOptionalString(mapped.fta_claimed, "fta_claimed"),
+    origin_country: cleanOptionalString(mapped.origin_country, "origin_country"),
+    procedure_code: cleanOptionalString(mapped.procedure_code, "procedure_code"),
+    cited_doc_number: cleanOptionalString(mapped.cited_doc_number, "cited_doc_number"),
     pharmacy_ecommerce: parseOptionalBoolean(mapped.pharmacy_ecommerce, "pharmacy_ecommerce", false),
-    prescription_drug: parseOptionalBoolean(mapped.prescription_drug, "prescription_drug", false),
-    explicit_as_of_date: cleanOptionalString(mapped.as_of_date),
-    as_of_date: cleanOptionalString(mapped.as_of_date) ?? defaults.defaultAsOfDate ?? null,
+    prescription_drug: parseOptionalBoolean(mapped.prescription_drug, "prescription_drug", null),
+    explicit_as_of_date: cleanOptionalString(mapped.as_of_date, "as_of_date"),
+    as_of_date:
+      cleanOptionalString(mapped.as_of_date, "as_of_date") ?? defaults.defaultAsOfDate ?? null,
     row_number: index + 1,
     source_line: Number.isInteger(defaults.sourceLine) && defaults.sourceLine >= 1 ? defaults.sourceLine : 1,
   };

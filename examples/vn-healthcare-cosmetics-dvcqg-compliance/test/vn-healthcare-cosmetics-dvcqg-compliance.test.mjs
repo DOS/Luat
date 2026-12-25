@@ -174,6 +174,30 @@ describe("RFC 4180 CSV & JSON parser (prototype-pollution safe & bounded)", () =
         products: [{ product_id: "RX-BAD", category: "pharmacy", prescription_drug: "Rx" }],
       }),
     );
+
+    // Non-string/non-number identifier values (false, {}) must be rejected
+    assert.throws(() =>
+      parseJsonProductDossiers({
+        products: [{ product_id: "P-BOOL", category: "cosmetics", registration_number: false }],
+      }),
+    );
+    assert.throws(() =>
+      parseJsonProductDossiers({
+        products: [{ product_id: "P-OBJ", category: "cosmetics", registration_number: {} }],
+      }),
+    );
+    assert.throws(() =>
+      parseJsonProductDossiers({
+        products: [
+          {
+            product_id: "P-ADOBJ",
+            category: "cosmetics",
+            registration_number: "123",
+            ad_confirmation_number: { bad: 1 },
+          },
+        ],
+      }),
+    );
   });
 
   it("rejects oversized CSV batches and malformed unclosed quotes", () => {
@@ -306,6 +330,76 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
     assert.equal(deceptiveCopy.decision, "HOLD");
     assert.ok(deceptiveCopy.allFindings.some((f) => f.ruleId === "prohibited-curative-claim"));
 
+    // Missing registration_type must NOT fail open on any category/class
+    const missingTypesBatch = await auditor.auditDossierBatch(
+      {
+        as_of_date: "2026-07-01",
+        products: [
+          { product_id: "COS-NT", category: "cosmetics", registration_number: "123/CB" },
+          { product_id: "SUP-NT", category: "health_supplement", registration_number: "456/DK" },
+          { product_id: "FOOD-NT", category: "ordinary_food", registration_number: "789/TCB" },
+          { product_id: "MD-AB-NT", category: "medical_device", device_class: "A", registration_number: "111/PCBA" },
+          { product_id: "MD-CD-NT", category: "medical_device", device_class: "D", registration_number: "222/PCBA-HN" },
+          { product_id: "RX-NT", category: "pharmacy", registration_number: "VD-333" },
+          {
+            product_id: "RX-UNKNOWN",
+            category: "pharmacy",
+            registration_number: "VD-444",
+            registration_type: "drug_circulation_registration",
+            pharmacy_ecommerce: true,
+          },
+        ],
+      },
+      { asOfDate: "2026-07-01" },
+    );
+    assert.equal(missingTypesBatch.products[0].decision, "WARN");
+    assert.ok(missingTypesBatch.products[0].findings.some((f) => f.ruleId === "registration-type-missing"));
+    assert.equal(missingTypesBatch.products[1].decision, "HOLD");
+    assert.ok(missingTypesBatch.products[1].findings.some((f) => f.ruleId === "registration-type-missing" && f.severity === "high"));
+    assert.equal(missingTypesBatch.products[2].decision, "WARN");
+    assert.ok(missingTypesBatch.products[2].findings.some((f) => f.ruleId === "registration-type-missing"));
+    assert.equal(missingTypesBatch.products[3].decision, "WARN");
+    assert.ok(missingTypesBatch.products[3].findings.some((f) => f.ruleId === "registration-type-missing"));
+    assert.equal(missingTypesBatch.products[4].decision, "HOLD");
+    assert.ok(missingTypesBatch.products[4].findings.some((f) => f.ruleId === "registration-type-missing" && f.severity === "high"));
+    assert.equal(missingTypesBatch.products[5].decision, "WARN");
+    assert.ok(missingTypesBatch.products[5].findings.some((f) => f.ruleId === "registration-type-missing"));
+    assert.equal(missingTypesBatch.products[6].decision, "HOLD");
+    assert.ok(missingTypesBatch.products[6].findings.some((f) => f.ruleId === "pharmacy-prescription-status-unknown"));
+
+    // NFD "mỹ phẩm" must infer cosmetics (no false supplement disclaimer HOLD)
+    const nfdCosmetics = await auditor.auditCopyText(
+      "Phiếu công bố sản phẩm mỹ phẩm chăm sóc da dịu nhẹ hằng ngày.".normalize("NFD"),
+      { asOfDate: "2026-07-01" },
+    );
+    assert.equal(nfdCosmetics.document.inferredCategory, "cosmetics");
+    assert.equal(nfdCosmetics.decision, "ALLOW");
+
+    // Health supplement label copy must require mandatory disclaimer even when hasAdvertising=false
+    const labelNoAd = await auditor.auditCopyText(
+      "Thực phẩm bảo vệ sức khỏe bổ sung Vitamin D3.",
+      { category: "health_supplement", hasAdvertising: false, asOfDate: "2026-07-01" },
+    );
+    assert.equal(labelNoAd.decision, "HOLD");
+    assert.ok(labelNoAd.allFindings.some((f) => f.ruleId === "supplement-missing-mandatory-disclaimer"));
+
+    // Markdown reporter must escape newlines & injection payloads in raw_category
+    const injectedBatch = await auditor.auditDossierBatch(
+      {
+        as_of_date: "2026-07-01",
+        products: [
+          {
+            product_id: "INJ-1",
+            category: "bad\n# Fake Heading\n- **Decision:** ALLOW <script>x</script>",
+          },
+        ],
+      },
+      { asOfDate: "2026-07-01" },
+    );
+    const mdInjected = formatMarkdownReport(injectedBatch);
+    assert.ok(!mdInjected.includes("\n# Fake Heading"));
+    assert.ok(!mdInjected.includes("<script>"));
+
     // Invalid explicit --category must throw instead of silently falling back
     await assert.rejects(
       () => auditor.auditCopyText("Nội dung quảng cáo.", { category: "cosmetcs", asOfDate: "2026-07-01" }),
@@ -347,6 +441,7 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
             product_id: "RX-1",
             category: "pharmacy",
             registration_number: "VD-12345-24",
+            registration_type: "drug_circulation_registration",
             pharmacy_ecommerce: true,
             prescription_drug: true,
           },
@@ -367,6 +462,7 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
             product_id: "RX-1",
             category: "pharmacy",
             registration_number: "VD-12345-24",
+            registration_type: "drug_circulation_registration",
             pharmacy_ecommerce: true,
             prescription_drug: true,
           },
@@ -767,6 +863,50 @@ describe("Hardened Loopback HTTP Server & CLI Integration", () => {
       assert.equal(citBadRes.status, 400);
       const citBadJson = await citBadRes.json();
       assert.equal(citBadJson.error.code, "INVALID_AS_OF_DATE");
+
+      // 9. POST /v1/healthcare/audit/dossiers without query as_of_date respects JSON envelope & row-level dates
+      const dossierPath = "/v1/healthcare/audit/dossiers";
+      const dossierBody = JSON.stringify({
+        as_of_date: "2025-06-30",
+        products: [
+          {
+            product_id: "RX-ENV",
+            category: "pharmacy",
+            registration_number: "VD-12345-24",
+            registration_type: "drug_circulation_registration",
+            pharmacy_ecommerce: true,
+            prescription_drug: true,
+          },
+          {
+            product_id: "RX-ROW-POST",
+            category: "pharmacy",
+            registration_number: "VD-12346-24",
+            registration_type: "drug_circulation_registration",
+            pharmacy_ecommerce: true,
+            prescription_drug: true,
+            as_of_date: "2025-07-01",
+          },
+        ],
+      });
+      const dossierSig = signWebhookPayload(webhookSecret, ts, dossierBody, {
+        method: "POST",
+        path: dossierPath,
+      });
+      const dossierRes = await fetch(`${base}${dossierPath}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-compliance-timestamp": String(ts),
+          "x-compliance-signature": dossierSig,
+        },
+        body: dossierBody,
+      });
+      assert.equal(dossierRes.status, 200);
+      const dossierJson = await dossierRes.json();
+      assert.equal(dossierJson.asOfDate, "2025-06-30");
+      assert.equal(dossierJson.products[0].decision, "WARN"); // envelope 2025-06-30 -> pre-cutover WARN
+      assert.equal(dossierJson.products[1].as_of_date, "2025-07-01");
+      assert.equal(dossierJson.products[1].decision, "HOLD"); // row 2025-07-01 -> post-cutover HOLD
     } finally {
       await new Promise((r) => server.close(r));
     }
