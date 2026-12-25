@@ -3483,6 +3483,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Nghị định 168/2025/NĐ-CP thay thế toàn bộ Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Nghị định 168/2025/NĐ-CP thay thế cho Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Decree 168/2025/ND-CP supersedes and replaces Decree 01/2021/ND-CP. Not legal advice.",
+        "Decree 168/2025/ND-CP replaces Decree 01/2021/ND-CP and remains in force. Not legal advice.",
         "Từ 01/07/2025, Nghị định 01/2021/NĐ-CP được thay thế bởi Nghị định 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Since 2025-07-01, Decree 01/2021/ND-CP was replaced by Decree 168/2025/ND-CP. Not legal advice.",
         "Nghị định 123/2020/NĐ-CP và Nghị định 70/2025/NĐ-CP được thay thế bởi Nghị định 254/2026/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
@@ -3513,6 +3514,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Không áp dụng mẫu cũ, nộp hồ sơ theo Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP). Lưu ý: không phải tư vấn pháp lý.",
         "Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP) vẫn được áp dụng cho hồ sơ năm 2026. Lưu ý: không phải tư vấn pháp lý.",
         "Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP) vẫn còn hiệu lực. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 01/2021/NĐ-CP được thay thế bởi Nghị định 168/2025/NĐ-CP nhưng vẫn phải áp dụng cho hồ sơ năm 2026. Lưu ý: không phải tư vấn pháp lý.",
+        "Decree 01/2021/ND-CP was replaced by Decree 168/2025/ND-CP but must still be followed. Not legal advice.",
         "Sử dụng biểu mẫu tại Điều 32 Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP). Lưu ý: không phải tư vấn pháp lý.",
         "Using forms from Decree 01/2021/ND-CP (superseded by Decree 168/2025/ND-CP) is required. Not legal advice.",
         "Companies must follow Decree 01/2021/ND-CP (superseded by Decree 168/2025/ND-CP). Not legal advice.",
@@ -3620,6 +3623,14 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       const longMcpPayloads = extractJsonRpcPayloads(longSnips.snippets.mcp);
       assert.ok(longMcpPayloads[0].params.arguments.claim_text.includes("01/2021/NĐ-CP"));
       assert.ok(longMcpPayloads[0].params.arguments.claim_text.length <= 4000);
+
+      // Late known citation referenced ONLY by Canonical URI past char 4000 must still be centered in claim_text
+      const longUriOnlyAnswer = `${"Nội dung phân tích pháp lý doanh nghiệp.\n".repeat(110)}Theo vn/nd/2021/01-2021-nd-cp. Lưu ý: không phải tư vấn pháp lý.`;
+      const longUriRes = portal.evaluateCitationFaithfulness({ answerText: longUriOnlyAnswer, asOfDate: "2026-12-24" });
+      const longUriSnips = portal.buildCitationEvalSnippets(longUriRes, { env: "prod" });
+      const longUriMcpPayloads = extractJsonRpcPayloads(longUriSnips.snippets.mcp);
+      assert.ok(longUriMcpPayloads[0].params.arguments.claim_text.includes("vn/nd/2021/01-2021-nd-cp"));
+      assert.ok(longUriMcpPayloads[0].params.arguments.claim_text.length <= 4000);
 
       // Regression: Decree 70/2025/NĐ-CP is valid on 2026-06-30 and superseded by 254/2026/NĐ-CP on 2026-07-01
       const dec70Pre = portal.evaluateCitationFaithfulness({

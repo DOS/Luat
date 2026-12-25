@@ -10094,7 +10094,7 @@
   const CITE_EVAL_PASSIVE_AGENT_RE =
     /(?:(?:bị|được)\s+)?(?:thay\s+thế|bãi\s+bỏ|hết\s+hiệu\s+lực|superseded|replaced|repealed)[^.!?\n;]{0,40}?(?:bởi|bằng|theo|by)(?![\p{L}\p{N}])/iu;
   const CITE_EVAL_CONTINUED_RELIANCE_RE =
-    /(?:^|[^\p{L}\p{N}])(?:(?:vẫn|tiếp\s+tục)\s+(?:được\s+|còn\s+)?(?:áp\s+dụng|sử\s+dụng|dùng|(?:có\s+)?hiệu\s+lực|nộp\s+hồ\s+sơ|tuân\s+thủ)|still\s+(?:applies?|in\s+force|valid|applicable|governs?|used)|remains?\s+(?:applicable|in\s+force|valid))(?![\p{L}\p{N}])/giu;
+    /(?:^|[^\p{L}\p{N}])(?:(?:vẫn|tiếp\s+tục)\s+(?:(?:phải|cần|có\s+thể|nên|được|còn)\s+){0,2}(?:áp\s+dụng|sử\s+dụng|dùng|(?:có\s+)?hiệu\s+lực|nộp\s+hồ\s+sơ|tuân\s+thủ)|still\s+(?:be\s+)?(?:applies?|applied|followed|used|complied\s+with|in\s+force|valid|applicable|governs?)|continues?\s+to\s+(?:apply|be\s+(?:used|applied|followed)|govern)|remains?\s+(?:applicable|in\s+force|valid))(?![\p{L}\p{N}])/giu;
   const CITE_EVAL_RELIANCE_NEGATION_RE =
     /(?:(?:^|[^\p{L}\p{N}])(?:không\s+còn|không|ngừng|chấm\s+dứt|no\s+longer|stop|instead\s+of|not|never)|n['’]t)(?![\p{L}\p{N}])/iu;
   const CITE_EVAL_DOC_LIST_ITEM_RE =
@@ -10152,9 +10152,17 @@
     return false;
   }
 
-  function hasContinuedRelianceAfter(suffix, allowRelativeClauseOnNew = false) {
+  function hasContinuedRelianceAfter(suffix, mode = "active") {
     const src = String(suffix || "");
-    if (allowRelativeClauseOnNew && /^\s*,\s*(?:which|that|hiện|đang)(?![\p{L}\p{N}])/iu.test(src)) {
+    if (mode === "passive" && /^\s*,\s*(?:which|that|hiện|đang)(?![\p{L}\p{N}])/iu.test(src)) {
+      return false;
+    }
+    if (
+      mode === "active" &&
+      /^\s*(?:,?\s*(?:and|và)\s+(?:remains?\s+(?:in\s+force|applicable|valid)|(?:vẫn\s+|hiện\s+(?:vẫn\s+)?)?(?:có|còn)\s+hiệu\s+lực|đang\s+có\s+hiệu\s+lực))(?![\p{L}\p{N}])/iu.test(
+        src
+      )
+    ) {
       return false;
     }
     return hasUnnegatedCue(src, CITE_EVAL_CONTINUED_RELIANCE_RE);
@@ -10245,7 +10253,7 @@
           tok.start >= prev.end &&
           tok.start - prev.end <= 120 &&
           isActiveReplacementConnector(sent.slice(prev.end, tok.start)) &&
-          !hasContinuedRelianceAfter(sent.slice(tok.end));
+          !hasContinuedRelianceAfter(sent.slice(tok.end), "active");
         const coveredByNext =
           next &&
           next.kind === "new" &&
@@ -10253,7 +10261,7 @@
           next.start - tok.end <= 120 &&
           isPassiveReplacementConnector(sent.slice(tok.end, next.start)) &&
           isNeutralPassiveSubjectPrefix(sent.slice(0, tok.start)) &&
-          !hasContinuedRelianceAfter(sent.slice(next.end), true);
+          !hasContinuedRelianceAfter(sent.slice(next.end), "passive");
         if (!coveredByPrev && !coveredByNext) {
           return false;
         }
@@ -10263,15 +10271,23 @@
     return totalOldOccurrences > 0;
   }
 
-  function extractClaimWindow(fullText, citationLabel, maxLen = 4000) {
+  function extractClaimWindow(fullText, citationTarget, maxLen = 4000) {
     const text = String(fullText || "");
     if (text.length <= maxLen) return text;
     const lowerText = text.toLowerCase();
-    const target = String(citationLabel || "").toLowerCase();
-    const altTarget = target.replace(/nđ-cp/g, "nd-cp").replace(/qđ-/g, "qd-");
-    let pos = target ? lowerText.indexOf(target) : -1;
-    if (pos === -1 && altTarget !== target) {
-      pos = lowerText.indexOf(altTarget);
+    const rawTargets = Array.isArray(citationTarget) ? citationTarget : [citationTarget];
+    const searchCandidates = [];
+    for (const raw of rawTargets) {
+      const t = String(raw || "").toLowerCase();
+      if (!t) continue;
+      searchCandidates.push(t);
+      const alt = t.replace(/nđ-cp/g, "nd-cp").replace(/qđ-/g, "qd-");
+      if (alt !== t) searchCandidates.push(alt);
+    }
+    let pos = -1;
+    for (const cand of searchCandidates) {
+      pos = lowerText.indexOf(cand);
+      if (pos !== -1) break;
     }
     if (pos === -1) return text.slice(0, maxLen);
     const half = Math.floor(maxLen / 2);
@@ -10823,6 +10839,12 @@
         `wrapper = OtelDosLawWrapper(api_key=os.environ["DOS_API_KEY"], rest_base_url=${JSON.stringify(baseUrl)}, exporter=exporter)`,
         "try:",
       ];
+      const getCitSearchTargets = (cit) => [
+        cit.label,
+        cit.canonicalUri,
+        CITATION_EVAL_STATUTES[cit.label]?.uri,
+        ...(CITATION_EVAL_STATUTES[cit.label]?.aliases || []),
+      ];
       for (const cit of docCitations) {
         if (cit.uriOnly) {
           pyExportLines.push(
@@ -10832,7 +10854,7 @@
             "        pass"
           );
         } else {
-          const claimWindow = extractClaimWindow(fullAnswerSingleLine, cit.label, 4000);
+          const claimWindow = extractClaimWindow(fullAnswerSingleLine, getCitSearchTargets(cit), 4000);
           pyExportLines.push(
             "    try:",
             `        wrapper.verify_citation(claim_text=${JSON.stringify(claimWindow)}, cited_doc_number=${JSON.stringify(cit.label)}, as_of_date=${JSON.stringify(evalResult.asOfDate)})`,
@@ -10866,6 +10888,12 @@
     const evalSnippet = evalLines.join("\n");
 
     // 3. MCP 2025-03-26 JSON-RPC (verify_citation for doc-number citations, check_effectiveness for URI-only citations, get_procedure for TTHC)
+    const citSearchTargets = (cit) => [
+      cit.label,
+      cit.canonicalUri,
+      CITATION_EVAL_STATUTES[cit.label]?.uri,
+      ...(CITATION_EVAL_STATUTES[cit.label]?.aliases || []),
+    ];
     const mcpLines = [];
     docCitations.forEach((cit, idx) => {
       const mcpPayload = cit.uriOnly
@@ -10888,7 +10916,7 @@
             params: {
               name: "verify_citation",
               arguments: {
-                claim_text: extractClaimWindow(fullAnswerSingleLine, cit.label, 4000),
+                claim_text: extractClaimWindow(fullAnswerSingleLine, citSearchTargets(cit), 4000),
                 cited_doc_number: cit.label,
                 as_of_date: evalResult.asOfDate,
               },
@@ -10954,7 +10982,7 @@
         );
       } else {
         const restVerifyPayload = {
-          claim_text: extractClaimWindow(fullAnswerSingleLine, cit.label, 4000),
+          claim_text: extractClaimWindow(fullAnswerSingleLine, citSearchTargets(cit), 4000),
           cited_doc_number: cit.label,
           as_of_date: evalResult.asOfDate,
         };
