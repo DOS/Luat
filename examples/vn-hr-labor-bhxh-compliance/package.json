@@ -1,6 +1,6 @@
 {
   "name": "vn-hr-labor-bhxh-compliance",
-  "version": "0.50.0",
+  "version": "0.51.0",
   "private": true,
   "description": "Zero-dependency Node.js 20+ ESM CLI & HTTP compliance starter for Vietnam HR teams auditing labor contracts, HR policies, and employee onboarding batches against the Labor Code (45/2019/QH14), Decree 145/2020/NĐ-CP, and Social Insurance Law transition (58/2014/QH13 -> 41/2024/QH15 effective 2025-07-01) via DOS Legal Core (https://api.dos.ai/v1/law).",
   "license": "Apache-2.0",

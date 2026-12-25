@@ -1,6 +1,6 @@
-# Zero-Dependency SDKs (7 Languages · `v0.50.0`)
+# Zero-Dependency SDKs (8 Languages · `v0.51.0`)
 
-`DOS/Luat` ships **7 official, zero-dependency SDKs** licensed under `Apache-2.0`. Every SDK relies strictly on its language's standard library — zero transitive runtime dependencies, fast cold starts, and full cross-language conformance verified against shared golden test vectors.
+`DOS/Luat` ships **8 official, zero-dependency SDKs** licensed under `Apache-2.0`. Every SDK relies strictly on its language's standard library — zero transitive runtime dependencies, fast cold starts, and full cross-language conformance verified against shared golden test vectors.
 
 ---
 
@@ -15,6 +15,7 @@
 | **C# / .NET** | `Dos.Law` & `Dos.Law.Cli` (NuGet) | .NET `8+` | `DosLawClient`, `DosLawMcpClient`, `CanonicalUri`, `TaxCode`, `WebhookVerifier`, `LawConstants`, `Dos.Law.Cli` (`dos-law-check` global tool: `doctor`, `mcp-test`, `templates`, `catalog`, 100% .NET BCL) | [`sdks/dotnet`](https://github.com/DOS/Luat/tree/main/sdks/dotnet) |
 | **Java / Kotlin** | `ai.dos:dos-law` (Maven Central) | Java `17+` / Kotlin | `DosLawClient`, `DosLawMcpClient`, Canonical URI, `TaxCode`, `WebhookVerifier` (`java.net.http.HttpClient`), `dos-law-check` CLI (`ai.dos.law.DosLawCheckCli`: `doctor`, `mcp-test`, `templates`, `catalog`) | [`sdks/java`](https://github.com/DOS/Luat/tree/main/sdks/java) |
 | **Rust** | `dos-law` (crates.io) | Rust `1.75+` | Zero-external-crate stdlib REST v1 & MCP client, Canonical URI, `TaxCode`, `HMAC-SHA256` webhook verifier, `dos-law-check` CLI binary (`doctor`, `mcp-test`, `templates`, `catalog`) | [`sdks/rust`](https://github.com/DOS/Luat/tree/main/sdks/rust) |
+| **Ruby** | `dos-law` (RubyGems.org) | Ruby `3.2+` (incl. `4.0`) | Zero-dependency Ruby stdlib gem (`DosLaw::Client`, `DosLaw::McpClient` JSON+SSE, `DosLaw::Uri`, `VBHN`, `DosLaw::TaxCode`, `DosLaw::Webhooks` constant-time `HMAC-SHA256`, 37 REST ops & 22 MCP tools) | [`sdks/ruby`](https://github.com/DOS/Luat/tree/main/sdks/ruby) |
 
 ---
 
@@ -27,12 +28,13 @@ Production-ready starter templates wired to the official SDKs are available in [
 - **C# + ASP.NET Core:** `examples/dotnet-aspnet-core`
 - **Java + Spring Boot:** `examples/java-spring-boot`
 - **Rust + Axum:** `examples/rust-axum`
+- **Ruby + Rails / Rack:** `examples/ruby-rails`
 
 ---
 
-## 7-SDK Cross-Language Conformance
+## 8-SDK Cross-Language Conformance
 
-Every release (`v0.50.0`) runs the automated cross-SDK conformance harness verifying:
+Every release (`v0.51.0`) runs the automated cross-SDK conformance harness verifying:
 - REST API v1 request/response serialization & `LawApiError` envelope mapping (all 13 error codes)
 - `MCP 2025-03-26` Streamable HTTP `initialize`, `tools/list`, and `tools/call` parity
 - Canonical ELI/AKN URI parsing, depth-order validation, and `isConsolidatedLegalDocRef` (`VBHN`) detection
@@ -55,4 +57,4 @@ All **7/7 Official SDKs** — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go
   - `dos-law-check precedents "hợp đồng mua bán" --domain civil --status active --limit 5`
   - `dos-law-check precedents --slug an-le-so-01-2016-al --json`
   - `dos-law-check precedents --validate-slug an-le-so-01-2016-al` (offline, exit `0`/`1`)
-- **Multi-registry release workflow:** See [Multi-Registry SDK Publishing](../PUBLISHING.md) for npm, PyPI, Go proxy, Packagist, NuGet, Maven Central, and crates.io release steps.
+- **Multi-registry release workflow:** See [Multi-Registry SDK Publishing](../PUBLISHING.md) for npm, PyPI, Go proxy, Packagist, NuGet, Maven Central, crates.io, and RubyGems.org release steps.

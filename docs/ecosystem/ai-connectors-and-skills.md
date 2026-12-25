@@ -4,9 +4,9 @@ DOS Legal Core is designed to plug directly into every major AI assistant, codin
 
 ---
 
-## 1. 12 Vietnamese Legal Agent Skills (`npx skills add DOS/Luat`)
+## 1. 16 Vietnamese Legal Agent Skills (`npx skills add DOS/Luat`)
 
-Install all **12 open-source (`Apache-2.0`) Agent Skills** in a single command for Claude Code, Cursor, Antigravity, OpenAI Codex CLI, and OpenClaw / DOSClaw:
+Install all **16 open-source (`Apache-2.0`) Agent Skills** in a single command for Claude Code, Cursor, Antigravity, OpenAI Codex CLI, and OpenClaw / DOSClaw:
 
 ```bash
 npx skills add DOS/Luat
@@ -26,6 +26,10 @@ npx skills add DOS/Luat
 | 10 | **`vn-legal-templates`** | Official Vietnamese Legal Templates & Forms (*Biểu mẫu pháp lý*) discovery enforcing `effectiveness_status` + `as_of_date`, strict `https://*.gov.vn`/`vbpl.vn`/`quochoi.vn` URL checks, and statutory `verify_citation` checks |
 | 11 | **`vn-hs-tariff`** | Vietnam HS nomenclature (2/4/6/8-digit) & 21-regime FTA tariff lookup (`search_hs_codes`, `get_hs_tariff`, `POST /hs-codes/calculate`), C/O form reminders, strict `as_of` date & official Decree provenance verification |
 | 12 | **`vn-admin-procedures`** | Vietnam Administrative Procedures (*Thủ tục hành chính — TTHC*, 7,145 DVCQG procedures) lookup (`search_procedures`, `get_procedure`), strict `https://dichvucong.gov.vn/` source verification & deterministic legal-basis drift alerts |
+| 13 | **`vn-customs-co-audit`** | Vietnam customs, HS nomenclature, 21-regime FTA tariff & C/O eligibility audits (`VNACCS/VCIS`, `POST /hs-codes/calculate`, cascading Duty/SCT/VAT, fail-closed `HOLD`/`WARN`/`ALLOW` gates) |
+| 14 | **`vn-hr-bhxh-41-2024`** | Vietnam Labor Code `45/2019/QH14` & Social Insurance Law `41/2024/QH15` (`2025-07-01` cohorts, Decree `145/2020/NĐ-CP`, Res `17/2022/UBTVQH15`, `#545` & VBHN separation) compliance checks |
+| 15 | **`vn-statutory-calendar`** | Vietnam 2025–2027 statutory tax, audited FS (90-day Law `88/2015/QH13`) & BHXH (Art. 34(4) Law `41/2024/QH15`) deadline schedules, Circular `80/2021/TT-BTC` Art. 86 rollovers, Law `108/2025/QH15` & RFC 5545 `.ics` generation |
+| 16 | **`vn-cloud-drive-legal-audit`** | Batch legal folder audits across Google Drive, SharePoint & Local `.docx`/`.md`/`.txt` repositories with canonical `#545` TTHC code guards, VBHN separation, cloud credential isolation & SARIF 2.1.0 reporting |
 
 ---
 

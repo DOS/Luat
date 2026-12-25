@@ -20,7 +20,7 @@
 ## Open Ecosystem Hubs
 
 * [REST API v1 (37 Operations)](ecosystem/rest-api-v1.md)
-* [Zero-Dependency SDKs (7 Languages)](ecosystem/sdks.md)
+* [Zero-Dependency SDKs (8 Languages)](ecosystem/sdks.md)
 * [AI Connectors & Agent Skills](ecosystem/ai-connectors-and-skills.md)
 * [Automation & Workflows](ecosystem/automation-workflows.md)
 * [Full-Stack Web App Starters (5 Frameworks)](ecosystem/web-starters.md)

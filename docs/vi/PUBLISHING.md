@@ -2,15 +2,15 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](../PUBLISHING.md)
 
-Tài liệu này hướng dẫn chi tiết các bước thiết lập một lần, cấu hình OIDC / secret, GitHub Environment, biến bật tùy chọn (opt-in repository variables) và quy trình phát hành cho toàn bộ **8 kênh phân phối** của `DOS/Luat` (**7 registry gói SDK + Official MCP Registry**).
+Tài liệu này hướng dẫn chi tiết các bước thiết lập một lần, cấu hình OIDC / secret, GitHub Environment, biến bật tùy chọn (opt-in repository variables) và quy trình phát hành cho toàn bộ **9 kênh phân phối** của `DOS/Luat` (**8 registry gói SDK + Official MCP Registry**).
 
 Mọi job phát hành tự động trong [`.github/workflows/release.yml`](../../.github/workflows/release.yml) và [`.github/workflows/mcp-registry-publish.yml`](../../.github/workflows/mcp-registry-publish.yml) đều **tắt theo mặc định (strictly opt-in)** và ưu tiên **OIDC Trusted Publishing không cần secret dài hạn** ở mọi registry có hỗ trợ.
 
-> **Ghi chú trạng thái triển khai:** Cả 8 kênh đều đã được nối vào workflow: Kênh 1–2 (`npm`, `PyPI`) và Kênh 4–7 (`NuGet.org`, `crates.io`, `Maven Central Portal`, `Packagist`) là các job opt-in trong `.github/workflows/release.yml`, Kênh 3 (`Go Module Proxy`) chạy theo tag (`sdks/go/v<ver>`) và Kênh 8 (`Official MCP Registry`) nằm trong `.github/workflows/mcp-registry-publish.yml`. Lưu ý `publish-npm` và `publish-pypi` trong `release.yml` hiện chưa khai báo `environment:` (xem mục §3.1–3.2 trước khi điền tên environment vào Trusted Publisher), trong khi `publish-nuget`, `publish-crates`, `publish-maven` và `publish-packagist` đã gắn trực tiếp vào GitHub Environment riêng.
+> **Ghi chú trạng thái triển khai:** Cả 9 kênh đều đã được nối vào workflow: Kênh 1–2 (`npm`, `PyPI`) và Kênh 4–8 (`NuGet.org`, `crates.io`, `Maven Central Portal`, `Packagist`, `RubyGems.org`) là các job opt-in trong `.github/workflows/release.yml`, Kênh 3 (`Go Module Proxy`) chạy theo tag (`sdks/go/v<ver>`) và Kênh 9 (`Official MCP Registry`) nằm trong `.github/workflows/mcp-registry-publish.yml`. Lưu ý `publish-npm` và `publish-pypi` trong `release.yml` hiện chưa khai báo `environment:` (xem mục §3.1–3.2 trước khi điền tên environment vào Trusted Publisher), trong khi `publish-nuget`, `publish-crates`, `publish-maven`, `publish-packagist` và `publish-rubygems` đã gắn trực tiếp vào GitHub Environment riêng.
 
 ---
 
-## 1. Bảng tổng hợp 8 kênh phát hành
+## 1. Bảng tổng hợp 9 kênh phát hành
 
 | # | Kênh | Gói / Định danh | Thư mục nguồn | Trạng thái | Phương thức xác thực | GitHub Environment mục tiêu | Biến repo opt-in | Secret / Biến bổ sung |
 |---|---|---|---|---|---|---|---|---|
@@ -21,7 +21,8 @@ Mọi job phát hành tự động trong [`.github/workflows/release.yml`](../..
 | 5 | **crates.io** | `dos-law` | `sdks/rust` | Đã nối `release.yml` | OIDC không cần token (`rust-lang/crates-io-auth-action@v1`) hoặc token dự phòng | `crates-publish` | `ENABLE_CRATES_PUBLISH=true` | Không cần cho OIDC, hoặc `CARGO_REGISTRY_TOKEN` (secret dự phòng) |
 | 6 | **Maven Central Portal** | `ai.dos:dos-law` | `sdks/java` | Đã nối `release.yml` | Central Portal User Token + ký GPG | `maven-central-publish` | `ENABLE_MAVEN_PUBLISH=true` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` |
 | 7 | **Packagist** | `dos-ai/law` | `sdks/php` | Đã nối `release.yml` | `git subtree split --prefix=sdks/php` sang repo mirror + webhook | `packagist-publish` | `ENABLE_PACKAGIST_PUBLISH=true` | `PACKAGIST_SPLIT_REPO` (biến), `PACKAGIST_MIRROR_TOKEN` (secret), tùy chọn `PACKAGIST_USERNAME`/`PACKAGIST_API_TOKEN` |
-| 8 | **Official MCP Registry** | `ai.dos/law` | `server.json` | Đã nối `mcp-registry-publish.yml` | DNS Ed25519 TXT tại apex `dos.ai` + `mcp-registry-publish.yml` | `mcp-registry-publish` | `ENABLE_MCP_REGISTRY_PUBLISH=true` | `MCP_PRIVATE_KEY` (secret; không cần nếu dùng OIDC `io.github.DOS/luat`) |
+| 8 | **RubyGems.org** | `dos-law` | `sdks/ruby` | Đã nối `release.yml` | OIDC không cần token (`rubygems/configure-rubygems-credentials@v1`) hoặc API key dự phòng | `rubygems-publish` | `ENABLE_RUBYGEMS_PUBLISH=true` | Không cần cho OIDC, hoặc `RUBYGEMS_API_KEY` (secret dự phòng) |
+| 9 | **Official MCP Registry** | `ai.dos/law` | `server.json` | Đã nối `mcp-registry-publish.yml` | DNS Ed25519 TXT tại apex `dos.ai` + `mcp-registry-publish.yml` | `mcp-registry-publish` | `ENABLE_MCP_REGISTRY_PUBLISH=true` | `MCP_PRIVATE_KEY` (secret; không cần nếu dùng OIDC `io.github.DOS/luat`) |
 
 ---
 
@@ -35,6 +36,7 @@ Tạo sẵn các GitHub Environment tách biệt tại **`DOS/Luat` -> Settings 
 - `crates-publish`
 - `maven-central-publish`
 - `packagist-publish`
+- `rubygems-publish`
 - `mcp-registry-publish` *(đã được gắn trực tiếp trong `.github/workflows/mcp-registry-publish.yml`)*
 
 Quy tắc bảo vệ khuyến nghị cho từng environment:
@@ -72,7 +74,7 @@ Quy tắc bảo vệ khuyến nghị cho từng environment:
    gh variable set ENABLE_REGISTRY_PUBLISH --body "true" --repo DOS/Luat
    ```
 
-> **Lưu ý:** Gói `@dos.ai/law` phải xuất hiện trên `https://registry.npmjs.org` kèm trường `"mcpName": "ai.dos/law"` **trước khi** phát hành lên Official MCP Registry (Kênh 8).
+> **Lưu ý:** Gói `@dos.ai/law` phải xuất hiện trên `https://registry.npmjs.org` kèm trường `"mcpName": "ai.dos/law"` **trước khi** phát hành lên Official MCP Registry (Kênh 9).
 
 ---
 
@@ -107,16 +109,16 @@ Quy tắc bảo vệ khuyến nghị cho từng environment:
 Go module nằm trong thư mục con của monorepo cần tag SemVer có tiền tố đường dẫn `sdks/go/v<ver>` song song với tag gốc `v<ver>`:
 
 ```bash
-git tag -a sdks/go/v0.50.0 -m "Release Go SDK v0.50.0"
-git push origin sdks/go/v0.50.0
+git tag -a sdks/go/v0.51.0 -m "Release Go SDK v0.51.0"
+git push origin sdks/go/v0.51.0
 ```
 
 Kích hoạt Go Module Proxy (`proxy.golang.org`) và `pkg.go.dev` lập chỉ mục ngay sau khi đẩy tag:
 
 ```bash
-GOPROXY=https://proxy.golang.org go list -m github.com/DOS/Luat/sdks/go@v0.50.0
+GOPROXY=https://proxy.golang.org go list -m github.com/DOS/Luat/sdks/go@v0.51.0
 # Hoặc gọi trực tiếp qua HTTP (lưu ý quy tắc mã hóa chữ hoa của Go proxy: chữ hoa thành !<chữ thường>):
-curl -fsSL "https://proxy.golang.org/github.com/!d!o!s/!luat/sdks/go/@v/v0.50.0.info"
+curl -fsSL "https://proxy.golang.org/github.com/!d!o!s/!luat/sdks/go/@v/v0.51.0.info"
 ```
 
 ---
@@ -240,7 +242,7 @@ dotnet nuget push "release-artifacts/nuget/*.nupkg" \
 **Quy trình đẩy subtree-split an toàn (không nhúng token vào URL và không ghi đè tag đã tồn tại):**
 
 ```bash
-TAG="${GITHUB_REF_NAME}" # ví dụ: v0.50.0
+TAG="${GITHUB_REF_NAME}" # ví dụ: v0.51.0
 SPLIT_SHA="$(git subtree split --prefix=sdks/php HEAD)"
 
 # Phương án A: SSH Deploy Key (PACKAGIST_DEPLOY_KEY lưu vào tệp tạm quyền 0600)
@@ -262,7 +264,37 @@ fi
 
 ---
 
-### 3.8 Official MCP Registry (`ai.dos/law`)
+### 3.8 RubyGems.org (`dos-law`)
+
+- **Manifest:** [`sdks/ruby/dos-law.gemspec`](../../sdks/ruby/dos-law.gemspec) & [`sdks/ruby/lib/dos_law/version.rb`](../../sdks/ruby/lib/dos_law/version.rb) (`name = "dos-law"`, `required_ruby_version = ">= 3.2.0"`, `license = "Apache-2.0"`, 0 thư viện phụ thuộc runtime, `rubygems_mfa_required = "true"`).
+- **Trạng thái:** Đã nối `.github/workflows/release.yml` (`publish-rubygems`; đính kèm gói `dos-law-<ver>.gem` lên GitHub Release).
+- **Xác thực:** OIDC không cần token qua `rubygems/configure-rubygems-credentials@v1` (khuyến nghị) hoặc secret `RUBYGEMS_API_KEY` dự phòng.
+- **Environment mục tiêu:** `rubygems-publish`
+- **Biến opt-in mục tiêu:** `ENABLE_RUBYGEMS_PUBLISH=true`
+
+**Thiết lập một lần (OIDC không cần token — Khuyến nghị):**
+
+1. Đăng nhập [rubygems.org](https://rubygems.org/) -> **Trusted Publishing** -> thêm GitHub Actions publisher cho `dos-law`:
+   - **Repository Owner:** `DOS`
+   - **Repository Name:** `Luat`
+   - **Workflow Filename:** `release.yml`
+   - **Environment:** `rubygems-publish`
+2. **Phương án API key dự phòng:** Tạo API key giới hạn quyền `push_rubygem` trên RubyGems.org và lưu vào secret `RUBYGEMS_API_KEY` của environment `rubygems-publish`.
+3. Bật biến opt-in:
+   ```bash
+   gh variable set ENABLE_RUBYGEMS_PUBLISH --body "true" --repo DOS/Luat
+   ```
+
+**Lệnh đóng gói và đẩy (dùng cho phát hành thủ công và job `publish-rubygems`):**
+
+```bash
+(cd sdks/ruby && gem build dos-law.gemspec -o "../../release-artifacts/ruby/dos-law-0.51.0.gem")
+gem push release-artifacts/ruby/dos-law-0.51.0.gem
+```
+
+---
+
+### 3.9 Official MCP Registry (`ai.dos/law`)
 
 - **Manifest:** [`server.json`](../../server.json) (`"name": "ai.dos/law"`, lược đồ Official MCP Registry `2025-12-11`).
 - **Workflow:** [`.github/workflows/mcp-registry-publish.yml`](../../.github/workflows/mcp-registry-publish.yml) (chỉ chạy thủ công qua `workflow_dispatch`; `dry_run` mặc định là `true`, *đã nối sẵn*).
@@ -290,7 +322,7 @@ fi
 
 ---
 
-### 3.9 Tự động Công bố Phát hành qua DOS Claw (Opt-In)
+### 3.10 Tự động Công bố Phát hành qua DOS Claw (Opt-In)
 
 - **Script & Workflow:** [`scripts/announce-dosclaw-release.mjs`](../../scripts/announce-dosclaw-release.mjs), job `announce-dosclaw` trong [`.github/workflows/release.yml`](../../.github/workflows/release.yml) (`continue-on-error: true`, chạy sau khi `github-release` và `publish-npm`/`publish-pypi` thành công hoặc bỏ qua), và workflow chạy tay [`.github/workflows/announce-dosclaw-release.yml`](../../.github/workflows/announce-dosclaw-release.yml) (`dry_run: true` mặc định).
 - **Bộ Blueprint đi kèm:** [`examples/dosclaw-luat-agent-kit/`](../../examples/dosclaw-luat-agent-kit/README.vi.md) (mẫu bài đăng Telegram, Zalo, Facebook, Discord & rào chắn trợ lý pháp lý 22 công cụ MCP).
@@ -305,17 +337,17 @@ fi
 
 ```bash
 # Chạy thử dry-run cục bộ (0 gọi mạng)
-node scripts/announce-dosclaw-release.mjs --tag v0.50.0 --dry-run
+node scripts/announce-dosclaw-release.mjs --tag v0.51.0 --dry-run
 
 # Kích hoạt thủ công trên GitHub Actions (dry_run mặc định là true)
-gh workflow run announce-dosclaw-release.yml --repo DOS/Luat --ref main -f tag=v0.50.0 -f mode=draft -f dry_run=true
+gh workflow run announce-dosclaw-release.yml --repo DOS/Luat --ref main -f tag=v0.51.0 -f mode=draft -f dry_run=true
 ```
 
 ---
 
 ## 4. Danh mục kiểm tra phát hành đầu-cuối (Release Checklist)
 
-1. **Đồng bộ phiên bản:** Tăng phiên bản đồng nhất trên toàn bộ 7 SDK (`sdks/typescript/package.json`, `sdks/python/pyproject.toml`, `sdks/go/types.go`, `sdks/dotnet/src/Dos.Law/Dos.Law.csproj`, `sdks/rust/Cargo.toml`, `sdks/java/pom.xml`, `sdks/php/src/Version.php`) và `server.json` trong cùng một PR rồi merge vào `main`.
+1. **Đồng bộ phiên bản:** Tăng phiên bản đồng nhất trên toàn bộ 8 SDK (`sdks/typescript/package.json`, `sdks/python/pyproject.toml`, `sdks/go/types.go`, `sdks/dotnet/src/Dos.Law/Dos.Law.csproj`, `sdks/rust/Cargo.toml`, `sdks/java/pom.xml`, `sdks/php/src/Version.php`, `sdks/ruby/lib/dos_law/version.rb`) và `server.json` trong cùng một PR rồi merge vào `main`.
 2. **Kiểm tra trước khi gắn tag:** Đảm bảo mọi kiểm tra cục bộ (khớp `release.yml`) và toàn bộ CI GitHub Actions trên `main` đều xanh:
    ```bash
    node scripts/validate-specs.mjs
@@ -328,12 +360,12 @@ gh workflow run announce-dosclaw-release.yml --repo DOS/Luat --ref main -f tag=v
 3. **Gắn tag và đẩy lên origin:**
    ```bash
    git checkout main && git pull --ff-only origin main
-   git tag -a v0.50.0 -m "Release v0.50.0"
-   git tag -a sdks/go/v0.50.0 -m "Release Go SDK v0.50.0"
-   git push origin v0.50.0
-   git push origin sdks/go/v0.50.0
+   git tag -a v0.51.0 -m "Release v0.51.0"
+   git tag -a sdks/go/v0.51.0 -m "Release Go SDK v0.51.0"
+   git push origin v0.51.0
+   git push origin sdks/go/v0.51.0
    ```
-4. **Theo dõi `release.yml`:** Xác nhận `verify-and-build`, `github-release`, mọi job publish đã bật opt-in và (khi bật `ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true`) `announce-dosclaw` đều thành công (phê duyệt cổng bảo vệ environment nếu có). Với các kênh chưa nối vào `release.yml`, chạy lệnh phát hành thủ công ở mục §3.4–3.7.
+4. **Theo dõi `release.yml`:** Xác nhận `verify-and-build`, `github-release`, mọi job publish đã bật opt-in và (khi bật `ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true`) `announce-dosclaw` đều thành công (phê duyệt cổng bảo vệ environment nếu có). Với các kênh chưa nối vào `release.yml`, chạy lệnh phát hành thủ công ở mục §3.4–3.8.
 5. **Kích hoạt Official MCP Registry:** Sau khi `@dos.ai/law@<ver>` đã lên npm, chạy `mcp-registry-publish.yml` trên nhánh `main` với `dry_run=false`.
 6. **Kiểm chứng sau phát hành (Smoke checks):**
    - npm: `npm view @dos.ai/law version mcpName`
@@ -343,4 +375,5 @@ gh workflow run announce-dosclaw-release.yml --repo DOS/Luat --ref main -f tag=v
    - crates.io: `curl -fsSL https://crates.io/api/v1/crates/dos-law | jq -r '.crate.max_version'`
    - Maven Central: kiểm tra tại `https://central.sonatype.com/artifact/ai.dos/dos-law`
    - Packagist: `curl -fsSL https://repo.packagist.org/p2/dos-ai/law.json | jq -r '.packages["dos-ai/law"][0].version'`
+   - RubyGems: `curl -fsSL https://rubygems.org/api/v1/gems/dos-law.json | jq -r '.version'`
    - MCP Registry: `curl -fsSL "https://registry.modelcontextprotocol.io/v0.1/servers/ai.dos%2Flaw/versions/latest"`

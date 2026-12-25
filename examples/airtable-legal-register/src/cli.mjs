@@ -21,7 +21,7 @@ import {
 import { syncWatchlistToAirtable } from "./sync.mjs";
 
 function printHelp() {
-  console.log(`DOS Legal Core -> Airtable Legal Register Sync (v0.50.0)
+  console.log(`DOS Legal Core -> Airtable Legal Register Sync (v0.51.0)
 
 Usage:
   node src/cli.mjs [options]

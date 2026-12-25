@@ -40,6 +40,9 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
 
       - name: Validate specs, package manifests, MCP registry, scoreboard, docs site & Closed-Core boundary
         run: |
@@ -102,6 +105,14 @@ jobs:
             --exclude='bin/conformance.php' \
             -C sdks/php .
 
+      - name: Test & pack Ruby SDK gem (dos-law)
+        run: |
+          mkdir -p release-artifacts/ruby
+          ruby -w sdks/ruby/test/run_tests.rb
+          ruby -w examples/ruby-rails/test/run_tests.rb
+          VERSION="$(node -p 'JSON.parse(require("node:fs").readFileSync("sdks/typescript/package.json","utf8")).version')"
+          (cd sdks/ruby && gem build dos-law.gemspec -o "../../release-artifacts/ruby/dos-law-${VERSION}.gem")
+
       - name: Typecheck TS examples & run cross-SDK conformance suite
         run: |
           ./sdks/typescript/node_modules/.bin/tsc -p examples/typescript/tsconfig.json
@@ -136,6 +147,7 @@ jobs:
             release-artifacts/rust/* \
             release-artifacts/java/* \
             release-artifacts/php/* \
+            release-artifacts/ruby/* \
             --title "DOS/Luat ${GITHUB_REF_NAME}" \
             --generate-notes
 
@@ -375,6 +387,45 @@ jobs:
                 -H "Content-Type: application/json" \
                 -d "{\"repository\":{\"url\":\"https://github.com/${PACKAGIST_SPLIT_REPO}\"}}"
           fi
+
+  publish-rubygems:
+    name: Publish dos-law to RubyGems.org (OIDC, opt-in)
+    needs: [verify-and-build, github-release]
+    if: vars.ENABLE_RUBYGEMS_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    environment: rubygems-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-artifacts
+          path: release-artifacts
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+      - name: Determine RubyGems auth mode (OIDC vs API key fallback)
+        id: auth-mode
+        env:
+          FALLBACK_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
+        run: |
+          if [ -n "${FALLBACK_API_KEY}" ]; then
+            echo "use_oidc=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "use_oidc=true" >> "${GITHUB_OUTPUT}"
+          fi
+      - name: Authenticate to RubyGems.org via OIDC Trusted Publishing
+        if: steps.auth-mode.outputs.use_oidc == 'true'
+        uses: rubygems/configure-rubygems-credentials@v1
+      - name: Push dos-law gem to RubyGems.org
+        env:
+          FALLBACK_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
+        run: |
+          if [ -n "${FALLBACK_API_KEY}" ]; then
+            export GEM_HOST_API_KEY="${FALLBACK_API_KEY}"
+          fi
+          gem push release-artifacts/ruby/dos-law-*.gem
 
   announce-dosclaw:
     name: Announce Release to DOS Claw (opt-in)

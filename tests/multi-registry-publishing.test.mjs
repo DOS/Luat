@@ -68,11 +68,11 @@ function assertNoUnsafeRunInterpolation(workflowYaml) {
 }
 
 describe("Multi-registry package manifest validation", () => {
-  it("validatePackageManifests() passes with full 7-SDK + server.json parity", () => {
+  it("validatePackageManifests() passes with full 8-SDK + server.json parity", () => {
     const result = validatePackageManifests(REPO_ROOT);
     assert.equal(result.ok, true, `Unexpected validation errors:\n${result.errors.join("\n")}`);
     assert.match(result.version, /^\d+\.\d+\.\d+$/);
-    assert.ok(result.checkedCount >= 16, `Expected >= 16 version anchors, got ${result.checkedCount}`);
+    assert.ok(result.checkedCount >= 17, `Expected >= 17 version anchors, got ${result.checkedCount}`);
   });
 
   it("scripts/validate-package-manifests.mjs CLI exits 0 cleanly", () => {
@@ -189,12 +189,12 @@ describe("Multi-registry release.yml workflow contract & security", () => {
     }
   });
 
-  it("runs validate-package-manifests.mjs and attaches all 6 artifact sets to GitHub Release", () => {
+  it("runs validate-package-manifests.mjs and attaches all 7 artifact sets to GitHub Release", () => {
     const verifyJob = extractJobBlock(releaseYml, "verify-and-build");
     assert.match(verifyJob, /node scripts\/validate-package-manifests\.mjs/);
 
     const ghReleaseJob = extractJobBlock(releaseYml, "github-release");
-    for (const artifactSet of ["npm", "python", "nuget", "rust", "java", "php"]) {
+    for (const artifactSet of ["npm", "python", "nuget", "rust", "java", "php", "ruby"]) {
       assert.match(
         ghReleaseJob,
         new RegExp(`release-artifacts/${artifactSet}/\\*`),
@@ -203,7 +203,7 @@ describe("Multi-registry release.yml workflow contract & security", () => {
     }
   });
 
-  it("defines all 4 opt-in registry publish jobs with exact gates, environments, and permissions", () => {
+  it("defines all 5 opt-in registry publish jobs with exact gates, environments, and permissions", () => {
     const expectedJobs = [
       {
         name: "publish-nuget",
@@ -228,6 +228,12 @@ describe("Multi-registry release.yml workflow contract & security", () => {
         gate: "if: vars.ENABLE_PACKAGIST_PUBLISH == 'true'",
         env: "environment: packagist-publish",
         oidc: false,
+      },
+      {
+        name: "publish-rubygems",
+        gate: "if: vars.ENABLE_RUBYGEMS_PUBLISH == 'true'",
+        env: "environment: rubygems-publish",
+        oidc: true,
       },
     ];
 

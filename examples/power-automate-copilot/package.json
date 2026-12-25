@@ -1,6 +1,6 @@
 {
   "name": "dos-law-power-automate-copilot",
-  "version": "0.50.0",
+  "version": "0.51.0",
   "private": true,
   "description": "Zero-dependency Microsoft Power Automate Custom Connector (OpenAPI 2.0) and Microsoft 365 Copilot Declarative Agent (v1.2 + API Plugin v2.2) starter for Vietnamese citation verification, point-in-time effectiveness, VBHN primary-source checks, HS/FTA tariffs, and DVCQG TTHC procedures via https://api.dos.ai/v1/law.",
   "license": "Apache-2.0",

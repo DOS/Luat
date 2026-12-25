@@ -2,7 +2,7 @@
  * Repo-level contract verification test for `examples/gmail-addon/` (Issue #589).
  *
  * Verifies required starter files, least-privilege Gmail Apps Script manifest,
- * package.json 0.50.0 zero-dependency policy, zero XSS sinks / retired hosts /
+ * package.json 0.51.0 zero-dependency policy, zero XSS sinks / retired hosts /
  * server-bound tenant_org_id / real API keys / obsolete TTHC codes, bilingual
  * README.md & README.vi.md disclaimers, and core offline #545 + security parity.
  *
@@ -79,7 +79,7 @@ describe("Gmail Workspace Add-on Starter — Repo Contract (Issue #589)", () => 
     }
   });
 
-  it("enforces least-privilege Gmail OAuth scopes, urlFetchWhitelist, contextualTriggers, and 0.50.0 zero-dep package.json", () => {
+  it("enforces least-privilege Gmail OAuth scopes, urlFetchWhitelist, contextualTriggers, and 0.51.0 zero-dep package.json", () => {
     const manifest = JSON.parse(readFileSync(join(ADDON_DIR, "appsscript.json"), "utf8"));
     const pkg = JSON.parse(readFileSync(join(ADDON_DIR, "package.json"), "utf8"));
 
@@ -95,7 +95,7 @@ describe("Gmail Workspace Add-on Starter — Repo Contract (Issue #589)", () => 
     assert.ok(Array.isArray(manifest.addOns?.gmail?.contextualTriggers));
     assert.ok(manifest.addOns.gmail.contextualTriggers.length >= 1);
 
-    assert.equal(pkg.version, "0.50.0");
+    assert.equal(pkg.version, "0.51.0");
     assert.equal(pkg.license, "Apache-2.0");
     assert.equal(pkg.private, true);
     assert.equal(pkg.type, "module");

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module DosLaw
-  VERSION = "0.50.0"
+  VERSION = "0.51.0"
   SDK_VERSION = VERSION
 
   DEFAULT_BASE_URL = "https://api.dos.ai/v1/law"

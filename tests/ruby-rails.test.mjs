@@ -60,7 +60,12 @@ function collectFiles(dir) {
 }
 
 function findRuby32Plus() {
-  const candidates = ["/opt/homebrew/opt/ruby/bin/ruby", "/usr/local/opt/ruby/bin/ruby", "ruby"];
+  const candidates = [
+    process.env.RUBY_BIN,
+    "ruby",
+    "/opt/homebrew/opt/ruby/bin/ruby",
+    "/usr/local/opt/ruby/bin/ruby",
+  ].filter(Boolean);
   for (const bin of candidates) {
     const res = spawnSync(bin, ["-e", "puts RUBY_VERSION"], { encoding: "utf8" });
     if (res.status !== 0) continue;
@@ -74,7 +79,7 @@ function findRuby32Plus() {
 }
 
 describe("examples/ruby-rails repo-level contract & hygiene (Issue #651)", () => {
-  it("ships all required files, Apache-2.0, VERSION 0.50.0 anchor, and zero external gem manifests", () => {
+  it("ships all required files, Apache-2.0, VERSION 0.51.0 anchor, and zero external gem manifests", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(
         existsSync(join(STARTER_DIR, rel)),
@@ -83,7 +88,7 @@ describe("examples/ruby-rails repo-level contract & hygiene (Issue #651)", () =>
     }
 
     const versionFile = readFileSync(join(STARTER_DIR, "lib/dos_law_rails/version.rb"), "utf8");
-    assert.match(versionFile, /VERSION\s*=\s*"0\.50\.0"/, "version.rb must anchor VERSION = '0.50.0'");
+    assert.match(versionFile, /VERSION\s*=\s*"0\.51\.0"/, "version.rb must anchor VERSION = '0.51.0'");
     assert.match(versionFile, /LICENSE\s*=\s*"Apache-2\.0"/, "version.rb must declare Apache-2.0");
 
     assert.ok(!existsSync(join(STARTER_DIR, "Gemfile")), "Zero-dependency starter must not ship Gemfile");

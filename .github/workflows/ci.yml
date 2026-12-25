@@ -82,6 +82,8 @@ jobs:
       - run: node --test examples/vn-hr-labor-bhxh-compliance/test/*.test.mjs tests/vn-hr-labor-bhxh-compliance.test.mjs
       - run: node --test examples/cloud-drive-legal-folder-auditor/test/*.test.mjs tests/cloud-drive-legal-folder-auditor.test.mjs
       - run: node --test examples/vn-statutory-deadline-calendar/test/*.test.mjs tests/vn-statutory-deadline-calendar.test.mjs
+      - run: node --test tests/skills-16-parity.test.mjs
+      - run: node --test tests/ruby-sdk-contract.test.mjs tests/ruby-rails.test.mjs
       - run: node --test examples/observability-otel-ts/test/otel-ts.test.mjs
       - run: node --test tests/erp-and-chat-bots.test.mjs
       - run: node --test tests/erp-and-bots-catalog-q.test.mjs
@@ -174,6 +176,9 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
       - uses: dart-lang/setup-dart@v1
       - uses: denoland/setup-deno@v2
       - working-directory: sdks/typescript
@@ -237,6 +242,8 @@ jobs:
       - run: node --test examples/vn-hr-labor-bhxh-compliance/test/*.test.mjs tests/vn-hr-labor-bhxh-compliance.test.mjs
       - run: node --test examples/cloud-drive-legal-folder-auditor/test/*.test.mjs tests/cloud-drive-legal-folder-auditor.test.mjs
       - run: node --test examples/vn-statutory-deadline-calendar/test/*.test.mjs tests/vn-statutory-deadline-calendar.test.mjs
+      - run: node --test tests/skills-16-parity.test.mjs
+      - run: REQUIRE_RUBY_TESTS=1 node --test tests/ruby-sdk-contract.test.mjs tests/ruby-rails.test.mjs
 
   go-sdk:
     name: Go SDK (sdks/go)
@@ -384,3 +391,19 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test --offline
+
+  ruby-sdk:
+    name: Ruby SDK (sdks/ruby)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+      - run: ruby -w sdks/ruby/test/run_tests.rb
+      - run: (cd sdks/ruby && gem build dos-law.gemspec && rm -f dos-law-*.gem)
+      - run: ruby -w examples/ruby-rails/test/run_tests.rb
+      - run: REQUIRE_RUBY_TESTS=1 node --test tests/ruby-sdk-contract.test.mjs tests/ruby-rails.test.mjs
