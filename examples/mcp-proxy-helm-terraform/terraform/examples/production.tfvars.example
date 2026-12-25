@@ -42,6 +42,9 @@ enable_ingress          = true
 ingress_class_name      = "nginx"
 ingress_host            = "mcp-law.internal.example.com"
 ingress_tls_secret_name = "dos-law-mcp-gateway-tls"
+# Override for in-cluster non-nginx Ingress controllers (e.g. Traefik, Contour, Kong):
+# ingress_controller_namespace_labels = { "kubernetes.io/metadata.name" = "traefik" }
+# ingress_controller_pod_labels       = { "app.kubernetes.io/name" = "traefik" }
 
 # Optional OpenTelemetry OTLP/HTTP JSON trace collector
 otel_service_name                = "dos-law-mcp-gateway"

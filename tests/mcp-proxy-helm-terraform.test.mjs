@@ -212,4 +212,42 @@ describe("examples/mcp-proxy-helm-terraform repo-level contract, Docker parity &
       "README.vi.md missing canonical VI disclaimer"
     );
   });
+
+  it("hardens NetworkPolicy templates, non-nginx Ingress controller label forwarding, and Terraform plan visibility", () => {
+    const netpol = readFileSync(
+      join(BLUEPRINT_DIR, "charts", "dos-law-mcp-gateway", "templates", "networkpolicy.yaml"),
+      "utf8"
+    );
+    const tfVars = readFileSync(join(BLUEPRINT_DIR, "terraform", "variables.tf"), "utf8");
+    const tfMain = readFileSync(join(BLUEPRINT_DIR, "terraform", "main.tf"), "utf8");
+
+    // 1. except: is guarded so empty egressExceptCidrs never produces invalid empty YAML
+    assert.match(
+      netpol,
+      /\{\{-?\s*if\s+\.Values\.networkPolicy\.egressExceptCidrs\s*-?\}\}\s*\r?\n\s*except:/
+    );
+
+    // 2. Ingress controller rule activates whenever allowIngressController.enabled OR ingress.enabled
+    assert.match(
+      netpol,
+      /\{\{-?\s*if\s+or\s+\.Values\.networkPolicy\.allowIngressController\.enabled\s+\.Values\.ingress\.enabled\s*-?\}\}/
+    );
+
+    // 3. Terraform exposes & forwards customizable non-nginx Ingress controller labels
+    assert.match(tfVars, /variable\s+"ingress_controller_namespace_labels"/);
+    assert.match(tfVars, /"kubernetes\.io\/metadata\.name"\s*=\s*"ingress-nginx"/);
+    assert.match(tfVars, /variable\s+"ingress_controller_pod_labels"/);
+    assert.match(tfVars, /"app\.kubernetes\.io\/name"\s*=\s*"ingress-nginx"/);
+    assert.match(tfMain, /namespaceLabels\s*=\s*var\.ingress_controller_namespace_labels/);
+    assert.match(tfMain, /podLabels\s*=\s*var\.ingress_controller_pod_labels/);
+
+    // 4. Non-secret Kubernetes resource-name variables do not set sensitive = true (preserving terraform plan diffs)
+    assert.doesNotMatch(
+      tfVars,
+      /^\s*sensitive\s*=\s*true\b/m,
+      "Non-secret Kubernetes resource-name variables must not set sensitive = true"
+    );
+    assert.match(tfVars, /!startswith\(var\.existing_secret_name,\s*"dos_sk_"\)/);
+    assert.match(tfVars, /!startswith\(var\.external_secret_remote_key,\s*"dos_sk_"\)/);
+  });
 });

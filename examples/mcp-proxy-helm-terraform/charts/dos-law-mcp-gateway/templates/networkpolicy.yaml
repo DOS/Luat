@@ -26,15 +26,23 @@ spec:
       ports:
         - protocol: TCP
           port: {{ .Values.gateway.port }}
-    {{- if .Values.networkPolicy.allowIngressController.enabled }}
+    {{- if or .Values.networkPolicy.allowIngressController.enabled .Values.ingress.enabled }}
     # 2. Optional internal TLS Ingress controller traffic
     - from:
         - namespaceSelector:
             matchLabels:
+              {{- if .Values.networkPolicy.allowIngressController.namespaceLabels }}
+              {{- toYaml .Values.networkPolicy.allowIngressController.namespaceLabels | nindent 14 }}
+              {{- else }}
               kubernetes.io/metadata.name: {{ .Values.networkPolicy.allowIngressController.namespaceName | quote }}
+              {{- end }}
           podSelector:
             matchLabels:
+              {{- if .Values.networkPolicy.allowIngressController.podLabels }}
+              {{- toYaml .Values.networkPolicy.allowIngressController.podLabels | nindent 14 }}
+              {{- else }}
               {{ .Values.networkPolicy.allowIngressController.podLabelKey }}: {{ .Values.networkPolicy.allowIngressController.podLabelValue | quote }}
+              {{- end }}
       ports:
         - protocol: TCP
           port: {{ .Values.gateway.port }}
@@ -60,10 +68,12 @@ spec:
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
+            {{- if .Values.networkPolicy.egressExceptCidrs }}
             except:
               {{- range .Values.networkPolicy.egressExceptCidrs }}
               - {{ . }}
               {{- end }}
+            {{- end }}
       ports:
         - protocol: TCP
           port: 443

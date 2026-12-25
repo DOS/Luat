@@ -121,7 +121,9 @@ locals {
     networkPolicy = {
       enabled = var.enable_network_policy
       allowIngressController = {
-        enabled = var.enable_ingress
+        enabled         = var.enable_ingress
+        namespaceLabels = var.ingress_controller_namespace_labels
+        podLabels       = var.ingress_controller_pod_labels
       }
     }
   }
