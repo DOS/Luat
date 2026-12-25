@@ -89,10 +89,22 @@ workflow:
       - id: imp-e10
         source: "1739000001008"
         sourceHandle: source
-        target: "1739000001009"
+        target: "1739000001013"
         targetHandle: target
         type: custom
       - id: imp-e11
+        source: "1739000001013"
+        sourceHandle: "true"
+        target: "1739000001009"
+        targetHandle: target
+        type: custom
+      - id: imp-e12
+        source: "1739000001013"
+        sourceHandle: "false"
+        target: "1739000001012"
+        targetHandle: target
+        type: custom
+      - id: imp-e13
         source: "1739000001009"
         sourceHandle: source
         target: "1739000001010"
@@ -398,11 +410,39 @@ workflow:
           code: |
             import json
 
+            def fmt_obligations(items) -> str:
+                if not isinstance(items, list) or not items:
+                    return "None"
+                lines = []
+                for ob in items[:10]:
+                    if not isinstance(ob, dict):
+                        continue
+                    code = ob.get("rule_code") or ""
+                    title = ob.get("title") or ""
+                    summary = ob.get("change_summary") or ob.get("due_date") or ""
+                    lines.append(f"- [{code}] {title}" + (f" ({summary})" if summary else ""))
+                return "\n".join(lines) if lines else "None"
+
             def main(raw_impact_json: str, raw_precedents_json: str) -> dict:
                 try:
-                    impact = json.loads(raw_impact_json) if isinstance(raw_impact_json, str) else (raw_impact_json or {})
+                    impact = json.loads(raw_impact_json) if isinstance(raw_impact_json, str) else raw_impact_json
                 except Exception:
-                    impact = {}
+                    impact = None
+                if not isinstance(impact, dict) or impact.get("error"):
+                    return {
+                        "impact_ok": False,
+                        "impact_level": "error",
+                        "impact_basis": "error",
+                        "added_obligations_text": "None",
+                        "modified_obligations_text": "None",
+                        "removed_obligations_text": "None",
+                        "action_items_text": "None",
+                        "warnings_text": "Không nhận được dữ liệu đánh giá tác động pháp lý từ /v1/law/compliance/impact.",
+                        "operative_acts_text": "None",
+                        "vbhn_refs_text": "None",
+                        "verified_precedents_text": "None",
+                        "human_review_required": True,
+                    }
                 try:
                     precs = json.loads(raw_precedents_json) if isinstance(raw_precedents_json, str) else (raw_precedents_json or {})
                 except Exception:
@@ -426,22 +466,48 @@ workflow:
                     for it in (precs.get("items") or [])
                     if isinstance(it, dict) and str(it.get("source_url") or "").startswith("https://anle.toaan.gov.vn/")
                 ]
+                action_items = [str(a) for a in (impact.get("action_items") or []) if a]
+                warnings = [str(w) for w in (impact.get("warnings") or []) if w]
                 return {
+                    "impact_ok": True,
+                    "impact_level": str(impact.get("impact_level") or "unknown"),
+                    "impact_basis": str(impact.get("impact_basis") or "unknown"),
+                    "added_obligations_text": fmt_obligations(impact.get("added_obligations")),
+                    "modified_obligations_text": fmt_obligations(impact.get("modified_obligations")),
+                    "removed_obligations_text": fmt_obligations(impact.get("removed_obligations")),
+                    "action_items_text": "\n".join(f"- {a}" for a in action_items) if action_items else "None",
+                    "warnings_text": " | ".join(warnings) if warnings else "None",
                     "operative_acts_text": ", ".join(operative) if operative else "None",
                     "vbhn_refs_text": ", ".join(vbhn) if vbhn else "None",
                     "verified_precedents_text": ", ".join(verified_precs) if verified_precs else "None",
                     "human_review_required": True,
                 }
           code_language: python3
-          desc: Tách bạch Văn bản hợp nhất (VBHN) khỏi văn bản sửa đổi gốc và lọc Án lệ https://anle.toaan.gov.vn/
+          desc: Trích xuất đầy đủ kết quả tác động pháp lý (impact_level, obligations, action_items, warnings), tách VBHN và lọc Án lệ https://anle.toaan.gov.vn/
           outputs:
+            action_items_text:
+              type: string
+            added_obligations_text:
+              type: string
             human_review_required:
               type: boolean
+            impact_basis:
+              type: string
+            impact_level:
+              type: string
+            impact_ok:
+              type: boolean
+            modified_obligations_text:
+              type: string
             operative_acts_text:
+              type: string
+            removed_obligations_text:
               type: string
             vbhn_refs_text:
               type: string
             verified_precedents_text:
+              type: string
+            warnings_text:
               type: string
           title: Separate VBHN & Filter Canonical Precedents
           type: code
@@ -457,6 +523,25 @@ workflow:
         id: "1739000001008"
         position:
           x: 2100
+          y: 160
+        type: custom
+      - data:
+          cases:
+            - case_id: "true"
+              conditions:
+                - comparison_operator: is
+                  id: cond-impact-ok
+                  value: true
+                  varType: boolean
+                  variable_selector:
+                    - "1739000001008"
+                    - impact_ok
+              logical_operator: and
+          title: Impact Assessment Succeeded?
+          type: if-else
+        id: "1739000001013"
+        position:
+          x: 2320
           y: 160
         type: custom
       - data:
@@ -479,7 +564,9 @@ workflow:
                 https://api.dos.ai/mcp/law; tools: assess_regulatory_impact,
                 search_precedents, get_precedent, search_templates, get_template).
                 QUY TẮC BẮT BUỘC:
-                1. Luôn đặt human_review_required = true.
+                1. Chỉ sử dụng đúng dữ liệu tác động (impact_level, impact_basis,
+                   nghĩa vụ thêm/sửa/bỏ, action_items, warnings) đã cung cấp. Luôn đặt
+                   human_review_required = true.
                 2. Cảnh báo VBHN: Tách bạch tuyệt đối Văn bản hợp nhất (VBHN /
                    consolidated_source_doc_*) khỏi Luật/Nghị định sửa đổi gốc;
                    VBHN chỉ để tham khảo, không phải căn cứ pháp lý gốc.
@@ -490,6 +577,17 @@ workflow:
             - id: usr-impact-research
               role: user
               text: |-
+                Mức độ tác động (impact_level): {{#1739000001008.impact_level#}}
+                Cơ sở đánh giá (impact_basis): {{#1739000001008.impact_basis#}}
+                Nghĩa vụ mới thêm (added_obligations):
+                {{#1739000001008.added_obligations_text#}}
+                Nghĩa vụ sửa đổi (modified_obligations):
+                {{#1739000001008.modified_obligations_text#}}
+                Nghĩa vụ bãi bỏ (removed_obligations):
+                {{#1739000001008.removed_obligations_text#}}
+                Hành động khuyến nghị (action_items):
+                {{#1739000001008.action_items_text#}}
+                Cảnh báo (warnings): {{#1739000001008.warnings_text#}}
                 Văn bản gốc sửa đổi: {{#1739000001008.operative_acts_text#}}
                 Văn bản hợp nhất (VBHN - chỉ tham khảo): {{#1739000001008.vbhn_refs_text#}}
                 Án lệ xác thực (anle.toaan.gov.vn): {{#1739000001008.verified_precedents_text#}}
@@ -500,8 +598,8 @@ workflow:
           variables: []
         id: "1739000001009"
         position:
-          x: 2360
-          y: 160
+          x: 2560
+          y: 120
         type: custom
       - data:
           answer: "{{#1739000001009.text#}}"
@@ -510,20 +608,20 @@ workflow:
           variables: []
         id: "1739000001010"
         position:
-          x: 2620
-          y: 160
+          x: 2820
+          y: 120
         type: custom
       - data:
           answer: >-
-            ⚠️ {{#1739000001002.error_message#}}
+            ⚠️ Không thể hoàn tất đánh giá tác động pháp lý do dữ liệu đầu vào không hợp lệ hoặc lỗi từ API /v1/law/compliance/impact.
 
             - VI: Không phải tư vấn pháp lý hoặc thuế.
             - EN: Not legal or tax advice.
-          title: Refusal — Invalid Date Range or Entity Type
+          title: Refusal — Invalid Input or Impact API Error
           type: answer
           variables: []
         id: "1739000001012"
         position:
-          x: 800
+          x: 2320
           y: 380
         type: custom

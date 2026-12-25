@@ -342,6 +342,16 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(unresolved.json.resolved, false);
     assert.equal(unresolved.json.error_code, "HS_CODE_NOT_RESOLVED");
 
+    // 3b. Query-only with text/event-stream (SSE) data: frame resolves 84713020
+    const ssePayload =
+      'event: message\ndata: {"jsonrpc":"2.0","id":"hs-search-1","result":{"structuredContent":{"items":[{"code":"84713020","description_vi":"Máy tính xách tay"}]}}}\n\n';
+    const [resolvedSse] = await runN8nCodeNode(resNode.parameters.jsCode, {
+      nodes: { "Validate HS Input & Build MCP/REST Payloads": qOnly.json },
+      inputItem: { json: { statusCode: 200, body: ssePayload } },
+    });
+    assert.equal(resolvedSse.json.resolved, true);
+    assert.equal(resolvedSse.json.hs_code, "84713020");
+
     // 4. Compare MFN vs EVFTA/ATIGA/CPTPP/RCEP
     const [compared] = await runN8nCodeNode(cmpNode.parameters.jsCode, {
       nodes: { "Resolve HS Code From Search Result": resolvedExplicit.json },
@@ -370,6 +380,43 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(compared.json.best_fta_option.savings_vs_mfn_vnd, 300000000);
     const rcepRow = compared.json.regime_comparison.find((r) => r.regime === "RCEP");
     assert.equal(rcepRow.source_is_vbhn_reference_only, true);
+
+    // 5. Non-FTA regime (EXPORT 0%) must NOT be chosen as best_fta_option or get import duty savings
+    const [exportCompare] = await runN8nCodeNode(cmpNode.parameters.jsCode, {
+      nodes: {
+        "Resolve HS Code From Search Result": {
+          ...resolvedExplicit.json,
+          compare_regimes: ["MFN", "EXPORT", "VAT", "EVFTA"],
+        },
+      },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            code: "09012110",
+            rates: [
+              { regime: "MFN", rate_pct: 15 },
+              { regime: "EXPORT", rate_pct: 0 },
+              { regime: "VAT", rate_pct: 10 },
+              { regime: "EVFTA", rate_pct: 5, co_form: "EUR.1 / REX" },
+            ],
+          },
+        },
+      },
+    });
+    assert.equal(exportCompare.json.ok, true);
+    assert.equal(exportCompare.json.best_fta_option.regime, "EVFTA");
+    const exportRow = exportCompare.json.regime_comparison.find((r) => r.regime === "EXPORT");
+    assert.equal(exportRow.is_fta, false);
+    assert.equal(exportRow.savings_vs_mfn_vnd, null);
+
+    // 6. Empty rates fails closed with NO_TARIFF_RATES
+    const [emptyRates] = await runN8nCodeNode(cmpNode.parameters.jsCode, {
+      nodes: { "Resolve HS Code From Search Result": resolvedExplicit.json },
+      inputItem: { json: { statusCode: 200, body: { code: "0901", rates: [] } } },
+    });
+    assert.equal(emptyRates.json.ok, false);
+    assert.equal(emptyRates.json.error_code, "NO_TARIFF_RATES");
   });
 
   it("executes DVCQG TTHC & #545 Drift Monitor Code nodes (2.002043 drift + 1.001193 no false drift)", async () => {
@@ -418,6 +465,7 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
       nodes: {
         "Validate DVCQG Code & Build TTHC Drift Payloads": ctx2002043.json,
         "Get DVCQG Procedure (GET /v1/law/procedures/{codeOrSlug})": proc2002043,
+        "Select Linked Legal Basis URI For Effectiveness Check": sel2002043.json,
       },
       inputItem: { json: { statusCode: 200, body: { uri: "vn/nd/2021/01-2021-nd-cp", effectiveness_status: "expired" } } },
     });
@@ -454,19 +502,80 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
       nodes: {
         "Validate DVCQG Code & Build TTHC Drift Payloads": ctx1001193.json,
         "Get DVCQG Procedure (GET /v1/law/procedures/{codeOrSlug})": proc1001193,
+        "Select Linked Legal Basis URI For Effectiveness Check": sel1001193.json,
       },
-      // Even if effectiveness returned an unrelated expired URI, audit ignores URIs not in procedure's legal_bases
-      inputItem: { json: { statusCode: 200, body: { uri: "vn/nd/2021/01-2021-nd-cp", effectiveness_status: "expired" } } },
+      inputItem: { json: { statusCode: 200, body: { uri: "vn/luat/2014/60-2014-qh13", effectiveness_status: "effective" } } },
     });
     assert.equal(noDrift.json.ok, true);
+    assert.equal(noDrift.json.effectiveness_verified, true);
     assert.equal(noDrift.json.has_drift_alert, false);
     assert.equal(noDrift.json.drift_count, 0);
+
+    // 3. /effectiveness HTTP 503 fails closed with effectiveness_verified: false + source_errors + alert
+    const [eff503] = await runN8nCodeNode(auditNode.parameters.jsCode, {
+      nodes: {
+        "Validate DVCQG Code & Build TTHC Drift Payloads": ctx1001193.json,
+        "Get DVCQG Procedure (GET /v1/law/procedures/{codeOrSlug})": proc1001193,
+        "Select Linked Legal Basis URI For Effectiveness Check": sel1001193.json,
+      },
+      inputItem: { json: { statusCode: 503, body: { error: { code: "SERVICE_UNAVAILABLE" } } } },
+    });
+    assert.equal(eff503.json.ok, false);
+    assert.equal(eff503.json.effectiveness_verified, false);
+    assert.equal(eff503.json.has_drift_alert, true);
+    assert.equal(eff503.json.source_errors.check_effectiveness.status, 503);
+
+    // 4. Unlinked legal basis (doc_uri: null, effectiveness_status: null) raises unverified alert
+    const procNullBasis = {
+      statusCode: 200,
+      body: {
+        procedure_code: "1.004602",
+        name: "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế",
+        as_of_date: "2026-07-01",
+        has_drift_alert: false,
+        source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004602",
+        legal_bases: [{ doc_number: "09/2017/QH14", doc_uri: null, effectiveness_status: null, drift_alert: false }],
+      },
+    };
+    const [selNull] = await runN8nCodeNode(selNode.parameters.jsCode, {
+      nodes: { "Validate DVCQG Code & Build TTHC Drift Payloads": ctx1001193.json },
+      inputItem: { json: procNullBasis },
+    });
+    assert.equal(selNull.json.has_target_uri, false);
+    const [nullBasisAudit] = await runN8nCodeNode(auditNode.parameters.jsCode, {
+      nodes: {
+        "Validate DVCQG Code & Build TTHC Drift Payloads": ctx1001193.json,
+        "Get DVCQG Procedure (GET /v1/law/procedures/{codeOrSlug})": procNullBasis,
+        "Select Linked Legal Basis URI For Effectiveness Check": selNull.json,
+      },
+      inputItem: { json: selNull.json },
+    });
+    assert.equal(nullBasisAudit.json.effectiveness_verified, false);
+    assert.equal(nullBasisAudit.json.has_drift_alert, true);
+    assert.equal(nullBasisAudit.json.unverified_legal_bases.length, 1);
   });
 
   it("executes E-Invoice & Supplier MST Pre-Posting Risk Gate Code nodes with strict fail-closed HOLD/WARN/ALLOW", async () => {
     const wf = JSON.parse(readFileSync(join(N8N_22_DIR, "einvoice-mst-preposting-risk-gate.workflow.json"), "utf8"));
     const valNode = wf.nodes.find((n) => n.name === "Validate MST & Law 48/2024 5M VND Threshold");
     const evalNode = wf.nodes.find((n) => n.name === "Evaluate HOLD / WARN / ALLOW Pre-Posting Gate");
+
+    // 0. Missing invoice_date and missing invoice_amount_vnd fail closed with HOLD
+    const [missingDate] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: { tax_code: "0101234567", invoice_amount_vnd: 5000000 } } },
+    });
+    assert.equal(missingDate.json.valid_input, false);
+    assert.equal(missingDate.json.error_code, "MISSING_INVOICE_DATE");
+    assert.equal(missingDate.json.decision, "HOLD");
+    assert.equal(missingDate.json.block_payment, true);
+
+    const [missingAmt] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: { tax_code: "0101234567", invoice_date: "2026-07-15" } } },
+    });
+    assert.equal(missingAmt.json.valid_input, false);
+    assert.equal(missingAmt.json.error_code, "MISSING_INVOICE_AMOUNT");
+    assert.equal(missingAmt.json.decision, "HOLD");
+    assert.equal(missingAmt.json.block_payment, true);
 
     const [ctxWarn] = await runN8nCodeNode(valNode.parameters.jsCode, {
       inputItem: {
@@ -628,6 +737,21 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     const respNode = wf.nodes.find((n) => n.name === "Respond Impact & Research Bundle");
     assert.ok(String(respNode?.parameters?.options?.responseCode).includes("$json.ok"));
 
+    const [badEntity] = await runN8nCodeNode(prepNode.parameters.jsCode, {
+      inputItem: {
+        json: {
+          body: {
+            doc_uri: "vn/nd/2020/123-2020-nd-cp",
+            date_a: "2025-05-01",
+            date_b: "2025-07-01",
+            entity_type: "invalid_type",
+          },
+        },
+      },
+    });
+    assert.equal(badEntity.json.valid_input, false);
+    assert.equal(badEntity.json.error_code, "INVALID_ENTITY_TYPE");
+
     const [prep] = await runN8nCodeNode(prepNode.parameters.jsCode, {
       inputItem: {
         json: {
@@ -788,21 +912,27 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(hsOut.ok, true);
     assert.ok(hsOut.best_fta.startsWith("EVFTA"));
 
-    // 2. TTHC #545 drift monitor (2.002043 drift + 1.001193 no drift)
+    // 2. TTHC #545 drift monitor (2.002043 drift, 1.001193 no drift, amended severity, expired check_effectiveness, invalid date)
     const tthcRaw = readFileSync(join(DIFY_DIR, "tthc-dvcqg-drift-monitor.dsl.yml"), "utf8");
+    const tthcValCode = extractDifyPythonCodeByNodeId(tthcRaw, "1737000001002");
     const tthcSelectCode = extractDifyPythonCodeByNodeId(tthcRaw, "1737000001009");
     const tthcAuditCode = extractDifyPythonCodeByNodeId(tthcRaw, "1737000001006");
+
+    const badTthcDate = runPythonFunction(tthcValCode, ["", "2.002043", "2026-13-45"]);
+    assert.equal(badTthcDate.valid_input, false);
 
     const selBirth = runPythonFunction(tthcSelectCode, [
       JSON.stringify({ legal_bases: [{ doc_number: "60/2014/QH13", doc_uri: "vn/luat/2014/60-2014-qh13" }] }),
     ]);
+    assert.equal(selBirth.has_target_uri, true);
     assert.equal(selBirth.target_doc_uri, "vn/luat/2014/60-2014-qh13");
 
     const tthcOut = runPythonFunction(tthcAuditCode, [
       JSON.stringify({
         source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
-        legal_bases: [{ doc_number: "01/2021/NĐ-CP", effectiveness_status: "effective", drift_alert: false }],
+        legal_bases: [{ doc_number: "01/2021/NĐ-CP", doc_uri: "vn/nd/2021/01-2021-nd-cp", effectiveness_status: "effective", drift_alert: false }],
       }),
+      JSON.stringify({ uri: "vn/nd/2021/01-2021-nd-cp", effectiveness_status: "expired" }),
       "2025-07-01",
     ]);
     assert.equal(tthcOut.has_drift_alert, true);
@@ -812,11 +942,35 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       JSON.stringify({
         source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
         has_drift_alert: false,
-        legal_bases: [{ doc_number: "60/2014/QH13", effectiveness_status: "effective", drift_alert: false }],
+        legal_bases: [{ doc_number: "60/2014/QH13", doc_uri: "vn/luat/2014/60-2014-qh13", effectiveness_status: "effective", drift_alert: false }],
       }),
+      JSON.stringify({ uri: "vn/luat/2014/60-2014-qh13", effectiveness_status: "effective" }),
       "2026-07-01",
     ]);
     assert.equal(tthcNoDrift.has_drift_alert, false);
+    assert.equal(tthcNoDrift.effectiveness_verified, true);
+
+    const tthcAmended = runPythonFunction(tthcAuditCode, [
+      JSON.stringify({
+        source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004602",
+        legal_bases: [{ doc_number: "09/2017/QH14", doc_uri: "vn/luat/2017/09-2017-qh14", effectiveness_status: "amended", drift_alert: true, drift_severity: "amended" }],
+      }),
+      JSON.stringify({ uri: "vn/luat/2017/09-2017-qh14", effectiveness_status: "amended" }),
+      "2026-07-01",
+    ]);
+    assert.equal(tthcAmended.has_drift_alert, true);
+    assert.ok(tthcAmended.drift_summary.includes("[amended]"));
+
+    const tthcNullBasis = runPythonFunction(tthcAuditCode, [
+      JSON.stringify({
+        source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004602",
+        legal_bases: [{ doc_number: "09/2017/QH14", doc_uri: null, effectiveness_status: null, drift_alert: false }],
+      }),
+      "",
+      "2026-07-01",
+    ]);
+    assert.equal(tthcNullBasis.has_drift_alert, true);
+    assert.equal(tthcNullBasis.effectiveness_verified, false);
 
     // 3. E-Invoice 5M VND & strict fail-closed HOLD/WARN/ALLOW gate
     const riskRaw = readFileSync(join(DIFY_DIR, "einvoice-mst-risk-gate.dsl.yml"), "utf8");
@@ -910,6 +1064,13 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
 
     const impOut = runPythonFunction(impSepCode, [
       JSON.stringify({
+        impact_level: "high",
+        impact_basis: "mapped_obligations",
+        added_obligations: [{ rule_code: "EINVOICE_POS_2025", title: "Hóa đơn máy tính tiền", due_date: "2025-06-01" }],
+        modified_obligations: [{ rule_code: "VAT_CASHLESS", title: "Ngưỡng chuyển khoản", change_summary: "20M -> 5M VND" }],
+        removed_obligations: [],
+        action_items: ["Cập nhật mẫu hóa đơn theo Nghị định 70/2025/NĐ-CP"],
+        warnings: ["Rà soát thời điểm chuyển tiếp"],
         diff_summary: {
           operative_amending_acts: [
             { doc_uri: "vn/nd/2025/70-2025-nd-cp", doc_number: "70/2025/NĐ-CP" },
@@ -924,10 +1085,28 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
         ],
       }),
     ]);
+    assert.equal(impOut.impact_ok, true);
+    assert.equal(impOut.impact_level, "high");
+    assert.equal(impOut.impact_basis, "mapped_obligations");
+    assert.ok(impOut.added_obligations_text.includes("EINVOICE_POS_2025"));
+    assert.ok(impOut.modified_obligations_text.includes("VAT_CASHLESS"));
+    assert.ok(impOut.action_items_text.includes("70/2025/NĐ-CP"));
+    assert.ok(impOut.warnings_text.includes("Rà soát"));
     assert.equal(impOut.operative_acts_text, "70/2025/NĐ-CP");
     assert.equal(impOut.vbhn_refs_text, "01/VBHN-BTC");
     assert.equal(impOut.verified_precedents_text, "Án lệ số 08/2016/AL");
     assert.equal(impOut.human_review_required, true);
+    for (const marker of [
+      "impact_level",
+      "impact_basis",
+      "added_obligations_text",
+      "modified_obligations_text",
+      "removed_obligations_text",
+      "action_items_text",
+      "warnings_text",
+    ]) {
+      assert.ok(impRaw.includes(`1739000001008.${marker}`), `Impact LLM prompt missing ${marker}`);
+    }
   });
 });
 

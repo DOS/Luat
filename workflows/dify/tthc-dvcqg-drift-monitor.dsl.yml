@@ -43,40 +43,64 @@ workflow:
       - id: tthc-e2
         source: "1737000001002"
         sourceHandle: source
-        target: "1737000001003"
+        target: "1737000001010"
         targetHandle: target
         type: custom
       - id: tthc-e3
+        source: "1737000001010"
+        sourceHandle: "true"
+        target: "1737000001003"
+        targetHandle: target
+        type: custom
+      - id: tthc-e4
+        source: "1737000001010"
+        sourceHandle: "false"
+        target: "1737000001012"
+        targetHandle: target
+        type: custom
+      - id: tthc-e5
         source: "1737000001003"
         sourceHandle: source
         target: "1737000001004"
         targetHandle: target
         type: custom
-      - id: tthc-e4
+      - id: tthc-e6
         source: "1737000001004"
         sourceHandle: source
         target: "1737000001009"
         targetHandle: target
         type: custom
-      - id: tthc-e5
+      - id: tthc-e7
         source: "1737000001009"
         sourceHandle: source
+        target: "1737000001011"
+        targetHandle: target
+        type: custom
+      - id: tthc-e8
+        source: "1737000001011"
+        sourceHandle: "true"
         target: "1737000001005"
         targetHandle: target
         type: custom
-      - id: tthc-e6
+      - id: tthc-e9
+        source: "1737000001011"
+        sourceHandle: "false"
+        target: "1737000001006"
+        targetHandle: target
+        type: custom
+      - id: tthc-e10
         source: "1737000001005"
         sourceHandle: source
         target: "1737000001006"
         targetHandle: target
         type: custom
-      - id: tthc-e7
+      - id: tthc-e11
         source: "1737000001006"
         sourceHandle: source
         target: "1737000001007"
         targetHandle: target
         type: custom
-      - id: tthc-e8
+      - id: tthc-e12
         source: "1737000001007"
         sourceHandle: source
         target: "1737000001008"
@@ -109,6 +133,7 @@ workflow:
         type: custom
       - data:
           code: |
+            import datetime
             import re
 
             CANONICAL_CODES = {
@@ -116,29 +141,55 @@ workflow:
                 "1.004602": "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế",
                 "2.002043": "Đăng ký thành lập doanh nghiệp",
             }
+            CODE_RE = re.compile(r"^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$")
+
+            def is_valid_date(iso: str) -> bool:
+                try:
+                    datetime.date.fromisoformat(iso)
+                    return True
+                except Exception:
+                    return False
 
             def main(query: str, procedure_code: str, as_of_date: str) -> dict:
                 m = re.search(r"\b(\d\.\d{6}(?:\.[A-Z0-9]+)?)\b", query or "")
-                code = m.group(1) if m else (procedure_code or "2.002043").strip()
-                if not re.fullmatch(r"(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}", code):
-                    code = "2.002043"
+                code = m.group(1) if m else (procedure_code or "").strip()
+                if not code or not CODE_RE.fullmatch(code):
+                    return {
+                        "valid_input": False,
+                        "error_message": "Mã TTHC DVCQG không hợp lệ (vd: 1.001193, 1.004602, 2.002043).",
+                        "code_or_slug": "",
+                        "preset_name": "",
+                        "as_of_date": "",
+                    }
                 eff_date = (as_of_date or "2026-07-01").strip()
-                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", eff_date):
-                    eff_date = "2026-07-01"
+                if not is_valid_date(eff_date):
+                    return {
+                        "valid_input": False,
+                        "error_message": "Ngày kiểm tra as_of_date không hợp lệ (yêu cầu ngày lịch YYYY-MM-DD).",
+                        "code_or_slug": code,
+                        "preset_name": CANONICAL_CODES.get(code, ""),
+                        "as_of_date": "",
+                    }
                 return {
+                    "valid_input": True,
+                    "error_message": "",
                     "code_or_slug": code,
                     "preset_name": CANONICAL_CODES.get(code, ""),
                     "as_of_date": eff_date,
                 }
           code_language: python3
-          desc: Xác thực mã TTHC DVCQG (1.001193, 1.004602, 2.002043) và ngày as_of_date
+          desc: Xác thực chặt mã TTHC DVCQG và ngày lịch as_of_date (từ chối an toàn khi sai)
           outputs:
             as_of_date:
               type: string
             code_or_slug:
               type: string
+            error_message:
+              type: string
             preset_name:
               type: string
+            valid_input:
+              type: boolean
           title: Validate DVCQG Code & Date
           type: code
           variables:
@@ -156,7 +207,26 @@ workflow:
               variable: as_of_date
         id: "1737000001002"
         position:
-          x: 340
+          x: 320
+          y: 220
+        type: custom
+      - data:
+          cases:
+            - case_id: "true"
+              conditions:
+                - comparison_operator: is
+                  id: cond-tthc-valid-input
+                  value: true
+                  varType: boolean
+                  variable_selector:
+                    - "1737000001002"
+                    - valid_input
+              logical_operator: and
+          title: Valid TTHC Input?
+          type: if-else
+        id: "1737000001010"
+        position:
+          x: 540
           y: 220
         type: custom
       - data:
@@ -178,8 +248,8 @@ workflow:
           type: tool
         id: "1737000001003"
         position:
-          x: 620
-          y: 220
+          x: 760
+          y: 160
         type: custom
       - data:
           desc: Gọi GET https://api.dos.ai/v1/law/procedures/{codeOrSlug} (tương ứng MCP get_procedure)
@@ -200,8 +270,8 @@ workflow:
           type: tool
         id: "1737000001004"
         position:
-          x: 900
-          y: 220
+          x: 980
+          y: 160
         type: custom
       - data:
           code: |
@@ -211,17 +281,21 @@ workflow:
                 try:
                     data = json.loads(raw_proc_json) if isinstance(raw_proc_json, str) else (raw_proc_json or {})
                 except Exception:
-                    return {"target_doc_uri": ""}
+                    return {"has_target_uri": False, "target_doc_uri": ""}
+                if not isinstance(data, dict) or data.get("error"):
+                    return {"has_target_uri": False, "target_doc_uri": ""}
                 bases = [lb for lb in (data.get("legal_bases") or []) if isinstance(lb, dict) and lb.get("doc_uri")]
                 for lb in bases:
                     if "01/2021/NĐ-CP" in str(lb.get("doc_number") or ""):
-                        return {"target_doc_uri": str(lb["doc_uri"]).strip()}
+                        return {"has_target_uri": True, "target_doc_uri": str(lb["doc_uri"]).strip()}
                 if bases:
-                    return {"target_doc_uri": str(bases[0]["doc_uri"]).strip()}
-                return {"target_doc_uri": ""}
+                    return {"has_target_uri": True, "target_doc_uri": str(bases[0]["doc_uri"]).strip()}
+                return {"has_target_uri": False, "target_doc_uri": ""}
           code_language: python3
-          desc: Lấy doc_uri căn cứ pháp lý thực sự thuộc về TTHC (không gán cứng 01/2021/NĐ-CP cho thủ tục khác)
+          desc: Lấy doc_uri căn cứ pháp lý thực sự thuộc về TTHC (chỉ gọi check_effectiveness khi có doc_uri)
           outputs:
+            has_target_uri:
+              type: boolean
             target_doc_uri:
               type: string
           title: Select Procedure Legal Basis URI
@@ -233,8 +307,27 @@ workflow:
               variable: raw_proc_json
         id: "1737000001009"
         position:
-          x: 1120
-          y: 220
+          x: 1200
+          y: 160
+        type: custom
+      - data:
+          cases:
+            - case_id: "true"
+              conditions:
+                - comparison_operator: is
+                  id: cond-has-linked-uri
+                  value: true
+                  varType: boolean
+                  variable_selector:
+                    - "1737000001009"
+                    - has_target_uri
+              logical_operator: and
+          title: Has Linked Legal Basis URI?
+          type: if-else
+        id: "1737000001011"
+        position:
+          x: 1420
+          y: 160
         type: custom
       - data:
           desc: Gọi POST https://api.dos.ai/v1/law/effectiveness (tương ứng MCP check_effectiveness)
@@ -255,44 +348,98 @@ workflow:
           type: tool
         id: "1737000001005"
         position:
-          x: 1360
-          y: 220
+          x: 1640
+          y: 100
         type: custom
       - data:
           code: |
             import json
 
-            def main(raw_proc_json: str, as_of_date: str) -> dict:
+            def main(raw_proc_json: str, raw_eff_json: str, as_of_date: str) -> dict:
                 try:
-                    data = json.loads(raw_proc_json) if isinstance(raw_proc_json, str) else (raw_proc_json or {})
+                    data = json.loads(raw_proc_json) if isinstance(raw_proc_json, str) else raw_proc_json
                 except Exception:
-                    return {"has_drift_alert": True, "source_url": "", "drift_summary": "Lỗi phân tích phản hồi TTHC (fail-closed)."}
+                    return {
+                        "has_drift_alert": True,
+                        "effectiveness_verified": False,
+                        "source_url": "",
+                        "drift_summary": "Lỗi phân tích phản hồi TTHC (fail-closed).",
+                    }
+                if not isinstance(data, dict) or data.get("error"):
+                    return {
+                        "has_drift_alert": True,
+                        "effectiveness_verified": False,
+                        "source_url": "",
+                        "drift_summary": "Lỗi API get_procedure (fail-closed).",
+                    }
                 raw_url = str(data.get("source_url") or "").strip()
                 verified_url = raw_url if raw_url.startswith("https://dichvucong.gov.vn/") else ""
+                legal_bases = data.get("legal_bases")
+                if not isinstance(legal_bases, list) or len(legal_bases) == 0:
+                    return {
+                        "has_drift_alert": True,
+                        "effectiveness_verified": False,
+                        "source_url": verified_url,
+                        "drift_summary": "Thiếu danh sách legal_bases để xác minh hiệu lực căn cứ pháp lý (fail-closed).",
+                    }
+
                 drifted = []
-                for lb in (data.get("legal_bases") or []):
+                unverified = []
+                proc_uris = set()
+                for lb in legal_bases:
                     if not isinstance(lb, dict):
                         continue
+                    uri = str(lb.get("doc_uri") or "").strip()
+                    if uri:
+                        proc_uris.add(uri)
                     doc_num = str(lb.get("doc_number") or lb.get("raw_code") or "")
+                    eff_status = lb.get("effectiveness_status")
                     is_01_2021 = ("01/2021/NĐ-CP" in doc_num) and (as_of_date >= "2025-07-01")
-                    if lb.get("drift_alert") is True or lb.get("effectiveness_status") == "expired" or is_01_2021:
+                    if lb.get("drift_alert") is True or (isinstance(eff_status, str) and eff_status != "effective") or is_01_2021:
+                        severity = "expired" if is_01_2021 else str(lb.get("drift_severity") or eff_status or "review")
                         msg = (
                             "Nghị định 01/2021/NĐ-CP đã hết hiệu lực, bị thay thế bởi Nghị định 168/2025/NĐ-CP hiệu lực từ 2025-07-01."
                             if is_01_2021
                             else str(lb.get("drift_message") or "Căn cứ pháp lý đã thay đổi/hết hiệu lực.")
                         )
-                        drifted.append(f"- {doc_num} [expired]: {msg}")
-                has_drift = bool(data.get("has_drift_alert")) or len(drifted) > 0
+                        drifted.append(f"- {doc_num} [{severity}]: {msg}")
+                    elif not uri or eff_status is None:
+                        unverified.append(f"- {doc_num} [unverified]: Thiếu doc_uri hoặc effectiveness_status null.")
+
+                effectiveness_verified = len(unverified) == 0
+                eff_drifted = False
+                if raw_eff_json and str(raw_eff_json).strip():
+                    try:
+                        eff = json.loads(raw_eff_json) if isinstance(raw_eff_json, str) else raw_eff_json
+                    except Exception:
+                        eff = None
+                    if not isinstance(eff, dict) or eff.get("error"):
+                        effectiveness_verified = False
+                        unverified.append("- check_effectiveness [error]: Không thể xác minh hiệu lực từ /v1/law/effectiveness.")
+                    else:
+                        checked_uri = str(eff.get("uri") or "").strip()
+                        if checked_uri in proc_uris and eff.get("effectiveness_status") != "effective":
+                            eff_drifted = True
+                            sev = str(eff.get("effectiveness_status") or "unverified")
+                            drifted.append(f"- {checked_uri} [{sev}]: Kết quả check_effectiveness báo trạng thái {sev}.")
+                elif not proc_uris:
+                    effectiveness_verified = False
+
+                has_drift = bool(data.get("has_drift_alert")) or len(drifted) > 0 or eff_drifted or (not effectiveness_verified)
+                all_notes = drifted + unverified
                 return {
                     "has_drift_alert": has_drift,
+                    "effectiveness_verified": effectiveness_verified,
                     "source_url": verified_url,
-                    "drift_summary": "\n".join(drifted) if drifted else "Không phát hiện drift căn cứ pháp lý.",
+                    "drift_summary": "\n".join(all_notes) if all_notes else "Không phát hiện drift căn cứ pháp lý.",
                 }
           code_language: python3
-          desc: Kiểm toán quy tắc #545 (01/2021/NĐ-CP -> 168/2025/NĐ-CP từ 2025-07-01) và nguồn https://dichvucong.gov.vn/
+          desc: Kiểm toán quy tắc #545, kết quả check_effectiveness, căn cứ unverified và nguồn https://dichvucong.gov.vn/
           outputs:
             drift_summary:
               type: string
+            effectiveness_verified:
+              type: boolean
             has_drift_alert:
               type: boolean
             source_url:
@@ -305,13 +452,17 @@ workflow:
                 - text
               variable: raw_proc_json
             - value_selector:
+                - "1737000001005"
+                - text
+              variable: raw_eff_json
+            - value_selector:
                 - "1737000001002"
                 - as_of_date
               variable: as_of_date
         id: "1737000001006"
         position:
-          x: 1620
-          y: 220
+          x: 1880
+          y: 160
         type: custom
       - data:
           context:
@@ -337,9 +488,11 @@ workflow:
                 2. Nếu Nghị định 01/2021/NĐ-CP xuất hiện tại ngày >= 2025-07-01, PHẢI
                    báo trạng thái expired và nêu rõ văn bản thay thế là Nghị định
                    168/2025/NĐ-CP (hiệu lực từ 2025-07-01) với has_drift_alert=true.
-                3. Cảnh báo VBHN: Văn bản hợp nhất (VBHN) chỉ để tham khảo, không thay
+                3. Nếu effectiveness_verified=false hoặc có căn cứ unverified, PHẢI
+                   cảnh báo chưa xác minh đủ căn cứ pháp lý (fail-closed).
+                4. Cảnh báo VBHN: Văn bản hợp nhất (VBHN) chỉ để tham khảo, không thay
                    thế Luật/Nghị định gốc đang có hiệu lực.
-                4. Đính kèm cuối câu trả lời:
+                5. Đính kèm cuối câu trả lời:
                    - VI: Không phải tư vấn pháp lý hoặc thuế. Vui lòng đối chiếu trực tiếp trên https://dichvucong.gov.vn/.
                    - EN: Not legal or tax advice. Verify directly on https://dichvucong.gov.vn/.
             - id: usr-tthc-drift
@@ -347,18 +500,17 @@ workflow:
               text: |-
                 Mã TTHC: {{#1737000001002.code_or_slug#}} | Mốc ngày: {{#1737000001002.as_of_date#}}
                 Nguồn DVCQG xác minh: {{#1737000001006.source_url#}}
+                Đã xác minh hiệu lực: {{#1737000001006.effectiveness_verified#}}
                 Cảnh báo drift: {{#1737000001006.has_drift_alert#}}
-                Chi tiết drift:
+                Chi tiết kiểm toán:
                 {{#1737000001006.drift_summary#}}
-                Kết quả check_effectiveness:
-                {{#1737000001005.text#}}
           title: Synthesize TTHC Drift Report (LLM)
           type: llm
           variables: []
         id: "1737000001007"
         position:
-          x: 1900
-          y: 220
+          x: 2140
+          y: 160
         type: custom
       - data:
           answer: "{{#1737000001007.text#}}"
@@ -367,6 +519,20 @@ workflow:
           variables: []
         id: "1737000001008"
         position:
-          x: 2180
-          y: 220
+          x: 2400
+          y: 160
+        type: custom
+      - data:
+          answer: >-
+            ⚠️ {{#1737000001002.error_message#}}
+
+            - VI: Không phải tư vấn pháp lý hoặc thuế.
+            - EN: Not legal or tax advice.
+          title: Refusal — Invalid TTHC Code or Date
+          type: answer
+          variables: []
+        id: "1737000001012"
+        position:
+          x: 760
+          y: 380
         type: custom

@@ -87,10 +87,22 @@ workflow:
       - id: hs-e10
         source: "1736000001005"
         sourceHandle: source
-        target: "1736000001006"
+        target: "1736000001012"
         targetHandle: target
         type: custom
       - id: hs-e11
+        source: "1736000001012"
+        sourceHandle: "true"
+        target: "1736000001006"
+        targetHandle: target
+        type: custom
+      - id: hs-e12
+        source: "1736000001012"
+        sourceHandle: "false"
+        target: "1736000001011"
+        targetHandle: target
+        type: custom
+      - id: hs-e13
         source: "1736000001006"
         sourceHandle: source
         target: "1736000001007"
@@ -378,6 +390,7 @@ workflow:
                 "CPTPP": "CPTPP Self-Certification of Origin",
                 "RCEP": "Form RCEP / Approved Exporter",
             }
+            FTA_REGIMES = {"EVFTA", "ATIGA", "CPTPP", "RCEP"}
             REGIMES = ["MFN", "EVFTA", "ATIGA", "CPTPP", "RCEP"]
 
             def main(raw_tariff_json: str, cif_value_vnd: float) -> dict:
@@ -385,7 +398,11 @@ workflow:
                     data = json.loads(raw_tariff_json) if isinstance(raw_tariff_json, str) else (raw_tariff_json or {})
                 except Exception:
                     return {"ok": False, "comparison_markdown": "Không phân tích được phản hồi thuế suất HS.", "best_fta": ""}
+                if not isinstance(data, dict) or data.get("error"):
+                    return {"ok": False, "comparison_markdown": "Lỗi API get_hs_tariff.", "best_fta": ""}
                 rates = data.get("rates") or []
+                if not rates:
+                    return {"ok": False, "comparison_markdown": "Không có biểu thuế chi tiết cho mã HS này (vui lòng dùng mã 8 chữ số).", "best_fta": ""}
                 mfn_rate = None
                 for r in rates:
                     if str(r.get("regime", "")).upper() == "MFN" and isinstance(r.get("rate_pct"), (int, float)):
@@ -400,16 +417,16 @@ workflow:
                     duty = round(cif_value_vnd * pct / 100.0) if pct is not None else None
                     save = round(cif_value_vnd * (mfn_rate - pct) / 100.0) if (pct is not None and mfn_rate is not None) else None
                     lines.append(f"| {reg} | {f'{pct}%' if pct is not None else 'N/A'} | {co} | {duty if duty is not None else 'N/A'} | {save if save is not None else 'N/A'} |")
-                    if reg != "MFN" and pct is not None and (best_pct is None or pct < best_pct):
+                    if reg in FTA_REGIMES and pct is not None and (best_pct is None or pct < best_pct):
                         best_pct = pct
                         best_fta = f"{reg} ({pct}%, {co})"
                 return {
-                    "ok": len(rates) > 0,
+                    "ok": True,
                     "comparison_markdown": "\n".join(lines),
                     "best_fta": best_fta,
                 }
           code_language: python3
-          desc: So sánh thuế suất MFN vs EVFTA/ATIGA/CPTPP/RCEP và mẫu C/O
+          desc: So sánh thuế suất MFN vs EVFTA/ATIGA/CPTPP/RCEP và mẫu C/O (từ chối an toàn nếu rates rỗng)
           outputs:
             best_fta:
               type: string
@@ -431,6 +448,25 @@ workflow:
         id: "1736000001005"
         position:
           x: 1680
+          y: 120
+        type: custom
+      - data:
+          cases:
+            - case_id: "true"
+              conditions:
+                - comparison_operator: is
+                  id: cond-tariff-ok
+                  value: true
+                  varType: boolean
+                  variable_selector:
+                    - "1736000001005"
+                    - ok
+              logical_operator: and
+          title: Tariff Rates Available?
+          type: if-else
+        id: "1736000001012"
+        position:
+          x: 1900
           y: 120
         type: custom
       - data:
@@ -472,8 +508,8 @@ workflow:
           variables: []
         id: "1736000001006"
         position:
-          x: 1920
-          y: 120
+          x: 2140
+          y: 80
         type: custom
       - data:
           answer: "{{#1736000001006.text#}}"
@@ -482,22 +518,21 @@ workflow:
           variables: []
         id: "1736000001007"
         position:
-          x: 2160
-          y: 120
+          x: 2380
+          y: 80
         type: custom
       - data:
           answer: >-
-            ⚠️ Không thể xác định mã HS hợp lệ để đối chiếu biểu thuế. Vui lòng nhập
-            đúng mã HS (2/4/6/8 chữ số, ví dụ 09012110 hoặc 84713020) hoặc mô tả
-            hàng hóa rõ ràng hơn.
+            ⚠️ Không thể xác định mã HS hoặc biểu thuế hợp lệ để đối chiếu. Vui lòng nhập
+            đúng mã HS 8 chữ số (ví dụ 09012110 hoặc 84713020) hoặc mô tả hàng hóa rõ ràng hơn.
 
             - VI: Không phải tư vấn pháp lý hoặc thuế.
             - EN: Not legal or tax advice.
-          title: Refusal — Invalid or Unresolved HS Code
+          title: Refusal — Invalid, Unresolved, or Empty HS Tariff
           type: answer
           variables: []
         id: "1736000001011"
         position:
-          x: 1440
+          x: 1900
           y: 360
         type: custom
