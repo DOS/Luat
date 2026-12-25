@@ -3243,8 +3243,11 @@ function auditPolicyClauses(text, asOfDate) {
   // Rule 1: Payment-enabled platform disclaiming Decree 117/2025/NĐ-CP VAT/PIT withholding on/after 2025-07-01
   // Evaluate per clause (split on `;` and `.`) so lawful corporate/non-payment exclusions never false-positive.
   if (timeline.decree_117_2025_active) {
-    const noWithholdRe =
-      /(?:(?:platform|marketplace)\s+(?:does|do|will|shall)\s+not\s+(?:withhold|deduct)|(?:does|do|will|shall)\s+not\s+(?:withhold|deduct)\s+(?:vat|pit|tax)|(?:is|are|will\s+be|shall\s+be)\s+not\s+(?:withheld|deducted)|not\s+be\s+(?:withheld|deducted)|no\s+vat\/pit\s+withholding|(?:sàn\s+)?không\s+(?:thực\s+hiện\s+|chịu\s+trách\s+nhiệm\s+|có\s+nghĩa\s+vụ\s+)?khấu\s+trừ\s+(?:thuế|gtgt|tncn))/iu;
+    const noWithholdEnRe =
+      /(?:(?:platform|marketplace)\s+(?:does|do|will|shall)\s+not\s+(?:withhold|deduct)|(?:does|do|will|shall)\s+not\s+(?:withhold|deduct)\s+(?:vat|pit|tax)|(?:is|are|will\s+be|shall\s+be)\s+not\s+(?:withheld|deducted)|not\s+be\s+(?:withheld|deducted)|no\s+vat\/pit\s+withholding)/iu;
+    const noWithholdViVerbRe =
+      /không\s+(?:được\s+|bị\s+|thực\s+hiện\s+|tiến\s+hành\s+|chịu\s+trách\s+nhiệm\s+|có\s+trách\s+nhiệm\s+|có\s+nghĩa\s+vụ\s+)?khấu\s+trừ(?:\s*(?:,|và|hay|hoặc)\s*(?:kê\s+khai|nộp\s+thay|nộp))*/iu;
+    const taxNounRe = /(?:thuế|\bgtgt\b|\btncn\b|\bvat\b|\bpit\b|\btax\b)/iu;
     const nonPaymentPlatformRe =
       /(?:non[- ]payment|without\s+(?:integrated\s+)?payment|không\s+có\s+chức\s+năng\s+thanh\s+toán)/i;
     const corporateExclusionRe = /(?:corporate|enterprise|doanh\s+nghiệp|tổ\s+chức)/i;
@@ -3255,10 +3258,12 @@ function auditPolicyClauses(text, asOfDate) {
     let noWithholdHit = null;
     for (let i = 0; i < lines.length && !noWithholdHit; i += 1) {
       const clauses = normalizeCitationText(lines[i]).split(
-        /[;.]+|\b(?:but|while|whereas)\b|(?:(?<!\p{L})(?:nhưng|còn|trong\s+khi)(?!\p{L}))/iu
+        /[;.]+|\b(?:but|while|whereas)\b|(?:(?<!\p{L})(?:nhưng|còn|trong\s+khi)(?!\p{L}))|\s+(?:and|và)\s+(?=(?:does|do|will|shall|is|are|không|withholds?|deducts?|khấu\s+trừ))/iu
       );
       for (const clause of clauses) {
-        if (!noWithholdRe.test(clause)) continue;
+        const matchesNoWithhold =
+          noWithholdEnRe.test(clause) || (noWithholdViVerbRe.test(clause) && taxNounRe.test(clause));
+        if (!matchesNoWithhold) continue;
         if (nonPaymentPlatformRe.test(clause)) continue;
         if (
           corporateExclusionRe.test(clause) &&

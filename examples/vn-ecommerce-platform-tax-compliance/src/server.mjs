@@ -524,7 +524,7 @@ export async function handleEcommerceTaxHttpRequest(config, req, res) {
         content: body.content,
         filename: sanitizeInlineFilename(body.filename, "inline-policy.md"),
         asOfDate: body.as_of_date ?? defaultAsOfDate ?? null,
-        includeImpact: Boolean(body.include_impact),
+        includeImpact: body.include_impact === true,
         entityProfile: body.entity_profile,
         offline,
         apiKey,

@@ -656,6 +656,8 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
         "# Scoped Corporate Exclusion Policy",
         "Registered with MOIT at https://moit.gov.vn/tin-tuc/2025/abc (Decree 52/2013/NĐ-CP & 85/2021/NĐ-CP).",
         "The platform does not withhold VAT/PIT for corporate sellers but withholds for household sellers under Decree 117/2025/NĐ-CP.",
+        "The platform withholds VAT/PIT for household sellers and does not withhold VAT/PIT for corporate sellers.",
+        "Sàn khấu trừ thuế cho hộ kinh doanh và không khấu trừ thuế đối với doanh nghiệp.",
         "This non-payment platform does not withhold VAT/PIT for household sellers.",
         "Sàn không khấu trừ thuế đối với doanh nghiệp đã đăng ký MST.",
         "Hộ kinh doanh không còn tiếp tục áp dụng thuế khoán từ 01/01/2026 theo Điều 52 Luật 108/2025/QH15.",
@@ -742,6 +744,9 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       "VAT/PIT will not be withheld by the platform.",
       "Sàn không khấu trừ GTGT/TNCN đối với hộ kinh doanh.",
       "Sàn không chịu trách nhiệm khấu trừ thuế cho hộ kinh doanh.",
+      "Sàn không khấu trừ và nộp thay thuế GTGT, TNCN cho hộ kinh doanh.",
+      "Thuế GTGT/TNCN không được khấu trừ đối với hộ kinh doanh.",
+      "Sàn không có trách nhiệm khấu trừ thuế cho hộ kinh doanh.",
     ]) {
       const res = await auditPolicyDocument({
         content: `MOIT online.gov.vn & refund policy.\n${badClause}`,
