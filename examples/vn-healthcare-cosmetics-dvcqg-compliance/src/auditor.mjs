@@ -128,7 +128,7 @@ const UNICODE_BOUNDARY_END = "(?![\\p{L}\\p{M}\\p{N}_])";
 const VN_CURATIVE_MODIFIER =
   "(?:(?:các|được|hiệu\\s+quả|mọi|nhiều|lành|nhanh|ngay|bách|hết|dứt|sạch|tăng)\\s+){0,2}";
 const VN_CURATIVE_TARGETS =
-  "(?:bệnh|khỏi|dứt\\s+điểm|triệt\\s+để|tận\\s+gốc|ung\\s+thư|tiểu\\s+đường|(?:cao\\s+|tăng\\s+)?huyết\\s+áp|viêm|đau|thoái\\s+hóa|loét|mụn|nám|dị\\s+ứng|mất\\s+ngủ|gout|gút|sỏi\\s+thận|sỏi\\s+mật|gan|thận|dạ\\s+dày|xương\\s+khớp|tim\\s+mạch|trĩ|hen|xoang)";
+  "(?:bệnh(?!\\s+viện)|khỏi|dứt\\s+điểm|triệt\\s+để|tận\\s+gốc|ung\\s+thư|tiểu\\s+đường|đái\\s+tháo\\s+đường|(?:cao\\s+|tăng\\s+)?huyết\\s+áp|viêm|đau|thoái\\s+hóa|loét|mụn|nám|dị\\s+ứng|mất\\s+ngủ|gout|gút|sỏi\\s+thận|sỏi\\s+mật|gan|thận|dạ\\s+dày|xương\\s+khớp|tim\\s+mạch|trĩ|hen|xoang)";
 
 function buildUnicodeBoundaryRegex(patternBody) {
   return new RegExp(`${UNICODE_BOUNDARY_START}${patternBody}${UNICODE_BOUNDARY_END}`, "giu");
@@ -153,7 +153,7 @@ export const PROHIBITED_CURATIVE_CLAIM_PATTERNS = Object.freeze([
     id: "vn-tri-khoi",
     label: "trị khỏi / trị dứt điểm / trị ung thư / trị bệnh / chữa trị ...",
     regex: buildUnicodeBoundaryRegex(
-      `(?:chữa\\s+)?trị\\s+${VN_CURATIVE_MODIFIER}${VN_CURATIVE_TARGETS}`,
+      `(?<!(?:quản|giá|chính)\\s+)(?:chữa\\s+)?trị\\s+${VN_CURATIVE_MODIFIER}${VN_CURATIVE_TARGETS}`,
     ),
     basis: ["15/2018/NĐ-CP", "16/2012/QH13", "06/2011/TT-BYT"],
   }),
@@ -167,9 +167,9 @@ export const PROHIBITED_CURATIVE_CLAIM_PATTERNS = Object.freeze([
   }),
   Object.freeze({
     id: "vn-bac-si-khuyen-dung",
-    label: "bác sĩ khuyên dùng / bệnh viện khuyên dùng (prohibited medical endorsement)",
+    label: "bác sĩ/sỹ khuyên dùng / bệnh viện khuyên dùng (prohibited medical endorsement)",
     regex: buildUnicodeBoundaryRegex(
-      "(?:bác\\s+sĩ|dược\\s+sĩ|bệnh\\s+viện|cơ\\s+sở\\s+y\\s+tế)\\s+(?:khuyên\\s+dùng|bảo\\s+chứng|cam\\s+kết\\s+khỏi)",
+      "(?:bác\\s+s[ĩỹ]|dược\\s+s[ĩỹ]|bệnh\\s+viện|cơ\\s+sở\\s+y\\s+tế)\\s+(?:khuyên\\s+dùng|bảo\\s+chứng|cam\\s+kết\\s+khỏi)",
     ),
     basis: ["15/2018/NĐ-CP", "16/2012/QH13"],
   }),
@@ -362,28 +362,58 @@ function unwrapMarkdownLinksLinear(text) {
     .join("\n");
 }
 
+const VN_TONE_FOLD_MAP = Object.freeze({
+  oá: "óa", oà: "òa", oả: "ỏa", oã: "õa", oạ: "ọa",
+  oé: "óe", oè: "òe", oẻ: "ỏe", oẽ: "õe", oẹ: "ọe",
+  uý: "úy", uỳ: "ùy", uỷ: "ủy", uỹ: "ũy", uỵ: "ụy",
+  Oá: "Óa", Oà: "Òa", Oả: "Ỏa", Oã: "Õa", Oạ: "Ọa",
+  Oé: "Óe", Oè: "Òe", Oẻ: "Ỏe", Oẽ: "Õe", Oẹ: "Ọe",
+  Uý: "Úy", Uỳ: "Ùy", Uỷ: "Ủy", Uỹ: "Ũy", Uỵ: "Ụy",
+  OÁ: "ÓA", OÀ: "ÒA", OẢ: "ỎA", OÃ: "ÕA", OẠ: "ỌA",
+  OÉ: "ÓE", OÈ: "ÒE", OẺ: "ỎE", OẼ: "ÕE", OẸ: "ỌE",
+  UÝ: "ÚY", UỲ: "ÙY", UỶ: "ỦY", UỸ: "ŨY", UỴ: "ỤY",
+});
+// Only fold syllable-final open diphthongs (e.g. hoá->hóa, khoẻ->khỏe, tuý->túy), NEVER closed syllables like thoái/toàn/loét
+const VN_TONE_FOLD_RE =
+  /(?:o[áàảãạéèẻẽẹ]|u[ýỳỷỹỵ]|O[áàảãạéèẻẽẹÁÀẢÃẠÉÈẺẼẸ]|U[ýỳỷỹỵÝỲỶỸỴ])(?![\p{L}\p{M}])/gu;
+
+/**
+ * Normalize Vietnamese tone placement variants (new-style `oá`/`oẻ`/`uý` -> old-style `óa`/`ỏe`/`úy`)
+ * so both spellings (`thoái hoá`/`thoái hóa`, `sức khoẻ`/`sức khỏe`) match deterministically.
+ */
+function normalizeVietnameseOrthography(nfcText) {
+  return nfcText.replace(VN_TONE_FOLD_RE, (m) => VN_TONE_FOLD_MAP[m] ?? m);
+}
+
 /**
  * Strip Markdown emphasis/links/blockquote markers, HTML comments, inline HTML tags,
- * HTML numeric/named entities, and zero-width characters in guaranteed O(n) linear time
- * while preserving newlines.
+ * HTML numeric/named entities, and zero-width characters (both raw and entity-decoded)
+ * in guaranteed O(n) linear time while preserving newlines and folding VN tone variants.
  */
 function stripMarkupPreservingLines(nfcText, { collapseInline = false } = {}) {
   const inlineReplacement = collapseInline ? "" : " ";
   const withoutZw = nfcText.replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "");
   const withoutComments = stripHtmlCommentsLinear(withoutZw, collapseInline);
   const withoutTags = stripHtmlTagsLinear(withoutComments, collapseInline);
-  const decoded = decodeHtmlEntitiesLinear(withoutTags).normalize("NFC");
+  const decoded = normalizeVietnameseOrthography(
+    decodeHtmlEntitiesLinear(withoutTags)
+      .replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "")
+      .normalize("NFC"),
+  );
   const unwrapped = unwrapMarkdownLinksLinear(decoded);
   return unwrapped
     .replace(/(^|\n)([ \t]*>+[ \t]*)/g, (_, nl, prefix) => `${nl}${" ".repeat(prefix.length)}`)
     .replace(/[*_~`]/g, inlineReplacement);
 }
 
+const PATIENT_CONSULT_CAUTION_RE =
+  /(?:người|bệnh\s+nhân)\s+đang\s+(?:được\s+)?(?:điều\s+trị|chữa\s+trị)[^.\n]{0,80}(?:cần\s+hỏi|hỏi|tham\s+khảo)\s+ý\s+kiến\s+bác\s+s[ĩỹ]/giu;
+
 const PATIENT_SAFETY_CAUTION_RE =
-  /(?:người|bệnh\s+nhân)\s+đang\s+(?:được\s+)?(?:điều\s+trị|chữa\s+trị)(?!\s+(?:bệnh\s+)?(?:dứt\s+điểm|khỏi|tận\s+gốc|triệt\s+để|ung\s+thư|tiểu\s+đường|(?:cao\s+)?huyết\s+áp))(?:\s+bệnh)?/giu;
+  /(?:người|bệnh\s+nhân)\s+đang\s+(?:được\s+)?(?:điều\s+trị|chữa\s+trị)(?!\s+(?:bệnh\s+)?(?:dứt\s+điểm|khỏi|tận\s+gốc|triệt\s+để|ung\s+thư|tiểu\s+đường|đái\s+tháo\s+đường|(?:cao\s+|tăng\s+)?huyết\s+áp))(?:\s+bệnh)?/giu;
 
 const EN_NEGATED_DISCLAIMER_RE =
-  /(?:does\s+not|do\s+not|is\s+not\s+intended\s+to|not\s+intended\s+to|cannot|can\s+not)\s+replaces?\s+(?:medicines?|prescription\s+drugs?)/giu;
+  /(?:does\s+not|do\s+not|is\s+not\s+intended\s+to|not\s+intended\s+to|cannot|can\s+not)\s+(?:replaces?\s+(?:medicines?|prescription\s+drugs?)|(?:diagnose|treat|cure|prevent)(?:\s*,\s*(?:diagnose|treat|cure|prevent))*(?:\s+(?:or|and)\s+(?:diagnose|treat|cure|prevent))?\s+(?:any\s+)?(?:diseases?|cancers?|diabetes|illness(?:es)?|hypertension))/giu;
 
 /**
  * Strip the exact negated mandatory disclaimer phrase, negated English disclaimers, and
@@ -397,6 +427,7 @@ function maskMandatoryDisclaimerPreservingLines(rawText, { collapseInline = fals
   return plain
     .replace(NEGATED_DISCLAIMER_RE, (match) => match.replace(/[^\r\n]/g, " "))
     .replace(EN_NEGATED_DISCLAIMER_RE, (match) => match.replace(/[^\r\n]/g, " "))
+    .replace(PATIENT_CONSULT_CAUTION_RE, (match) => match.replace(/[^\r\n]/g, " "))
     .replace(PATIENT_SAFETY_CAUTION_RE, (match) => match.replace(/[^\r\n]/g, " "));
 }
 
@@ -1929,6 +1960,32 @@ export class VnHealthcareDvcqgAuditor {
 
     let batchDecision = "ALLOW";
     let liveCitationCalls = 0;
+
+    if (Array.isArray(parsed.unknown_envelope_fields) && parsed.unknown_envelope_fields.length > 0) {
+      allFindings.push({
+        source: "dossier_rule",
+        ruleId: "unknown-envelope-field",
+        category: "schema_validation",
+        severity: "medium",
+        line: 1,
+        productId: null,
+        excerpt: `unknown_envelope_fields=${parsed.unknown_envelope_fields.join(", ")}`,
+        title: {
+          en: `Unrecognized JSON envelope field(s): ${parsed.unknown_envelope_fields.join(", ")}`,
+          vi: `Phát hiện trường không hợp lệ ở cấp envelope JSON: ${parsed.unknown_envelope_fields.join(", ")}`,
+        },
+        riskSummary: {
+          en: "Mistyped envelope keys (such as asOfDate instead of as_of_date) could silently change point-in-time cutover evaluation.",
+          vi: "Tên trường viết sai (như asOfDate thay vì as_of_date) có thể làm sai lệch ngày kiểm tra mốc hiệu lực.",
+        },
+        remediation: {
+          en: "Use canonical envelope keys (batch_id, as_of_date, products).",
+          vi: "Sử dụng đúng khóa chuẩn của envelope (batch_id, as_of_date, products).",
+        },
+        statutoryRefs: [],
+      });
+      batchDecision = raiseDecision(batchDecision, "WARN");
+    }
 
     for (const product of parsed.products) {
       const findings = [];

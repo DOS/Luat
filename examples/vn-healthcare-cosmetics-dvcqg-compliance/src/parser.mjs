@@ -580,17 +580,41 @@ export function parseCsvProductDossiers(
   };
 }
 
-function findJsonProductLineNumber(rawJsonText, productId, fallbackLine = 1) {
-  if (typeof rawJsonText !== "string" || !productId) return fallbackLine;
-  const escaped = JSON.stringify(String(productId));
-  const idx = rawJsonText.indexOf(escaped);
-  if (idx < 0) return fallbackLine;
+function findJsonProductLineNumber(rawJsonText, productId, startOffset = 0, fallbackLine = 1) {
+  if (typeof rawJsonText !== "string" || productId === null || productId === undefined) {
+    return { line: fallbackLine, nextOffset: startOffset };
+  }
+  const valueLiteral =
+    typeof productId === "number" && Number.isFinite(productId)
+      ? String(productId)
+      : JSON.stringify(String(productId));
+  const escapedVal = valueLiteral.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const keyValRe = new RegExp(
+    `"(?:product_id|id|sku|ma_san_pham)"\\s*:\\s*${escapedVal}(?=[,\\s}\\n\\r])`,
+  );
+  const slice = rawJsonText.slice(startOffset);
+  const m = keyValRe.exec(slice);
+  if (!m) {
+    return { line: fallbackLine, nextOffset: startOffset };
+  }
+  const absIdx = startOffset + m.index;
   let line = 1;
-  for (let i = 0; i < idx; i += 1) {
+  for (let i = 0; i < absIdx; i += 1) {
     if (rawJsonText[i] === "\n") line += 1;
   }
-  return line;
+  return { line, nextOffset: absIdx + m[0].length };
 }
+
+const KNOWN_JSON_ENVELOPE_KEYS = new Set([
+  "batch_id",
+  "dossier_batch_id",
+  "id",
+  "as_of_date",
+  "as_of",
+  "products",
+  "dossiers",
+  "items",
+]);
 
 /**
  * Parse a JSON product dossiers payload (string or parsed object/array).
@@ -612,6 +636,7 @@ export function parseJsonProductDossiers(
 
   let rawProducts;
   let batchId = null;
+  let unknownEnvelopeFields = [];
   // Explicit caller date (e.g. CLI --as-of or HTTP ?as_of_date=) takes precedence over envelope date
   let batchAsOfDate = explicitAsOfDate ?? defaultAsOfDate;
 
@@ -626,6 +651,13 @@ export function parseJsonProductDossiers(
     rawProducts = parsed.products ?? parsed.dossiers ?? parsed.items ?? null;
     if (!Array.isArray(rawProducts) && Object.hasOwn(parsed, "category")) {
       rawProducts = [parsed];
+    } else if (Array.isArray(rawProducts)) {
+      for (const rawKey of Object.keys(parsed)) {
+        if (FORBIDDEN_KEYS.has(rawKey)) continue;
+        if (!KNOWN_JSON_ENVELOPE_KEYS.has(rawKey)) {
+          unknownEnvelopeFields.push(rawKey);
+        }
+      }
     }
   } else {
     throw new Error(
@@ -640,15 +672,17 @@ export function parseJsonProductDossiers(
     throw new Error(`Product dossier batch exceeds maximum limit of ${maxRows} products.`);
   }
 
+  let searchCursor = 0;
   const products = rawProducts.map((item, idx) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       throw new Error(`Product dossier item at index ${idx} must be a JSON object.`);
     }
     const candidateId = item.product_id ?? item.id ?? item.sku ?? item.ma_san_pham ?? null;
-    const sourceLine = findJsonProductLineNumber(cleanJsonText, candidateId, 1);
+    const located = findJsonProductLineNumber(cleanJsonText, candidateId, searchCursor, 1);
+    searchCursor = located.nextOffset;
     return normalizeRawProductRecord(item, idx, {
       defaultAsOfDate: batchAsOfDate,
-      sourceLine,
+      sourceLine: located.line,
     });
   });
 
@@ -656,6 +690,7 @@ export function parseJsonProductDossiers(
     source_format: "json",
     batch_id: batchId,
     as_of_date: batchAsOfDate,
+    unknown_envelope_fields: unknownEnvelopeFields,
     products,
   };
 }

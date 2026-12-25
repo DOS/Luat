@@ -239,6 +239,10 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
       ["Viên uống chữa bách bệnh và chữa hết bệnh.", "vn-chua-benh"],
       ["Trà thảo dược điều trị mất ngủ và điều trị gout.", "vn-dieu-tri"],
       ["Viên uống trị sỏi thận và điều trị tăng huyết áp.", "vn-tri-khoi"],
+      ["Viên uống điều trị thoái hoá khớp gối.", "vn-dieu-tri"],
+      ["Sản phẩm điều trị đái tháo đường tuýp 2.", "vn-dieu-tri"],
+      ["Sản phẩm được bác sỹ khuyên dùng và dược sỹ khuyên dùng.", "vn-bac-si-khuyen-dung"],
+      ["Viên uống chữa&#8203; bệnh và ch&#173;ữa bệnh dạ dày.", "vn-chua-benh"],
       ["Viên uống điều trị viêm khớp hiệu quả.", "vn-dieu-tri"],
       ["Kem bôi chữa viêm da dị ứng nhanh chóng.", "vn-chua-benh"],
       ["Viên uống chữa\nbệnh đau đầu mãn tính.", "vn-chua-benh"],
@@ -279,6 +283,18 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
 
     assert.deepEqual(
       scanProhibitedClaims("This food is not a medicine and does not replace medicine."),
+      [],
+    );
+    assert.deepEqual(
+      scanProhibitedClaims("This supplement is not intended to diagnose, treat, cure, or prevent any disease."),
+      [],
+    );
+    assert.deepEqual(
+      scanProhibitedClaims("Người đang điều trị bệnh tiểu đường cần hỏi ý kiến bác sĩ."),
+      [],
+    );
+    assert.deepEqual(
+      scanProhibitedClaims("Hệ thống quản trị bệnh viện và giá trị được nhiều bệnh viện công nhận."),
       [],
     );
 
@@ -687,6 +703,36 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
     );
     assert.equal(mdBoldTpbvsk.document.inferredCategory, "health_supplement");
     assert.ok(mdBoldTpbvsk.allFindings.some((f) => f.ruleId === "supplement-missing-mandatory-disclaimer"));
+
+    // Tone-variant "sức khoẻ" (new-style) must infer health_supplement even when citing Pharmacy Law
+    const toneVariantCopy = await auditor.auditCopyText(
+      "Thực phẩm bảo vệ sức khoẻ Vitamin D3 — tham chiếu 105/2016/QH13.",
+      { asOfDate: "2026-07-01" },
+    );
+    assert.equal(toneVariantCopy.document.inferredCategory, "health_supplement");
+    assert.ok(toneVariantCopy.allFindings.some((f) => f.ruleId === "supplement-missing-mandatory-disclaimer"));
+
+    // Unknown JSON envelope key (e.g. mistyped asOfDate) emits WARN unknown-envelope-field, and numeric product_id locates line accurately
+    const envTypoJson = JSON.stringify(
+      {
+        asOfDate: "2025-06-30",
+        products: [
+          {
+            product_id: 1001,
+            category: "ordinary_food",
+            registration_number: "01/FOOD/2025",
+            registration_type: "self_declaration",
+          },
+        ],
+      },
+      null,
+      2,
+    );
+    const envTypoReport = await auditor.auditDossierBatch(envTypoJson, { asOfDate: "2026-07-01" });
+    assert.equal(envTypoReport.decision, "WARN");
+    assert.ok(envTypoReport.allFindings.some((f) => f.ruleId === "unknown-envelope-field"));
+    const parsedNum = parseJsonProductDossiers(envTypoJson);
+    assert.ok(parsedNum.products[0].source_line > 1);
 
     // "Thuốc không bán theo đơn" (OTC) must NOT false-positive, while "prescription medicine" MUST trigger Rx ban
     const otcVnCopy = await auditor.auditCopyText(
