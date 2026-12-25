@@ -2074,6 +2074,194 @@
               </div>
             </article>
 
+            <article id="tthc-drift-explorer" class="track-card">
+              <div class="track-header">
+                <h3 id="tthc-drift-heading" data-i18n="tthcDriftTitle">Trình Khám phá Thủ tục Hành chính DVCQG (TTHC) &amp; Độ trễ Căn cứ Pháp lý #545 (#tthc-drift-explorer)</h3>
+                <span class="badge badge-free" data-i18n="badgeClientOnly">● 100% Trình duyệt</span>
+              </div>
+              <p class="track-desc" data-i18n="tthcDriftDesc">
+                Kiểm toán độ trễ căn cứ pháp lý của Thủ tục hành chính (TTHC) từ Cổng Dịch vụ công Quốc gia hoàn toàn offline (0 kết nối mạng): chọn ngày đối chiếu <code>as_of_date</code> để phát hiện các căn cứ hết hiệu lực (<code>expired</code>, như bẫy <code>#545</code> NĐ <code>01/2021/NĐ-CP</code> → <code>168/2025/NĐ-CP</code> từ <code>2025-07-01</code> hay NĐ <code>123/2020/NĐ-CP</code> / <code>70/2025/NĐ-CP</code> → <code>254/2026/NĐ-CP</code> từ <code>2026-07-01</code>), bãi bỏ một phần (<code>partially_repealed</code>), sửa đổi (<code>amended</code>), chưa có hiệu lực (<code>not_yet_effective</code>), cảnh báo VBHN, liên kết sâu chuẩn hóa tới <code>dichvucong.gov.vn</code> và sinh đoạn mã POSIX shell-escaped cho REST, MCP, CLI và Webhook JSON Make / n8n.
+              </p>
+
+              <div id="tthc-drift-disclaimer" class="callout callout-warn" role="note">
+                <strong data-i18n="tthcDriftDisclaimerTitle">Miễn trừ trách nhiệm pháp lý &amp; thuế:</strong>
+                <span data-i18n="tthcDriftDisclaimerBody">
+                  Lưu ý: Trình khám phá độ trễ căn cứ TTHC offline này chỉ phục vụ mô phỏng kỹ thuật và tích hợp tự động hóa — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn kiểm chứng thành phần hồ sơ, lệ phí và hiệu lực văn bản căn cứ trực tiếp qua api.dos.ai (GET /v1/law/procedures/{code}, MCP get_procedure) và Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/) trước khi nộp hồ sơ hành chính hoặc kê khai thuế.
+                </span>
+              </div>
+
+              <div class="playground-presets">
+                <span class="preset-label" data-i18n="tthcDriftPresetsLabel">4 kịch bản kiểm toán độ trễ căn cứ TTHC DVCQG mẫu:</span>
+                <div class="filter-pills" role="group" aria-label="Chọn kịch bản khám phá độ trễ TTHC" data-i18n-aria="tthcDriftPresetsAria">
+                  <button type="button" class="pill-btn tthc-drift-preset-btn" data-tthc-drift-preset="enterprise_1001193" aria-pressed="true" data-i18n="tthcDriftPresetEnterprise">1. 1.001193 · Thành lập doanh nghiệp (#545 HOLD)</button>
+                  <button type="button" class="pill-btn tthc-drift-preset-btn" data-tthc-drift-preset="branch_1004602" aria-pressed="false" data-i18n="tthcDriftPresetBranch">2. 1.004602 · Chi nhánh / VPĐD (#545 + VBHN)</button>
+                  <button type="button" class="pill-btn tthc-drift-preset-btn" data-tthc-drift-preset="tax_einvoice_2002043" aria-pressed="false" data-i18n="tthcDriftPresetTax">3. 2.002043 · Đăng ký thuế / HĐĐT (NĐ 254)</button>
+                  <button type="button" class="pill-btn tthc-drift-preset-btn" data-tthc-drift-preset="custom_audit" aria-pressed="false" data-i18n="tthcDriftPresetCustom">4. Kiểm toán mã DVCQG &amp; căn cứ tùy chỉnh</button>
+                </div>
+              </div>
+
+              <form id="tthc-drift-form" aria-labelledby="tthc-drift-heading" novalidate>
+                <div class="composer-grid tthc-drift-controls-grid">
+                  <div class="playground-field">
+                    <label for="tthc-drift-code-input" data-i18n="tthcDriftCodeLabel">Mã Thủ tục hành chính DVCQG (định dạng N.NNNNNN)</label>
+                    <input
+                      id="tthc-drift-code-input"
+                      name="procedure_code"
+                      class="search-input mono-input"
+                      type="text"
+                      inputmode="decimal"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                      autocomplete="off"
+                      aria-invalid="false"
+                      aria-describedby="tthc-drift-code-hint"
+                      value="1.001193"
+                      placeholder="1.001193"
+                      data-i18n-placeholder="tthcDriftCodePlaceholder"
+                    />
+                    <span id="tthc-drift-code-hint" class="field-hint" data-i18n="tthcDriftCodeHint">Khớp mẫu chính thức ^\d+\.\d{6}$ (ví dụ 1.001193, 1.004602, 2.002043, 1.000123).</span>
+                  </div>
+
+                  <div class="playground-field">
+                    <label for="tthc-drift-as-of-input" data-i18n="tthcDriftAsOfLabel">Ngày đối chiếu hiệu lực (as_of_date, YYYY-MM-DD)</label>
+                    <input
+                      id="tthc-drift-as-of-input"
+                      name="as_of_date"
+                      class="search-input mono-input"
+                      type="text"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                      autocomplete="off"
+                      aria-invalid="false"
+                      aria-describedby="tthc-drift-as-of-hint"
+                      value="2026-03-15"
+                      placeholder="2026-03-15"
+                    />
+                    <span id="tthc-drift-as-of-hint" class="field-hint" data-i18n="tthcDriftAsOfHint">Mốc thử nhanh: 2025-06-30 vs 2025-07-01 (#545 NĐ 168), 2026-06-30 vs 2026-07-01 (NĐ 254).</span>
+                  </div>
+
+                  <div class="playground-field">
+                    <label for="tthc-drift-level-select" data-i18n="tthcDriftLevelLabel">Cấp thực hiện (bộ lọc level cho tìm kiếm TTHC)</label>
+                    <select id="tthc-drift-level-select" name="level" class="search-input mono-input">
+                      <option value="" data-i18n="tthcDriftLevelAll">all · Tất cả cấp thực hiện</option>
+                      <option value="ministry" data-i18n="tthcDriftLevelMinistry">ministry · Cấp Bộ</option>
+                      <option value="province" selected data-i18n="tthcDriftLevelProvince">province · Cấp Tỉnh / TP</option>
+                      <option value="ward" data-i18n="tthcDriftLevelWard">ward · Cấp Xã / Phường</option>
+                    </select>
+                  </div>
+
+                  <div class="playground-field">
+                    <label for="tthc-drift-env-select" data-i18n="tthcDriftEnvLabel">Môi trường Gateway cho đoạn mã tích hợp</label>
+                    <select id="tthc-drift-env-select" name="env" class="search-input mono-input">
+                      <option value="prod" data-i18n="tthcDriftEnvProd">Production (api.dos.ai)</option>
+                      <option value="beta" data-i18n="tthcDriftEnvBeta">Beta (beta-api.dos.ai)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="playground-field tthc-drift-bases-field">
+                  <label for="tthc-drift-bases-input" data-i18n="tthcDriftBasesLabel">Danh sách căn cứ pháp lý kiểm toán tùy chọn (mỗi dòng hoặc ngăn cách dấu phẩy — dùng cho Kịch bản 4 hoặc ghi đè)</label>
+                  <textarea
+                    id="tthc-drift-bases-input"
+                    name="legal_bases"
+                    class="search-input mono-input tthc-drift-textarea"
+                    rows="3"
+                    autocorrect="off"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    aria-describedby="tthc-drift-bases-hint"
+                    placeholder="01/2021/NĐ-CP, 59/2020/QH14, 254/2026/NĐ-CP hoặc vn/nd/2021/01-2021-nd-cp"
+                    data-i18n-placeholder="tthcDriftBasesPlaceholder"
+                  ></textarea>
+                  <span id="tthc-drift-bases-hint" class="field-hint" data-i18n="tthcDriftBasesHint">Để trống khi dùng Kịch bản 1–3 để sử dụng bộ căn cứ DVCQG định sẵn; nhập số hiệu văn bản hoặc Canonical URI để kiểm toán thủ công.</span>
+                </div>
+              </form>
+
+              <p id="tthc-drift-status-announcer" class="visually-hidden" role="status" aria-live="polite"></p>
+
+              <div class="playground-split">
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="tthcDriftSummaryHeading">1. Cổng Quyết định (ALLOW / WARN / HOLD), Phân rã Mức độ Độ trễ &amp; Liên kết DVCQG</h4>
+                  <div id="tthc-drift-summary-output" class="playground-output"></div>
+                </div>
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="tthcDriftBasesHeading">2. Kiểm toán Chi tiết Từng Căn cứ Pháp lý (Canonical URIs &amp; Cảnh báo Thay thế #545)</h4>
+                  <div id="tthc-drift-bases-output" class="playground-output"></div>
+                </div>
+              </div>
+
+              <div class="inspector-subpanel tthc-drift-snippets-panel">
+                <h4 data-i18n="tthcDriftSnippetsHeading">3. Đoạn mã Tích hợp Sẵn sàng Sao chép (REST, MCP, CLI &amp; Make / n8n Webhook JSON)</h4>
+                <div
+                  id="tthc-drift-snippet-tabs"
+                  class="tabs-bar tthc-drift-tabs-bar"
+                  role="tablist"
+                  aria-label="Chọn định dạng đoạn mã kiểm toán độ trễ TTHC"
+                  data-i18n-aria="tthcDriftSnippetTabsAria"
+                >
+                  <button
+                    type="button"
+                    id="tthc-drift-tab-rest"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="true"
+                    tabindex="0"
+                    data-tab-key="rest"
+                    data-i18n="tthcDriftTabRest"
+                  >
+                    REST (GET /v1/law/procedures)
+                  </button>
+                  <button
+                    type="button"
+                    id="tthc-drift-tab-mcp"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="false"
+                    tabindex="-1"
+                    data-tab-key="mcp"
+                    data-i18n="tthcDriftTabMcp"
+                  >
+                    MCP (get_procedure / search_procedures)
+                  </button>
+                  <button
+                    type="button"
+                    id="tthc-drift-tab-cli"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="false"
+                    tabindex="-1"
+                    data-tab-key="cli"
+                    data-i18n="tthcDriftTabCli"
+                  >
+                    CLI (dos-law-check procedures)
+                  </button>
+                  <button
+                    type="button"
+                    id="tthc-drift-tab-webhook"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="false"
+                    tabindex="-1"
+                    data-tab-key="webhook"
+                    data-i18n="tthcDriftTabWebhook"
+                  >
+                    Make / n8n Webhook JSON
+                  </button>
+                </div>
+                <div
+                  id="tthc-drift-snippets-output"
+                  class="playground-output"
+                  role="tabpanel"
+                  aria-labelledby="tthc-drift-tab-rest"
+                  tabindex="0"
+                ></div>
+              </div>
+            </article>
+
             <article id="webhook-playground" class="track-card">
               <div class="track-header">
                 <h3 data-i18n="whToolTitle">Trình ký &amp; kiểm chứng Webhook HMAC-SHA256 (Web Crypto)</h3>
