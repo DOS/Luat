@@ -2874,5 +2874,37 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     );
     assert.equal(amdHardwareAudit.foreign_currency_warning, null);
     assert.equal(amdHardwareAudit.overall_verdict, "ALLOW");
+
+    // 81. Tab-separated table headers (`Thành tiền (nghìn đồng)\tGhi chú`) & tab-separated cells (`Dịch vụ A\t12.500`)
+    const tabHeaderAudit = await auditEmailCompliance(
+      {
+        subject: "Bảng kê",
+        body: "MST: 0101234567\nNgày hóa đơn: 15/07/2025\nThành tiền (nghìn đồng)\tGhi chú\nTổng cộng: 12.500",
+      },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(tabHeaderAudit.overall_verdict, "WARN");
+    assert.equal(tabHeaderAudit.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 12_500_000);
+
+    const tabRowAudit = await auditEmailCompliance(
+      {
+        subject: "Bảng kê",
+        body: "MST: 0101234567\nNgày hóa đơn: 15/07/2025\nNội dung\tThành tiền (nghìn đồng)\nDịch vụ A\t12.500\nPhí chuyển khoản: 200.000 VNĐ",
+      },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(tabRowAudit.overall_verdict, "WARN");
+    assert.equal(tabRowAudit.unclassified_amount_warning?.amount_vnd, 12_500_000);
+
+    // 82. 13-digit bank account labeled `TK:` on the line after MST must NOT trigger false unparsed-tax-code WARN
+    const tkAfterMstAudit = await auditEmailCompliance(
+      {
+        subject: "Thông tin công ty",
+        body: "MST: 0101234567\nTK: 0011004123456 tại Vietcombank",
+      },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(tkAfterMstAudit.unparsed_tax_code_warning, null);
+    assert.equal(tkAfterMstAudit.overall_verdict, "ALLOW");
   });
 });

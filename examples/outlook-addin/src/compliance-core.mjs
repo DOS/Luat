@@ -563,9 +563,9 @@ export function extractEmailEntities(email, options = {}) {
     });
   }
 
-  // 1b. Standalone 13-digit Vietnamese branch MST (`XXXXXXXXXX-XXX`), skipping phone/fax/account numbers (`Hotline: 0901234567-101`)
+  // 1b. Standalone 13-digit Vietnamese branch MST (`XXXXXXXXXX-XXX`), skipping phone/fax/account numbers (`Hotline: 0901234567-101`, `TK: ...`)
   const phoneOrAccountLabelRe =
-    /(?:^|[\s([,;:|])(?:sđt|đt|dđ|điện[ \t]+thoại|di[ \t]+động|tel|phone|mobile|hotline|fax|zalo|stk|tài[ \t]+khoản|account)(?![A-Za-zÀ-ỹĐđ])/i;
+    /(?:^|[\s([,;:|])(?:sđt|đt|dđ|điện[ \t]+thoại|di[ \t]+động|tel|phone|mobile|hotline|fax|zalo|stk|tk|tài[ \t]+khoản|account)(?![A-Za-zÀ-ỹĐđ])/i;
   const branchMstRe = /(?:^|[^\d])(\d{10}-\d{3})(?![\d-])/g;
   while ((m = branchMstRe.exec(combined)) !== null) {
     if (/^0[789]\d{8}-/.test(m[1])) continue;
@@ -839,9 +839,9 @@ export function extractEmailEntities(email, options = {}) {
     }
   }
 
-  // Standalone table column unit headers (`Thành tiền (nghìn đồng)`, `Đơn vị tính (nghìn đồng)`) with no trailing number on that line
+  // Standalone table column unit headers (`Thành tiền (nghìn đồng)`, `Thành tiền (nghìn đồng)\tGhi chú`, `Đơn vị tính (nghìn đồng)`)
   const columnUnitHeaderRe =
-    /(?:^|[\s([,;:|])(?:Đơn[ \t]{1,4}vị(?:[ \t]{1,4}tính)?|Don[ \t]{1,4}vi(?:[ \t]{1,4}tinh)?|ĐVT|DVT|Unit|Thành[ \t]{1,4}tiền|Số[ \t]{1,4}tiền|Đơn[ \t]{1,4}giá|Giá[ \t]{1,4}trị(?:[ \t]{1,4}(?:hóa[ \t]{1,4}đơn|thanh[ \t]{1,4}toán))?|Tổng[ \t]{1,4}(?:cộng|tiền|giá[ \t]{1,4}trị|thanh[ \t]{1,4}toán)|Amount|Total|Price|Value)[ \t]{0,4}\(([^)\r\n]{1,32})\)(?=[ \t]*(?:[\r\n|;]|$))/gi;
+    /(?:^|[\s([,;:|])(?:Đơn[ \t]{1,4}vị(?:[ \t]{1,4}tính)?|Don[ \t]{1,4}vi(?:[ \t]{1,4}tinh)?|ĐVT|DVT|Unit|Thành[ \t]{1,4}tiền|Số[ \t]{1,4}tiền|Đơn[ \t]{1,4}giá|Giá[ \t]{1,4}trị(?:[ \t]{1,4}(?:hóa[ \t]{1,4}đơn|thanh[ \t]{1,4}toán))?|Tổng[ \t]{1,4}(?:cộng|tiền|giá[ \t]{1,4}trị|thanh[ \t]{1,4}toán)|Amount|Total|Price|Value)[ \t]{0,4}\(([^)\r\n]{1,32})\)(?=[ \t]*(?:[\r\n|;]|$)|[ ]*\t)/gi;
   while ((m = columnUnitHeaderRe.exec(combined)) !== null) {
     const parsedUnit = parseUnitScaleMultiplier(m[1]);
     if (parsedUnit.recognized && parsedUnit.fx) {
@@ -1252,11 +1252,11 @@ export function extractEmailEntities(email, options = {}) {
   }
 
   // When a scaled table unit header (`Thành tiền (nghìn đồng)`, `ĐVT: 1.000 đồng`) is present,
-  // also scan standalone numeric cells on subsequent lines (`12.500`) and record the scaled figure as ambiguous
-  // so scaled table line items never fall through silently when there is no `Tổng cộng:` row.
+  // also scan standalone or tab/pipe-delimited numeric cells on subsequent lines (`12.500`, `Dịch vụ A\t12.500`)
+  // and record the scaled figure as ambiguous so scaled table line items never fall through silently.
   if (tableUnitScale && tableUnitScale.multiplier > 1) {
     const standaloneCellRe =
-      /(?:^|[\r\n|])[ \t]*(\d{1,3}(?:(?:\.\d{3}){1,4}|(?:,\d{3}){1,4})(?:[.,]\d{1,2})?|\d{1,9}(?:[.,]\d{1,2})?)[ \t]*(?=$|[\r\n|])/g;
+      /(?:^|[\r\n|\t])[ ]*(\d{1,3}(?:(?:\.\d{3}){1,4}|(?:,\d{3}){1,4})(?:[.,]\d{1,2})?|\d{1,9}(?:[.,]\d{1,2})?)[ ]*(?=$|[\r\n|\t])/g;
     while ((m = standaloneCellRe.exec(textForAmountScan)) !== null) {
       const cellRaw = m[1];
       const cellDigits = cellRaw.replace(/\D/g, "");
