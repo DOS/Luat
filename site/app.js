@@ -989,6 +989,7 @@
         "THIẾU · Câu trả lời chưa có miễn trừ trách nhiệm (không phải tư vấn pháp lý / không phải tư vấn thuế).",
       citeEvalBadgeValid: "Valid · Hợp lệ",
       citeEvalBadgeHistorical: "Ngữ cảnh chuyển tiếp",
+      citeEvalBadgeDrift: "TTHC Drift (#545)",
       citeEvalBadgeSuperseded: "Superseded · Hết hiệu lực",
       citeEvalBadgePending: "Pending · Chưa hiệu lực",
       citeEvalBadgeVbhn: "VBHN-Warning · Biên tập",
@@ -1008,7 +1009,9 @@
       citeEvalRecommendUnverifiedTthc: (code) =>
         `Mã TTHC ${code} chưa có trong danh mục mẫu offline — cần kiểm chứng trực tiếp qua GET /v1/law/procedures/${code}, dos-law-check procedures detail '${code}' hoặc MCP get_procedure (code_or_slug).`,
       citeEvalRecommendObsoleteTthc:
-        "Mã TTHC đã lỗi thời / chưa xác minh trên DVCQG. Luôn tra cứu mã TTHC chính thức đang hiệu lực qua GET /v1/law/procedures/1.001193 hoặc 1.004602 và Cổng DVCQG:",
+        "Mã TTHC đã lỗi thời / chưa xác minh trên DVCQG. Hãy tra cứu mã này hoặc tìm thủ tục đang hiệu lực qua GET /v1/law/procedures (ví dụ tra cứu mẫu chính thức 1.001193, 1.004602) và Cổng DVCQG:",
+      citeEvalRecommendDrift: (basis, fromDate) =>
+        `Cảnh báo độ trễ căn cứ pháp lý TTHC (#545) từ ${fromDate}: hồ sơ DVCQG còn dẫn chiếu văn bản hết hiệu lực (${basis}). Hãy gọi GET /v1/law/procedures/2.002043?as_of_date=... để đối chiếu căn cứ mới.`,
       citeEvalOfficialLookupHeading: "Tra cứu TTHC chính thức trên DVCQG & DOS/Luat:",
       citeEvalSnippetNoteProd:
         "Đích Production (api.dos.ai) · Toàn bộ tham số đã POSIX single-quote escaped và chỉ dùng biến môi trường ($DOS_API_KEY, không chứa khóa thật).",
@@ -1982,6 +1985,7 @@
         "MISSING · Answer omits a mandatory non-legal / non-tax-advice disclaimer.",
       citeEvalBadgeValid: "Valid",
       citeEvalBadgeHistorical: "Historical Context",
+      citeEvalBadgeDrift: "TTHC Drift (#545)",
       citeEvalBadgeSuperseded: "Superseded",
       citeEvalBadgePending: "Not Yet Effective",
       citeEvalBadgeVbhn: "VBHN-Warning",
@@ -2001,7 +2005,9 @@
       citeEvalRecommendUnverifiedTthc: (code) =>
         `TTHC code ${code} is not in the offline demo catalog — verify live via GET /v1/law/procedures/${code}, dos-law-check procedures detail '${code}', or MCP get_procedure (code_or_slug).`,
       citeEvalRecommendObsoleteTthc:
-        "Retired or unverified DVCQG procedure code. Verify active official codes via GET /v1/law/procedures/1.001193 or 1.004602 and the National Public Service Portal:",
+        "Retired or unverified DVCQG procedure code. Verify the cited code live or search active procedures via GET /v1/law/procedures (official active DVCQG lookup examples: 1.001193, 1.004602) and the National Public Service Portal:",
+      citeEvalRecommendDrift: (basis, fromDate) =>
+        `TTHC legal-basis drift alert (#545) since ${fromDate}: DVCQG metadata still references a superseded statutory basis (${basis}). Verify live via GET /v1/law/procedures/2.002043?as_of_date=...`,
       citeEvalOfficialLookupHeading: "Official DVCQG & DOS/Luat TTHC Lookup:",
       citeEvalSnippetNoteProd:
         "Production target (api.dos.ai) · All arguments are POSIX single-quote escaped and reference environment variables ($DOS_API_KEY, zero hardcoded secrets).",
@@ -9993,8 +9999,10 @@
     }),
     "2.002043": Object.freeze({
       status: "valid",
-      vi: "Đăng ký thành lập công ty cổ phần (mã DVCQG chính thức 2.002043)",
-      en: "Registration of Joint-Stock Company Establishment (official active DVCQG code 2.002043)",
+      driftFrom: "2025-07-01",
+      driftBasis: "01/2021/NĐ-CP → 168/2025/NĐ-CP",
+      vi: "Đăng ký thành lập công ty cổ phần (mã DVCQG 2.002043 — cảnh báo drift căn cứ pháp lý #545 từ 01/07/2025 do còn dẫn chiếu 01/2021/NĐ-CP)",
+      en: "Registration of Joint-Stock Company Establishment (DVCQG code 2.002043 — #545 legal-basis drift alert from 2025-07-01 while DVCQG still references 01/2021/ND-CP)",
       officialUrl: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
     }),
     "1.000089": Object.freeze({
@@ -10096,7 +10104,13 @@
   const CITE_EVAL_CONTINUED_RELIANCE_RE =
     /(?:^|[^\p{L}\p{N}])(?:(?:vẫn|tiếp\s+tục)\s+(?:(?:phải|cần|có\s+thể|nên|được|còn)\s+){0,2}(?:áp\s+dụng|sử\s+dụng|dùng|(?:có\s+)?hiệu\s+lực|nộp\s+hồ\s+sơ|tuân\s+thủ)|still\s+(?:be\s+)?(?:applies?|applied|followed|used|complied\s+with|in\s+force|valid|applicable|governs?)|continues?\s+to\s+(?:apply|be\s+(?:used|applied|followed)|govern)|remains?\s+(?:applicable|in\s+force|valid))(?![\p{L}\p{N}])/giu;
   const CITE_EVAL_RELIANCE_NEGATION_RE =
-    /(?:(?:^|[^\p{L}\p{N}])(?:không\s+còn|không|ngừng|chấm\s+dứt|no\s+longer|stop|instead\s+of|not|never)|n['’]t)(?![\p{L}\p{N}])/iu;
+    /(?:(?:^|[^\p{L}\p{N}])(?:không\s+còn|không(?!\s+(?:ít|chỉ|những))|ngừng|chấm\s+dứt|no\s+longer|stop|instead\s+of|not(?!\s+(?:only|just))|never)|n['’]t)\s*$/iu;
+  const CITE_EVAL_DENIAL_PREFIX_RE =
+    /(?:^|[^\p{L}\p{N}])(?:không\s+đúng(?:\s+là)?|sai\s+khi\s+cho\s+rằng|false\s+that|not\s+true\s+that|incorrect\s+that|never\s+true\s+that|it\s+is\s+not\s+the\s+case\s+that)(?![\p{L}\p{N}])/iu;
+  const CITE_EVAL_TAIL_BLOCKLIST_RE =
+    /(?:^|[^\p{L}\p{N}])(?:nhưng|tuy\s+nhiên|mà|vẫn|doanh\s+nghiệp|nộp|hồ\s+sơ|áp\s+dụng|tuân\s+thủ|quy\s+định\s+cũ|căn\s+cứ|theo|but|however|still|companies?|file|filing|follow|apply|applying|under|pursuant|old\s+rules?)(?![\p{L}\p{N}])/iu;
+  const CITE_EVAL_INSTRUMENT_TITLE_RE =
+    /^(?:toàn\s+bộ\s+|toàn\s+văn\s+|một\s+phần\s+|in\s+full\s+|the\s+)?(?:nghị\s+định|bộ\s+luật|luật|thông\s+tư|quyết\s+định|nghị\s+quyết|chỉ\s+thị|decree|law|code|circular|decision|resolution)(?:\s+(?:số|no\.?|on|về|của))?(?:\s+[\p{L}-]{1,20}){1,6}$/iu;
   const CITE_EVAL_DOC_LIST_ITEM_RE =
     /^(?:toàn\s+bộ|toàn\s+văn|một\s+phần|in\s+full|nghị\s+định|bộ\s+luật|thông\s+tư|quyết\s+định|nghị\s+quyết|chỉ\s+thị|luật|decree|law|code|circular|decision|resolution|the|của|với|và|and|số|no\.?|\([^)]{1,80}\)|\d{1,6}[a-zA-Z]?\/(?:(?:19|20|21)\d{2}\/)?[A-ZĐÀ-Ỹ0-9-]+)$/iu;
   const CITE_EVAL_PASSIVE_PREFIX_ITEM_RE =
@@ -10107,6 +10121,8 @@
     if (!trimmed) return true;
     const withoutParens = trimmed.replace(/\([^)]{1,80}\)/g, " ").trim();
     if (!withoutParens) return true;
+    if (CITE_EVAL_TAIL_BLOCKLIST_RE.test(withoutParens)) return false;
+    if (CITE_EVAL_INSTRUMENT_TITLE_RE.test(withoutParens)) return true;
     // Normalize known two-word Vietnamese/English phrases without lookbehind (Safari <16.4 safe) so split is O(N)
     const collapsed = withoutParens.replace(
       /(^|[^\p{L}\p{N}])(?:toàn\s+bộ|toàn\s+văn|một\s+phần|in\s+full|nghị\s+định|bộ\s+luật|thông\s+tư|quyết\s+định|nghị\s+quyết|chỉ\s+thị)(?![\p{L}\p{N}])/giu,
@@ -10247,12 +10263,15 @@
         totalOldOccurrences += 1;
         const prev = i > 0 ? tokens[i - 1] : null;
         const next = i + 1 < tokens.length ? tokens[i + 1] : null;
+        const beforePrev = prev ? sent.slice(0, prev.start) : "";
         const coveredByPrev =
           prev &&
           prev.kind === "new" &&
           tok.start >= prev.end &&
           tok.start - prev.end <= 120 &&
           isActiveReplacementConnector(sent.slice(prev.end, tok.start)) &&
+          !CITE_EVAL_DENIAL_PREFIX_RE.test(beforePrev) &&
+          !hasContinuedRelianceAfter(beforePrev, "none") &&
           !hasContinuedRelianceAfter(sent.slice(tok.end), "active");
         const coveredByNext =
           next &&
@@ -10485,14 +10504,19 @@
       seenKeys.add(key);
 
       const entry = CITATION_EVAL_TTHC_REGISTRY[code] || CITATION_EVAL_TTHC_REGISTRY[baseCode] || null;
-      const status = entry ? entry.status : "unverified";
+      let status = entry ? entry.status : "unverified";
+      if (entry?.driftFrom && asOfDate >= entry.driftFrom) {
+        status = "drift_alert";
+      }
       items.push({
         kind: "tthc",
         label: code,
         canonicalUri: `/v1/law/procedures/${code}`,
         status,
-        replacedBy: status === "obsolete_tthc" ? "1.001193 / 1.004602" : null,
-        replacedByUri: status === "obsolete_tthc" ? "/v1/law/procedures/1.001193" : null,
+        replacedBy: null,
+        replacedByUri: null,
+        driftFrom: entry?.driftFrom || null,
+        driftBasis: entry?.driftBasis || null,
         supersededFrom: null,
         effectiveFrom: null,
         officialUrl: entry?.officialUrl || `https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=${encodeURIComponent(code)}`,
@@ -10596,6 +10620,7 @@
     const validCount = citations.filter((c) => c.status === "valid" || c.status === "historical_context").length;
     const supersededCount = citations.filter((c) => c.status === "superseded").length;
     const notYetEffectiveCount = citations.filter((c) => c.status === "not_yet_effective").length;
+    const driftAlertCount = citations.filter((c) => c.status === "drift_alert").length;
     const vbhnCount = citations.filter((c) => c.status === "vbhn_warning").length;
     const unverifiedCount = citations.filter((c) => c.status === "unverified").length;
     const obsoleteTthcCount = citations.filter((c) => c.status === "obsolete_tthc").length;
@@ -10609,11 +10634,11 @@
       let weightSum = 0;
       for (const c of citations) {
         if (c.status === "valid" || c.status === "historical_context") weightSum += 1.0;
-        else if (c.status === "superseded" || c.status === "not_yet_effective") weightSum += 0.5;
+        else if (c.status === "superseded" || c.status === "not_yet_effective" || c.status === "drift_alert") weightSum += 0.5;
         else if (c.status === "vbhn_warning") weightSum += 0.25;
       }
       groundingScore = Math.round(35 * (weightSum / citations.length));
-      if (vbhnOnly || (validCount === 0 && primaryNormativeCount === 0)) {
+      if (vbhnOnly || (validCount === 0 && primaryNormativeCount === 0 && driftAlertCount === 0)) {
         groundingScore = Math.min(groundingScore, 10);
       }
     }
@@ -10627,6 +10652,7 @@
         currencyScore = 30;
         currencyScore -= supersededCount * 18;
         currencyScore -= notYetEffectiveCount * 12;
+        currencyScore -= driftAlertCount * 15;
         currencyScore -= obsoleteTthcCount * 15;
         currencyScore -= unverifiedCount * 10;
         if (vbhnOnly) currencyScore -= 15;
@@ -10661,6 +10687,7 @@
     if (
       !hasCriticalIssue &&
       notYetEffectiveCount === 0 &&
+      driftAlertCount === 0 &&
       (vbhnCount === 0 || hasVbhnCaveat) &&
       totalScore >= 85 &&
       hasDisclaimer
@@ -10690,6 +10717,7 @@
         valid: validCount,
         superseded: supersededCount,
         notYetEffective: notYetEffectiveCount,
+        driftAlert: driftAlertCount,
         vbhn: vbhnCount,
         unverified: unverifiedCount,
         obsoleteTthc: obsoleteTthcCount,
@@ -10722,20 +10750,14 @@
     const tthcLookupCodes = [];
     const seenTthc = new Set();
     for (const tc of tthcCitations) {
-      if (tc.status === "obsolete_tthc") {
-        for (const official of ["1.001193", "1.004602"]) {
-          if (!seenTthc.has(official)) {
-            seenTthc.add(official);
-            tthcLookupCodes.push(official);
-          }
-        }
-      } else if (!seenTthc.has(tc.label)) {
+      if (!seenTthc.has(tc.label)) {
         seenTthc.add(tc.label);
         tthcLookupCodes.push(tc.label);
       }
     }
+    const officialTthcExamples = evalResult.hasTthcIssue ? ["1.001193", "1.004602"] : [];
 
-    // 1. CLI (real supported dos-law-check audit-citations & procedures detail subcommands)
+    // 1. CLI (real supported dos-law-check audit-citations & procedures detail/search subcommands)
     const cliLines = [];
     if (docCitations.length > 0) {
       cliLines.push(
@@ -10750,14 +10772,21 @@
     }
     if (tthcLookupCodes.length > 0) {
       if (cliLines.length > 0) cliLines.push("");
-      cliLines.push(
-        evalResult.hasTthcIssue
-          ? "# Verify official active DVCQG TTHC codes (replace obsolete procedure codes)"
-          : "# Verify detected DVCQG TTHC procedure code(s) live"
-      );
+      cliLines.push("# Verify cited DVCQG TTHC procedure code(s) live");
       for (const code of tthcLookupCodes) {
         cliLines.push(
           `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check procedures detail ${q(code)} --as-of ${q(evalResult.asOfDate)} --base-url ${q(baseUrl)} --json`
+        );
+      }
+      if (officialTthcExamples.length > 0) {
+        cliLines.push(
+          "",
+          "# Search active DVCQG procedures & inspect official active lookup examples (1.001193, 1.004602)",
+          `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check procedures search 'cấp phép' --base-url ${q(baseUrl)} --json`,
+          ...officialTthcExamples.map(
+            (ex) =>
+              `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check procedures detail ${q(ex)} --as-of ${q(evalResult.asOfDate)} --base-url ${q(baseUrl)} --json`
+          )
         );
       }
     }
@@ -10933,7 +10962,8 @@
         `  --data-raw ${q(JSON.stringify(mcpPayload))}`
       );
     });
-    tthcLookupCodes.forEach((code, idx) => {
+    const allMcpTthcCodes = [...tthcLookupCodes, ...officialTthcExamples.filter((c) => !seenTthc.has(c))];
+    allMcpTthcCodes.forEach((code, idx) => {
       const mcpTthcPayload = {
         jsonrpc: "2.0",
         id: `cite-eval-tthc-${idx + 1}`,
@@ -10946,9 +10976,10 @@
           },
         },
       };
+      const isExample = !seenTthc.has(code);
       if (mcpLines.length > 0) mcpLines.push("");
       mcpLines.push(
-        `# Streamable HTTP MCP 2025-03-26: get_procedure for DVCQG ${code} (${mcpUrl})`,
+        `# Streamable HTTP MCP 2025-03-26: get_procedure for ${isExample ? "official active lookup example " : "cited DVCQG "}${code} (${mcpUrl})`,
         `curl -sS -X POST ${q(mcpUrl)} \\`,
         `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
         `  -H 'Content-Type: application/json' \\`,
@@ -10997,10 +11028,21 @@
     }
     if (tthcLookupCodes.length > 0) {
       if (restLines.length > 0) restLines.push("");
-      restLines.push(`# REST v1: Official DVCQG procedure lookup (${tthcLookupCodes.join(", ")})`);
+      restLines.push(`# REST v1: Verify cited DVCQG procedure(s) (${tthcLookupCodes.join(", ")})`);
       for (const code of tthcLookupCodes) {
         restLines.push(
           `curl -sS ${q(`${baseUrl}/procedures/${encodeURIComponent(code)}?as_of_date=${evalResult.asOfDate}`)} -H 'Authorization: Bearer '"$DOS_API_KEY"`
+        );
+      }
+      if (officialTthcExamples.length > 0) {
+        restLines.push(
+          "",
+          `# REST v1: Official active DVCQG lookup examples (${officialTthcExamples.join(", ")}) & procedure search`,
+          `curl -sS ${q(`${baseUrl}/procedures?q=c%E1%BA%A5p+ph%C3%A9p`)} -H 'Authorization: Bearer '"$DOS_API_KEY"`,
+          ...officialTthcExamples.map(
+            (ex) =>
+              `curl -sS ${q(`${baseUrl}/procedures/${encodeURIComponent(ex)}?as_of_date=${evalResult.asOfDate}`)} -H 'Authorization: Bearer '"$DOS_API_KEY"`
+          )
         );
       }
     }
@@ -11182,6 +11224,7 @@
     const currencyNote =
       evalRes.counts.superseded === 0 &&
       evalRes.counts.notYetEffective === 0 &&
+      evalRes.counts.driftAlert === 0 &&
       evalRes.counts.obsoleteTthc === 0 &&
       evalRes.counts.unverified === 0 &&
       evalRes.counts.total > 0 &&
@@ -11191,7 +11234,7 @@
             "citeEvalCurrencyIssues",
             evalRes.counts.superseded,
             evalRes.counts.notYetEffective,
-            evalRes.counts.obsoleteTthc,
+            evalRes.counts.obsoleteTthc + evalRes.counts.driftAlert,
             evalRes.counts.unverified
           );
     const vbhnNote =
@@ -11238,6 +11281,7 @@
     const issueCount =
       evalRes.counts.superseded +
       evalRes.counts.notYetEffective +
+      evalRes.counts.driftAlert +
       evalRes.counts.vbhn +
       evalRes.counts.unverified +
       evalRes.counts.obsoleteTthc;
@@ -11294,6 +11338,15 @@
           cardTone = "is-warn";
           badgeClass = "badge badge-accent";
           badgeText = `⚠ ${t("citeEvalBadgePending")}`;
+        } else if (cit.status === "drift_alert") {
+          cardTone = "is-warn";
+          badgeClass = "badge badge-accent";
+          badgeText = `⚠ ${t("citeEvalBadgeDrift")}`;
+          recNode = el(
+            "div",
+            { className: "cite-eval-recommendation" },
+            t("citeEvalRecommendDrift", cit.driftBasis || "01/2021/NĐ-CP → 168/2025/NĐ-CP", cit.driftFrom || "2025-07-01")
+          );
         } else if (cit.status === "vbhn_warning") {
           cardTone = "is-warn";
           badgeClass = "badge badge-accent";

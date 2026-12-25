@@ -3163,18 +3163,23 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       };
 
       // TTHC-only preset (obsolete_tthc): MUST NOT fabricate verify_citation for 168/2025/NĐ-CP;
-      // MUST emit real `procedures detail '1.001193'` / `'1.004602'` and schema-valid MCP `get_procedure` with `code_or_slug`
+      // MUST look up cited codes (1.000089, B-BKH-000123-TT), include procedures search + official active lookup examples 1.001193/1.004602
       const tthcSnippets = portal.buildCitationEvalSnippets(tthcRes, { env: "prod" });
       assert.equal(tthcSnippets.snippets.cli.includes("verify-citations"), false);
       assert.equal(tthcSnippets.snippets.cli.includes("procedures get"), false);
+      assert.ok(tthcSnippets.snippets.cli.includes("dos-law-check procedures detail '1.000089'"));
+      assert.ok(tthcSnippets.snippets.cli.includes("dos-law-check procedures detail 'B-BKH-000123-TT'"));
+      assert.ok(tthcSnippets.snippets.cli.includes("dos-law-check procedures search"));
       assert.ok(tthcSnippets.snippets.cli.includes("dos-law-check procedures detail '1.001193'"));
       assert.ok(tthcSnippets.snippets.cli.includes("dos-law-check procedures detail '1.004602'"));
       assert.equal(tthcSnippets.snippets.mcp.includes("verify_citation"), false, "TTHC-only answer must not fabricate verify_citation");
       assert.equal(tthcSnippets.snippets.mcp.includes("168/2025"), false, "TTHC-only answer must not fabricate 168/2025/NĐ-CP");
       assertMcpPayloadsMatchSchema(tthcSnippets.snippets.mcp, ["get_procedure"]);
+      assert.ok(tthcSnippets.snippets.mcp.includes('"code_or_slug":"1.000089"'));
       assert.ok(tthcSnippets.snippets.mcp.includes('"code_or_slug":"1.001193"'));
       assert.ok(tthcSnippets.snippets.mcp.includes('"code_or_slug":"1.004602"'));
       assert.equal(tthcSnippets.snippets.rest.includes("/citations/verify"), false);
+      assert.ok(tthcSnippets.snippets.rest.includes("https://api.dos.ai/v1/law/procedures/1.000089?as_of_date=2026-12-24"));
       assert.ok(tthcSnippets.snippets.rest.includes("https://api.dos.ai/v1/law/procedures/1.001193?as_of_date=2026-12-24"));
       assert.ok(tthcSnippets.snippets.rest.includes("https://api.dos.ai/v1/law/procedures/1.004602?as_of_date=2026-12-24"));
       assert.equal(tthcSnippets.snippets.rest.includes("?as_of="), false, "REST procedure query param must be as_of_date, not as_of");
@@ -3487,6 +3492,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Từ 01/07/2025, Nghị định 01/2021/NĐ-CP được thay thế bởi Nghị định 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Since 2025-07-01, Decree 01/2021/ND-CP was replaced by Decree 168/2025/ND-CP. Not legal advice.",
         "Nghị định 123/2020/NĐ-CP và Nghị định 70/2025/NĐ-CP được thay thế bởi Nghị định 254/2026/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Luật Thuế GTGT 48/2024/QH15 thay thế Luật Thuế GTGT 13/2008/QH12. Lưu ý: không phải tư vấn pháp lý.",
+        "Law on VAT 48/2024/QH15 replaces Law on Value-Added Tax 13/2008/QH12. Not legal advice.",
       ]) {
         const resGood = portal.evaluateCitationFaithfulness({
           answerText: goodReplacementText,
@@ -3516,6 +3523,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP) vẫn còn hiệu lực. Lưu ý: không phải tư vấn pháp lý.",
         "Nghị định 01/2021/NĐ-CP được thay thế bởi Nghị định 168/2025/NĐ-CP nhưng vẫn phải áp dụng cho hồ sơ năm 2026. Lưu ý: không phải tư vấn pháp lý.",
         "Decree 01/2021/ND-CP was replaced by Decree 168/2025/ND-CP but must still be followed. Not legal advice.",
+        "Doanh nghiệp vẫn phải áp dụng mẫu cũ dù Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Không đúng là Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP nhưng không ít doanh nghiệp vẫn áp dụng quy định cũ. Lưu ý: không phải tư vấn pháp lý.",
         "Sử dụng biểu mẫu tại Điều 32 Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP). Lưu ý: không phải tư vấn pháp lý.",
         "Using forms from Decree 01/2021/ND-CP (superseded by Decree 168/2025/ND-CP) is required. Not legal advice.",
         "Companies must follow Decree 01/2021/ND-CP (superseded by Decree 168/2025/ND-CP). Not legal advice.",
@@ -3647,6 +3657,22 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(dec70Post.verdict, "FAIL");
       assert.equal(dec70Post.citations[0].status, "superseded");
       assert.equal(dec70Post.citations[0].replacedBy, "254/2026/NĐ-CP");
+
+      // Regression: TTHC 2.002043 is valid on 2025-06-30 and triggers #545 drift_alert (blocking PASS) on 2025-07-01
+      const tthc2002043Pre = portal.evaluateCitationFaithfulness({
+        answerText: "Nộp hồ sơ theo mã TTHC 2.002043. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2025-06-30",
+      });
+      assert.equal(tthc2002043Pre.verdict, "PASS");
+      assert.equal(tthc2002043Pre.citations[0].status, "valid");
+
+      const tthc2002043Post = portal.evaluateCitationFaithfulness({
+        answerText: "Nộp hồ sơ theo mã TTHC 2.002043. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2025-07-01",
+      });
+      assert.notEqual(tthc2002043Post.verdict, "PASS", "2.002043 must block PASS from 2025-07-01 due to #545 drift");
+      assert.equal(tthc2002043Post.citations[0].status, "drift_alert");
+      assert.ok(tthc2002043Post.pillars.currency.score < 30);
 
       // Regression: 4 valid citations + 1 not-yet-effective citation + disclaimer (score=85) MUST NOT PASS
       const fourPlusPending = portal.evaluateCitationFaithfulness({
