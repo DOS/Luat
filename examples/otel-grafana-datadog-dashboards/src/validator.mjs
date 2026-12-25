@@ -43,7 +43,7 @@ export const DEFAULT_REPO_MCP_TOOLS_PATH = resolve(DEFAULT_PACK_DIR, "../../mcp/
 const RETIRED_HOST_RE = new RegExp(`\\b${["law", "dos", "ai"].join("\\.")}\\b`, "i");
 const TENANT_ORG_ID_RE = new RegExp(`\\b${["tenant", "org", "id"].join("_")}\\b`);
 const REAL_SECRET_KEY_RE =
-  /\b(?:dos_sk|dos_ag)_(?!\[REDACTED\]|replace_me\b|test_|mock_|loopback_|unconfigured_|example|placeholder|demo_)[A-Za-z0-9_.-]{12,}/i;
+  /(?<![A-Za-z0-9])(?:dos_sk|dos_ag)_(?!\[REDACTED\]|replace_me\b|test_|mock_|loopback_|unconfigured_|example|placeholder|demo_)[A-Za-z0-9_./+=-]{12,}/i;
 const OBSOLETE_TTHC_CODE_RE = new RegExp(
   [
     ["1", "007410"].join("\\."),

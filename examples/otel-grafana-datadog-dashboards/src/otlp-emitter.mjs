@@ -830,6 +830,7 @@ export class OtlpEmitter {
    *   extraSecrets?: string[],
    *   allowLoopbackHttp?: boolean,
    *   allowClusterLocalHttp?: boolean,
+   *   allowedLoopbackPorts?: number[],
    *   timeoutMs?: number,
    *   maxBodyBytes?: number,
    *   maxResponseBytes?: number,
@@ -840,12 +841,24 @@ export class OtlpEmitter {
     const urlOpts = {
       allowLoopbackHttp: options.allowLoopbackHttp === true,
       allowClusterLocalHttp: options.allowClusterLocalHttp === true,
+      allowedLoopbackPorts: options.allowedLoopbackPorts,
     };
     this.baseUrl = validateOtlpEndpoint(options.endpoint, { ...urlOpts, signal: "base" });
     this.tracesUrl = validateOtlpEndpoint(options.endpoint, { ...urlOpts, signal: "traces" });
     this.metricsUrl = validateOtlpEndpoint(options.endpoint, { ...urlOpts, signal: "metrics" });
     this.bearerToken = String(options.bearerToken || "").trim();
     this.datadogApiKey = String(options.datadogApiKey || "").trim();
+
+    // Never transmit authentication credentials over cleartext HTTP to non-loopback hosts
+    const parsedBase = new URL(this.baseUrl);
+    const isLoopback = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]).has(
+      parsedBase.hostname.toLowerCase()
+    );
+    if (parsedBase.protocol === "http:" && !isLoopback && (this.bearerToken || this.datadogApiKey)) {
+      throw new Error(
+        "SSRF/Transport guard: refusing to send OTLP credentials over cleartext HTTP to a non-loopback host."
+      );
+    }
     this.serviceName = String(options.serviceName || DEFAULT_SERVICE_NAME).trim();
     this.environment = String(options.environment || DEFAULT_DEPLOYMENT_ENV).trim();
     this.parentTraceparent = options.parentTraceparent;
@@ -1011,7 +1024,7 @@ export async function emitSyntheticTelemetry(options = {}) {
 
   if (options.offline) {
     const receiver = createLoopbackOtlpReceiver({ maxBodyBytes: options.maxBodyBytes });
-    const { baseUrl } = await receiver.start();
+    const { baseUrl, port } = await receiver.start();
     try {
       const emitter = new OtlpEmitter({
         endpoint: baseUrl,
@@ -1020,6 +1033,7 @@ export async function emitSyntheticTelemetry(options = {}) {
         parentTraceparent: options.parentTraceparent,
         extraSecrets: options.extraSecrets,
         allowLoopbackHttp: true,
+        allowedLoopbackPorts: [port],
         maxBodyBytes: options.maxBodyBytes,
       });
       const result = await emitter.emit(scenarios, { asOfDate: options.asOfDate });

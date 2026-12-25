@@ -157,6 +157,28 @@ describe("1. Security — SSRF guards, secret redaction, redirect blocking & 413
       () => validateOtlpEndpoint("http://otel.monitoring.svc.cluster.local:4318"),
       /SSRF guard/i
     );
+    // Block non-OTLP ports on loopback (e.g., Redis 6379) and cluster-local (e.g., port 80)
+    assert.throws(
+      () => validateOtlpEndpoint("http://127.0.0.1:6379", { allowLoopbackHttp: true }),
+      /SSRF guard/i
+    );
+    assert.throws(
+      () =>
+        validateOtlpEndpoint("http://attacker.svc.cluster.local:80", {
+          allowClusterLocalHttp: true,
+        }),
+      /SSRF guard/i
+    );
+    // Refuse to transmit credentials over cleartext HTTP to cluster-local hosts
+    assert.throws(
+      () =>
+        new OtlpEmitter({
+          endpoint: "http://otel.monitoring.svc.cluster.local:4318",
+          bearerToken: "secret_token_should_not_go_over_http",
+          allowClusterLocalHttp: true,
+        }),
+      /cleartext HTTP/i
+    );
   });
 
   it("deeply redacts dos_sk_*, dos_ag_*, Authorization, X-Api-Key, signing_secret_once, whsec_*, and taxpayer MST", () => {
@@ -545,6 +567,7 @@ describe("3. OTLP/HTTP JSON GenAI Emitter — Trace/Metric contracts, W3C tracep
         bearerToken: "otel_mock_bearer_token_12345",
         datadogApiKey: "dd_mock_api_key_67890",
         allowLoopbackHttp: true,
+        allowedLoopbackPorts: [port],
       });
       const okRes = await emitter.emit(undefined, { asOfDate: "2025-07-01" });
       assert.equal(okRes.ok, true);

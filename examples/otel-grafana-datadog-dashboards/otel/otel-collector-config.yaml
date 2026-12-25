@@ -130,6 +130,11 @@ processors:
           - delete_matching_keys(attributes, "(?i)^(?:http\\.request\\.header\\.)?(?:authorization|proxy[-_]authorization|x[-_]api[-_]key|dd[-_]api[-_]key|x[-_]dos[-_]legal[-_]signature|cookie|signing_secret_once|dos\\.law\\.api_key|dos\\.law\\.tax_code|url\\.query)$")
           - replace_all_patterns(attributes, "value", "dos_sk_[A-Za-z0-9_./+=-]+", "dos_sk_[REDACTED]")
           - replace_all_patterns(attributes, "value", "dos_ag_[A-Za-z0-9_./+=-]+", "dos_ag_[REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)Bearer\\s+[^\\s\"',;]+", "Bearer [REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)Basic\\s+[A-Za-z0-9+/=_-]{4,}", "Basic [REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)(?:dos_)?whsec_[A-Za-z0-9_./+=-]+", "[REDACTED_WEBHOOK_SECRET]")
+          - replace_all_patterns(attributes, "value", "(?i)(Authorization|X-Api-Key|signing_secret_once|DD-API-KEY|X-DOS-Legal-Signature)\\s*[:=]\\s*[^\\s,\"';{}]+", "$$1=[REDACTED]")
+          - replace_all_patterns(attributes, "value", "(^|[^0-9a-fA-F])\\d{10}(?:-\\d{3})?($|[^0-9a-fA-F])", "$${1}[REDACTED_TAX_CODE]$${2}")
       - context: datapoint
         statements:
           - delete_matching_keys(attributes, "(?i)^(?:http\\.request\\.header\\.)?(?:authorization|proxy[-_]authorization|x[-_]api[-_]key|dd[-_]api[-_]key|x[-_]dos[-_]legal[-_]signature|cookie|signing_secret_once|dos\\.law\\.api_key|dos\\.law\\.tax_code|url\\.query)$")

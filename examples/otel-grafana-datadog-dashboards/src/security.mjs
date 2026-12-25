@@ -264,18 +264,24 @@ function isBlockedInternalHostname(hostname) {
   );
 }
 
+export const ALLOWED_OTLP_INTERNAL_PORTS = Object.freeze(new Set([4318, 4317, 443, 8443]));
+
 /**
  * Validates an OpenTelemetry OTLP/HTTP collector URL with strict SSRF, private-IP,
- * metadata-host, embedded-credential, and path-traversal guards.
+ * metadata-host, port-allowlist, embedded-credential, and path-traversal guards.
  *
- * - Remote collectors MUST use `https://` and resolve to a non-private, non-internal host.
- * - Loopback (`127.0.0.1`, `localhost`, `[::1]`) requires explicit `allowLoopbackHttp: true`.
- * - In-cluster Kubernetes HTTP (`http://*.svc.cluster.local`) requires explicit `allowClusterLocalHttp: true`.
+ * - Remote collectors MUST use `https://` and resolve to a non-private, non-internal FQDN.
+ * - Loopback (`127.0.0.1`, `localhost`, `[::1]`) requires explicit `allowLoopbackHttp: true`
+ *   and restricts ports to standard OTLP collector ports (`4318`, `4317`, `443`, `8443`) unless
+ *   explicit ephemeral ports are pinned via `allowedLoopbackPorts`.
+ * - In-cluster Kubernetes (`*.svc.cluster.local`) requires explicit `allowClusterLocalHttp: true`
+ *   and restricts ports to standard OTLP collector ports (`4318`, `4317`, `443`, `8443`).
  *
  * @param {string} rawUrl
  * @param {{
  *   allowLoopbackHttp?: boolean,
  *   allowClusterLocalHttp?: boolean,
+ *   allowedLoopbackPorts?: number[],
  *   signal?: "base" | "traces" | "metrics",
  * }=} options
  * @return {string}
@@ -284,6 +290,12 @@ export function validateOtlpEndpoint(rawUrl, options = {}) {
   const allowLoopbackHttp = options?.allowLoopbackHttp === true;
   const allowClusterLocalHttp = options?.allowClusterLocalHttp === true;
   const signal = options?.signal ?? "base";
+  const allowedLoopbackPorts = new Set([
+    ...ALLOWED_OTLP_INTERNAL_PORTS,
+    ...(Array.isArray(options?.allowedLoopbackPorts)
+      ? options.allowedLoopbackPorts.filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535)
+      : []),
+  ]);
 
   if (
     typeof rawUrl !== "string" ||
@@ -340,9 +352,16 @@ export function validateOtlpEndpoint(rawUrl, options = {}) {
     return `${parsed.origin}${normalizedBasePath}`;
   };
 
+  const effectivePort = parsed.port ? Number(parsed.port) : protocol === "https:" ? 443 : 80;
+
   if (LOOPBACK_HOSTS.has(host)) {
     if (!allowLoopbackHttp) {
       throw new Error("SSRF guard: loopback OTLP endpoint requires explicit allowLoopbackHttp opt-in.");
+    }
+    if (!allowedLoopbackPorts.has(effectivePort)) {
+      throw new Error(
+        `SSRF guard: loopback OTLP port ${effectivePort} is not allowlisted (permitted: 4318, 4317, 443, 8443).`
+      );
     }
     return finalize();
   }
@@ -355,6 +374,11 @@ export function validateOtlpEndpoint(rawUrl, options = {}) {
     !isPrivateOrBlockedIpv4(host) &&
     !isBlockedIpv6(host)
   ) {
+    if (!ALLOWED_OTLP_INTERNAL_PORTS.has(effectivePort)) {
+      throw new Error(
+        `SSRF guard: cluster-local OTLP port ${effectivePort} is not allowlisted (permitted: 4318, 4317, 443, 8443).`
+      );
+    }
     return finalize();
   }
 
