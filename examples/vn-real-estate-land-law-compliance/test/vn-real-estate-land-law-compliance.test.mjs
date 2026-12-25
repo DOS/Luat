@@ -1005,6 +1005,96 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
       assert.ok(!line.includes("![pwn]("), `Markdown image syntax must be escaped in Markdown line: ${line}`);
     }
 
+    // 2i. Regression tests for "và" installment lists, sentence-separated & inline-price VND deposits,
+    //     VND penalty exclusion, "đ" currency suffix, foreign bank mention not triggering FDI, and --as-of validation
+    const vaListInstallment1 = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Đợt 1: 30% giá trị hợp đồng.",
+        "Đợt 2, 3 và 4: mỗi đợt 20% giá trị hợp đồng.",
+        "Đợt 5: 10% giá trị hợp đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      vaListInstallment1.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"),
+      "Đợt 1 (30%) + Đợt 2,3,4 (60%) + Đợt 5 (10%) = 100% > 70%"
+    );
+
+    const vaListInstallment2 = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Đợt 1: 30% giá trị hợp đồng.",
+        "Đợt 2 và đợt 3: mỗi đợt 25% giá trị hợp đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      vaListInstallment2.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"),
+      "Đợt 1 (30%) + Đợt 2,3 (50%) = 80% > 70%"
+    );
+
+    const sameLineSentenceVnd = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG ĐẶT CỌC NHÀ Ở HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện bán nhà ở.",
+        "Giá bán là 3.800.000.000 đồng. Tiền đặt cọc là 190.000.000 đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.equal(sameLineSentenceVnd.length, 0, "Sentence-separated 190M on 3.8B price is 5% (compliant)");
+
+    const inlinePriceVnd = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG ĐẶT CỌC NHÀ Ở HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện bán nhà ở.",
+        "Đặt cọc 190.000.000 đồng trên giá bán 3.800.000.000 đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.equal(inlinePriceVnd.length, 0, "Inline 'Đặt cọc 190M trên giá bán 3.8B' is 5% (compliant)");
+
+    const penaltyVndNotDeposit = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG ĐẶT CỌC NHÀ Ở HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện bán nhà ở.",
+        "Giá bán: 4.000.000.000đ. Tiền đặt cọc: 200.000.000đ.",
+        "Nếu Bên Bán chậm hoàn trả tiền đặt cọc phạt 500.000.000 đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.equal(penaltyVndNotDeposit.length, 0, "Penalty VND amount must not be mistaken for deposit, and 'đ' suffix parses");
+
+    const dSuffixBreachAndSmallCash = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG ĐẶT CỌC NHÀ Ở HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Giá bán: 4.500.000.000 đ.",
+        "Tiền đặt cọc: 450.000.000đ.",
+        "Phí dịch vụ 3.000.000đ thanh toán bằng tiền mặt.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(dSuffixBreachAndSmallCash.some((f) => f.ruleId === "re-offplan-deposit-cap" && f.severity === "critical"));
+    assert.ok(
+      !dSuffixBreachAndSmallCash.some((f) => f.ruleId === "vat-48-2024-cashless-threshold"),
+      "3.000.000đ < 5.000.000đ must not trigger VAT 5M finding"
+    );
+
+    const foreignBankNotFdi = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện mở bán.",
+        "Chủ đầu tư đã được ngân hàng chấp thuận cấp bảo lãnh.",
+        "Tiền đặt cọc: 5%.",
+        "Đợt 1: 30% (đã bao gồm tiền đặt cọc).",
+        "Tổng thanh toán trước khi bàn giao: 70%.",
+        "Tổng thanh toán trước khi cấp sổ hồng: 95%.",
+        "Chuyển khoản vào tài khoản của Bên Bán tại ngân hàng 100% vốn nước ngoài.",
+      ],
+      "2026-07-01"
+    );
+    assert.equal(foreignBankNotFdi.length, 0, "Mentioning Bên Bán's foreign bank must not mark domestic developer as FDI");
+
     // 3. Compliant phrasing must NOT false-HOLD:
     const compliantEdgeFindings = evaluateRealEstateContractClauses(
       [
@@ -1630,6 +1720,7 @@ describe("vn-real-estate-land-law-compliance: hardened HTTP server, reporters & 
       ["10.0.0.5", "gateway.internal"]
     );
     assert.throws(() => parseCliArgs(["contract.md", "--out", "--offline"]), /Missing value for --out/);
+    assert.throws(() => parseCliArgs(["--serve", "--as-of", "2026-02-30"]), /not a valid calendar date/);
     assert.equal(shouldFailOnSeverity([{ severity: "high" }], "high"), true);
     assert.equal(shouldFailOnSeverity([{ severity: "medium" }], "high"), false);
 

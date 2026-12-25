@@ -40,6 +40,7 @@ import {
   redactSecrets,
   resolveSafeWorkspacePath,
   TOOL_NAME,
+  validateIsoDate,
 } from "./security.mjs";
 import { createRealEstateComplianceServer } from "./server.mjs";
 
@@ -198,6 +199,9 @@ export function parseCliArgs(argv, env = process.env) {
   }
   if (!Number.isInteger(opts.port) || opts.port < 0 || opts.port > 65535) {
     throw new Error(`Invalid --port "${opts.port}" (expected 0..65535)`);
+  }
+  if (opts.asOfDate !== null && opts.asOfDate !== undefined) {
+    opts.asOfDate = validateIsoDate(opts.asOfDate, "--as-of");
   }
   return opts;
 }

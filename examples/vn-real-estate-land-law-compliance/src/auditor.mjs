@@ -1635,7 +1635,7 @@ function parseVndAmountsWithAmbiguity(lineNorm) {
 
   // 1. Compound Vietnamese amounts first ("4 tỷ 500 triệu", "1 tỷ 500 triệu 200 nghìn", "250 triệu 500 nghìn")
   const compoundTyRe =
-    /(?<![\d.,])(\d{1,4})\s*(?:tỷ|tỉ)\s+(\d{1,3})\s*triệu(?:\s+(\d{1,3})\s*(?:nghìn|ngàn))?(?![\p{L}\p{N}])(?:\s*(?:đồng|vnd|vnđ)(?![\p{L}\p{N}]))?/giu;
+    /(?<![\d.,])(\d{1,4})\s*(?:tỷ|tỉ)\s+(\d{1,3})\s*triệu(?:\s+(\d{1,3})\s*(?:nghìn|ngàn))?(?![\p{L}\p{N}])(?:\s*(?:đồng|vnd|vnđ|đ)(?![\p{L}\p{N}]))?/giu;
   remaining = remaining.replace(compoundTyRe, (_, tyStr, trieuStr, nghinStr) => {
     const val =
       Number(tyStr) * 1_000_000_000 +
@@ -1646,23 +1646,23 @@ function parseVndAmountsWithAmbiguity(lineNorm) {
   });
 
   const compoundTrieuRe =
-    /(?<![\d.,])(\d{1,5})\s*triệu\s+(\d{1,3})\s*(?:nghìn|ngàn)(?![\p{L}\p{N}])(?:\s*(?:đồng|vnd|vnđ)(?![\p{L}\p{N}]))?/giu;
+    /(?<![\d.,])(\d{1,5})\s*triệu\s+(\d{1,3})\s*(?:nghìn|ngàn)(?![\p{L}\p{N}])(?:\s*(?:đồng|vnd|vnđ|đ)(?![\p{L}\p{N}]))?/giu;
   remaining = remaining.replace(compoundTrieuRe, (_, trieuStr, nghinStr) => {
     const val = Number(trieuStr) * 1_000_000 + Number(nghinStr) * 1_000;
     record(val);
     return " [COMPOUND_VND] ";
   });
 
-  // 2. Full VND amounts (grouped like 4.500.000.000 or ungrouped 6..15 digits)
-  const fullRe = /(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{6,15})\s*(?:đồng|vnd|vnđ)(?![\p{L}\p{N}])/giu;
+  // 2. Full VND amounts (grouped like 4.500.000.000đ / 4.500.000.000 đồng or ungrouped 6..15 digits)
+  const fullRe = /(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{6,15})\s*(?:đồng|vnd|vnđ|đ)(?![\p{L}\p{N}])/giu;
   let m;
   while ((m = fullRe.exec(remaining)) !== null) {
     record(Number(m[1].replace(/[.,]/g, "")));
   }
 
-  // 3. Million / triệu amounts (e.g. "15 triệu", "3,85 triệu", "3.85 triệu", "3.800 triệu", "1.200.000 triệu")
+  // 3. Million / triệu amounts (e.g. "15 triệu", "3,85 triệu", "3.85 triệu", "3.800 triệu")
   const trieuRe =
-    /(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,6}(?:[.,]\d{1,3})?)\s*(?:triệu|million)(?![\p{L}\p{N}])(?:\s*(?:đồng|vnd|vnđ)(?![\p{L}\p{N}]))?/giu;
+    /(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,6}(?:[.,]\d{1,3})?)\s*(?:triệu|million)(?![\p{L}\p{N}])(?:\s*(?:đồng|vnd|vnđ|đ)(?![\p{L}\p{N}]))?/giu;
   while ((m = trieuRe.exec(remaining)) !== null) {
     const raw = m[1];
     if (/^\d{1,3}(?:\.\d{3})+$/.test(raw)) {
@@ -1680,7 +1680,7 @@ function parseVndAmountsWithAmbiguity(lineNorm) {
 
   // 4. Billion / tỷ amounts (e.g. "4,125 tỷ", "4.5 tỷ", "4 tỷ"; mark "4.125 tỷ" dot+3digits as ambiguous)
   const tyRe =
-    /(?<![\d.,])(\d{1,4}(?:[.,]\d{1,3})?)\s*(?:tỷ|tỉ|billion)(?![\p{L}\p{N}])(?:\s*(?:đồng|vnd|vnđ)(?![\p{L}\p{N}]))?/giu;
+    /(?<![\d.,])(\d{1,4}(?:[.,]\d{1,3})?)\s*(?:tỷ|tỉ|billion)(?![\p{L}\p{N}])(?:\s*(?:đồng|vnd|vnđ|đ)(?![\p{L}\p{N}]))?/giu;
   while ((m = tyRe.exec(remaining)) !== null) {
     const raw = m[1];
     if (/^\d{1,4},\d{1,3}$/.test(raw)) {
@@ -1743,9 +1743,16 @@ function isPenaltyOrInterestMatch(clause, matchStart, matchEnd) {
   );
 }
 
+function normalizeInstallmentConjunctionLists(text) {
+  return String(text ?? "").replace(
+    /((?:đợt|installment)\s*(?:\d{1,2}\s*,\s*)*\d{1,2})\s+(?:và|and)\s+(?:(?:đợt|installment)\s*)?(\d{1,2})(?!\d)/giu,
+    "$1, $2"
+  );
+}
+
 function splitIntoClauses(lineNorm) {
-  // Never split inside decimal numbers like "10.5%" or "98.5%"
-  const sentenceSegs = String(lineNorm ?? "").split(/;+|\.(?!\d)|(?<!\d)\./);
+  // Never split inside decimal numbers like "10.5%" or "98.5%", and normalize "Đợt 2, 3 và 4" before splitting on "và"
+  const sentenceSegs = normalizeInstallmentConjunctionLists(lineNorm).split(/;+|\.(?!\d)|(?<!\d)\./);
   const clauses = [];
   for (const seg of sentenceSegs) {
     const rawParts = seg
@@ -1801,9 +1808,11 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
   const RECITAL_OR_COMPARISON_RE =
     /^(?:\s*[-*]\s*)?(?:căn\s+cứ|theo\s+(?:điều|khoản|luật|nghị\s+định))|(?:đối\s+với\s+(?:chủ\s+đầu\s+tư|tổ\s+chức\s+kinh\s+tế|doanh\s+nghiệp))/iu;
   const SELLER_IDENTITY_LINE_RE =
-    /(?:bên\s+bán|bên\s+cho\s+thuê\s+mua|chủ\s+đầu\s+tư\s*(?:\([^)]{0,40}\))?\s*(?:[:\-]|là(?![\p{L}\p{N}]))|seller\s*[:\-]|developer\s*[:\-]|bên\s+a\s*(?:\([^)]{0,40}\))?\s*[:\-])/iu;
+    /^(?:\s*(?:\d+(?:\.\d+)*\.?|[-*•])\s*)?(?:bên\s+bán|bên\s+cho\s+thuê\s+mua|chủ\s+đầu\s+tư|seller|developer|bên\s+a)\s*(?:\([^)]{0,40}\))?\s*(?:[:\-]|là(?![\p{L}\p{N}]))/iu;
   const SELLER_BLOCK_END_RE =
     /^(?:#{1,6}\s|điều\s+\d|article\s+\d)|(?:bên\s+mua|bên\s+thuê\s+mua|bên\s+b\s*(?:\([^)]{0,40}\))?\s*[:\-]|buyer\s*[:\-]|đối\s+tượng\s+(?:mua\s+bán|thuê\s+mua|hợp\s+đồng))/iu;
+  const FOREIGN_BANK_PHRASE_RE =
+    /ngân\s+hàng[^.,;\n]{0,35}?(?:(?:100%\s+)?vốn\s+(?:đầu\s+tư\s+)?nước\s+ngoài|nước\s+ngoài|\bfdi\b)/giu;
   const FDI_POSITIVE_RE =
     /(?:(?:có\s+|100%\s+)?vốn\s+(?:đầu\s+tư\s+)?nước\s+ngoài|\bfdi\b|chủ\s+đầu\s+tư\s+nước\s+ngoài|foreign[\s-]?invested\s+(?:developer|enterprise|organization))/iu;
   const FDI_NEGATED_RE =
@@ -1828,7 +1837,8 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
       inSellerBlock = true;
     }
     if (inSellerBlock && !RECITAL_OR_COMPARISON_RE.test(line)) {
-      if (FDI_POSITIVE_RE.test(line) && !FDI_NEGATED_RE.test(line)) {
+      const lineWithoutForeignBank = line.replace(FOREIGN_BANK_PHRASE_RE, " ");
+      if (FDI_POSITIVE_RE.test(lineWithoutForeignBank) && !FDI_NEGATED_RE.test(lineWithoutForeignBank)) {
         isFdiDeveloper = true;
       }
       if (SELLER_ENTERPRISE_OR_DEV_RE.test(line)) {
@@ -1878,19 +1888,24 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
   let contractPriceVnd = null;
   let contractPriceAmbiguous = false;
   for (const line of normalizedLines) {
-    for (const seg of line.split(/;+|,\s+/u)) {
+    for (const seg of line.split(/;+|\.(?!\d)|(?<!\d)\.|,\s+/u)) {
       if (PROJECT_INVESTMENT_EXCLUDE_RE.test(seg)) continue;
-      if (seg.includes("%") || INSTALLMENT_OR_DEPOSIT_SEG_RE.test(seg)) continue;
-      if (CONTRACT_PRICE_LINE_RE.test(seg)) {
-        const parsed = parseVndAmountsWithAmbiguity(seg);
-        if (parsed.ambiguous) {
+      if (seg.includes("%")) continue;
+      const priceAnchorMatch = CONTRACT_PRICE_LINE_RE.exec(seg);
+      if (!priceAnchorMatch) continue;
+      // If a deposit phrase precedes "trên giá bán ...", parse only the price suffix; skip installment segments
+      if (/(?:đợt\s*\d|lần\s+đầu|\binstallment\b)/iu.test(seg)) continue;
+      const priceSub = /(?:đặt\s+cọc|\bdeposit\b)/iu.test(seg)
+        ? seg.slice(priceAnchorMatch.index)
+        : seg;
+      const parsed = parseVndAmountsWithAmbiguity(priceSub);
+      if (parsed.ambiguous) {
+        contractPriceAmbiguous = true;
+      } else if (parsed.maxVal !== null && parsed.maxVal > 0) {
+        if (contractPriceVnd === null) {
+          contractPriceVnd = parsed.maxVal;
+        } else if (contractPriceVnd !== parsed.maxVal) {
           contractPriceAmbiguous = true;
-        } else if (parsed.maxVal !== null && parsed.maxVal > 0) {
-          if (contractPriceVnd === null) {
-            contractPriceVnd = parsed.maxVal;
-          } else if (contractPriceVnd !== parsed.maxVal) {
-            contractPriceAmbiguous = true;
-          }
         }
       }
     }
@@ -1967,9 +1982,9 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
 
   const DEPOSIT_ANCHOR_RE = /(?<!sau\s+khi\s+)(?:tiền\s+đặt\s+cọc|đặt\s+cọc|deposit)/iu;
 
-  // Extract VND deposit amount strictly from the clause containing the deposit anchor (never from a sibling price clause)
+  // Extract VND deposit amount strictly from the deposit-bound sentence/clause (never sibling price or penalty clauses)
   const extractVndDepositFromUnmaskedLine = (lineNorm) => {
-    const rawSegs = lineNorm.split(/;+|,\s+/u);
+    const rawSegs = lineNorm.split(/;+|\.(?!\d)|(?<!\d)\.|,\s+/u);
     let foundAmount = null;
     let foundAmbiguous = false;
     for (const seg of rawSegs) {
@@ -1977,9 +1992,20 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
       const anchorMatch = DEPOSIT_ANCHOR_RE.exec(cleanedSeg);
       if (!anchorMatch) continue;
       if (OTHER_STAGE_IN_GAP_RE.test(cleanedSeg)) continue;
+      if (PENALTY_OR_INTEREST_CONTEXT_RE.test(cleanedSeg)) continue;
       if (hasPrecedingNegation(cleanedSeg, anchorMatch.index, true)) continue;
       if (cleanedSeg.includes("%")) continue;
-      const parsed = parseVndAmountsWithAmbiguity(cleanedSeg);
+
+      // Bound the deposit substring so an inline "trên giá bán 3.800.000.000 đồng" never leaks into the deposit amount
+      let depositSub = cleanedSeg;
+      const priceMatch = CONTRACT_PRICE_LINE_RE.exec(cleanedSeg);
+      if (priceMatch) {
+        depositSub =
+          priceMatch.index > anchorMatch.index
+            ? cleanedSeg.slice(0, priceMatch.index)
+            : cleanedSeg.slice(anchorMatch.index);
+      }
+      const parsed = parseVndAmountsWithAmbiguity(depositSub);
       if (parsed.ambiguous) {
         foundAmbiguous = true;
       } else if (parsed.maxVal !== null && parsed.maxVal > 0) {
@@ -2295,6 +2321,9 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
           }
 
           if (!handledRangeOrList) {
+            if (PER_INSTALLMENT_MODIFIER_RE.test(clause) && /%/.test(clause)) {
+              hasUnresolvedInstallmentRange = true;
+            }
             NUMBERED_INSTALLMENT_RE.lastIndex = 0;
             let numInstMatch;
             while ((numInstMatch = NUMBERED_INSTALLMENT_RE.exec(clause)) !== null) {
