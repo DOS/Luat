@@ -1,0 +1,1004 @@
+{
+  "name": "DOS Law — 22-Tool MCP 2025-03-26 Streamable HTTP Connector (Make.com)",
+  "flow": [
+    {
+      "id": 1,
+      "module": "gateway:CustomWebHook",
+      "version": 1,
+      "parameters": {
+        "hook": null,
+        "maxResults": 1
+      },
+      "mapper": {},
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0,
+          "name": "DOS MCP 22-Tool Connector Webhook Trigger"
+        },
+        "restore": {
+          "parameters": {
+            "hook": {
+              "label": "DOS Law 22-Tool MCP Connector Webhook (POST JSON)"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "hook",
+            "type": "hook:gateway-webhook",
+            "label": "Webhook",
+            "required": true
+          },
+          {
+            "name": "maxResults",
+            "type": "number",
+            "label": "Maximum number of results"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "module": "util:SetVariables",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "variables": [
+          {
+            "name": "mode",
+            "value": "{{if(lower(trim(toString(1.mode))) = \"list\"; \"list\"; \"call\")}}"
+          },
+          {
+            "name": "tool_name",
+            "value": "{{trim(toString(ifempty(1.tool_name; 1.name)))}}"
+          },
+          {
+            "name": "tool_allowed",
+            "value": "{{if(length(replace(trim(toString(ifempty(1.tool_name; 1.name))); \"/^(search_laws|get_article|get_law_as_of|check_effectiveness|compare_versions|get_related_laws|get_recent_changes|get_wiki_topic|verify_citation|check_obligations|subscribe_changes|assess_regulatory_impact|search_precedents|get_precedent|search_templates|get_template|check_business_risk|check_invoice_vendor_risk|search_hs_codes|get_hs_tariff|search_procedures|get_procedure)$/\"; emptystring)) = 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "tool_tier",
+            "value": "{{if(length(replace(trim(toString(ifempty(1.tool_name; 1.name))); \"/^(check_obligations|subscribe_changes|assess_regulatory_impact|check_business_risk|check_invoice_vendor_risk)$/\"; emptystring)) = 0; \"paid\"; \"free\")}}"
+          },
+          {
+            "name": "rpc_id",
+            "value": "{{substring(ifempty(trim(toString(1.rpc_id)); formatDate(now; \"YYYYMMDDHHmmss\")); 0; 64)}}"
+          },
+          {
+            "name": "mcp_protocol_version",
+            "value": "2025-03-26"
+          },
+          {
+            "name": "law_48_2024_cashless_threshold_vnd",
+            "value": "5000000"
+          },
+          {
+            "name": "statutory_context",
+            "value": "Law 48/2024/QH15 (5,000,000 VND cashless threshold effective 2025-07-01); Decree 123/2020/NĐ-CP -> 70/2025/NĐ-CP (2025-06-01) -> 254/2026/NĐ-CP (2026-07-01); Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP (effective 2025-07-01, #545); canonical DVCQG TTHC codes 1.001193, 1.004602, 2.002043."
+          },
+          {
+            "name": "vbhn_warning_en",
+            "value": "VBHN (Văn bản hợp nhất / consolidated text) is for reference only and is NOT a primary operative legal act — always cite and verify the primary amending or replacing Law, Decree, or Circular."
+          },
+          {
+            "name": "vbhn_warning_vi",
+            "value": "Cảnh báo VBHN: Văn bản hợp nhất (VBHN) chỉ mang tính tham khảo kỹ thuật, KHÔNG thay thế văn bản quy phạm pháp luật gốc (Luật, Nghị định, Thông tư sửa đổi/thay thế) khi viện dẫn pháp lý."
+          },
+          {
+            "name": "disclaimer_en",
+            "value": "Not legal or tax advice. For general legal, customs, e-invoice, and administrative reference only — always verify primary Vietnamese statutory texts on official government portals (https://vbpl.vn, https://dichvucong.gov.vn/) and consult a licensed lawyer or certified tax adviser."
+          },
+          {
+            "name": "disclaimer_vi",
+            "value": "Không phải tư vấn pháp lý hoặc thuế. Thông tin chỉ mang tính tham khảo chung — luôn đối chiếu văn bản quy phạm pháp luật gốc trên cổng thông tin nhà nước chính thức (https://vbpl.vn, https://dichvucong.gov.vn/) và tham vấn luật sư hoặc chuyên gia thuế có chứng chỉ."
+          }
+        ],
+        "scope": "roundtrip"
+      },
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0,
+          "name": "Validate 22-Tool Allowlist, Tier & Statutory Context"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "module": "json:TransformToJSON",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "object": "{{ifempty(1.arguments; emptyarray)}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 580,
+          "y": 0,
+          "name": "Serialize MCP Tool Arguments"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "module": "builtin:BasicRouter",
+      "version": 1,
+      "parameters": {},
+      "mapper": null,
+      "metadata": {
+        "designer": {
+          "x": 860,
+          "y": 0,
+          "name": "Route MCP Mode (tools/list vs 22-Tool tools/call vs 400 HOLD)"
+        }
+      },
+      "routes": [
+        {
+          "flow": [
+            {
+              "id": 5,
+              "module": "http:ActionSendData",
+              "version": 3,
+              "filter": {
+                "name": "MCP Discovery Mode (mode == list)",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{2.mode}}",
+                      "o": "text:equal",
+                      "b": "list"
+                    }
+                  ]
+                ]
+              },
+              "parameters": {
+                "handleErrors": false,
+                "useNewZLibDeCompress": true
+              },
+              "mapper": {
+                "url": "https://api.dos.ai/mcp/law",
+                "serializeUrl": false,
+                "method": "post",
+                "headers": [
+                  {
+                    "name": "Authorization",
+                    "value": "Bearer {{var.team.DOS_API_KEY}}"
+                  },
+                  {
+                    "name": "MCP-Protocol-Version",
+                    "value": "2025-03-26"
+                  },
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "name": "Accept",
+                    "value": "application/json, text/event-stream"
+                  }
+                ],
+                "qs": [],
+                "bodyType": "raw",
+                "contentType": "application/json",
+                "data": "{\"jsonrpc\": \"2.0\", \"id\": \"{{escapeJSON(2.rpc_id)}}\", \"method\": \"tools/list\", \"params\": {}}",
+                "parseResponse": true,
+                "shareCookies": false,
+                "timeout": 30
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1180,
+                  "y": -260,
+                  "name": "MCP tools/list (POST https://api.dos.ai/mcp/law)"
+                }
+              }
+            },
+            {
+              "id": 6,
+              "module": "json:TransformToJSON",
+              "version": 1,
+              "parameters": {},
+              "mapper": {
+                "object": "{{ifempty(5.data.result.tools; emptyarray)}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1460,
+                  "y": -260,
+                  "name": "Serialize Discovered MCP Tools"
+                }
+              }
+            },
+            {
+              "id": 7,
+              "module": "builtin:BasicRouter",
+              "version": 1,
+              "parameters": {},
+              "mapper": null,
+              "metadata": {
+                "designer": {
+                  "x": 1720,
+                  "y": -260,
+                  "name": "Gate tools/list Response (ALLOW vs HOLD)"
+                }
+              },
+              "routes": [
+                {
+                  "flow": [
+                    {
+                      "id": 8,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "HTTP 200 MCP tools/list OK",
+                        "conditions": [
+                          [
+                            {
+                              "a": "{{5.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{length(5.data.result.tools)}}",
+                              "o": "number:greater",
+                              "b": "0"
+                            }
+                          ]
+                        ]
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 200,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          }
+                        ],
+                        "body": "{\"ok\": true, \"decision\": \"ALLOW\", \"protocolVersion\": \"2025-03-26\", \"endpoint\": \"https://api.dos.ai/mcp/law\", \"tool_count\": {{length(5.data.result.tools)}}, \"tools\": {{ifempty(6.json; \"[]\")}}, \"human_review_required\": true, \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 2020,
+                          "y": -340,
+                          "name": "Respond 200 MCP Discovery ALLOW"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 9,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "MCP Discovery Failed (Fail-Closed HOLD)",
+                        "fallback": true,
+                        "conditions": []
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 502,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          },
+                          {
+                            "name": "Cache-Control",
+                            "value": "no-store"
+                          }
+                        ],
+                        "body": "{\"ok\": false, \"decision\": \"HOLD\", \"block_action\": true, \"upstream_status\": {{ifempty(5.statusCode; 502)}}, \"error\": \"MCP_DISCOVERY_FAILED\", \"human_review_required\": true, \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 2020,
+                          "y": -180,
+                          "name": "Respond 502 MCP Discovery Fail-Closed HOLD"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "flow": [
+            {
+              "id": 10,
+              "module": "http:ActionSendData",
+              "version": 3,
+              "filter": {
+                "name": "Allowlisted 22-Tool Call (mode == call & tool_allowed == true)",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{2.mode}}",
+                      "o": "text:equal",
+                      "b": "call"
+                    },
+                    {
+                      "a": "{{2.tool_allowed}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{length(2.tool_name)}}",
+                      "o": "number:greater",
+                      "b": "0"
+                    }
+                  ]
+                ]
+              },
+              "parameters": {
+                "handleErrors": false,
+                "useNewZLibDeCompress": true
+              },
+              "mapper": {
+                "url": "https://api.dos.ai/mcp/law",
+                "serializeUrl": false,
+                "method": "post",
+                "headers": [
+                  {
+                    "name": "Authorization",
+                    "value": "Bearer {{var.team.DOS_API_KEY}}"
+                  },
+                  {
+                    "name": "MCP-Protocol-Version",
+                    "value": "2025-03-26"
+                  },
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "name": "Accept",
+                    "value": "application/json, text/event-stream"
+                  }
+                ],
+                "qs": [],
+                "bodyType": "raw",
+                "contentType": "application/json",
+                "data": "{\"jsonrpc\": \"2.0\", \"id\": \"{{escapeJSON(2.rpc_id)}}\", \"method\": \"tools/call\", \"params\": {\"name\": \"{{escapeJSON(2.tool_name)}}\", \"arguments\": {{if(startsWith(trim(toString(3.json)); \"{\"); 3.json; \"{}\")}}}}",
+                "parseResponse": true,
+                "shareCookies": false,
+                "timeout": 30
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1180,
+                  "y": 40,
+                  "name": "MCP tools/call (POST https://api.dos.ai/mcp/law)"
+                }
+              }
+            },
+            {
+              "id": 11,
+              "module": "json:TransformToJSON",
+              "version": 1,
+              "parameters": {},
+              "mapper": {
+                "object": "{{ifempty(10.data.result.structuredContent; ifempty(10.data.result; emptyarray))}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1460,
+                  "y": 40,
+                  "name": "Serialize MCP Result Payload"
+                }
+              }
+            },
+            {
+              "id": 12,
+              "module": "builtin:BasicRouter",
+              "version": 1,
+              "parameters": {},
+              "mapper": null,
+              "metadata": {
+                "designer": {
+                  "x": 1720,
+                  "y": 40,
+                  "name": "Fail-Closed Decision Gate (ALLOW vs WARN vs HOLD)"
+                }
+              },
+              "routes": [
+                {
+                  "flow": [
+                    {
+                      "id": 13,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "WARN — Drift Alert, VBHN/Synthesized Source, or Non-Empty Warnings",
+                        "conditions": [
+                          [
+                            {
+                              "a": "{{10.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{10.data.error}}",
+                              "o": "notexist"
+                            },
+                            {
+                              "a": "{{10.data.result.isError}}",
+                              "o": "text:notequal",
+                              "b": "true"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.confidence}}",
+                              "o": "text:notequal",
+                              "b": "insufficient_evidence"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.temporal_verdict}}",
+                              "o": "text:notequal",
+                              "b": "issued_during_adverse_notice_window"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.temporal_verdict}}",
+                              "o": "text:notequal",
+                              "b": "verification_required_unapproved_rule"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.overall_status}}",
+                              "o": "text:notequal",
+                              "b": "adverse_bulletin_recorded"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.overall_status}}",
+                              "o": "text:notequal",
+                              "b": "tax_status_abnormal"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.has_drift_alert}}",
+                              "o": "text:equal",
+                              "b": "true"
+                            }
+                          ],
+                          [
+                            {
+                              "a": "{{10.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{10.data.error}}",
+                              "o": "notexist"
+                            },
+                            {
+                              "a": "{{10.data.result.isError}}",
+                              "o": "text:notequal",
+                              "b": "true"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.confidence}}",
+                              "o": "text:notequal",
+                              "b": "insufficient_evidence"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.temporal_verdict}}",
+                              "o": "text:notequal",
+                              "b": "issued_during_adverse_notice_window"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.temporal_verdict}}",
+                              "o": "text:notequal",
+                              "b": "verification_required_unapproved_rule"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.overall_status}}",
+                              "o": "text:notequal",
+                              "b": "adverse_bulletin_recorded"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.overall_status}}",
+                              "o": "text:notequal",
+                              "b": "tax_status_abnormal"
+                            },
+                            {
+                              "a": "{{contains(lower(toString(11.json)); \"vbhn\")}}",
+                              "o": "text:equal",
+                              "b": "true"
+                            }
+                          ],
+                          [
+                            {
+                              "a": "{{10.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{10.data.error}}",
+                              "o": "notexist"
+                            },
+                            {
+                              "a": "{{10.data.result.isError}}",
+                              "o": "text:notequal",
+                              "b": "true"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.confidence}}",
+                              "o": "text:notequal",
+                              "b": "insufficient_evidence"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.temporal_verdict}}",
+                              "o": "text:notequal",
+                              "b": "issued_during_adverse_notice_window"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.temporal_verdict}}",
+                              "o": "text:notequal",
+                              "b": "verification_required_unapproved_rule"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.overall_status}}",
+                              "o": "text:notequal",
+                              "b": "adverse_bulletin_recorded"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.overall_status}}",
+                              "o": "text:notequal",
+                              "b": "tax_status_abnormal"
+                            },
+                            {
+                              "a": "{{length(10.data.result.structuredContent.warnings)}}",
+                              "o": "number:greater",
+                              "b": "0"
+                            }
+                          ]
+                        ]
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 200,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          }
+                        ],
+                        "body": "{\"ok\": true, \"decision\": \"WARN\", \"block_action\": false, \"tool_name\": \"{{escapeJSON(2.tool_name)}}\", \"tool_tier\": \"{{escapeJSON(2.tool_tier)}}\", \"protocolVersion\": \"2025-03-26\", \"human_review_required\": true, \"result\": {{ifempty(11.json; \"{}\")}}, \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 2020,
+                          "y": -60,
+                          "name": "Respond 200 MCP Result (WARN — Review Required)"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 14,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "ALLOW — Grounded HTTP 200 MCP Result Without Adverse/Drift/Insufficient Signals",
+                        "conditions": [
+                          [
+                            {
+                              "a": "{{10.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{10.data.error}}",
+                              "o": "notexist"
+                            },
+                            {
+                              "a": "{{10.data.result.isError}}",
+                              "o": "text:notequal",
+                              "b": "true"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.confidence}}",
+                              "o": "text:notequal",
+                              "b": "insufficient_evidence"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.temporal_verdict}}",
+                              "o": "text:notequal",
+                              "b": "issued_during_adverse_notice_window"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.temporal_verdict}}",
+                              "o": "text:notequal",
+                              "b": "verification_required_unapproved_rule"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.overall_status}}",
+                              "o": "text:notequal",
+                              "b": "adverse_bulletin_recorded"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.overall_status}}",
+                              "o": "text:notequal",
+                              "b": "tax_status_abnormal"
+                            },
+                            {
+                              "a": "{{10.data.result.structuredContent.has_drift_alert}}",
+                              "o": "text:notequal",
+                              "b": "true"
+                            },
+                            {
+                              "a": "{{contains(lower(toString(11.json)); \"vbhn\")}}",
+                              "o": "text:notequal",
+                              "b": "true"
+                            },
+                            {
+                              "a": "{{length(ifempty(10.data.result.structuredContent.warnings; emptyarray))}}",
+                              "o": "number:equal",
+                              "b": "0"
+                            }
+                          ]
+                        ]
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 200,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          }
+                        ],
+                        "body": "{\"ok\": true, \"decision\": \"ALLOW\", \"block_action\": false, \"tool_name\": \"{{escapeJSON(2.tool_name)}}\", \"tool_tier\": \"{{escapeJSON(2.tool_tier)}}\", \"protocolVersion\": \"2025-03-26\", \"human_review_required\": true, \"result\": {{ifempty(11.json; \"{}\")}}, \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 2020,
+                          "y": 80,
+                          "name": "Respond 200 MCP Result (ALLOW)"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 15,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "HOLD — Insufficient Evidence, Adverse Risk, MCP Error, or Non-200 Upstream (Fail-Closed)",
+                        "fallback": true,
+                        "conditions": []
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": "{{if(10.statusCode = 200; 200; 502)}}",
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          },
+                          {
+                            "name": "Cache-Control",
+                            "value": "no-store"
+                          }
+                        ],
+                        "body": "{\"ok\": false, \"decision\": \"HOLD\", \"block_action\": true, \"tool_name\": \"{{escapeJSON(2.tool_name)}}\", \"tool_tier\": \"{{escapeJSON(2.tool_tier)}}\", \"protocolVersion\": \"2025-03-26\", \"upstream_status\": {{ifempty(10.statusCode; 502)}}, \"human_review_required\": true, \"error\": \"FAIL_CLOSED_HOLD\", \"result\": {{ifempty(11.json; \"{}\")}}, \"official_portal\": \"https://luat.app\", \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 2020,
+                          "y": 220,
+                          "name": "Respond Fail-Closed HOLD"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "flow": [
+            {
+              "id": 16,
+              "module": "gateway:WebhookRespond",
+              "version": 1,
+              "filter": {
+                "name": "Disallowed or Missing MCP Tool Name (400 Fail-Closed HOLD)",
+                "fallback": true,
+                "conditions": []
+              },
+              "parameters": {},
+              "mapper": {
+                "status": 400,
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json; charset=utf-8"
+                  },
+                  {
+                    "name": "Cache-Control",
+                    "value": "no-store"
+                  }
+                ],
+                "body": "{\"ok\": false, \"decision\": \"HOLD\", \"block_action\": true, \"error\": \"INVALID_MCP_TOOL\", \"human_review_required\": true, \"message_vi\": \"Công cụ MCP không nằm trong danh sách 22 công cụ chuẩn (17 Free + 5 Paid) của DOS Legal Core hoặc thiếu tool_name. Đặt mode=list để khám phá hoặc chọn đúng tên công cụ từ mcp/tools.json.\", \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1180,
+                  "y": 280,
+                  "name": "Respond 400 Invalid MCP Tool (HOLD)"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "instant": true,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": false,
+      "slots": null,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": false,
+      "freshVariables": false
+    },
+    "designer": {
+      "orphans": []
+    },
+    "zone": "us1.make.com",
+    "dos_mcp_connector": {
+      "schema_version": "1.0.0",
+      "protocolVersion": "2025-03-26",
+      "transport": "streamable-http",
+      "endpoint": "https://api.dos.ai/mcp/law",
+      "rest_base_url": "https://api.dos.ai/v1/law",
+      "authentication": {
+        "type": "bearer",
+        "make_variable_placeholder": "{{var.team.DOS_API_KEY}}",
+        "header_name": "Authorization",
+        "header_value_template": "Bearer {{var.team.DOS_API_KEY}}"
+      },
+      "headers": {
+        "Authorization": "Bearer {{var.team.DOS_API_KEY}}",
+        "MCP-Protocol-Version": "2025-03-26",
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream"
+      },
+      "tenant_isolation_note": "Tenant identity is strictly server-bound on api.dos.ai from the verified Bearer API key or DOS.Me OAuth 2.1 token. Never supply client-side tenant identifiers in subscribe_changes or assess_regulatory_impact payloads.",
+      "statutory_references": {
+        "vat_cashless_law": "Law 48/2024/QH15 (5,000,000 VND cashless payment threshold effective 2025-07-01; pre-2025-07-01: 20,000,000 VND)",
+        "einvoice_decree_timeline": "Decree 123/2020/NĐ-CP -> Decree 70/2025/NĐ-CP (effective 2025-06-01) -> Decree 254/2026/NĐ-CP (effective 2026-07-01)",
+        "enterprise_registration_545": "Decree 01/2021/NĐ-CP replaced by Decree 168/2025/NĐ-CP (effective 2025-07-01)",
+        "canonical_dvcqg_tthc_codes": [
+          "1.001193",
+          "1.004602",
+          "2.002043"
+        ]
+      },
+      "summary": {
+        "total_tools": 22,
+        "free_tools": 17,
+        "paid_tools": 5,
+        "mutating_tools": 1
+      },
+      "tools": [
+        {
+          "name": "search_laws",
+          "tier": "free",
+          "mutating": false,
+          "domain": "legal_search",
+          "rest_method": "POST",
+          "rest_path": "/search",
+          "rest_url": "https://api.dos.ai/v1/law/search"
+        },
+        {
+          "name": "get_article",
+          "tier": "free",
+          "mutating": false,
+          "domain": "legal_search",
+          "rest_method": "GET",
+          "rest_path": "/article",
+          "rest_url": "https://api.dos.ai/v1/law/article"
+        },
+        {
+          "name": "get_law_as_of",
+          "tier": "free",
+          "mutating": false,
+          "domain": "bitemporal",
+          "rest_method": "GET",
+          "rest_path": "/as-of",
+          "rest_url": "https://api.dos.ai/v1/law/as-of"
+        },
+        {
+          "name": "check_effectiveness",
+          "tier": "free",
+          "mutating": false,
+          "domain": "bitemporal",
+          "rest_method": "POST",
+          "rest_path": "/effectiveness",
+          "rest_url": "https://api.dos.ai/v1/law/effectiveness"
+        },
+        {
+          "name": "compare_versions",
+          "tier": "free",
+          "mutating": false,
+          "domain": "bitemporal",
+          "rest_method": "POST",
+          "rest_path": "/compare",
+          "rest_url": "https://api.dos.ai/v1/law/compare"
+        },
+        {
+          "name": "get_related_laws",
+          "tier": "free",
+          "mutating": false,
+          "domain": "knowledge_graph",
+          "rest_method": "POST",
+          "rest_path": "/related",
+          "rest_url": "https://api.dos.ai/v1/law/related"
+        },
+        {
+          "name": "get_recent_changes",
+          "tier": "free",
+          "mutating": false,
+          "domain": "legal_watch",
+          "rest_method": "POST",
+          "rest_path": "/recent-changes",
+          "rest_url": "https://api.dos.ai/v1/law/recent-changes"
+        },
+        {
+          "name": "get_wiki_topic",
+          "tier": "free",
+          "mutating": false,
+          "domain": "legal_wiki",
+          "rest_method": "POST",
+          "rest_path": "/wiki/topics",
+          "rest_url": "https://api.dos.ai/v1/law/wiki/topics"
+        },
+        {
+          "name": "verify_citation",
+          "tier": "free",
+          "mutating": false,
+          "domain": "citation_verification",
+          "rest_method": "POST",
+          "rest_path": "/citations/verify",
+          "rest_url": "https://api.dos.ai/v1/law/citations/verify"
+        },
+        {
+          "name": "check_obligations",
+          "tier": "paid",
+          "mutating": false,
+          "domain": "compliance",
+          "rest_method": "POST",
+          "rest_path": "/compliance/obligations",
+          "rest_url": "https://api.dos.ai/v1/law/compliance/obligations"
+        },
+        {
+          "name": "subscribe_changes",
+          "tier": "paid",
+          "mutating": true,
+          "domain": "legal_watch",
+          "rest_method": "POST",
+          "rest_path": "/watch/subscriptions",
+          "rest_url": "https://api.dos.ai/v1/law/watch/subscriptions"
+        },
+        {
+          "name": "assess_regulatory_impact",
+          "tier": "paid",
+          "mutating": false,
+          "domain": "compliance",
+          "rest_method": "POST",
+          "rest_path": "/compliance/impact",
+          "rest_url": "https://api.dos.ai/v1/law/compliance/impact"
+        },
+        {
+          "name": "search_precedents",
+          "tier": "free",
+          "mutating": false,
+          "domain": "case_law",
+          "rest_method": "GET",
+          "rest_path": "/case-law",
+          "rest_url": "https://api.dos.ai/v1/law/case-law"
+        },
+        {
+          "name": "get_precedent",
+          "tier": "free",
+          "mutating": false,
+          "domain": "case_law",
+          "rest_method": "GET",
+          "rest_path": "/case-law/{slug}",
+          "rest_url": "https://api.dos.ai/v1/law/case-law/{slug}"
+        },
+        {
+          "name": "search_templates",
+          "tier": "free",
+          "mutating": false,
+          "domain": "legal_templates",
+          "rest_method": "GET",
+          "rest_path": "/templates",
+          "rest_url": "https://api.dos.ai/v1/law/templates"
+        },
+        {
+          "name": "get_template",
+          "tier": "free",
+          "mutating": false,
+          "domain": "legal_templates",
+          "rest_method": "GET",
+          "rest_path": "/templates/{id}",
+          "rest_url": "https://api.dos.ai/v1/law/templates/{id}"
+        },
+        {
+          "name": "check_business_risk",
+          "tier": "paid",
+          "mutating": false,
+          "domain": "business_risk",
+          "rest_method": "POST",
+          "rest_path": "/risk/lookup",
+          "rest_url": "https://api.dos.ai/v1/law/risk/lookup"
+        },
+        {
+          "name": "check_invoice_vendor_risk",
+          "tier": "paid",
+          "mutating": false,
+          "domain": "business_risk",
+          "rest_method": "POST",
+          "rest_path": "/risk/invoice-check",
+          "rest_url": "https://api.dos.ai/v1/law/risk/invoice-check"
+        },
+        {
+          "name": "search_hs_codes",
+          "tier": "free",
+          "mutating": false,
+          "domain": "customs_hs_fta",
+          "rest_method": "GET",
+          "rest_path": "/hs-codes",
+          "rest_url": "https://api.dos.ai/v1/law/hs-codes"
+        },
+        {
+          "name": "get_hs_tariff",
+          "tier": "free",
+          "mutating": false,
+          "domain": "customs_hs_fta",
+          "rest_method": "GET",
+          "rest_path": "/hs-codes/{code}",
+          "rest_url": "https://api.dos.ai/v1/law/hs-codes/{code}"
+        },
+        {
+          "name": "search_procedures",
+          "tier": "free",
+          "mutating": false,
+          "domain": "admin_procedures_tthc",
+          "rest_method": "GET",
+          "rest_path": "/procedures",
+          "rest_url": "https://api.dos.ai/v1/law/procedures"
+        },
+        {
+          "name": "get_procedure",
+          "tier": "free",
+          "mutating": false,
+          "domain": "admin_procedures_tthc",
+          "rest_method": "GET",
+          "rest_path": "/procedures/{codeOrSlug}",
+          "rest_url": "https://api.dos.ai/v1/law/procedures/{codeOrSlug}"
+        }
+      ]
+    }
+  }
+}

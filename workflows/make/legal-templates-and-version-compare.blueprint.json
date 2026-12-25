@@ -1,0 +1,1451 @@
+{
+  "name": "DOS Law — Legal Templates, Bitemporal Version Compare, Knowledge Graph, Wiki & Precedent Lookup",
+  "flow": [
+    {
+      "id": 1,
+      "module": "gateway:CustomWebHook",
+      "version": 1,
+      "parameters": {
+        "hook": null,
+        "maxResults": 1
+      },
+      "mapper": {},
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0,
+          "name": "Legal Research, Templates & Version Compare Webhook"
+        },
+        "restore": {
+          "parameters": {
+            "hook": {
+              "label": "DOS Legal Templates, Compare, Graph, Wiki & Precedent Webhook (POST JSON)"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "hook",
+            "type": "hook:gateway-webhook",
+            "label": "Webhook",
+            "required": true
+          },
+          {
+            "name": "maxResults",
+            "type": "number",
+            "label": "Maximum number of results"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "module": "util:SetVariables",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "variables": [
+          {
+            "name": "action",
+            "value": "{{lower(trim(toString(ifempty(1.action; \"templates\"))))}}"
+          },
+          {
+            "name": "template_id",
+            "value": "{{trim(toString(1.template_id))}}"
+          },
+          {
+            "name": "template_id_valid",
+            "value": "{{if(and(length(trim(toString(1.template_id))) >= 5; length(trim(toString(1.template_id))) <= 200; length(replace(trim(toString(1.template_id)); \"/^((proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(-[a-z0-9]+)*)$/\"; emptystring)) = 0); \"true\"; \"false\")}}"
+          },
+          {
+            "name": "template_query",
+            "value": "{{substring(trim(toString(ifempty(1.template_query; 1.q))); 0; 200)}}"
+          },
+          {
+            "name": "node_uri",
+            "value": "{{trim(toString(1.node_uri))}}"
+          },
+          {
+            "name": "doc_uri",
+            "value": "{{trim(toString(ifempty(1.doc_uri; 1.node_uri)))}}"
+          },
+          {
+            "name": "node_uri_valid",
+            "value": "{{if(and(length(trim(toString(1.node_uri))) >= 8; length(trim(toString(1.node_uri))) <= 256; not(contains(trim(toString(1.node_uri)); \"..\"))); \"true\"; \"false\")}}"
+          },
+          {
+            "name": "doc_uri_valid",
+            "value": "{{if(and(length(trim(toString(ifempty(1.doc_uri; 1.node_uri)))) >= 8; length(trim(toString(ifempty(1.doc_uri; 1.node_uri)))) <= 256; not(contains(trim(toString(ifempty(1.doc_uri; 1.node_uri))); \"..\"))); \"true\"; \"false\")}}"
+          },
+          {
+            "name": "date_a",
+            "value": "{{trim(toString(1.date_a))}}"
+          },
+          {
+            "name": "date_b",
+            "value": "{{trim(toString(ifempty(1.date_b; 1.as_of_date)))}}"
+          },
+          {
+            "name": "as_of_date",
+            "value": "{{if(and(length(trim(toString(ifempty(1.as_of_date; 1.date_b)))) = 10; length(replace(trim(toString(ifempty(1.as_of_date; 1.date_b))); \"/^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/\"; emptystring)) = 0; formatDate(parseDate(trim(toString(ifempty(1.as_of_date; 1.date_b))); \"YYYY-MM-DD\"); \"YYYY-MM-DD\") = trim(toString(ifempty(1.as_of_date; 1.date_b)))); trim(toString(ifempty(1.as_of_date; 1.date_b))); formatDate(now; \"YYYY-MM-DD\"))}}"
+          },
+          {
+            "name": "dates_valid",
+            "value": "{{if(and(length(trim(toString(1.date_a))) = 10; length(trim(toString(ifempty(1.date_b; 1.as_of_date)))) = 10; length(replace(trim(toString(1.date_a)); \"/^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/\"; emptystring)) = 0; length(replace(trim(toString(ifempty(1.date_b; 1.as_of_date))); \"/^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/\"; emptystring)) = 0; formatDate(parseDate(trim(toString(1.date_a)); \"YYYY-MM-DD\"); \"YYYY-MM-DD\") = trim(toString(1.date_a)); formatDate(parseDate(trim(toString(ifempty(1.date_b; 1.as_of_date))); \"YYYY-MM-DD\"); \"YYYY-MM-DD\") = trim(toString(ifempty(1.date_b; 1.as_of_date))); parseNumber(formatDate(parseDate(trim(toString(1.date_a)); \"YYYY-MM-DD\"); \"YYYYMMDD\")) <= parseNumber(formatDate(parseDate(trim(toString(ifempty(1.date_b; 1.as_of_date))); \"YYYY-MM-DD\"); \"YYYYMMDD\"))); \"true\"; \"false\")}}"
+          },
+          {
+            "name": "wiki_query",
+            "value": "{{substring(trim(toString(1.wiki_query)); 0; 500)}}"
+          },
+          {
+            "name": "precedent_slug",
+            "value": "{{trim(toString(1.precedent_slug))}}"
+          },
+          {
+            "name": "precedent_slug_valid",
+            "value": "{{if(and(length(trim(toString(1.precedent_slug))) >= 1; length(trim(toString(1.precedent_slug))) <= 160; length(replace(trim(toString(1.precedent_slug)); \"/^[a-z0-9]+(-[a-z0-9]+)*$/\"; emptystring)) = 0); \"true\"; \"false\")}}"
+          },
+          {
+            "name": "vbhn_detected",
+            "value": "{{if(or(contains(lower(toString(1.node_uri)); \"vbhn\"); contains(lower(toString(1.doc_uri)); \"vbhn\")); \"true\"; \"false\")}}"
+          },
+          {
+            "name": "statutory_reference_note",
+            "value": "Law 48/2024/QH15 (5,000,000 VND cashless threshold effective 2025-07-01); Decree 123/2020/NĐ-CP -> 70/2025/NĐ-CP (2025-06-01) -> 254/2026/NĐ-CP (2026-07-01); #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP (effective 2025-07-01); DVCQG TTHC codes 1.001193, 1.004602, 2.002043."
+          },
+          {
+            "name": "vbhn_warning_en",
+            "value": "VBHN (consolidated text) is for reference only and is NOT a primary operative legal act — always cite the primary amending/replacing Law or Decree (e.g., Decree 70/2025/ND-CP, Decree 254/2026/ND-CP, Decree 168/2025/ND-CP)."
+          },
+          {
+            "name": "vbhn_warning_vi",
+            "value": "Cảnh báo VBHN: Văn bản hợp nhất (VBHN) chỉ để tham khảo kỹ thuật, KHÔNG phải văn bản quy phạm pháp luật gốc — luôn viện dẫn Luật/Nghị định sửa đổi, thay thế gốc (vd: Nghị định 70/2025/NĐ-CP, 254/2026/NĐ-CP, 168/2025/NĐ-CP)."
+          },
+          {
+            "name": "disclaimer_en",
+            "value": "Not legal or tax advice. Legal templates, bitemporal version diffs, knowledge graph edges, Legal Wiki syntheses, and Supreme Court Precedents (An le) require review by a licensed Vietnamese lawyer before operational or contractual use."
+          },
+          {
+            "name": "disclaimer_vi",
+            "value": "Không phải tư vấn pháp lý hoặc thuế. Biểu mẫu hợp đồng, kết quả so sánh phiên bản, đồ thị văn bản liên quan, Legal Wiki và Án lệ TANDTC cần được luật sư Việt Nam có chứng chỉ hành nghề rà soát trước khi sử dụng."
+          }
+        ],
+        "scope": "roundtrip"
+      },
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0,
+          "name": "Normalize & Validate Templates, Compare, Graph, Wiki & Precedent Inputs"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "module": "builtin:BasicRouter",
+      "version": 1,
+      "parameters": {},
+      "mapper": null,
+      "metadata": {
+        "designer": {
+          "x": 600,
+          "y": 0,
+          "name": "Route Action (Template Detail / Template Search / Version Compare+Graph+Article+AsOf / Wiki+Precedent / 400 HOLD)"
+        }
+      },
+      "routes": [
+        {
+          "flow": [
+            {
+              "id": 4,
+              "module": "http:ActionSendData",
+              "version": 3,
+              "filter": {
+                "name": "Get Legal Template by Canonical ID (get_template)",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{2.action}}",
+                      "o": "text:equal",
+                      "b": "templates"
+                    },
+                    {
+                      "a": "{{2.template_id_valid}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    }
+                  ]
+                ]
+              },
+              "parameters": {
+                "handleErrors": false,
+                "useNewZLibDeCompress": true
+              },
+              "mapper": {
+                "url": "https://api.dos.ai/v1/law/templates/{{encodeURL(2.template_id)}}?as_of_date={{encodeURL(2.as_of_date)}}",
+                "serializeUrl": false,
+                "method": "get",
+                "headers": [
+                  {
+                    "name": "Authorization",
+                    "value": "Bearer {{var.team.DOS_API_KEY}}"
+                  },
+                  {
+                    "name": "MCP-Protocol-Version",
+                    "value": "2025-03-26"
+                  },
+                  {
+                    "name": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "qs": [],
+                "bodyType": "",
+                "parseResponse": true,
+                "shareCookies": false,
+                "timeout": 30
+              },
+              "metadata": {
+                "designer": {
+                  "x": 920,
+                  "y": -380,
+                  "name": "Get Legal Template Detail (GET /v1/law/templates/{id})"
+                }
+              }
+            },
+            {
+              "id": 5,
+              "module": "json:TransformToJSON",
+              "version": 1,
+              "parameters": {},
+              "mapper": {
+                "object": "{{ifempty(4.data.legal_bases; emptyarray)}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1200,
+                  "y": -380,
+                  "name": "Serialize Template Legal Bases"
+                }
+              }
+            },
+            {
+              "id": 6,
+              "module": "builtin:BasicRouter",
+              "version": 1,
+              "parameters": {},
+              "mapper": null,
+              "metadata": {
+                "designer": {
+                  "x": 1460,
+                  "y": -380,
+                  "name": "Gate Template Effectiveness (ALLOW / WARN / HOLD)"
+                }
+              },
+              "routes": [
+                {
+                  "flow": [
+                    {
+                      "id": 7,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "ALLOW — HTTP 200 Valid Template",
+                        "conditions": [
+                          [
+                            {
+                              "a": "{{4.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{4.data.effectiveness_status}}",
+                              "o": "text:equal",
+                              "b": "valid"
+                            }
+                          ]
+                        ]
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 200,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          }
+                        ],
+                        "body": "{\"ok\": true, \"decision\": \"ALLOW\", \"mcp_tool\": \"get_template\", \"id\": \"{{escapeJSON(4.data.id)}}\", \"title\": \"{{escapeJSON(4.data.title)}}\", \"effectiveness_status\": \"{{escapeJSON(4.data.effectiveness_status)}}\", \"as_of_date\": \"{{escapeJSON(ifempty(4.data.as_of_date; 2.as_of_date))}}\", \"legal_bases\": {{ifempty(5.json; \"[]\")}}, \"human_review_required\": true, \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1760,
+                          "y": -480,
+                          "name": "Respond 200 Template Detail ALLOW"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 8,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "WARN — HTTP 200 Amended or Unknown Template Status",
+                        "conditions": [
+                          [
+                            {
+                              "a": "{{4.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{4.data.effectiveness_status}}",
+                              "o": "text:equal",
+                              "b": "amended"
+                            }
+                          ]
+                        ]
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 200,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          }
+                        ],
+                        "body": "{\"ok\": true, \"decision\": \"WARN\", \"mcp_tool\": \"get_template\", \"id\": \"{{escapeJSON(4.data.id)}}\", \"title\": \"{{escapeJSON(4.data.title)}}\", \"effectiveness_status\": \"{{escapeJSON(4.data.effectiveness_status)}}\", \"as_of_date\": \"{{escapeJSON(ifempty(4.data.as_of_date; 2.as_of_date))}}\", \"legal_bases\": {{ifempty(5.json; \"[]\")}}, \"human_review_required\": true, \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1760,
+                          "y": -380,
+                          "name": "Respond 200 Template Detail WARN"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 9,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "HOLD — Expired Template or Upstream Error (Fail-Closed)",
+                        "fallback": true,
+                        "conditions": []
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": "{{if(4.statusCode = 200; 200; 502)}}",
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          },
+                          {
+                            "name": "Cache-Control",
+                            "value": "no-store"
+                          }
+                        ],
+                        "body": "{\"ok\": false, \"decision\": \"HOLD\", \"block_action\": true, \"mcp_tool\": \"get_template\", \"upstream_status\": {{ifempty(4.statusCode; 502)}}, \"effectiveness_status\": \"{{escapeJSON(ifempty(4.data.effectiveness_status; \"error\"))}}\", \"human_review_required\": true, \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1760,
+                          "y": -280,
+                          "name": "Respond Fail-Closed Template HOLD"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "flow": [
+            {
+              "id": 10,
+              "module": "http:ActionSendData",
+              "version": 3,
+              "filter": {
+                "name": "Search Legal Templates (search_templates)",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{2.action}}",
+                      "o": "text:equal",
+                      "b": "templates"
+                    },
+                    {
+                      "a": "{{2.template_id_valid}}",
+                      "o": "text:equal",
+                      "b": "false"
+                    },
+                    {
+                      "a": "{{length(2.template_query)}}",
+                      "o": "number:greater",
+                      "b": "0"
+                    }
+                  ]
+                ]
+              },
+              "parameters": {
+                "handleErrors": false,
+                "useNewZLibDeCompress": true
+              },
+              "mapper": {
+                "url": "https://api.dos.ai/v1/law/templates?q={{encodeURL(2.template_query)}}&status=valid&as_of_date={{encodeURL(2.as_of_date)}}&limit=5",
+                "serializeUrl": false,
+                "method": "get",
+                "headers": [
+                  {
+                    "name": "Authorization",
+                    "value": "Bearer {{var.team.DOS_API_KEY}}"
+                  },
+                  {
+                    "name": "MCP-Protocol-Version",
+                    "value": "2025-03-26"
+                  },
+                  {
+                    "name": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "qs": [],
+                "bodyType": "",
+                "parseResponse": true,
+                "shareCookies": false,
+                "timeout": 30
+              },
+              "metadata": {
+                "designer": {
+                  "x": 920,
+                  "y": -140,
+                  "name": "Search Legal Templates (GET /v1/law/templates)"
+                }
+              }
+            },
+            {
+              "id": 11,
+              "module": "json:TransformToJSON",
+              "version": 1,
+              "parameters": {},
+              "mapper": {
+                "object": "{{ifempty(10.data.items; emptyarray)}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1200,
+                  "y": -140,
+                  "name": "Serialize Matching Templates"
+                }
+              }
+            },
+            {
+              "id": 12,
+              "module": "builtin:BasicRouter",
+              "version": 1,
+              "parameters": {},
+              "mapper": null,
+              "metadata": {
+                "designer": {
+                  "x": 1460,
+                  "y": -140,
+                  "name": "Gate Template Search (ALLOW vs HOLD)"
+                }
+              },
+              "routes": [
+                {
+                  "flow": [
+                    {
+                      "id": 13,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "HTTP 200 Matching Templates Found",
+                        "conditions": [
+                          [
+                            {
+                              "a": "{{10.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{length(10.data.items)}}",
+                              "o": "number:greater",
+                              "b": "0"
+                            }
+                          ]
+                        ]
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 200,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          }
+                        ],
+                        "body": "{\"ok\": true, \"decision\": \"ALLOW\", \"mcp_tool\": \"search_templates\", \"as_of_date\": \"{{escapeJSON(ifempty(10.data.as_of_date; 2.as_of_date))}}\", \"items\": {{ifempty(11.json; \"[]\")}}, \"human_review_required\": true, \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1760,
+                          "y": -180,
+                          "name": "Respond 200 Templates Search ALLOW"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 14,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "No Valid Templates or Upstream Error (Fail-Closed HOLD)",
+                        "fallback": true,
+                        "conditions": []
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": "{{if(10.statusCode = 200; 200; 502)}}",
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          },
+                          {
+                            "name": "Cache-Control",
+                            "value": "no-store"
+                          }
+                        ],
+                        "body": "{\"ok\": false, \"decision\": \"HOLD\", \"block_action\": true, \"mcp_tool\": \"search_templates\", \"upstream_status\": {{ifempty(10.statusCode; 502)}}, \"human_review_required\": true, \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1760,
+                          "y": -80,
+                          "name": "Respond Fail-Closed Template Search HOLD"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "flow": [
+            {
+              "id": 15,
+              "module": "http:ActionSendData",
+              "version": 3,
+              "filter": {
+                "name": "Bitemporal Compare + Graph + Article + As-Of + Effectiveness",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{2.action}}",
+                      "o": "text:equal",
+                      "b": "compare_and_graph"
+                    },
+                    {
+                      "a": "{{2.node_uri_valid}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.doc_uri_valid}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.dates_valid}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    }
+                  ]
+                ]
+              },
+              "parameters": {
+                "handleErrors": false,
+                "useNewZLibDeCompress": true
+              },
+              "mapper": {
+                "url": "https://api.dos.ai/v1/law/compare",
+                "serializeUrl": false,
+                "method": "post",
+                "headers": [
+                  {
+                    "name": "Authorization",
+                    "value": "Bearer {{var.team.DOS_API_KEY}}"
+                  },
+                  {
+                    "name": "MCP-Protocol-Version",
+                    "value": "2025-03-26"
+                  },
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "name": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "qs": [],
+                "bodyType": "raw",
+                "contentType": "application/json",
+                "data": "{\"node_uri\": \"{{escapeJSON(2.node_uri)}}\", \"date_a\": \"{{escapeJSON(2.date_a)}}\", \"date_b\": \"{{escapeJSON(2.date_b)}}\"}",
+                "parseResponse": true,
+                "shareCookies": false,
+                "timeout": 30
+              },
+              "metadata": {
+                "designer": {
+                  "x": 920,
+                  "y": 100,
+                  "name": "Compare Clause Versions (POST /v1/law/compare)"
+                }
+              }
+            },
+            {
+              "id": 16,
+              "module": "http:ActionSendData",
+              "version": 3,
+              "parameters": {
+                "handleErrors": false,
+                "useNewZLibDeCompress": true
+              },
+              "mapper": {
+                "url": "https://api.dos.ai/v1/law/related",
+                "serializeUrl": false,
+                "method": "post",
+                "headers": [
+                  {
+                    "name": "Authorization",
+                    "value": "Bearer {{var.team.DOS_API_KEY}}"
+                  },
+                  {
+                    "name": "MCP-Protocol-Version",
+                    "value": "2025-03-26"
+                  },
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "name": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "qs": [],
+                "bodyType": "raw",
+                "contentType": "application/json",
+                "data": "{\"doc_uri\": \"{{escapeJSON(2.doc_uri)}}\", \"relation_types\": [\"amends\", \"replaces\", \"repeals\", \"partially_repeals\", \"guides\", \"implements\"], \"depth\": 2}",
+                "parseResponse": true,
+                "shareCookies": false,
+                "timeout": 30
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1160,
+                  "y": 100,
+                  "name": "Traverse Related Laws Graph (POST /v1/law/related)"
+                }
+              }
+            },
+            {
+              "id": 17,
+              "module": "http:ActionSendData",
+              "version": 3,
+              "parameters": {
+                "handleErrors": false,
+                "useNewZLibDeCompress": true
+              },
+              "mapper": {
+                "url": "https://api.dos.ai/v1/law/article?node_uri={{encodeURL(2.node_uri)}}&as_of_date={{encodeURL(2.date_b)}}",
+                "serializeUrl": false,
+                "method": "get",
+                "headers": [
+                  {
+                    "name": "Authorization",
+                    "value": "Bearer {{var.team.DOS_API_KEY}}"
+                  },
+                  {
+                    "name": "MCP-Protocol-Version",
+                    "value": "2025-03-26"
+                  },
+                  {
+                    "name": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "qs": [],
+                "bodyType": "",
+                "parseResponse": true,
+                "shareCookies": false,
+                "timeout": 30
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1400,
+                  "y": 100,
+                  "name": "Fetch Exact Article Snapshot (GET /v1/law/article)"
+                }
+              }
+            },
+            {
+              "id": 18,
+              "module": "http:ActionSendData",
+              "version": 3,
+              "parameters": {
+                "handleErrors": false,
+                "useNewZLibDeCompress": true
+              },
+              "mapper": {
+                "url": "https://api.dos.ai/v1/law/as-of?doc_uri={{encodeURL(2.doc_uri)}}&as_of_date={{encodeURL(2.date_b)}}&locale=vi",
+                "serializeUrl": false,
+                "method": "get",
+                "headers": [
+                  {
+                    "name": "Authorization",
+                    "value": "Bearer {{var.team.DOS_API_KEY}}"
+                  },
+                  {
+                    "name": "MCP-Protocol-Version",
+                    "value": "2025-03-26"
+                  },
+                  {
+                    "name": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "qs": [],
+                "bodyType": "",
+                "parseResponse": true,
+                "shareCookies": false,
+                "timeout": 30
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1640,
+                  "y": 100,
+                  "name": "Reconstruct Law As-Of (GET /v1/law/as-of)"
+                }
+              }
+            },
+            {
+              "id": 19,
+              "module": "http:ActionSendData",
+              "version": 3,
+              "parameters": {
+                "handleErrors": false,
+                "useNewZLibDeCompress": true
+              },
+              "mapper": {
+                "url": "https://api.dos.ai/v1/law/effectiveness",
+                "serializeUrl": false,
+                "method": "post",
+                "headers": [
+                  {
+                    "name": "Authorization",
+                    "value": "Bearer {{var.team.DOS_API_KEY}}"
+                  },
+                  {
+                    "name": "MCP-Protocol-Version",
+                    "value": "2025-03-26"
+                  },
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "name": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "qs": [],
+                "bodyType": "raw",
+                "contentType": "application/json",
+                "data": "{\"doc_uri_or_node_uri\": \"{{escapeJSON(2.node_uri)}}\", \"as_of_date\": \"{{escapeJSON(2.date_b)}}\"}",
+                "parseResponse": true,
+                "shareCookies": false,
+                "timeout": 30
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1880,
+                  "y": 100,
+                  "name": "Check Point-in-Time Effectiveness (POST /v1/law/effectiveness)"
+                }
+              }
+            },
+            {
+              "id": 20,
+              "module": "json:TransformToJSON",
+              "version": 1,
+              "parameters": {},
+              "mapper": {
+                "object": "{{ifempty(15.data.diff_hunks; emptyarray)}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 2120,
+                  "y": 100,
+                  "name": "Serialize Version Diff Hunks"
+                }
+              }
+            },
+            {
+              "id": 21,
+              "module": "json:TransformToJSON",
+              "version": 1,
+              "parameters": {},
+              "mapper": {
+                "object": "{{ifempty(16.data.edges; emptyarray)}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 2360,
+                  "y": 100,
+                  "name": "Serialize Knowledge Graph Edges"
+                }
+              }
+            },
+            {
+              "id": 22,
+              "module": "builtin:BasicRouter",
+              "version": 1,
+              "parameters": {},
+              "mapper": null,
+              "metadata": {
+                "designer": {
+                  "x": 2600,
+                  "y": 100,
+                  "name": "Gate Compare & Graph (ALLOW vs WARN vs HOLD)"
+                }
+              },
+              "routes": [
+                {
+                  "flow": [
+                    {
+                      "id": 23,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "WARN — Clause Changed, Amended/Expired, or VBHN/Synthesized Source",
+                        "conditions": [
+                          [
+                            {
+                              "a": "{{15.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{16.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{17.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{18.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{19.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{15.data.changed}}",
+                              "o": "text:equal",
+                              "b": "true"
+                            }
+                          ],
+                          [
+                            {
+                              "a": "{{15.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{16.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{17.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{18.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{19.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{2.vbhn_detected}}",
+                              "o": "text:equal",
+                              "b": "true"
+                            }
+                          ],
+                          [
+                            {
+                              "a": "{{15.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{16.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{17.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{18.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{19.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{19.data.effectiveness_status}}",
+                              "o": "text:notequal",
+                              "b": "effective"
+                            }
+                          ]
+                        ]
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 200,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          }
+                        ],
+                        "body": "{\"ok\": true, \"decision\": \"WARN\", \"mcp_tools_used\": [\"compare_versions\", \"get_related_laws\", \"get_article\", \"get_law_as_of\", \"check_effectiveness\"], \"node_uri\": \"{{escapeJSON(2.node_uri)}}\", \"date_a\": \"{{escapeJSON(2.date_a)}}\", \"date_b\": \"{{escapeJSON(2.date_b)}}\", \"changed\": {{if(15.data.changed = true; true; false)}}, \"effectiveness_status\": \"{{escapeJSON(19.data.effectiveness_status)}}\", \"consolidation_type\": \"{{escapeJSON(ifempty(18.data.consolidation_type; \"unknown\"))}}\", \"amending_doc_number\": \"{{escapeJSON(ifempty(15.data.amending_doc_number; \"\"))}}\", \"diff_hunks\": {{ifempty(20.json; \"[]\")}}, \"related_edges\": {{ifempty(21.json; \"[]\")}}, \"article_confidence\": \"{{escapeJSON(ifempty(17.data.evidence_pack.confidence; \"unknown\"))}}\", \"human_review_required\": true, \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 2900,
+                          "y": 0,
+                          "name": "Respond 200 Compare & Graph WARN"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 24,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "ALLOW — Unchanged, Effective, Non-VBHN Clause",
+                        "conditions": [
+                          [
+                            {
+                              "a": "{{15.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{16.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{17.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{18.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{19.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{19.data.effectiveness_status}}",
+                              "o": "text:equal",
+                              "b": "effective"
+                            },
+                            {
+                              "a": "{{15.data.changed}}",
+                              "o": "text:notequal",
+                              "b": "true"
+                            },
+                            {
+                              "a": "{{2.vbhn_detected}}",
+                              "o": "text:equal",
+                              "b": "false"
+                            }
+                          ]
+                        ]
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 200,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          }
+                        ],
+                        "body": "{\"ok\": true, \"decision\": \"ALLOW\", \"mcp_tools_used\": [\"compare_versions\", \"get_related_laws\", \"get_article\", \"get_law_as_of\", \"check_effectiveness\"], \"node_uri\": \"{{escapeJSON(2.node_uri)}}\", \"date_a\": \"{{escapeJSON(2.date_a)}}\", \"date_b\": \"{{escapeJSON(2.date_b)}}\", \"changed\": false, \"effectiveness_status\": \"effective\", \"consolidation_type\": \"{{escapeJSON(ifempty(18.data.consolidation_type; \"official_consolidated\"))}}\", \"diff_hunks\": {{ifempty(20.json; \"[]\")}}, \"related_edges\": {{ifempty(21.json; \"[]\")}}, \"human_review_required\": true, \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 2900,
+                          "y": 120,
+                          "name": "Respond 200 Compare & Graph ALLOW"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 25,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "HOLD — Upstream Compare/Effectiveness Error (Fail-Closed)",
+                        "fallback": true,
+                        "conditions": []
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 502,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          },
+                          {
+                            "name": "Cache-Control",
+                            "value": "no-store"
+                          }
+                        ],
+                        "body": "{\"ok\": false, \"decision\": \"HOLD\", \"block_action\": true, \"error\": \"UPSTREAM_COMPARE_OR_GRAPH_FAILED\", \"compare_status\": {{ifempty(15.statusCode; 502)}}, \"effectiveness_status_http\": {{ifempty(19.statusCode; 502)}}, \"human_review_required\": true, \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 2900,
+                          "y": 240,
+                          "name": "Respond 502 Compare & Graph HOLD"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "flow": [
+            {
+              "id": 26,
+              "module": "http:ActionSendData",
+              "version": 3,
+              "filter": {
+                "name": "Legal Wiki Synthesis & Precedent Detail (get_wiki_topic + get_precedent)",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{2.action}}",
+                      "o": "text:equal",
+                      "b": "wiki_and_precedent"
+                    },
+                    {
+                      "a": "{{length(2.wiki_query)}}",
+                      "o": "number:greater",
+                      "b": "0"
+                    },
+                    {
+                      "a": "{{2.precedent_slug_valid}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    }
+                  ]
+                ]
+              },
+              "parameters": {
+                "handleErrors": false,
+                "useNewZLibDeCompress": true
+              },
+              "mapper": {
+                "url": "https://api.dos.ai/v1/law/wiki/topics",
+                "serializeUrl": false,
+                "method": "post",
+                "headers": [
+                  {
+                    "name": "Authorization",
+                    "value": "Bearer {{var.team.DOS_API_KEY}}"
+                  },
+                  {
+                    "name": "MCP-Protocol-Version",
+                    "value": "2025-03-26"
+                  },
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "name": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "qs": [],
+                "bodyType": "raw",
+                "contentType": "application/json",
+                "data": "{\"slug_or_query\": \"{{escapeJSON(2.wiki_query)}}\", \"include_stale\": false}",
+                "parseResponse": true,
+                "shareCookies": false,
+                "timeout": 30
+              },
+              "metadata": {
+                "designer": {
+                  "x": 920,
+                  "y": 360,
+                  "name": "Fetch Legal Wiki Topic (POST /v1/law/wiki/topics)"
+                }
+              }
+            },
+            {
+              "id": 27,
+              "module": "http:ActionSendData",
+              "version": 3,
+              "parameters": {
+                "handleErrors": false,
+                "useNewZLibDeCompress": true
+              },
+              "mapper": {
+                "url": "https://api.dos.ai/v1/law/case-law/{{encodeURL(2.precedent_slug)}}",
+                "serializeUrl": false,
+                "method": "get",
+                "headers": [
+                  {
+                    "name": "Authorization",
+                    "value": "Bearer {{var.team.DOS_API_KEY}}"
+                  },
+                  {
+                    "name": "MCP-Protocol-Version",
+                    "value": "2025-03-26"
+                  },
+                  {
+                    "name": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "qs": [],
+                "bodyType": "",
+                "parseResponse": true,
+                "shareCookies": false,
+                "timeout": 30
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1200,
+                  "y": 360,
+                  "name": "Fetch Supreme Court Precedent Detail (GET /v1/law/case-law/{slug})"
+                }
+              }
+            },
+            {
+              "id": 28,
+              "module": "json:TransformToJSON",
+              "version": 1,
+              "parameters": {},
+              "mapper": {
+                "object": "{{ifempty(27.data.legal_bases; emptyarray)}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1480,
+                  "y": 360,
+                  "name": "Serialize Precedent Legal Bases"
+                }
+              }
+            },
+            {
+              "id": 29,
+              "module": "builtin:BasicRouter",
+              "version": 1,
+              "parameters": {},
+              "mapper": null,
+              "metadata": {
+                "designer": {
+                  "x": 1740,
+                  "y": 360,
+                  "name": "Gate Wiki & Precedent (ALLOW vs WARN vs HOLD)"
+                }
+              },
+              "routes": [
+                {
+                  "flow": [
+                    {
+                      "id": 30,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "ALLOW — Active Precedent & Verified Wiki",
+                        "conditions": [
+                          [
+                            {
+                              "a": "{{26.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{27.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{27.data.status}}",
+                              "o": "text:equal",
+                              "b": "active"
+                            },
+                            {
+                              "a": "{{26.data.verification_status}}",
+                              "o": "text:notequal",
+                              "b": "stale"
+                            }
+                          ]
+                        ]
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 200,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          }
+                        ],
+                        "body": "{\"ok\": true, \"decision\": \"ALLOW\", \"mcp_tools_used\": [\"get_wiki_topic\", \"get_precedent\"], \"wiki\": {\"slug\": \"{{escapeJSON(26.data.slug)}}\", \"title\": \"{{escapeJSON(26.data.title)}}\", \"verification_status\": \"{{escapeJSON(26.data.verification_status)}}\", \"as_of_date\": \"{{escapeJSON(26.data.as_of_date)}}\"}, \"precedent\": {\"slug\": \"{{escapeJSON(27.data.slug)}}\", \"precedent_number\": \"{{escapeJSON(27.data.precedent_number)}}\", \"status\": \"{{escapeJSON(27.data.status)}}\", \"source_url\": \"{{escapeJSON(if(startsWith(toString(27.data.source_url); \"https://anle.toaan.gov.vn/\"); toString(27.data.source_url); \"\"))}}\", \"legal_bases\": {{ifempty(28.json; \"[]\")}}}, \"human_review_required\": true, \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 2040,
+                          "y": 280,
+                          "name": "Respond 200 Wiki & Precedent ALLOW"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 31,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "WARN — Superseded Precedent or Stale Wiki",
+                        "conditions": [
+                          [
+                            {
+                              "a": "{{26.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{27.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{27.data.status}}",
+                              "o": "text:equal",
+                              "b": "superseded"
+                            }
+                          ],
+                          [
+                            {
+                              "a": "{{26.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{27.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{27.data.status}}",
+                              "o": "text:equal",
+                              "b": "active"
+                            },
+                            {
+                              "a": "{{26.data.verification_status}}",
+                              "o": "text:equal",
+                              "b": "stale"
+                            }
+                          ]
+                        ]
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 200,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          }
+                        ],
+                        "body": "{\"ok\": true, \"decision\": \"WARN\", \"mcp_tools_used\": [\"get_wiki_topic\", \"get_precedent\"], \"wiki\": {\"slug\": \"{{escapeJSON(26.data.slug)}}\", \"verification_status\": \"{{escapeJSON(26.data.verification_status)}}\"}, \"precedent\": {\"slug\": \"{{escapeJSON(27.data.slug)}}\", \"precedent_number\": \"{{escapeJSON(27.data.precedent_number)}}\", \"status\": \"{{escapeJSON(27.data.status)}}\", \"source_url\": \"{{escapeJSON(if(startsWith(toString(27.data.source_url); \"https://anle.toaan.gov.vn/\"); toString(27.data.source_url); \"\"))}}\", \"legal_bases\": {{ifempty(28.json; \"[]\")}}}, \"human_review_required\": true, \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 2040,
+                          "y": 400,
+                          "name": "Respond 200 Wiki & Precedent WARN"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 32,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "HOLD — Revoked Precedent or Upstream Error (Fail-Closed)",
+                        "fallback": true,
+                        "conditions": []
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": "{{if(and(26.statusCode = 200; 27.statusCode = 200); 200; 502)}}",
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          },
+                          {
+                            "name": "Cache-Control",
+                            "value": "no-store"
+                          }
+                        ],
+                        "body": "{\"ok\": false, \"decision\": \"HOLD\", \"block_action\": true, \"mcp_tools_used\": [\"get_wiki_topic\", \"get_precedent\"], \"wiki_status\": {{ifempty(26.statusCode; 502)}}, \"precedent_status\": {{ifempty(27.statusCode; 502)}}, \"precedent_lifecycle\": \"{{escapeJSON(ifempty(27.data.status; \"error\"))}}\", \"human_review_required\": true, \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 2040,
+                          "y": 520,
+                          "name": "Respond Fail-Closed Wiki & Precedent HOLD"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "flow": [
+            {
+              "id": 33,
+              "module": "gateway:WebhookRespond",
+              "version": 1,
+              "filter": {
+                "name": "Invalid or Missing Parameters (400 Fail-Closed HOLD)",
+                "fallback": true,
+                "conditions": []
+              },
+              "parameters": {},
+              "mapper": {
+                "status": 400,
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json; charset=utf-8"
+                  },
+                  {
+                    "name": "Cache-Control",
+                    "value": "no-store"
+                  }
+                ],
+                "body": "{\"ok\": false, \"decision\": \"HOLD\", \"block_action\": true, \"error\": \"INVALID_RESEARCH_INPUT\", \"human_review_required\": true, \"message_vi\": \"Yêu cầu không hợp lệ (HTTP 400). Chọn action = templates (kèm template_id proc:/app:/curated: hoặc template_query), compare_and_graph (kèm node_uri, doc_uri, date_a, date_b YYYY-MM-DD), hoặc wiki_and_precedent (kèm wiki_query và precedent_slug kebab-case).\", \"vbhn_warning\": {\"en\": \"{{escapeJSON(2.vbhn_warning_en)}}\", \"vi\": \"{{escapeJSON(2.vbhn_warning_vi)}}\"}, \"disclaimer\": {\"en\": \"{{escapeJSON(2.disclaimer_en)}}\", \"vi\": \"{{escapeJSON(2.disclaimer_vi)}}\"}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 920,
+                  "y": 560,
+                  "name": "Respond 400 Invalid Input HOLD"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "instant": true,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": false,
+      "slots": null,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": false,
+      "freshVariables": false
+    },
+    "designer": {
+      "orphans": []
+    },
+    "zone": "us1.make.com"
+  }
+}
