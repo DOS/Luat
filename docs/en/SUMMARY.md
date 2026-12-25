@@ -36,7 +36,7 @@
 ## AI Agent & Framework Integrations
 
 * [Integrations Overview](integrations/README.md)
-* [13 Local MCP Clients](integrations/mcp-clients.md)
+* [17 Local MCP Clients](integrations/mcp-clients.md)
 * [Anti-Hallucination Citation Prompts](integrations/citation-prompt-patterns.md)
 * [Vercel AI SDK v6+](integrations/vercel-ai-sdk.md)
 * [OpenAI Agents SDK](integrations/openai-agents.md)

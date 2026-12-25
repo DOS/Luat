@@ -2,7 +2,7 @@
 
 All clients connect to the hosted **Streamable HTTP MCP (`2025-03-26`)** server at `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`) with zero local server installation. For **Claude.ai Web/Mobile**, **ChatGPT Connectors**, **ChatGPT Custom GPT Actions**, and **Claude Code / Gemini CLI / Codex CLI / VS Code** guides, see [`../../connectors/README.md`](../../connectors/README.md).
 
-Generate or non-destructively merge any of the 17 local client configs with `@dos.ai/law` or `dos-law`:
+Generate any of the 17 local client configs — and non-destructively merge existing **JSON** configs — with `@dos.ai/law` or `dos-law` (TOML/YAML configs for `codex-cli`, `goose`, and `continue` are not auto-merged; back up existing files and add the `dos-law` block manually, or pass `--force` only to overwrite the entire file):
 
 ```bash
 npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force] [--format json|toml|yaml] [--dry-run]
@@ -196,21 +196,21 @@ Import [`../../mcp/configs/cherry-studio.json`](../../mcp/configs/cherry-studio.
 
 - **Claude Code:** [`../../mcp/configs/claude-code.json`](../../mcp/configs/claude-code.json) (`.mcp.json`) or `dos-law-check init claude-code --write .mcp.json --force`
 - **Gemini CLI:** [`../../mcp/configs/gemini-cli.json`](../../mcp/configs/gemini-cli.json) (`~/.gemini/settings.json`) or `dos-law-check init gemini-cli --write ~/.gemini/settings.json --force`
-- **OpenAI Codex CLI:** [`../../mcp/configs/codex-cli.toml`](../../mcp/configs/codex-cli.toml) (`~/.codex/config.toml`) or `dos-law-check init codex-cli --write ~/.codex/config.toml --force`
+- **OpenAI Codex CLI:** [`../../mcp/configs/codex-cli.toml`](../../mcp/configs/codex-cli.toml) (`~/.codex/config.toml`) — run `dos-law-check init codex-cli` to print the TOML snippet (or `--write ~/.codex/config.toml` when creating a new file; if `~/.codex/config.toml` already exists, back it up and append the `[mcp_servers.dos_law]` block manually rather than passing `--force`, which replaces the whole TOML file)
 - **VS Code Copilot:** [`../../mcp/configs/vscode.json`](../../mcp/configs/vscode.json) (`.vscode/mcp.json`) or `dos-law-check init vscode --write .vscode/mcp.json --force`
 
 ## 11. OpenCode, Goose, Continue.dev & Amazon Q Developer
 
 - **OpenCode:** [`../../mcp/configs/opencode.json`](../../mcp/configs/opencode.json) (`opencode.json`) or `dos-law-check init opencode --write opencode.json --force`
-- **Goose:** [`../../mcp/configs/goose.yaml`](../../mcp/configs/goose.yaml) (`~/.config/goose/config.yaml`) or `dos-law-check init goose --write ~/.config/goose/config.yaml --force`
-- **Continue.dev:** [`../../mcp/configs/continue.yaml`](../../mcp/configs/continue.yaml) (`.continue/mcpServers/dos-law.yaml`) or `dos-law-check init continue --write .continue/mcpServers/dos-law.yaml --force`
+- **Goose:** [`../../mcp/configs/goose.yaml`](../../mcp/configs/goose.yaml) (`~/.config/goose/config.yaml`) — run `dos-law-check init goose` to print the YAML snippet (or `--write ~/.config/goose/config.yaml` when creating a new file; if `~/.config/goose/config.yaml` already exists, back it up and add the `dos-law` block under `extensions:` manually rather than passing `--force`, which replaces the whole YAML file)
+- **Continue.dev:** [`../../mcp/configs/continue.yaml`](../../mcp/configs/continue.yaml) (`.continue/mcpServers/dos-law.yaml`) or `dos-law-check init continue --write .continue/mcpServers/dos-law.yaml` (dedicated per-server YAML file; pass `--force` only to overwrite an existing `dos-law.yaml`)
 - **Amazon Q Developer:** [`../../mcp/configs/amazon-q.json`](../../mcp/configs/amazon-q.json) (`~/.aws/amazonq/mcp.json`) or `dos-law-check init amazon-q --write ~/.aws/amazonq/mcp.json --force`
 
 ---
 
 ## Verifying the Connection
 
-1. Restart or reload MCP servers in your client and confirm all **11 tools** (`search_laws` through `subscribe_changes`) appear in the tool list.
+1. Restart or reload MCP servers in your client and confirm all **22 tools** appear in the tool list.
 2. Run a sanity prompt:
    > *"Check whether `vn/nd/2020/123-nd-cp/art-10/cl-2` was effective on `2025-12-31` using `check_effectiveness`, and cite the exact `valid_range` and `official_url`."*
 3. Or run the standalone connectivity example from [`../../examples/README.md`](../../examples/README.md).

@@ -397,7 +397,7 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
           assert.deepEqual(Object.keys(parsedBody.content[0]).sort(), ["text", "type"]);
           assert.equal(parsedBody.content[0].type, "text");
           assert.match(parsedBody.content[0].text, /AUTO-PUBLISH/);
-          assert.match(parsedBody.content[0].text, /0\.48\.0/);
+          assert.match(parsedBody.content[0].text, /0\.49\.0/);
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(
             JSON.stringify({
