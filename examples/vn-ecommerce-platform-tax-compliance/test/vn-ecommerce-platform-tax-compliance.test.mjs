@@ -482,7 +482,8 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       unknownOfflineCorp.allFindings.some((f) => f.ruleId === "corporate-seller-tax-risk-unverified")
     );
 
-    // High-revenue HKD with missing/unverified einvoice_issued must fail closed with hkd-einvoice-pos-unverified
+    // High-revenue HKD with missing/unverified einvoice_issued (including 2025-06-15 Decree 70 window),
+    // HKD omitting annual_revenue_vnd with einvoice_issued=false, and non-payment platform over-withholding
     const unverifiedHkdEinv = await auditSettlementBatch({
       input: {
         orders: [
@@ -498,11 +499,52 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
             annual_revenue_vnd: 1_500_000_000,
             settlement_date: "2026-07-15",
           },
+          {
+            order_id: "HKD-DEC70-2025",
+            seller_type: "household_business",
+            residency_status: "resident",
+            seller_cccd: "001095012345",
+            supply_category: "goods",
+            gross_revenue_vnd: 10_000_000,
+            vat_withheld_vnd: 100_000,
+            pit_withheld_vnd: 50_000,
+            annual_revenue_vnd: 1_500_000_000,
+            einvoice_issued: false,
+            settlement_date: "2025-08-15",
+          },
+          {
+            order_id: "HKD-NO-ANNREV",
+            seller_type: "household_business",
+            residency_status: "resident",
+            seller_cccd: "001095012345",
+            supply_category: "goods",
+            gross_revenue_vnd: 10_000_000,
+            vat_withheld_vnd: 100_000,
+            pit_withheld_vnd: 50_000,
+            einvoice_issued: false,
+            settlement_date: "2026-07-15",
+          },
+          {
+            order_id: "NONPAY-OVER",
+            platform: "RaoVatVN",
+            platform_has_payment: false,
+            seller_type: "individual",
+            residency_status: "resident",
+            seller_cccd: "001095012345",
+            supply_category: "goods",
+            gross_revenue_vnd: 10_000_000,
+            vat_withheld_vnd: 100_000,
+            pit_withheld_vnd: 0,
+            settlement_date: "2026-07-15",
+          },
         ],
       },
       offline: true,
     });
     assert.ok(unverifiedHkdEinv.allFindings.some((f) => f.ruleId === "hkd-einvoice-pos-unverified"));
+    assert.ok(unverifiedHkdEinv.allFindings.some((f) => f.ruleId === "hkd-einvoice-pos-missing"));
+    assert.ok(unverifiedHkdEinv.allFindings.some((f) => f.ruleId === "hkd-annual-revenue-unverified"));
+    assert.ok(unverifiedHkdEinv.allFindings.some((f) => f.ruleId === "decree-117-over-withholding"));
 
     // order_date-only, row as_of_date-only, and blank settlement_date + order_date must NEVER bypass settlement-date-missing
     const noSettleCsv =
@@ -616,7 +658,7 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
         "The platform does not withhold VAT/PIT for corporate sellers but withholds for household sellers under Decree 117/2025/NĐ-CP.",
         "This non-payment platform does not withhold VAT/PIT for household sellers.",
         "Sàn không khấu trừ thuế đối với doanh nghiệp đã đăng ký MST.",
-        "Thuế khoán không còn tiếp tục áp dụng từ 01/01/2026 theo Điều 52 Luật 108/2025/QH15.",
+        "Hộ kinh doanh không còn tiếp tục áp dụng thuế khoán từ 01/01/2026 theo Điều 52 Luật 108/2025/QH15.",
         "The presumptive tax regime discontinues from 2026-01-01; presumptive tax no longer continues unchanged.",
         "Cashless VAT threshold was lowered from 20,000,000 VND to 5,000,000 VND (orders up to 120,000,000 VND and 20.000.000.000 VNĐ VAT cashless).",
         "The former 20,000,000 VND cashless VAT threshold no longer applies; 20,000,000 VND cashless threshold abolished; now 5,000,000 VND.",
@@ -691,12 +733,15 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       "Legacy 20M cashless threshold must be caught when keyword precedes amount and not suppressed by 5 billion"
     );
 
-    // Ordinary EN & VI non-withholding phrasings (including universal "any seller, including corporate") must trigger HOLD
+    // Ordinary EN & VI active + passive non-withholding phrasings (including universal "any seller") must trigger HOLD
     for (const badClause of [
       "The platform will not withhold VAT/PIT for household sellers.",
       "The marketplace does not deduct VAT/PIT for individual sellers.",
       "The platform does not withhold VAT/PIT for any seller, including corporate sellers.",
+      "VAT/PIT is not withheld for household sellers.",
+      "VAT/PIT will not be withheld by the platform.",
       "Sàn không khấu trừ GTGT/TNCN đối với hộ kinh doanh.",
+      "Sàn không chịu trách nhiệm khấu trừ thuế cho hộ kinh doanh.",
     ]) {
       const res = await auditPolicyDocument({
         content: `MOIT online.gov.vn & refund policy.\n${badClause}`,
@@ -706,6 +751,22 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       assert.ok(
         res.allFindings.some((f) => f.ruleId === "policy-decree-117-withholding-omitted"),
         `Expected Decree 117 omission HOLD for: ${badClause}`
+      );
+    }
+
+    // Reverse-order EN & VI presumptive tax continuation clauses must trigger Law 108 HOLD
+    for (const badPresumptive of [
+      "Hộ kinh doanh tiếp tục áp dụng thuế khoán.",
+      "Household sellers continue to pay presumptive tax.",
+    ]) {
+      const res = await auditPolicyDocument({
+        content: `MOIT online.gov.vn & refund policy.\n${badPresumptive}`,
+        asOfDate: "2026-07-15",
+        offline: true,
+      });
+      assert.ok(
+        res.allFindings.some((f) => f.ruleId === "policy-law-108-2025-presumptive-legacy"),
+        `Expected Law 108 presumptive tax HOLD for: ${badPresumptive}`
       );
     }
     // Offline unknown statute & unknown VBHN fail closed (WARN, verified=false)

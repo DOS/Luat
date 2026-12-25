@@ -2438,6 +2438,29 @@ export async function auditSettlementBatch({
           },
           statutoryRefs: ["117/2025/NĐ-CP", "91/2022/NĐ-CP"],
         });
+        if (actualVatWithheld > 0 || actualPitWithheld > 0) {
+          const overAmount = actualVatWithheld + actualPitWithheld;
+          pushFinding({
+            source: "decree_117",
+            ruleId: "decree-117-over-withholding",
+            category: "decree_117_withholding",
+            severity: "medium",
+            excerpt: `order_id=${order.order_id} platform_has_payment=false actual_withheld=${overAmount}`,
+            title: {
+              en: `Non-payment platform (${order.platform}) withheld ${overAmount.toLocaleString("en-US")} VND when expected Decree 117 withholding is 0 VND`,
+              vi: `Sàn không có chức năng thanh toán (${order.platform}) đã khấu trừ ${overAmount.toLocaleString("vi-VN")} VNĐ dù mức khấu trừ theo NĐ 117 là 0 VNĐ`,
+            },
+            riskSummary: {
+              en: "Non-payment platforms are not authorized for mandatory Decree 117/2025/NĐ-CP withholding; confirm seller authorization or refund deducted amounts.",
+              vi: "Sàn không có chức năng thanh toán không thuộc diện khấu trừ bắt buộc theo NĐ 117/2025/NĐ-CP; cần đối chiếu ủy quyền hoặc hoàn trả.",
+            },
+            remediation: {
+              en: "Reconcile and refund unauthorized withholding to the seller.",
+              vi: "Đối soát và hoàn trả khoản khấu trừ không đúng thẩm quyền cho người bán.",
+            },
+            statutoryRefs: ["117/2025/NĐ-CP"],
+          });
+        }
       } else if (
         calc.withholding_applicable &&
         calc.expected_vat_vnd !== null &&
@@ -2550,10 +2573,6 @@ export async function auditSettlementBatch({
         });
       }
       if (order.seller_type === "household_business" && timeline.hkd_law_108_art_52_active) {
-        const highRevenueHkd =
-          (typeof order.annual_revenue_vnd === "number" &&
-            order.annual_revenue_vnd >= HKD_EINVOICE_POS_REVENUE_THRESHOLD_VND) ||
-          (grossValid && order.gross_revenue_vnd >= HKD_EINVOICE_POS_REVENUE_THRESHOLD_VND);
         if (order.hkd_tax_method === "presumptive") {
           pushFinding({
             source: "law_108_2025",
@@ -2575,7 +2594,19 @@ export async function auditSettlementBatch({
             },
             statutoryRefs: ["108/2025/QH15", timeline.operative_einvoice_decree],
           });
-        } else if (highRevenueHkd && order.einvoice_issued === false) {
+        }
+      }
+
+      if (
+        order.seller_type === "household_business" &&
+        effectiveDate >= DECREE_70_2025_EFFECTIVE_DATE &&
+        !(timeline.hkd_law_108_art_52_active && order.hkd_tax_method === "presumptive")
+      ) {
+        const highRevenueHkd =
+          (typeof order.annual_revenue_vnd === "number" &&
+            order.annual_revenue_vnd >= HKD_EINVOICE_POS_REVENUE_THRESHOLD_VND) ||
+          (grossValid && order.gross_revenue_vnd >= HKD_EINVOICE_POS_REVENUE_THRESHOLD_VND);
+        if (highRevenueHkd && order.einvoice_issued === false) {
           pushFinding({
             source: "einvoice",
             ruleId: "hkd-einvoice-pos-missing",
@@ -2594,7 +2625,7 @@ export async function auditSettlementBatch({
               en: "Require the HKD seller to enable e-invoice or platform-authorized e-invoice issuance.",
               vi: "Yêu cầu HKD kích hoạt hóa đơn điện tử hoặc ủy nhiệm lập hóa đơn điện tử qua sàn.",
             },
-            statutoryRefs: ["108/2025/QH15", timeline.operative_einvoice_decree],
+            statutoryRefs: ["70/2025/NĐ-CP", timeline.operative_einvoice_decree],
           });
         } else if (highRevenueHkd && order.einvoice_issued !== true) {
           pushFinding({
@@ -2608,14 +2639,39 @@ export async function auditSettlementBatch({
               vi: `Chưa xác minh hóa đơn điện tử / máy tính tiền cho HKD doanh thu >= 1 tỷ VNĐ (${order.seller_id}, ${timeline.operative_einvoice_decree})`,
             },
             riskSummary: {
-              en: `Fail-closed check: high-revenue household sellers (>= 1,000,000,000 VND) require explicit einvoice_issued=true confirmation under Decree 70/2025 -> 254/2026 and Law 108/2025/QH15 Art. 52.`,
-              vi: `Kiểm tra an toàn đóng: HKD doanh thu >= 1 tỷ VNĐ/năm cần xác nhận rõ einvoice_issued=true theo NĐ 70/2025 -> 254/2026 và Điều 52 Luật 108/2025/QH15.`,
+              en: `Fail-closed check: high-revenue household sellers (>= 1,000,000,000 VND) require explicit einvoice_issued=true confirmation under Decree 70/2025 -> 254/2026.`,
+              vi: `Kiểm tra an toàn đóng: HKD doanh thu >= 1 tỷ VNĐ/năm cần xác nhận rõ einvoice_issued=true theo NĐ 70/2025 -> 254/2026.`,
             },
             remediation: {
               en: "Confirm and record einvoice_issued=true (or platform-authorized e-invoice) for this HKD seller.",
               vi: "Xác nhận và ghi nhận einvoice_issued=true (hoặc ủy nhiệm lập hóa đơn qua sàn) cho HKD này.",
             },
-            statutoryRefs: ["108/2025/QH15", timeline.operative_einvoice_decree],
+            statutoryRefs: ["70/2025/NĐ-CP", timeline.operative_einvoice_decree],
+          });
+        } else if (
+          !highRevenueHkd &&
+          order.annual_revenue_vnd === undefined &&
+          order.einvoice_issued !== true
+        ) {
+          pushFinding({
+            source: "einvoice",
+            ruleId: "hkd-annual-revenue-unverified",
+            category: "einvoice_compliance",
+            severity: "medium",
+            excerpt: `order_id=${order.order_id} seller_id=${order.seller_id} annual_revenue_vnd=missing einvoice_issued=${String(order.einvoice_issued)}`,
+            title: {
+              en: `Household seller ${order.seller_id} omitted annual_revenue_vnd without e-invoice confirmation (cannot verify 1B VND POS e-invoice threshold)`,
+              vi: `HKD ${order.seller_id} chưa khai báo doanh thu năm (annual_revenue_vnd) và chưa xác nhận hóa đơn điện tử (không thể kiểm tra ngưỡng 1 tỷ VNĐ)`,
+            },
+            riskSummary: {
+              en: `Under Decree 70/2025/NĐ-CP -> 254/2026/NĐ-CP, household businesses with >= 1,000,000,000 VND annual revenue must issue POS/e-invoices. Omitting annual_revenue_vnd when einvoice_issued is not true requires verification.`,
+              vi: `Theo NĐ 70/2025 -> 254/2026, HKD doanh thu năm từ 1 tỷ VNĐ phải xuất hóa đơn điện tử. Thiếu annual_revenue_vnd khi chưa xuất hóa đơn cần được xác minh.`,
+            },
+            remediation: {
+              en: "Provide annual_revenue_vnd or confirm einvoice_issued=true.",
+              vi: "Bổ sung annual_revenue_vnd hoặc xác nhận einvoice_issued=true.",
+            },
+            statutoryRefs: ["70/2025/NĐ-CP", timeline.operative_einvoice_decree],
           });
         }
       }
@@ -3188,7 +3244,7 @@ function auditPolicyClauses(text, asOfDate) {
   // Evaluate per clause (split on `;` and `.`) so lawful corporate/non-payment exclusions never false-positive.
   if (timeline.decree_117_2025_active) {
     const noWithholdRe =
-      /(?:(?:platform|marketplace)\s+(?:does|do|will|shall)\s+not\s+(?:withhold|deduct)|(?:does|do|will|shall)\s+not\s+(?:withhold|deduct)\s+(?:vat|pit|tax)|no\s+vat\/pit\s+withholding|sàn\s+không\s+(?:thực\s+hiện\s+)?khấu\s+trừ\s+(?:thuế|gtgt|tncn)|không\s+(?:thực\s+hiện\s+)?khấu\s+trừ\s+(?:thuế|gtgt|tncn))/iu;
+      /(?:(?:platform|marketplace)\s+(?:does|do|will|shall)\s+not\s+(?:withhold|deduct)|(?:does|do|will|shall)\s+not\s+(?:withhold|deduct)\s+(?:vat|pit|tax)|(?:is|are|will\s+be|shall\s+be)\s+not\s+(?:withheld|deducted)|not\s+be\s+(?:withheld|deducted)|no\s+vat\/pit\s+withholding|(?:sàn\s+)?không\s+(?:thực\s+hiện\s+|chịu\s+trách\s+nhiệm\s+|có\s+nghĩa\s+vụ\s+)?khấu\s+trừ\s+(?:thuế|gtgt|tncn))/iu;
     const nonPaymentPlatformRe =
       /(?:non[- ]payment|without\s+(?:integrated\s+)?payment|không\s+có\s+chức\s+năng\s+thanh\s+toán)/i;
     const corporateExclusionRe = /(?:corporate|enterprise|doanh\s+nghiệp|tổ\s+chức)/i;
@@ -3285,20 +3341,19 @@ function auditPolicyClauses(text, asOfDate) {
     }
   }
 
-  // Rule 3: Presumptive lump-sum tax (thuế khoán) claimed unchanged on/after 2026-01-01 (Law 108/2025/QH15 Art. 52)
-  // Ignore clauses that negate continuation (e.g. "không còn tiếp tục áp dụng", "no longer continues").
+  // Rule 3: Presumptive lump-sum tax (thuế khoán) claimed unchanged/continuing in either word order on/after 2026-01-01
   if (timeline.hkd_law_108_art_52_active) {
-    const presumptiveRe =
-      /(?:thuế\s+khoán|presumptive\s+(?:lump[- ]sum\s+)?tax)([^.\n;]{0,90})(?:\b(?:unchanged|continues)\b|áp\s+dụng\s+bình\s+thường|tiếp\s+tục\s+áp\s+dụng|không\s+cần\s+hóa\s+đơn)/i;
+    const presumptiveTermRe = /(?:thuế\s+khoán|presumptive\s+(?:lump[- ]sum\s+)?tax)/iu;
+    const continuationRe =
+      /(?:\b(?:unchanged|continues?|remain(?:s)?\s+(?:in\s+force|applicable))\b|áp\s+dụng\s+bình\s+thường|tiếp\s+tục\s+áp\s+dụng|không\s+cần\s+hóa\s+đơn)/iu;
     const negatedContinuationRe =
-      /(?:no\s+longer|does\s+not|do\s+not|not\s+continue|abolished|ended|ceases|không\s+còn|không\s+tiếp\s+tục|chấm\s+dứt|bãi\s+bỏ)/i;
+      /(?:\b(?:no\s+longer|does\s+not|do\s+not|will\s+not|not\s+continue|discontinues?|abolished|ended|ceases?)\b|không\s+còn|không\s+tiếp\s+tục|chấm\s+dứt|bãi\s+bỏ)/iu;
     let presumptiveHit = null;
     for (let i = 0; i < lines.length && !presumptiveHit; i += 1) {
       const clauses = normalizeCitationText(lines[i]).split(/[;.]+/);
       for (const clause of clauses) {
-        const m = presumptiveRe.exec(clause);
-        if (!m) continue;
-        if (negatedContinuationRe.test(m[1])) continue;
+        if (!presumptiveTermRe.test(clause) || !continuationRe.test(clause)) continue;
+        if (negatedContinuationRe.test(clause)) continue;
         presumptiveHit = { line: i + 1, excerpt: lines[i].trim().slice(0, 240) };
         break;
       }
