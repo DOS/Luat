@@ -259,6 +259,35 @@ describe("Platform Adapters & Offline Compliance Engine (MISA AMIS, Fast Account
     });
     assert.equal(misaForeignEval.decision, "HOLD");
     assert.equal(misaForeignEval.block_posting, true);
+
+    // Positive FX test: explicit total_amount_vnd alongside USD TotalAmountOC succeeds with bank transfer
+    const misaConverted = await bridge.handlePlatformEvent(
+      "misa_amis",
+      {
+        tax_code: "0101234567",
+        invoice_date: "2026-07-15",
+        CurrencyCode: "USD",
+        TotalAmountOC: 1000,
+        total_amount_vnd: 25_400_000,
+        payment_method: "Chuyển khoản",
+      },
+      { nowMs: FIXED_NOW_MS },
+    );
+    assert.equal(misaConverted.decision, "ALLOW");
+    assert.equal(misaConverted.invoice_ref.total_amount_vnd, 25_400_000);
+
+    // Nested invoice object still picks up top-level total_amount_vnd
+    const misaNested = await bridge.handlePlatformEvent(
+      "misa_amis",
+      {
+        total_amount_vnd: 8_500_000,
+        payment_method: "Tiền mặt",
+        invoice: { tax_code: "0101234567", invoice_date: "2026-07-15" },
+      },
+      { nowMs: FIXED_NOW_MS },
+    );
+    assert.equal(misaNested.decision, "HOLD");
+    assert.equal(misaNested.cashless_gate.code, "CASHLESS_THRESHOLD_VIOLATION");
   });
 
   it("evaluates Fast Accounting batch with ALLOW + WARN (VBHN & issued_before_notice) + HOLD (adverse MST)", async () => {
@@ -298,6 +327,51 @@ describe("Platform Adapters & Offline Compliance Engine (MISA AMIS, Fast Account
     assert.equal(incompleteFastVoucher.block_posting, true);
     assert.equal(incompleteFastVoucher.results[0].record_kind, "invoice");
 
+    // Positive FX test for Fast: t_tt (VND) alongside t_tt_nt (USD) + ma_nt: "USD" succeeds
+    const fastConverted = await bridge.handlePlatformEvent(
+      "fast_accounting",
+      {
+        stt_rec: "AP1000",
+        ma_ct: "PN1",
+        ma_so_thue: "0101234567",
+        ngay_hd: "2026-07-15",
+        ma_nt: "USD",
+        t_tt_nt: 1000,
+        t_tt: 25_400_000,
+        ht_tt: "CK",
+      },
+      { nowMs: FIXED_NOW_MS },
+    );
+    assert.equal(fastConverted.decision, "ALLOW");
+
+    // Batch same-day aggregation: two 3,000,000 VND cash invoices from same supplier on same day -> 6M >= 5M HOLD
+    const splitCashBatch = await bridge.handlePlatformEvent(
+      "fast_accounting",
+      {
+        batch_id: "FAST-SPLIT-CASH-01",
+        vouchers: [
+          {
+            stt_rec: "S1",
+            ma_so_thue: "0101234567",
+            ngay_hd: "2026-07-15",
+            tong_tien: 3_000_000,
+            ht_tt: "TM",
+          },
+          {
+            stt_rec: "S2",
+            ma_so_thue: "0101234567",
+            ngay_hd: "2026-07-15",
+            tong_tien: 3_000_000,
+            ht_tt: "TM",
+          },
+        ],
+      },
+      { nowMs: FIXED_NOW_MS },
+    );
+    assert.equal(splitCashBatch.decision, "HOLD");
+    assert.equal(splitCashBatch.results[0].cashless_gate.code, "CASHLESS_THRESHOLD_VIOLATION");
+    assert.equal(splitCashBatch.results[1].cashless_gate.code, "CASHLESS_THRESHOLD_VIOLATION");
+
     const hugeBatch = normalizeFastAccountingPayload({
       vouchers: Array.from({ length: 55 }, () => ({ ma_so_thue: "0101234567" })),
     });
@@ -332,6 +406,40 @@ describe("Platform Adapters & Offline Compliance Engine (MISA AMIS, Fast Account
       total_amount_vnd: "6,500,000",
     });
     assert.ok(badNorm.validation_errors.includes("INVALID_TOTAL_AMOUNT_VND"));
+
+    // P1 regression: Base.vn USD request without VND amount MUST fail closed to HOLD
+    const baseUsdHold = await bridge.handlePlatformEvent(
+      "base_vn",
+      {
+        request_id: "BASE-USD-01",
+        tax_code: "0101234567",
+        invoice_date: "2026-07-15",
+        total_amount: 10_000,
+        currency: "USD",
+        payment_method: "Tiền mặt",
+      },
+      { nowMs: FIXED_NOW_MS },
+    );
+    assert.equal(baseUsdHold.decision, "HOLD");
+    assert.equal(baseUsdHold.block_approval, true);
+
+    // P2 regression: null top-level total_amount_vnd must NOT overwrite form_data.total_amount_vnd
+    const baseNullOverwrite = await bridge.handlePlatformEvent(
+      "base_vn",
+      {
+        request_id: "BASE-NULL-01",
+        total_amount_vnd: null,
+        form_data: {
+          tax_code: "0101234567",
+          invoice_date: "2026-07-15",
+          total_amount_vnd: 8_500_000,
+          payment_method: "Tiền mặt",
+        },
+      },
+      { nowMs: FIXED_NOW_MS },
+    );
+    assert.equal(baseNullOverwrite.decision, "HOLD");
+    assert.equal(baseNullOverwrite.cashless_gate.code, "CASHLESS_THRESHOLD_VIOLATION");
   });
 });
 
@@ -736,12 +844,34 @@ describe("HTTP Loopback Server, Upstream Redirect/5xx Fail-Closed & CLI Executio
     }
   });
 
-  it("fails closed to HOLD on upstream 5xx or blocked HTTP 302 redirect via loopback mock", async () => {
+  it("fails closed to HOLD on upstream 5xx, blocked HTTP 302 redirect, or null applicable_regime via loopback mock", async () => {
     let mode = "500";
     const mockUpstream = http.createServer((req, res) => {
       if (mode === "redirect") {
         res.writeHead(302, { Location: "https://evil.example.com/steal" });
         res.end();
+        return;
+      }
+      if (mode === "null_regime") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            tax_code: "0101234567",
+            invoice_date: "2026-07-15",
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: null,
+            earliest_subsequent_adverse_notice_date: null,
+            triggering_notices: [],
+            statutory_citations: [],
+            explanatory_dossier_checklist: [],
+            warnings: [],
+            business_risk_summary: {
+              overall_status: "no_adverse_record",
+              confirmed_signals: [],
+              entity_profile: { degraded: false },
+            },
+          }),
+        );
         return;
       }
       res.writeHead(503, { "Content-Type": "application/json" });
@@ -777,6 +907,17 @@ describe("HTTP Loopback Server, Upstream Redirect/5xx Fail-Closed & CLI Executio
       });
       assert.equal(resRedir.decision, "HOLD");
       assert.equal(resRedir.vendor_risk.ok, false);
+
+      mode = "null_regime";
+      const resNullRegime = await liveBridge.handlePlatformEvent("misa_amis", {
+        tax_code: "0101234567",
+        invoice_date: "2026-07-15",
+        total_amount_vnd: 12_000_000,
+        payment_method: "Chuyển khoản",
+      });
+      assert.equal(resNullRegime.decision, "HOLD");
+      assert.equal(resNullRegime.block_posting, true);
+      assert.ok(resNullRegime.reasons_en.some((r) => r.includes("EXECUTION_GATE_BLOCKED")));
     } finally {
       await stopServer(mockUpstream);
     }

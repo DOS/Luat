@@ -223,7 +223,8 @@ function buildCanonicalVoucher({
   rawTaxCode,
   rawInvoiceNumber,
   rawInvoiceSeries,
-  rawTotalAmountVnd,
+  rawExplicitVndAmount = undefined,
+  rawGenericAmount = undefined,
   rawForeignAmount = undefined,
   rawCurrency = undefined,
   rawSameDayTotalVnd,
@@ -254,7 +255,8 @@ function buildCanonicalVoucher({
     isPresent(rawInvoiceNumber) ||
     isPresent(rawInvoiceSeries) ||
     isPresent(rawInvoiceDate) ||
-    isPresent(rawTotalAmountVnd) ||
+    isPresent(rawExplicitVndAmount) ||
+    isPresent(rawGenericAmount) ||
     isPresent(rawForeignAmount) ||
     isPresent(rawSameDayTotalVnd) ||
     isPresent(rawPaymentMethod) ||
@@ -272,17 +274,22 @@ function buildCanonicalVoucher({
     validationErrors.push("MISSING_INVOICE_DATE");
   }
 
-  // Never treat foreign-currency amounts (TotalAmountOC / t_tt_nt) as VND unless currency is explicitly VND
-  let effectiveRawVndAmount = rawTotalAmountVnd;
-  if (!isPresent(effectiveRawVndAmount) && isPresent(rawForeignAmount)) {
+  // Prefer explicit VND fields even on foreign-currency invoices; fail closed when only foreign/ambiguous amount exists
+  let effectiveRawVndAmount;
+  if (isPresent(rawExplicitVndAmount)) {
+    effectiveRawVndAmount = rawExplicitVndAmount;
+  } else if (isPresent(rawGenericAmount)) {
+    if (isExplicitVndCurrency) {
+      effectiveRawVndAmount = rawGenericAmount;
+    } else {
+      validationErrors.push("FOREIGN_CURRENCY_MISSING_VND_AMOUNT");
+    }
+  } else if (isPresent(rawForeignAmount)) {
     if (normalizedCurrency === "VND") {
       effectiveRawVndAmount = rawForeignAmount;
     } else {
       validationErrors.push("FOREIGN_CURRENCY_MISSING_VND_AMOUNT");
     }
-  } else if (isPresent(effectiveRawVndAmount) && !isExplicitVndCurrency) {
-    // Explicit non-VND currency with generic amount key is ambiguous unless converted to VND
-    validationErrors.push("FOREIGN_CURRENCY_MISSING_VND_AMOUNT");
   }
 
   const amountRes = parseStrictNonNegativeAmount(effectiveRawVndAmount, "total_amount_vnd");
@@ -373,13 +380,24 @@ export function normalizeMisaAmisPayload(payload) {
       inv.InvSeries,
       inv.invoice_template_series,
     ),
-    rawTotalAmountVnd: firstPresent(
+    rawExplicitVndAmount: firstPresent(
       inv.total_amount_vnd,
+      inv.invoice_amount_vnd,
+      payload.total_amount_vnd,
+      payload.invoice_amount_vnd,
+    ),
+    rawGenericAmount: firstPresent(
       inv.total_amount,
       inv.TotalAmount,
-      inv.invoice_amount_vnd,
+      payload.total_amount,
+      payload.TotalAmount,
     ),
-    rawForeignAmount: firstPresent(inv.TotalAmountOC, inv.total_amount_oc),
+    rawForeignAmount: firstPresent(
+      inv.TotalAmountOC,
+      inv.total_amount_oc,
+      payload.TotalAmountOC,
+      payload.total_amount_oc,
+    ),
     rawCurrency: firstPresent(inv.currency, inv.CurrencyCode, payload.currency, payload.CurrencyCode),
     rawSameDayTotalVnd: firstPresent(
       inv.same_day_total_vnd,
@@ -490,12 +508,12 @@ function normalizeSingleFastVoucher(item, parentOrgRefId = null, { isBatchItem =
     rawTaxCode: firstPresent(item.tax_code, item.ma_so_thue, item.mst_ncc, item.mst),
     rawInvoiceNumber: firstPresent(item.invoice_number, item.so_hd, item.so_hoa_don, item.so_ct),
     rawInvoiceSeries: firstPresent(item.invoice_series, item.ky_hieu, item.mau_so_ky_hieu),
-    rawTotalAmountVnd: firstPresent(
+    rawExplicitVndAmount: firstPresent(
       item.total_amount_vnd,
-      item.tong_tien,
-      item.t_tt,
       item.invoice_amount_vnd,
+      isPresent(item.t_tt_nt) ? item.t_tt : undefined,
     ),
+    rawGenericAmount: firstPresent(item.tong_tien, item.t_tt),
     rawForeignAmount: firstPresent(item.t_tt_nt),
     rawCurrency: firstPresent(item.currency, item.ma_nt),
     rawSameDayTotalVnd: firstPresent(item.same_day_total_vnd, item.tong_tien_trong_ngay),
@@ -665,19 +683,27 @@ export function renderFastAccountingResponse(normalizedBatch, evaluations) {
 function extractBaseVnFields(payload) {
   const flat = {};
   if (payload.form_data && typeof payload.form_data === "object" && !Array.isArray(payload.form_data)) {
-    Object.assign(flat, payload.form_data);
+    for (const [k, v] of Object.entries(payload.form_data)) {
+      if (isPresent(v)) flat[k] = v;
+    }
   }
   if (Array.isArray(payload.custom_fields)) {
     for (const field of payload.custom_fields) {
       if (field && typeof field === "object") {
         const key = firstPresent(field.key, field.name, field.id);
-        if (typeof key === "string" && key.trim()) {
+        if (typeof key === "string" && key.trim() && isPresent(field.value)) {
           flat[key.trim()] = field.value;
         }
       }
     }
   }
-  return { ...flat, ...payload };
+  for (const [k, v] of Object.entries(payload)) {
+    if (k === "form_data" || k === "custom_fields") continue;
+    if (isPresent(v)) {
+      flat[k] = v;
+    }
+  }
+  return flat;
 }
 
 /**
@@ -703,12 +729,14 @@ export function normalizeBaseVnPayload(payload) {
     rawTaxCode: firstPresent(fields.tax_code, fields.supplier_tax_code, fields.mst_ncc, fields.mst),
     rawInvoiceNumber: firstPresent(fields.invoice_number, fields.so_hoa_don, fields.inv_no),
     rawInvoiceSeries: firstPresent(fields.invoice_series, fields.ky_hieu_hoa_don, fields.inv_series),
-    rawTotalAmountVnd: firstPresent(
+    rawExplicitVndAmount: firstPresent(
       fields.total_amount_vnd,
       fields.amount_vnd,
       fields.so_tien_vnd,
-      fields.total_amount,
+      fields.invoice_amount_vnd,
     ),
+    rawGenericAmount: firstPresent(fields.total_amount, fields.amount),
+    rawCurrency: firstPresent(fields.currency, fields.currency_code, fields.loai_tien),
     rawSameDayTotalVnd: firstPresent(fields.same_day_total_vnd, fields.tong_tien_trong_ngay),
     rawPaymentMethod: firstPresent(
       fields.payment_method,

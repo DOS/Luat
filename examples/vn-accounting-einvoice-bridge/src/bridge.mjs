@@ -1382,7 +1382,12 @@ export class VnAccountingComplianceBridge {
         const executionGateBlocked =
           warnings.some((w) => String(w).includes("EXECUTION_GATE_BLOCKED")) ||
           verdict === "verification_required_unapproved_rule" ||
-          (regime !== null && regime.gate4_approved !== true);
+          (!einvoiceRegime.out_of_modern_window && regime?.gate4_approved !== true);
+        const overallStatus = data.business_risk_summary?.overall_status ?? null;
+        const hasInconsistentAdverseSignals =
+          (Array.isArray(data.triggering_notices) && data.triggering_notices.length > 0) ||
+          hasActiveAdverseSignal(data.business_risk_summary?.confirmed_signals) ||
+          (overallStatus !== null && overallStatus !== "no_adverse_record");
 
         dossierChecklist = Array.isArray(data.explanatory_dossier_checklist)
           ? data.explanatory_dossier_checklist
@@ -1390,7 +1395,7 @@ export class VnAccountingComplianceBridge {
         vendorRiskSummary = {
           ok: true,
           temporal_verdict: verdict,
-          overall_status: data.business_risk_summary?.overall_status ?? null,
+          overall_status: overallStatus,
           degraded,
           earliest_subsequent_adverse_notice_date:
             data.earliest_subsequent_adverse_notice_date ?? null,
@@ -1402,10 +1407,10 @@ export class VnAccountingComplianceBridge {
         if (executionGateBlocked) {
           decision = raiseDecision(decision, "HOLD");
           reasonsVi.push(
-            "TẠM DỪNG (HOLD) — EXECUTION_GATE_BLOCKED: Quy tắc thuế chưa đạt duyệt Gate 4, khóa hạch toán tự động.",
+            "TẠM DỪNG (HOLD) — EXECUTION_GATE_BLOCKED: Quy tắc thuế chưa đạt duyệt Gate 4 hoặc thiếu applicable_regime, khóa hạch toán tự động.",
           );
           reasonsEn.push(
-            "HOLD — EXECUTION_GATE_BLOCKED: Tax rule is not Gate 4 human-approved; automated posting blocked fail-closed.",
+            "HOLD — EXECUTION_GATE_BLOCKED: Tax rule is not Gate 4 human-approved or applicable_regime is missing; automated posting blocked fail-closed.",
           );
         } else if (
           degraded ||
@@ -1430,12 +1435,22 @@ export class VnAccountingComplianceBridge {
             `WARN — Invoice pre-dates subsequent adverse notice (${data.earliest_subsequent_adverse_notice_date ?? "N/A"}). Compile full economic substance & bank transfer dossier before deduction.`,
           );
         } else if (verdict === "no_notice_recorded_verify_directly") {
-          reasonsVi.push(
-            "Chưa ghi nhận cảnh báo rủi ro công khai cho MST nhà cung cấp — vẫn cần đối chiếu file XML trên https://hoadondientu.gdt.gov.vn/.",
-          );
-          reasonsEn.push(
-            "No adverse public bulletin indexed for supplier MST — still verify invoice XML directly on https://hoadondientu.gdt.gov.vn/.",
-          );
+          if (hasInconsistentAdverseSignals) {
+            decision = raiseDecision(decision, "HOLD");
+            reasonsVi.push(
+              `TẠM DỪNG (HOLD) — Dữ liệu trả về có tín hiệu cảnh báo rủi ro hoặc trạng thái MST bất thường (${overallStatus ?? "adverse_signal"}) — khóa hạch toán an toàn.`,
+            );
+            reasonsEn.push(
+              `HOLD — Upstream response includes active adverse notices/signals or abnormal status (${overallStatus ?? "adverse_signal"}) despite clean verdict — blocked fail-closed.`,
+            );
+          } else {
+            reasonsVi.push(
+              "Chưa ghi nhận cảnh báo rủi ro công khai cho MST nhà cung cấp — vẫn cần đối chiếu file XML trên https://hoadondientu.gdt.gov.vn/.",
+            );
+            reasonsEn.push(
+              "No adverse public bulletin indexed for supplier MST — still verify invoice XML directly on https://hoadondientu.gdt.gov.vn/.",
+            );
+          }
         } else {
           decision = raiseDecision(decision, "HOLD");
           reasonsVi.push(`TẠM DỪNG (HOLD) — Trạng thái rủi ro không xác định (${verdict}).`);
@@ -1632,9 +1647,45 @@ export class VnAccountingComplianceBridge {
       if (normalizedBatch.validation_errors.length > 0) {
         return renderFastAccountingResponse(normalizedBatch, []);
       }
+
+      // Accumulate same-day supplier invoice totals across batch items so split cash invoices >= 5M trigger HOLD
+      const sameDayTotals = new Map();
+      const sameDayCounts = new Map();
+      for (const item of normalizedBatch.items) {
+        if (
+          item.record_kind === "invoice" &&
+          item.tax_code &&
+          item.invoice_date &&
+          typeof item.total_amount_vnd === "number"
+        ) {
+          const key = `${item.tax_code}|${item.invoice_date}`;
+          sameDayTotals.set(key, (sameDayTotals.get(key) ?? 0) + item.total_amount_vnd);
+          sameDayCounts.set(key, (sameDayCounts.get(key) ?? 0) + 1);
+        }
+      }
+
       const evaluations = [];
       for (const item of normalizedBatch.items) {
-        evaluations.push(await this.evaluateVoucher(item, { nowMs }));
+        let effectiveItem = item;
+        if (
+          item.record_kind === "invoice" &&
+          item.tax_code &&
+          item.invoice_date &&
+          typeof item.total_amount_vnd === "number"
+        ) {
+          const key = `${item.tax_code}|${item.invoice_date}`;
+          if ((sameDayCounts.get(key) ?? 0) >= 2) {
+            const batchSum = sameDayTotals.get(key);
+            effectiveItem = {
+              ...item,
+              same_day_total_vnd:
+                typeof item.same_day_total_vnd === "number"
+                  ? Math.max(item.same_day_total_vnd, batchSum)
+                  : batchSum,
+            };
+          }
+        }
+        evaluations.push(await this.evaluateVoucher(effectiveItem, { nowMs }));
       }
       return renderFastAccountingResponse(normalizedBatch, evaluations);
     }

@@ -257,8 +257,21 @@ export async function handleBridgeHttpRequest(
       const responsePayload = await bridge.handlePlatformEvent(platform, verification.payload, {
         nowMs: currentNowMs,
       });
+      const hasTransientUpstreamFailure =
+        (responsePayload?.vendor_risk?.ok === false &&
+          String(responsePayload?.vendor_risk?.error?.code ?? "").startsWith("UPSTREAM_")) ||
+        (Array.isArray(responsePayload?.results) &&
+          responsePayload.results.some(
+            (r) =>
+              r?.vendor_risk?.ok === false &&
+              String(r?.vendor_risk?.error?.code ?? "").startsWith("UPSTREAM_"),
+          ));
       if (verification.deliveryId) {
-        bridge.replayCache.markDone(verification.deliveryId, currentNowMs);
+        if (hasTransientUpstreamFailure) {
+          bridge.replayCache.delete(verification.deliveryId);
+        } else {
+          bridge.replayCache.markDone(verification.deliveryId, currentNowMs);
+        }
       }
       sendJson(200, { ok: true, ...responsePayload });
     } catch (err) {
