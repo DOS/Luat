@@ -6047,8 +6047,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       });
       assert.equal(ftAmlWarn.gate, "WARN");
       assert.equal(ftAmlWarn.aml_large_tx_triggered, true);
+      assert.equal(ftAmlWarn.metrics[0].value, "≥ 400M EDD WATCH");
 
-      // Circular 09/2023/TT-NHNN Art. 9 EFT thresholds: cross-border >= USD 1,000 (~25M VND) & domestic >= 500M VND
+      // Circular 27/2025/TT-NHNN (eff. 2025-11-01, superseding 09/2023/TT-NHNN) EFT thresholds: cross-border >= USD 1,000 (~25M VND) & domestic >= 500M VND
       const ftCrossBorderWarn = portal.evaluateFintechAmlCompliance({
         txAmountVnd: 30_000_000,
         dailyTotalVnd: 30_000_000,
@@ -6058,10 +6059,10 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       });
       assert.equal(ftCrossBorderWarn.gate, "WARN");
       assert.equal(ftCrossBorderWarn.cross_border_eft_triggered, true);
-      assert.equal(ftCrossBorderWarn.checks.find((c) => c.id === "aml_400m_str").uri, "vn/tt/2023/09-tt-nhnn/art-9");
-      assert.ok(ftCrossBorderWarn.summary_en.includes("USD 1,000") && ftCrossBorderWarn.summary_en.includes("09/2023/TT-NHNN"));
+      assert.equal(ftCrossBorderWarn.checks.find((c) => c.id === "aml_400m_str").uri, "vn/tt/2025/27-tt-nhnn");
+      assert.ok(ftCrossBorderWarn.summary_en.includes("USD 1,000") && ftCrossBorderWarn.summary_en.includes("27/2025/TT-NHNN"));
       assert.equal(ftCrossBorderWarn.summary_en.includes("400,000,000"), false);
-      assert.ok(ftCrossBorderWarn.summary_vi.includes("1.000 USD") && ftCrossBorderWarn.summary_vi.includes("09/2023/TT-NHNN"));
+      assert.ok(ftCrossBorderWarn.summary_vi.includes("1.000 USD") && ftCrossBorderWarn.summary_vi.includes("27/2025/TT-NHNN"));
 
       const ftDomesticEftWarn = portal.evaluateFintechAmlCompliance({
         txAmountVnd: 500_000_000,
@@ -6072,7 +6073,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       });
       assert.equal(ftDomesticEftWarn.gate, "WARN");
       assert.equal(ftDomesticEftWarn.domestic_eft_triggered, true);
-      assert.equal(ftDomesticEftWarn.checks.find((c) => c.id === "aml_400m_str").uri, "vn/tt/2023/09-tt-nhnn/art-9");
+      assert.equal(ftDomesticEftWarn.checks.find((c) => c.id === "aml_400m_str").uri, "vn/tt/2025/27-tt-nhnn");
 
       // EFT reporting threshold is per transfer: 10M single transfer with 600M daily total does NOT trigger per-tx 500M EFT
       const ftLowTxHighDaily = portal.evaluateFintechAmlCompliance({
@@ -6142,6 +6143,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Viên uống chữa tiểu đường. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
         "Kem trị mụn và chữa viêm khớp, chữa lành nhanh chóng. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
         "Cures diabetes. Not a medicine and does not replace medicine.",
+        "Does not treat, cures diabetes. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+        "Doctor-recommended formula. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
         "Treatment for diabetes and curing diabetes. Not a medicine and does not replace medicine.",
         "Hỗ trợ " + "chữa khỏi".normalize("NFD") + " viêm da. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
       ]) {
