@@ -122,21 +122,36 @@ describe("Vietnam Statutory Calendar Engine, Entity Gating, Law 108/2025/QH15 & 
     assert.equal(indPit.effective_due_date, "2026-05-04");
   });
 
-  it("keeps Annual PIT on Mar 31 while shifting CIT, audited FS, and Fiscal Q4 80% note on non-calendar FYE", () => {
+  it("keeps Annual PIT on Mar 31, shifts CIT to end of 3rd month, and computes Audited FS at exact 90 days across FYE 3, 6, 9, 12", () => {
+    const fyeCases = [
+      { fyeMonth: 12, expectedCit: "2026-03-31", expectedFs: "2026-03-31" },
+      { fyeMonth: 3, expectedCit: "2026-06-30", expectedFs: "2026-06-29" },
+      { fyeMonth: 6, expectedCit: "2026-09-30", expectedFs: "2026-09-28" },
+      { fyeMonth: 9, expectedCit: "2026-12-31", expectedFs: "2026-12-29" },
+    ];
+    for (const tc of fyeCases) {
+      const sched = generateStatutorySchedule({
+        year: 2026,
+        filing_cadence: "quarterly",
+        fiscal_year_end_month: tc.fyeMonth,
+      });
+      const pit = sched.events.find((e) => e.category === "tax_annual_pit");
+      const cit = sched.events.find((e) => e.category === "tax_annual_cit");
+      const fs = sched.events.find((e) => e.category === "financial_statements");
+      assert.equal(pit.nominal_date, "2026-03-31", `FYE ${tc.fyeMonth}: PIT must remain Mar 31`);
+      assert.equal(cit.nominal_date, tc.expectedCit, `FYE ${tc.fyeMonth}: CIT nominal mismatch`);
+      assert.equal(fs.nominal_date, tc.expectedFs, `FYE ${tc.fyeMonth}: Audited FS 90-day nominal mismatch`);
+    }
+
+    // Custom holiday on 2026-06-30 rolls Mar-FYE CIT to 2026-07-01 while FS stays 2026-06-29
     const fyeMar = generateStatutorySchedule({
       year: 2026,
       filing_cadence: "quarterly",
       fiscal_year_end_month: 3,
       custom_holidays: ["2026-06-30"],
     });
-    const pit = fyeMar.events.find((e) => e.category === "tax_annual_pit");
-    const cit = fyeMar.events.find((e) => e.category === "tax_annual_cit");
-    const fs = fyeMar.events.find((e) => e.category === "financial_statements");
-    assert.equal(pit.nominal_date, "2026-03-31");
-    assert.equal(pit.effective_due_date, "2026-03-31");
-    assert.equal(cit.nominal_date, "2026-06-30");
-    assert.equal(cit.effective_due_date, "2026-07-01");
-    assert.equal(fs.effective_due_date, "2026-07-01");
+    assert.equal(fyeMar.events.find((e) => e.category === "tax_annual_cit").effective_due_date, "2026-07-01");
+    assert.equal(fyeMar.events.find((e) => e.category === "financial_statements").effective_due_date, "2026-06-29");
 
     const provCitQ4 = fyeMar.events.find(
       (e) => e.category === "tax_provisional_cit" && e.fiscal_quarter === 4,
@@ -422,6 +437,16 @@ describe("Live DOS Legal Core Enrichment (12 Months, Live DTSTAMP, BHXH Backward
                   preliminary: true,
                   domains: ["e-invoices", "tax"],
                 },
+                {
+                  doc_uri: "vn/nd/2026/254-nd-cp",
+                  doc_number: "254/2026/NĐ-CP",
+                  title: "Duplicate built-in cutover must be deduplicated",
+                  change_type: "upcoming_effective",
+                  effective_from: "2026-07-01",
+                  impact_level: "critical",
+                  preliminary: false,
+                  domains: ["e-invoices"],
+                },
               ],
             }),
           );
@@ -462,8 +487,23 @@ describe("Live DOS Legal Core Enrichment (12 Months, Live DTSTAMP, BHXH Backward
       assert.equal(full.generated_at_utc, "2026-06-15T09:30:00.000Z");
       assert.equal(full.enrichment.status, "ok");
       assert.equal(full.enrichment.obligations_added, 2);
+      assert.equal(full.enrichment.changes_added, 1, "Duplicate built-in Decree 254/2026 cutover must be deduplicated");
       assert.equal(full.enrichment.unapproved_rules_rejected, 1);
       assert.equal(full.enrichment.null_due_date_skipped, 1);
+
+      // Honoring include_bhxh: false & include_transitions: false in live mode skips live BHXH & recent-changes
+      const filteredLive = await generateEnrichedStatutorySchedule(
+        { year: 2026, filing_cadence: "quarterly", include_bhxh: false, include_transitions: false },
+        {
+          offline: false,
+          apiKey: testApiKey,
+          baseUrl: `${mockSrv.baseUrl}/v1/law`,
+          allowLoopbackHttp: true,
+          nowMs: () => liveClockMs,
+        },
+      );
+      assert.equal(filteredLive.events.find((e) => e.rule_code === "VN_BHXH_EXTRA_AUG"), undefined);
+      assert.equal(filteredLive.enrichment.changes_added, 0);
       // Out-of-year 2027-01-20 due_date during 2026 enrichment must emit an explicit warning
       assert.ok(full.enrichment.warnings.some((w) => w.includes("falls outside target calendar year 2026")));
 

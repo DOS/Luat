@@ -812,10 +812,18 @@ function buildAnnualPitFinalizationEvent(year, entityType, holidayMap) {
 function buildCorporateAnnualCitAndFsEvents(year, fyeMonth, holidayMap) {
   const dueMonth = ((fyeMonth + 3 - 1) % 12) + 1;
   const fyeYear = dueMonth <= 3 ? year - 1 : year;
-  const fyeLabel = `FY${fyeYear} (ending ${fyeYear}-${String(fyeMonth).padStart(2, "0")})`;
-  const nominal = lastDayOfMonthIso(year, dueMonth);
-  const rollover = rolloverForwardToBusinessDay(nominal, holidayMap);
-  const taxLaw = resolveOperativeTaxAdminLaw(nominal, "dieu_44");
+  const fyeEndIso = lastDayOfMonthIso(fyeYear, fyeMonth);
+  const fyeLabel = `FY${fyeYear} (ending ${fyeEndIso})`;
+
+  // Annual CIT Finalization: last day of the 3rd month after fiscal year-end
+  const citNominal = lastDayOfMonthIso(year, dueMonth);
+  const citRollover = rolloverForwardToBusinessDay(citNominal, holidayMap);
+  const taxLaw = resolveOperativeTaxAdminLaw(citNominal, "dieu_44");
+
+  // Annual Financial Statements & Statutory Audit Filing: strictly 90 days after fiscal year-end
+  // under Art. 29(3) Law on Accounting 88/2015/QH13 (differs from end-of-3rd-month for Mar/Jun/Sep FYEs!)
+  const fsNominal = addDaysIso(fyeEndIso, 90);
+  const fsRollover = rolloverForwardToBusinessDay(fsNominal, holidayMap);
 
   return [
     {
@@ -832,11 +840,11 @@ function buildCorporateAnnualCitAndFsEvents(year, fyeMonth, holidayMap) {
       legal_basis: [
         taxLaw.uri,
         "vn/nd/2020/126-nd-cp",
-        ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
+        ...(citRollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
       ],
       official_url: "https://thuedientu.gdt.gov.vn/",
       alarm_days: [30, 14, 7, 1],
-      ...rollover,
+      ...citRollover,
     },
     {
       id: `vn-accounting-annual-audited-fs-fy${fyeYear}`,
@@ -846,18 +854,17 @@ function buildCorporateAnnualCitAndFsEvents(year, fyeMonth, holidayMap) {
       title_en: `Annual Financial Statements & Statutory Audit Filing (${fyeLabel})`,
       title_vi: `Nộp Báo cáo tài chính năm & Báo cáo kiểm toán độc lập (${fyeLabel})`,
       description_en:
-        `Submission of annual financial statements (and independent statutory audit report for FDI, public-interest, and mandatory-audit enterprises) for ${fyeLabel} — due within 90 days / last day of the 3rd month after fiscal year-end under the Law on Accounting 88/2015/QH13 and Law on Independent Audit 67/2011/QH12.`,
+        `Submission of annual financial statements (and independent statutory audit report for FDI, public-interest, and mandatory-audit enterprises) for ${fyeLabel} — due within 90 days after fiscal year-end under Art. 29(3) Law on Accounting 88/2015/QH13 and Law on Independent Audit 67/2011/QH12.`,
       description_vi:
-        `Hạn nộp Báo cáo tài chính năm (kèm Báo cáo kiểm toán độc lập đối với doanh nghiệp FDI, đơn vị có lợi ích công chúng và đối tượng bắt buộc kiểm toán) cho ${fyeLabel} — chậm nhất trong thời hạn 90 ngày / ngày cuối tháng thứ 3 sau kết thúc năm tài chính theo Luật Kế toán 88/2015/QH13 và Luật Kiểm toán độc lập 67/2011/QH12.`,
+        `Hạn nộp Báo cáo tài chính năm (kèm Báo cáo kiểm toán độc lập đối với doanh nghiệp FDI, đơn vị có lợi ích công chúng và đối tượng bắt buộc kiểm toán) cho ${fyeLabel} — chậm nhất trong thời hạn 90 ngày kể từ ngày kết thúc kỳ kế toán năm theo Điều 29(3) Luật Kế toán 88/2015/QH13 và Luật Kiểm toán độc lập 67/2011/QH12.`,
       legal_basis: [
-        "vn/luat/2015/88-2015-qh13",
+        "vn/luat/2015/88-2015-qh13#dieu_29",
         "vn/luat/2011/67-2011-qh12",
-        "vn/nd/2020/126-nd-cp",
-        ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
+        ...(fsRollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
       ],
       official_url: "https://thuedientu.gdt.gov.vn/",
       alarm_days: [30, 14, 7, 1],
-      ...rollover,
+      ...fsRollover,
     },
   ];
 }
@@ -1199,19 +1206,21 @@ export async function generateEnrichedStatutorySchedule(
     }
   };
 
-  // Start bounded workers + recent-changes concurrently
+  // Start bounded workers + recent-changes concurrently (skip recent-changes when include_transitions is false)
   const workerCount = Math.min(ENRICHMENT_CONCURRENCY, Math.max(1, periods.length));
-  const changesPromise = fetchJsonStrict(`${normalizedBaseUrl}/recent-changes`, {
-    method: "POST",
-    headers: authHeaders,
-    body: {
-      since_date: `${year}-01-01`,
-      domains: ["tax", "e-invoices", "accounting", "labor", "social-insurance", "enterprise"],
-    },
-    timeoutMs: remainingTimeout(),
-    secretsToRedact,
-    fetchImpl,
-  });
+  const changesPromise = schedule.profile.include_transitions
+    ? fetchJsonStrict(`${normalizedBaseUrl}/recent-changes`, {
+        method: "POST",
+        headers: authHeaders,
+        body: {
+          since_date: `${year}-01-01`,
+          domains: ["tax", "e-invoices", "accounting", "labor", "social-insurance", "enterprise"],
+        },
+        timeoutMs: remainingTimeout(),
+        secretsToRedact,
+        fetchImpl,
+      })
+    : Promise.resolve({ ok: true, skipped: true, data: { changes: [] } });
 
   await Promise.all([
     ...Array.from({ length: workerCount }, () => runWorker()),
@@ -1221,6 +1230,11 @@ export async function generateEnrichedStatutorySchedule(
 
   const addedEvents = [];
   const seenIds = new Set(schedule.events.map((e) => e.id));
+  const existingCutoverKeys = new Set(
+    schedule.events
+      .filter((e) => e.category === "regulatory_cutover" && Array.isArray(e.legal_basis) && e.legal_basis[0])
+      .map((e) => `${e.effective_due_date}|${String(e.legal_basis[0]).toLowerCase()}`),
+  );
   let obligationsAdded = 0;
   let changesAdded = 0;
   let unapprovedRulesRejected = 0;
@@ -1295,6 +1309,10 @@ export async function generateEnrichedStatutorySchedule(
         continue;
       }
 
+      if (isSocialInsuranceDomain(rule.domain) && !schedule.profile.include_bhxh) {
+        continue;
+      }
+
       const id = `dos-obligation-${String(rule.rule_code).toLowerCase().replace(/[^a-z0-9-]+/g, "-")}-${periodYm}`;
       if (seenIds.has(id)) continue;
       seenIds.add(id);
@@ -1324,7 +1342,9 @@ export async function generateEnrichedStatutorySchedule(
     }
   }
 
-  if (!changesRes.ok) {
+  if (!schedule.profile.include_transitions) {
+    // Transitions explicitly excluded by profile
+  } else if (!changesRes.ok) {
     upstreamFailures += 1;
     warnings.push(
       `POST /recent-changes failed [${changesRes.error?.code}]: ${changesRes.error?.message}`,
@@ -1342,6 +1362,14 @@ export async function generateEnrichedStatutorySchedule(
       }
       if (!item.effective_from.startsWith(`${year}-`)) {
         continue;
+      }
+
+      // Deduplicate against built-in regulatory_cutover milestones matching (effective_date, primary doc_uri)
+      if (item.doc_uri) {
+        const cutoverKey = `${item.effective_from}|${String(item.doc_uri).toLowerCase()}`;
+        if (existingCutoverKeys.has(cutoverKey)) {
+          continue;
+        }
       }
 
       const slugSource = `${item.doc_uri ?? item.doc_number ?? "change"}-${item.effective_from}`;
