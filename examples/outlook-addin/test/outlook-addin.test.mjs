@@ -2713,5 +2713,49 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     assert.equal(containsDosApiKey("VAT 10% applies; token=dos%5Fsk_test_123"), true);
     assert.equal(containsDosApiKey("VAT 10% applies; token=dos%255Fsk_test_123"), true);
     assert.throws(() => assertNoClientDosApiKey({ body: "VAT 10% ... dos%5Fsk_test_123" }), /dos_sk_/i);
+
+    // 69. Comma-grouped `triệu` amounts (`Hóa đơn 1,250 triệu`, `Số tiền (triệu đồng): 1,250`) fail closed to WARN
+    for (const commaTrieuBody of [
+      "MST: 0101234567. Hóa đơn 1,250 triệu.",
+      "MST: 0101234567. Số tiền (triệu đồng): 1,250.",
+    ]) {
+      const audit = await auditEmailCompliance(
+        { subject: "Hóa đơn", body: commaTrieuBody },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN", `Expected ambiguous comma-triệu WARN for: ${commaTrieuBody}`);
+      assert.equal(audit.unclassified_amount_warning?.amount_vnd, 1_250_000_000);
+    }
+
+    // 70. Extended ISO 4217 FTA partner currencies (`12,000 SEK`, `12,000 INR`) trigger FX WARN with ZERO VND amounts
+    for (const ftaFxBody of [
+      "MST: 0101234567. Invoice total: 12,000 SEK",
+      "MST: 0101234567. Invoice total: 12,000 INR",
+    ]) {
+      const ext = extractEmailEntities({ subject: "Invoice", body: ftaFxBody });
+      assert.deepEqual(ext.invoiceAmountsVnd, [], `Expected zero VND amounts for: ${ftaFxBody}`);
+      assert.equal(ext.hasForeignCurrencyAmount, true);
+      const audit = await auditEmailCompliance(
+        { subject: "Invoice", body: ftaFxBody },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN");
+      assert.ok(audit.foreign_currency_warning);
+    }
+
+    // 71. Space-grouped unlabeled amount (`Hóa đơn 12 000 000, phí 200.000 VNĐ`) & money-specific lowercase `m` (`Giá trị hóa đơn: 12m`)
+    const spaceUnlabeledAudit = await auditEmailCompliance(
+      { subject: "Hóa đơn", body: "MST: 0101234567. Hóa đơn 12 000 000, phí 200.000 VNĐ." },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(spaceUnlabeledAudit.overall_verdict, "WARN");
+    assert.equal(spaceUnlabeledAudit.unclassified_amount_warning?.amount_vnd, 12_000_000);
+
+    const lowerGiaTriAudit = await auditEmailCompliance(
+      { subject: "Hóa đơn", body: "MST: 0101234567. Giá trị hóa đơn: 12m, phí 200.000 VNĐ." },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(lowerGiaTriAudit.overall_verdict, "WARN");
+    assert.equal(lowerGiaTriAudit.unclassified_amount_warning?.amount_vnd, 12_000_000);
   });
 });

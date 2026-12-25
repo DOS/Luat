@@ -154,6 +154,14 @@ function normalizeVietnameseTonePlacement(text) {
   );
 }
 
+const FX_ISO_CODES_NO_HKD_PAT =
+  "USD|EUR|JPY|CNY|RMB|GBP|SGD|KRW|AUD|CAD|CHF|THB|MYR|TWD|NZD|SEK|DKK|NOK|PLN|CZK|HUF|RON|BGN|INR|IDR|PHP|LAK|KHR|MMK|BND|RUB|BYN|KZT|AMD|KGS|AED|SAR|ILS|CLP|PEN|MXN|BRL|ZAR|TRY|PKR|BDT|LKR|NPR|MNT";
+const FX_ISO_CODES_PAT = `${FX_ISO_CODES_NO_HKD_PAT}|HKD`;
+const FX_WHOLE_UNIT_RE = new RegExp(
+  `^(?:(?:thousand|million|mn|billion|bn|nghìn|ngàn|nghin|ngan|triệu|trieu|tỷ|tỉ|ty|ti)[ \\t]{1,4})?(?:(?:US|A|C|S|HK|NZ)?\\$|€|£|¥|${FX_ISO_CODES_PAT}|euros?|(?:(?:US|U\\.S\\.|Australian|Canadian|Singapore|Hong[ \\t]+Kong)[ \\t]+)?dollars?|pounds?|yen|yuan|đô(?:[ \\t]{1,4}(?:la|Mỹ))?)$`,
+  "i"
+);
+
 function parseUnitScaleMultiplier(unitNote) {
   const raw = String(unitNote || "")
     .trim()
@@ -162,12 +170,8 @@ function parseUnitScaleMultiplier(unitNote) {
     .trim();
   if (!raw) return { recognized: false, fx: false, multiplier: 1, isEnglish: false };
 
-  // Strict whole-note FX unit grammar (e.g. `USD`, `thousand USD`, `EUR`, `Euro`, `US dollars`, `US$`, `đô la Mỹ`)
-  if (
-    /^(?:(?:thousand|million|mn|billion|bn|nghìn|ngàn|nghin|ngan|triệu|trieu|tỷ|tỉ|ty|ti)[ \t]{1,4})?(?:(?:US|A|C|S|HK|NZ)?\$|€|£|¥|USD|EUR|JPY|CNY|RMB|GBP|SGD|KRW|AUD|CAD|CHF|THB|MYR|TWD|HKD|NZD|euros?|(?:(?:US|U\.S\.|Australian|Canadian|Singapore|Hong[ \t]+Kong)[ \t]+)?dollars?|pounds?|yen|yuan|đô(?:[ \t]{1,4}(?:la|Mỹ))?)$/i.test(
-      raw
-    )
-  ) {
+  // Strict whole-note FX unit grammar (e.g. `USD`, `SEK`, `INR`, `thousand USD`, `EUR`, `Euro`, `US dollars`, `US$`, `đô la Mỹ`)
+  if (FX_WHOLE_UNIT_RE.test(raw)) {
     return { recognized: true, fx: true, multiplier: 1, isEnglish: false };
   }
 
@@ -794,12 +798,9 @@ export function extractEmailEntities(email, options = {}) {
     invoiceAmountsVnd.push(val);
   };
 
-  const fxCodePat =
-    "(?:(?:USD|EUR|JPY|CNY|RMB|GBP|SGD|KRW|AUD|CAD|CHF|THB|MYR|TWD|HKD|NZD|euros?|(?:(?:US|U\\.S\\.|Australian|Canadian|Singapore|Hong[ \\t]+Kong)[ \\t]+)?dollars?|pounds?|yen|yuan)(?![A-Za-z0-9À-ỹĐđ])|(?:US|A|C|S|HK|NZ)?\\$|€|£|¥|đô(?:[ \\t]{1,4}(?:la|Mỹ)|(?![ \\t]{1,4}(?:thị|đốc|vật|hộ|thành|sát|lương)))(?![A-Za-zÀ-ỹĐđ]))";
-  const fxPrefixPat =
-    "(?:(?:US|A|C|S|HK|NZ)?\\$|€|£|¥|(?:USD|EUR|JPY|CNY|RMB|GBP|SGD|KRW|AUD|CAD|CHF|THB|MYR|TWD|NZD)(?![A-Za-zÀ-ỹĐđ])|HKD(?![A-Za-zÀ-ỹĐđ])(?![ \\t]{0,4}\\)?[ \\t]{0,4}(?::[ \\t]{0,4})?\\d{10,12}(?!\\d)))";
+  const fxCodePat = `(?:(?:${FX_ISO_CODES_PAT}|euros?|(?:(?:US|U\\.S\\.|Australian|Canadian|Singapore|Hong[ \\t]+Kong)[ \\t]+)?dollars?|pounds?|yen|yuan)(?![A-Za-z0-9À-ỹĐđ])|(?:US|A|C|S|HK|NZ)?\\$|€|£|¥|đô(?:[ \\t]{1,4}(?:la|Mỹ)|(?![ \\t]{1,4}(?:thị|đốc|vật|hộ|thành|sát|lương)))(?![A-Za-zÀ-ỹĐđ]))`;
+  const fxPrefixPat = `(?:(?:US|A|C|S|HK|NZ)?\\$|€|£|¥|(?:${FX_ISO_CODES_NO_HKD_PAT})(?![A-Za-zÀ-ỹĐđ])|HKD(?![A-Za-zÀ-ỹĐđ])(?![ \\t]{0,4}\\)?[ \\t]{0,4}(?::[ \\t]{0,4})?\\d{10,12}(?!\\d)))`;
   const fxLookahead = `(?![ \\t]{0,4}${fxCodePat})`;
-  const fxUnitTestRe = new RegExp(fxCodePat, "i");
   let hasLabeledForeignCurrency = false;
 
   // Detect document/table unit declarations (`Đơn vị tính: 1.000 đồng`, `ĐVT: nghìn đồng. Tổng cộng: 12.500`, `Unit: thousand VND, Total: 12,500`)
@@ -807,8 +808,7 @@ export function extractEmailEntities(email, options = {}) {
   // `Đơn vị bán hàng: Công ty TNHH Triệu An` or `Unit price: 1,000,000 VND` is never misread as a unit header.
   const strictUnitHeaderPrefixPat =
     "(?:(?:Đơn[ \\t]{1,4}vị[ \\t]{1,4}tính|Don[ \\t]{1,4}vi[ \\t]{1,4}tinh|ĐVT|DVT)(?:[ \\t]{0,4}:[ \\t]{0,4}|[ \\t]{1,4})|(?:Đơn[ \\t]{1,4}vị|Unit)[ \\t]{0,4}:[ \\t]{0,4})";
-  const unitDeclValPat =
-    "(?:(?:thousand|million|mn|billion|bn|nghìn|ngàn|nghin|ngan|triệu|trieu|tỷ|tỉ|ty|ti)[ \\t]{1,4})?(?:(?:US|A|C|S|HK|NZ)?\\$|€|£|¥|USD|EUR|JPY|CNY|RMB|GBP|SGD|KRW|AUD|CAD|CHF|THB|MYR|TWD|HKD|NZD|đô(?:[ \\t]{1,4}(?:la|Mỹ))?)|(?:tỷ|tỉ|ty|ti|billion|bn|triệu|trieu|million|mn|1[.,]?000[.,]?000|nghìn|ngàn|nghin|ngan|thousand|1[.,]?000)(?:[ \\t]{0,4}(?:đồng|dong|vnđ|vnd|₫|đ))?";
+  const unitDeclValPat = `(?:(?:thousand|million|mn|billion|bn|nghìn|ngàn|nghin|ngan|triệu|trieu|tỷ|tỉ|ty|ti)[ \\t]{1,4})?(?:(?:US|A|C|S|HK|NZ)?\\$|€|£|¥|${FX_ISO_CODES_PAT}|euros?|(?:US[ \\t]+)?dollars?|đô(?:[ \\t]{1,4}(?:la|Mỹ))?)|(?:tỷ|tỉ|ty|ti|billion|bn|triệu|trieu|million|mn|1[.,]?000[.,]?000|nghìn|ngàn|nghin|ngan|thousand|1[.,]?000)(?:[ \\t]{0,4}(?:đồng|dong|vnđ|vnd|₫|đ))?`;
   const unitDeclRe = new RegExp(
     `(?:^|[\\s([,;:|])${strictUnitHeaderPrefixPat}(${unitDeclValPat})(?=$|[\\r\\n.,;)|\\t]|(?:[ \\t]{1,4}(?:Tổng|Giá|Số|Thành|Total|Invoice|Grand|Sub|Payment|Amount|Hóa|MST)))`,
     "gi"
@@ -884,6 +884,14 @@ export function extractEmailEntities(email, options = {}) {
       const vnVal = parseScaledVietnameseNumber(rawNum);
       if (vnVal !== null) {
         recordAmbiguousAmount(Math.round(vnVal * mult));
+      }
+    }
+  };
+  const recordAmbiguousCommaThousands = (rawNum, mult) => {
+    if (mult >= 1_000_000 && /^\d{1,3}(?:,\d{3}){1,5}$/.test(rawNum)) {
+      const intVal = Number(rawNum.replaceAll(",", ""));
+      if (Number.isFinite(intVal) && intVal > 0) {
+        recordAmbiguousAmount(Math.round(intVal * mult));
       }
     }
   };
@@ -1018,6 +1026,8 @@ export function extractEmailEntities(email, options = {}) {
       if (scaled !== null) pushAmount(Math.round(scaled * multiplier));
       if (isEnglish) {
         recordAmbiguousDotThousands(rawNumStr, multiplier);
+      } else {
+        recordAmbiguousCommaThousands(rawNumStr, multiplier);
       }
     } else {
       // Strip optional trailing 2-digit cents on unscaled grouped-thousand VND strings (`6.500.000,00` -> `6.500.000`)
@@ -1081,7 +1091,7 @@ export function extractEmailEntities(email, options = {}) {
     // - After generic labels like bare `Tổng: 25 m` skip as a length in metres.
     if (scaleTok === "m" || scaleTok === "b") {
       const isMoneySpecificLabel =
-        /^[\s([,;:|]*(?:invoice[ \t]+(?:total|amount|value)|amount[ \t]+due|payment[ \t]+amount|số[ \t]+tiền|thành[ \t]+tiền|tổng[ \t]+(?:cộng[ \t]+(?:số[ \t]+)?tiền|(?:số[ \t]+)?tiền|thanh[ \t]+toán))/i.test(
+        /^[\s([,;:|]*(?:invoice[ \t]+(?:total|amount|value)|grand[ \t]+total|(?:sub)?total[ \t]+(?:amount|due|payable|value)|amount[ \t]+due|payment[ \t]+amount|giá[ \t]+trị(?:[ \t]+(?:hóa[ \t]+đơn|đơn[ \t]+hàng|hợp[ \t]+đồng|thanh[ \t]+toán))?|số[ \t]+tiền|thành[ \t]+tiền|tổng[ \t]+(?:cộng[ \t]+(?:số[ \t]+)?tiền|(?:số[ \t]+)?tiền|thanh[ \t]+toán))/i.test(
           m[0]
         );
       if (isMoneySpecificLabel) {
@@ -1125,7 +1135,7 @@ export function extractEmailEntities(email, options = {}) {
   }
 
   const millionVndRe = new RegExp(
-    `(?:^|[^\\d.,])(\\d{1,3}(?:\\.\\d{3}){1,5}(?:,\\d{1,3})?|\\d{1,5}(?:[.,]\\d{1,3})?)[ \\t]{0,4}(?:triệu|trieu|tr)${optionalVndOrNotCountSuffix}${fxLookahead}`,
+    `(?:^|[^\\d.,])(\\d{1,3}(?:\\.\\d{3}){1,5}(?:,\\d{1,3})?|\\d{1,3}(?:,\\d{3}){1,5}|\\d{1,5}(?:[.,]\\d{1,3})?)[ \\t]{0,4}(?:triệu|trieu|tr)${optionalVndOrNotCountSuffix}${fxLookahead}`,
     "gi"
   );
   while ((m = millionVndRe.exec(textForAmountScan)) !== null) {
@@ -1133,6 +1143,7 @@ export function extractEmailEntities(email, options = {}) {
     if (val !== null) {
       pushAmount(Math.round(val * 1_000_000));
     }
+    recordAmbiguousCommaThousands(m[1], 1_000_000);
   }
 
   // 7d. Billion shorthand (`1,2 tỷ`, `1,2 ty dong`, `1.5 tỉ VNĐ`, `2tỷ đồng`, `1tỷ2`), excluding FX & non-money counts.
@@ -1152,7 +1163,7 @@ export function extractEmailEntities(email, options = {}) {
   }
 
   const billionVndRe = new RegExp(
-    `(?:^|[^\\d.,])(\\d{1,3}(?:\\.\\d{3}){1,5}(?:,\\d{1,4})?|\\d{1,4}(?:[.,]\\d{1,4})?)[ \\t]{0,4}(?:(?:tỷ|tỉ)${optionalVndOrNotCountSuffix}|(?:ty|ti)${explicitVndRequiredSuffix})${fxLookahead}`,
+    `(?:^|[^\\d.,])(\\d{1,3}(?:\\.\\d{3}){1,5}(?:,\\d{1,4})?|\\d{1,3}(?:,\\d{3}){1,5}|\\d{1,4}(?:[.,]\\d{1,4})?)[ \\t]{0,4}(?:(?:tỷ|tỉ)${optionalVndOrNotCountSuffix}|(?:ty|ti)${explicitVndRequiredSuffix})${fxLookahead}`,
     "gi"
   );
   while ((m = billionVndRe.exec(textForAmountScan)) !== null) {
@@ -1160,6 +1171,7 @@ export function extractEmailEntities(email, options = {}) {
     if (val !== null) {
       pushAmount(Math.round(val * 1_000_000_000));
     }
+    recordAmbiguousCommaThousands(m[1], 1_000_000_000);
   }
 
   // 7e. Thousand shorthand (`6.500k`, `6,500k VND`, `6.500 nghìn`, `6.500 nghin`, `6.500 ngan`), excluding FX & non-money counts
@@ -1205,11 +1217,12 @@ export function extractEmailEntities(email, options = {}) {
     const nonAmountIdPrefixRe =
       /(?:số[ \t]{1,4}hóa[ \t]{1,4}đơn|hóa[ \t]{1,4}đơn[ \t]{1,4}số|số[ \t]{1,4}hđ|\binvoice[ \t]{1,4}(?:no\.?|number|id|#)|mã[ \t]{1,4}đơn|\border[ \t]{1,4}(?:no\.?|id|#)|\bpo[ \t]{0,4}#?|\bref(?:erence)?|\bsđt\b|số[ \t]{1,4}điện[ \t]{1,4}thoại|điện[ \t]{1,4}thoại|\btel\b|\bphone\b|\bmobile\b|\bhotline\b|\bfax\b|\bzalo\b|mã[ \t]{1,4}tra[ \t]{1,4}cứu|mã[ \t]{1,4}cơ[ \t]{1,4}quan[ \t]{1,4}thuế|mã[ \t]{1,4}cqt|mã[ \t]{1,4}hs|\bhs(?:[ \t]{1,4}(?:codes?|tariff))?)[ \t]{0,8}[:#—–-]?[ \t]{0,4}\+?$/i;
     const unclassifiedNumRe = new RegExp(
-      `(?:^|[^\\d.,])(\\d{1,3}(?:(?:\\.\\d{3}){2,5}|(?:,\\d{3}){2,5})|[1-9]\\d{6,11})(?:[.,]\\d{2})?(?![.,]?\\d)(?![ \\t]{0,4}${allScaleSuffixesPat}(?![A-Za-z0-9À-ỹĐđ]))${fxLookahead}(?![ \\t]{0,4}(?:sản[ \\t]+phẩm|chiếc|cái|hộp|thùng|kg|tấn|lít|mét|m2|bộ|đơn[ \\t]+vị|pcs|units|items|files|pages|days|months|years|records|rows|employees|users|seats))`,
+      `(?:^|[^\\d.,])(\\d{1,3}(?:(?:\\.\\d{3}){2,5}|(?:,\\d{3}){2,5}|(?: \\d{3}){2,5})|[1-9]\\d{6,11})(?:[.,]\\d{2})?(?![.,]?\\d)(?![ \\t]{0,4}${allScaleSuffixesPat}(?![A-Za-z0-9À-ỹĐđ]))${fxLookahead}(?![ \\t]{0,4}(?:sản[ \\t]+phẩm|chiếc|cái|hộp|thùng|kg|tấn|lít|mét|m2|bộ|đơn[ \\t]+vị|pcs|units|items|files|pages|days|months|years|records|rows|employees|users|seats))`,
       "gi"
     );
     const fxBeforeRe = new RegExp(`${fxPrefixPat}[ \\t]{0,4}$`, "i");
     while ((m = unclassifiedNumRe.exec(textWithoutMatchedTaxSpans)) !== null) {
+      if (/^0/.test(m[1])) continue;
       const leadingNonDigitLen = /^[^\d]/.test(m[0]) ? 1 : 0;
       const numStart = m.index + leadingNonDigitLen;
       const lineStart = textWithoutMatchedTaxSpans.lastIndexOf("\n", numStart) + 1;
