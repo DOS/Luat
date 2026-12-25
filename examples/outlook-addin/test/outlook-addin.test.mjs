@@ -2924,5 +2924,179 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       assert.equal(audit.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 12_500_000);
       assert.equal(audit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
     }
+
+    // 84. Preserve distinct claims citing the exact same statute/article so a second false claim is verified and triggers HOLD
+    const multiClaimEmail = {
+      subject: "Kiểm tra điều khoản hợp đồng",
+      body: [
+        "Theo Điều 10 Luật 59/2020/QH14, doanh nghiệp xã hội phải duy trì mục tiêu giải quyết vấn đề xã hội, môi trường.",
+        "Theo Điều 10 Luật 59/2020/QH14, doanh nghiệp xã hội được miễn hoàn toàn nghĩa vụ đăng ký doanh nghiệp.",
+        "Theo Điều 10 Luật 59/2020/QH14, doanh nghiệp xã hội phải duy trì mục tiêu giải quyết vấn đề xã hội, môi trường.",
+      ].join("\n"),
+    };
+    const multiClaimExtracted = extractEmailEntities(multiClaimEmail);
+    assert.equal(multiClaimExtracted.citations.length, 2, "Two distinct claims must both be kept while exact duplicate sentence is deduplicated");
+    assert.notEqual(multiClaimExtracted.citations[0].claimText, multiClaimExtracted.citations[1].claimText);
+
+    const seenVerifiedClaims = [];
+    const mockMultiClaimClient = {
+      async verifyCitation({ claimText, citedDocNumber, citedArticle }) {
+        seenVerifiedClaims.push({ claimText, citedDocNumber, citedArticle });
+        const isFalseClaim = claimText.includes("miễn hoàn toàn nghĩa vụ đăng ký doanh nghiệp");
+        return {
+          ok: true,
+          data: {
+            verdict: isFalseClaim ? "contradicted" : "supported",
+            citation_exists: true,
+            effective_on_date: true,
+            confidence: "high",
+            evidence_pack: [
+              {
+                doc_number: "59/2020/QH14",
+                node_uri: "vn/luat/2020/59-2020-qh14/dieu-10",
+                effectiveness_at_date: "in_force",
+                official_url: "https://luat.app/v/vn/luat/2020/59-2020-qh14/dieu-10",
+              },
+            ],
+            related_modifications: [],
+          },
+        };
+      },
+    };
+    const multiClaimAudit = await auditEmailCompliance(multiClaimEmail, {
+      offline: false,
+      asOfDate: "2026-07-01",
+      client: mockMultiClaimClient,
+    });
+    assert.equal(seenVerifiedClaims.length, 2, "Both distinct claims for Điều 10 Luật 59/2020/QH14 must be verified");
+    assert.equal(multiClaimAudit.citation_results.length, 2);
+    assert.equal(multiClaimAudit.citation_results[0].decision, "ALLOW");
+    assert.equal(multiClaimAudit.citation_results[1].decision, "HOLD");
+    assert.equal(multiClaimAudit.overall_verdict, "HOLD");
+
+    // >20 distinct claims on the same statute/article still respect MAX_EXTRACTED_ITEMS and set entitiesTruncated = true
+    const over20ClaimsBody = Array.from(
+      { length: 22 },
+      (_, idx) => `Khẳng định số ${idx + 1} theo Điều 10 Luật 59/2020/QH14 về nghĩa vụ doanh nghiệp ${idx + 1}.`
+    ).join("\n");
+    const over20ClaimsExt = extractEmailEntities({ subject: "Rà soát", body: over20ClaimsBody });
+    assert.equal(over20ClaimsExt.citations.length, 20);
+    assert.equal(over20ClaimsExt.entitiesTruncated, true);
+
+    // 85. Multi-invoice VND split-invoice aggregation WARN under Law 48/2024/QH15 (5,000,000 VND)
+    const twoSame3MBody =
+      "MST: 0101234567.\nNgày hóa đơn: 15/08/2025.\nHóa đơn 1: 3.000.000 VNĐ.\nHóa đơn 2: 3.000.000 VNĐ.";
+    const twoSame3MExt = extractEmailEntities({ subject: "Đề nghị thanh toán", body: twoSame3MBody });
+    assert.deepEqual(twoSame3MExt.invoiceAmountOccurrencesVnd, [3_000_000, 3_000_000]);
+    assert.equal(twoSame3MExt.invoiceAmountSumVnd, 6_000_000);
+
+    const twoSame3MAudit = await auditEmailCompliance(
+      { subject: "Đề nghị thanh toán", body: twoSame3MBody },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(twoSame3MAudit.overall_verdict, "WARN");
+    assert.ok(twoSame3MAudit.multi_invoice_warning, "Two 3M VND invoices without same_day_total_vnd must emit multi_invoice_warning");
+    assert.equal(twoSame3MAudit.multi_invoice_warning.sum_vnd, 6_000_000);
+    assert.equal(twoSame3MAudit.multi_invoice_warning.meets_threshold, true);
+
+    const twoDistinct55MAudit = await auditEmailCompliance(
+      {
+        subject: "Thanh toán 2 hóa đơn",
+        body: "MST: 0101234567.\nNgày hóa đơn: 15/08/2025.\nHóa đơn A: 3.000.000 VNĐ.\nHóa đơn B: 2.500.000 VNĐ.",
+      },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(twoDistinct55MAudit.overall_verdict, "WARN");
+    assert.equal(twoDistinct55MAudit.multi_invoice_warning?.sum_vnd, 5_500_000);
+
+    // Explicit sameDayTotalVnd clears multi_invoice_warning (handled directly by cashless gate)
+    const explicitSameDayAudit = await auditEmailCompliance(
+      { subject: "Đề nghị thanh toán", body: twoSame3MBody },
+      { offline: true, asOfDate: "2026-07-01", sameDayTotalVnd: 6_000_000 }
+    );
+    assert.equal(explicitSameDayAudit.multi_invoice_warning, null);
+    assert.equal(explicitSameDayAudit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+
+    // Repeating a single 3M invoice amount in both Subject and Body must NOT false-positive
+    const repeatedSubjectBodyAudit = await auditEmailCompliance(
+      {
+        subject: "Thanh toán hóa đơn 3.000.000 VNĐ",
+        body: "MST: 0101234567. Ngày hóa đơn: 15/08/2025. Đề nghị thanh toán 3.000.000 VNĐ.",
+      },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(repeatedSubjectBodyAudit.multi_invoice_warning, null);
+    assert.equal(repeatedSubjectBodyAudit.overall_verdict, "ALLOW");
+
+    // 85b. Adversarial P1 regressions for multi-invoice overlap deduplication:
+    // - Vietnamese dot-thousands `k` (`3.000k VNĐ` + `2.500k VNĐ`, `VND 3.000k` + `VND 2.500k`, `Invoice total: 3.000k`)
+    //   must fail-closed upgrade overlapping spans to 3,000,000 + 2,500,000 = 5,500,000 -> WARN
+    // - Parenthetical amounts inside labeled totals (`Tổng: 3.000.000 (chưa gồm 2.500.000 VNĐ)`,
+    //   `Tổng (gồm HĐ1 2.500.000 VNĐ): 3.000.000`, `Tổng (gồm HĐ1 2.500.000 VNĐ): 3M`) must NOT collide on span -> WARN
+    for (const splitBody of [
+      "MST: 0101234567.\nNgày hóa đơn: 15/08/2025.\nHóa đơn 1: 3.000k VNĐ.\nHóa đơn 2: 2.500k VNĐ.",
+      "MST: 0101234567.\nNgày hóa đơn: 15/08/2025.\nInvoice 1: VND 3.000k.\nInvoice 2: VND 2.500k.",
+      "MST: 0101234567.\nNgày hóa đơn: 15/08/2025.\nInvoice total: 3.000k.\nInvoice total: 2.500k.",
+      "MST: 0101234567.\nNgày hóa đơn: 15/08/2025.\nTổng: 3.000.000 (chưa gồm 2.500.000 VNĐ).",
+      "MST: 0101234567.\nNgày hóa đơn: 15/08/2025.\nTổng (gồm HĐ1 2.500.000 VNĐ): 3.000.000.",
+      "MST: 0101234567.\nNgày hóa đơn: 15/08/2025.\nTổng (gồm HĐ1 2.500.000 VNĐ): 3M.",
+    ]) {
+      const splitAudit = await auditEmailCompliance(
+        { subject: "Đề nghị thanh toán", body: splitBody },
+        { offline: true, asOfDate: "2026-07-01" }
+      );
+      assert.equal(splitAudit.overall_verdict, "WARN", `Expected WARN for split-invoice body: ${splitBody}`);
+      assert.ok(splitAudit.multi_invoice_warning, `Expected multi_invoice_warning for: ${splitBody}`);
+      assert.equal(splitAudit.multi_invoice_warning.sum_vnd, 5_500_000, `Expected 5,500,000 sum for: ${splitBody}`);
+      assert.equal(splitAudit.multi_invoice_warning.meets_threshold, true);
+    }
+
+    // Verify taskpane renderer outputs multi_invoice_warning banner in both VI and EN using pure DOM nodes
+    const makeStubDoc = () => ({
+      createElement(tag) {
+        return {
+          tagName: tag.toUpperCase(),
+          className: "",
+          textContent: "",
+          attrs: {},
+          children: [],
+          setAttribute(k, v) {
+            this.attrs[k] = v;
+          },
+          appendChild(child) {
+            this.children.push(child);
+            return child;
+          },
+          replaceChildren(...nodes) {
+            this.children = nodes;
+          },
+        };
+      },
+    });
+    for (const renderLang of ["vi", "en"]) {
+      const stubDoc = makeStubDoc();
+      const stubContainer = stubDoc.createElement("div");
+      renderAuditReportInto(stubContainer, twoSame3MAudit, renderLang, stubDoc);
+      const renderedTexts = stubContainer.children.map((n) => n.textContent || "");
+      assert.ok(
+        renderedTexts.some((t) => t === twoSame3MAudit.multi_invoice_warning[renderLang]),
+        `renderAuditReportInto must render multi_invoice_warning banner in ${renderLang}`
+      );
+    }
+
+    // 86. >20 undotted HS codes in a labeled HS list must trigger entitiesTruncated = true and WARN
+    const hs21List = Array.from({ length: 21 }, (_, idx) => String(85171300 + idx)).join(", ");
+    const hs21Ext = extractEmailEntities({
+      subject: "Danh mục mã HS nhập khẩu",
+      body: `Mã HS: ${hs21List}`,
+    });
+    assert.equal(hs21Ext.hsCodes.length, 20);
+    assert.equal(hs21Ext.entitiesTruncated, true, "21st undotted HS code must reach pushHs and trigger entitiesTruncated");
+    const hs21Audit = await auditEmailCompliance(
+      { subject: "Danh mục mã HS nhập khẩu", body: `Mã HS: ${hs21List}` },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(hs21Audit.overall_verdict, "WARN");
+    assert.ok(hs21Audit.truncation_warning, "21-item undotted HS list must emit truncation_warning");
   });
 });

@@ -646,6 +646,16 @@ export function renderAuditReportInto(container, report, currentLang = "vi", doc
         )
       : null;
 
+  const multiInvoiceBanner =
+    report.multi_invoice_warning && report.multi_invoice_warning[currentLang]
+      ? el(
+          "div",
+          { className: "verdict-banner tone-warn", text: report.multi_invoice_warning[currentLang] },
+          [],
+          doc
+        )
+      : null;
+
   const emptyNotice =
     sections.length === 0
       ? el(
@@ -669,6 +679,7 @@ export function renderAuditReportInto(container, report, currentLang = "vi", doc
     ...(unclassifiedAmountBanner ? [unclassifiedAmountBanner] : []),
     ...(unparsedTaxCodeBanner ? [unparsedTaxCodeBanner] : []),
     ...(invoiceDateBanner ? [invoiceDateBanner] : []),
+    ...(multiInvoiceBanner ? [multiInvoiceBanner] : []),
     ...sections,
     ...(emptyNotice ? [emptyNotice] : []),
   ];
