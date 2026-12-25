@@ -558,8 +558,12 @@ export function verifyCitationOffline(citation, asOfDate) {
       : citation.canonicalUri && !validateCanonicalUriSyntax(citation.canonicalUri)
         ? buildLuatAppUriUrl(citation.canonicalUri)
         : null;
-    const primaryHint = fixture?.primary_doc_number
-      ? ` Cite operative primary statute(s) ${fixture.primary_doc_number} instead.`
+    const primaryDocNumber =
+      fixture?.doc_number === "05/VBHN-NHNN" && validDate < DECREE_52_2024_EFFECTIVE_DATE
+        ? "101/2012/NĐ-CP"
+        : fixture?.primary_doc_number || null;
+    const primaryHint = primaryDocNumber
+      ? ` Cite operative primary statute(s) ${primaryDocNumber} instead.`
       : "";
     return {
       ...citation,
@@ -593,14 +597,14 @@ export function verifyCitationOffline(citation, asOfDate) {
         },
         riskSummary: {
           en: `${VBHN_WARNING.en}${primaryHint}`,
-          vi: `${VBHN_WARNING.vi}${fixture?.primary_doc_number ? ` Cần viện dẫn trực tiếp ${fixture.primary_doc_number}.` : ""}`,
+          vi: `${VBHN_WARNING.vi}${primaryDocNumber ? ` Cần viện dẫn trực tiếp ${primaryDocNumber}.` : ""}`,
         },
         remediation: {
-          en: fixture?.primary_doc_number
-            ? `Replace VBHN citation with operative primary statute(s): ${fixture.primary_doc_number}.`
+          en: primaryDocNumber
+            ? `Replace VBHN citation with operative primary statute(s): ${primaryDocNumber}.`
             : "Replace VBHN citation with the operative primary Law/Decree/Circular and amending statutes.",
-          vi: fixture?.primary_doc_number
-            ? `Thay trích dẫn VBHN bằng văn bản quy phạm gốc: ${fixture.primary_doc_number}.`
+          vi: primaryDocNumber
+            ? `Thay trích dẫn VBHN bằng văn bản quy phạm gốc: ${primaryDocNumber}.`
             : "Thay trích dẫn VBHN bằng Luật/Nghị định/Thông tư gốc và các văn bản sửa đổi, bổ sung.",
         },
       },
@@ -1516,7 +1520,7 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
   let flaggedStaleVat = false;
 
   for (let i = 0; i < lines.length; i += 1) {
-    const rawLine = String(lines[i] ?? "");
+    const rawLine = String(lines[i] ?? "").normalize("NFC");
     const lineNum = i + 1;
     const sample = rawLine.slice(0, MAX_HEURISTIC_LINE_CHARS);
 
@@ -1552,60 +1556,62 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
       });
     }
 
-    // 2. Missing / waived SBV biometric authentication gate after 2024-07-01
-    if (
-      asOfDate >= SBV_BIOMETRIC_EFFECTIVE_DATE &&
-      waivedBioRe.test(sample) &&
-      !bioProhibitionRe.test(sample)
-    ) {
-      if (below10mCapRe.test(sample)) {
-        if (!daily20mCapRe.test(sample) && !flaggedBioDailyOmitted) {
-          flaggedBioDailyOmitted = true;
+    // 2. Missing / waived SBV biometric authentication gate after 2024-07-01 (evaluated per clause)
+    if (asOfDate >= SBV_BIOMETRIC_EFFECTIVE_DATE) {
+      const clauses = sample.split(/(?:[;\n]+|\.(?=\s|$))+/).filter((c) => c.trim().length > 0);
+      for (const clause of clauses) {
+        if (!waivedBioRe.test(clause) || bioProhibitionRe.test(clause)) {
+          continue;
+        }
+        if (below10mCapRe.test(clause)) {
+          if (!daily20mCapRe.test(clause) && !flaggedBioDailyOmitted) {
+            flaggedBioDailyOmitted = true;
+            findings.push({
+              source: "policy_clause",
+              ruleId: "policy-biometric-daily-cap-omitted",
+              category: "sbv_biometric_auth",
+              severity: "medium",
+              line: lineNum,
+              excerpt: rawLine.trim().slice(0, 280),
+              title: {
+                en: "Below-10M VND biometric exemption omits the 20,000,000 VND cumulative daily biometric trigger",
+                vi: "Điều khoản miễn sinh trắc học cho giao dịch <= 10 triệu chưa nêu rõ ngưỡng cộng dồn > 20.000.000 VND/ngày",
+              },
+              riskSummary: {
+                en: "Under SBV Decision 2345/QĐ-NHNN, transfers <= 10,000,000 VND may use OTP only while cumulative daily electronic transfers remain <= 20,000,000 VND.",
+                vi: "Theo Quyết định 2345/QĐ-NHNN, giao dịch <= 10.000.000 đồng chỉ được miễn sinh trắc học khi tổng giá trị giao dịch điện tử trong ngày chưa vượt 20.000.000 đồng.",
+              },
+              remediation: {
+                en: "Clarify that biometric authentication is still triggered once cumulative daily transfers exceed 20,000,000 VND.",
+                vi: "Bổ sung điều kiện bắt buộc xác thực sinh trắc học khi tổng giao dịch điện tử cộng dồn trong ngày vượt 20.000.000 đồng.",
+              },
+              statutoryRefs: ["2345/QĐ-NHNN", "17/2024/TT-NHNN"],
+            });
+          }
+        } else if (!flaggedWaivedBio) {
+          flaggedWaivedBio = true;
           findings.push({
             source: "policy_clause",
-            ruleId: "policy-biometric-daily-cap-omitted",
+            ruleId: "policy-missing-sbv-biometric-gate",
             category: "sbv_biometric_auth",
-            severity: "medium",
+            severity: "high",
             line: lineNum,
             excerpt: rawLine.trim().slice(0, 280),
             title: {
-              en: "Below-10M VND biometric exemption omits the 20,000,000 VND cumulative daily biometric trigger",
-              vi: "Điều khoản miễn sinh trắc học cho giao dịch <= 10 triệu chưa nêu rõ ngưỡng cộng dồn > 20.000.000 VND/ngày",
+              en: "Policy permits OTP-only / waives SBV mandatory biometric authentication (>10M VND/tx or >20M VND/day)",
+              vi: "Chính sách cho phép chỉ dùng OTP / bỏ qua xác thực sinh trắc học bắt buộc của NHNN (>10 triệu/lần hoặc >20 triệu/ngày)",
             },
             riskSummary: {
-              en: "Under SBV Decision 2345/QĐ-NHNN, transfers <= 10,000,000 VND may use OTP only while cumulative daily electronic transfers remain <= 20,000,000 VND.",
-              vi: "Theo Quyết định 2345/QĐ-NHNN, giao dịch <= 10.000.000 đồng chỉ được miễn sinh trắc học khi tổng giá trị giao dịch điện tử trong ngày chưa vượt 20.000.000 đồng.",
+              en: "Effective 2024-07-01, SBV Decision 2345/QĐ-NHNN & Circular 17/2024/TT-NHNN mandate strong biometric authentication (chip CCCD / VNeID) for electronic transfers > 10,000,000 VND per transaction or > 20,000,000 VND cumulative daily.",
+              vi: "Từ 01/07/2024, Quyết định 2345/QĐ-NHNN và Thông tư 17/2024/TT-NHNN bắt buộc xác thực sinh trắc học đối với giao dịch chuyển tiền điện tử > 10.000.000 đồng/lần hoặc tổng > 20.000.000 đồng/ngày.",
             },
             remediation: {
-              en: "Clarify that biometric authentication is still triggered once cumulative daily transfers exceed 20,000,000 VND.",
-              vi: "Bổ sung điều kiện bắt buộc xác thực sinh trắc học khi tổng giao dịch điện tử cộng dồn trong ngày vượt 20.000.000 đồng.",
+              en: "Mandate biometric verification (chip-based CCCD / VNeID L2) for transfers > 10,000,000 VND or cumulative daily transfers > 20,000,000 VND per Decision 2345/QĐ-NHNN & Circular 17/2024/TT-NHNN.",
+              vi: "Bổ sung yêu cầu bắt buộc xác thực sinh trắc học (CCCD gắn chip / VNeID mức 2) cho giao dịch > 10 triệu đồng/lần hoặc tổng > 20 triệu đồng/ngày theo QĐ 2345/QĐ-NHNN & TT 17/2024/TT-NHNN.",
             },
-            statutoryRefs: ["2345/QĐ-NHNN", "17/2024/TT-NHNN"],
+            statutoryRefs: ["2345/QĐ-NHNN", "17/2024/TT-NHNN", "52/2024/NĐ-CP"],
           });
         }
-      } else if (!flaggedWaivedBio) {
-        flaggedWaivedBio = true;
-        findings.push({
-          source: "policy_clause",
-          ruleId: "policy-missing-sbv-biometric-gate",
-          category: "sbv_biometric_auth",
-          severity: "high",
-          line: lineNum,
-          excerpt: rawLine.trim().slice(0, 280),
-          title: {
-            en: "Policy permits OTP-only / waives SBV mandatory biometric authentication (>10M VND/tx or >20M VND/day)",
-            vi: "Chính sách cho phép chỉ dùng OTP / bỏ qua xác thực sinh trắc học bắt buộc của NHNN (>10 triệu/lần hoặc >20 triệu/ngày)",
-          },
-          riskSummary: {
-            en: "Effective 2024-07-01, SBV Decision 2345/QĐ-NHNN & Circular 17/2024/TT-NHNN mandate strong biometric authentication (chip CCCD / VNeID) for electronic transfers > 10,000,000 VND per transaction or > 20,000,000 VND cumulative daily.",
-            vi: "Từ 01/07/2024, Quyết định 2345/QĐ-NHNN và Thông tư 17/2024/TT-NHNN bắt buộc xác thực sinh trắc học đối với giao dịch chuyển tiền điện tử > 10.000.000 đồng/lần hoặc tổng > 20.000.000 đồng/ngày.",
-          },
-          remediation: {
-            en: "Mandate biometric verification (chip-based CCCD / VNeID L2) for transfers > 10,000,000 VND or cumulative daily transfers > 20,000,000 VND per Decision 2345/QĐ-NHNN & Circular 17/2024/TT-NHNN.",
-            vi: "Bổ sung yêu cầu bắt buộc xác thực sinh trắc học (CCCD gắn chip / VNeID mức 2) cho giao dịch > 10 triệu đồng/lần hoặc tổng > 20 triệu đồng/ngày theo QĐ 2345/QĐ-NHNN & TT 17/2024/TT-NHNN.",
-          },
-          statutoryRefs: ["2345/QĐ-NHNN", "17/2024/TT-NHNN", "52/2024/NĐ-CP"],
-        });
       }
     }
 
@@ -2278,6 +2284,8 @@ export async function auditPaymentBatch({
 
         if (cashEligibleCheck && (tx.amount_vnd >= vatThreshold || sameDayCashTotal >= vatThreshold)) {
           const postVatLaw = tx.effective_date >= VAT_LAW_48_2024_EFFECTIVE_DATE;
+          const cashlessDecreeRef =
+            tx.effective_date >= DECREE_52_2024_EFFECTIVE_DATE ? "52/2024/NĐ-CP" : "101/2012/NĐ-CP";
           tx.findings.push({
             source: "payment_rule",
             ruleId: "vat-cashless-threshold-breach",
@@ -2300,10 +2308,12 @@ export async function auditPaymentBatch({
                 : "Trước 01/07/2025, thanh toán tiền mặt từ 20.000.000 đồng trở lên không đủ điều kiện khấu trừ thuế GTGT đầu vào.",
             },
             remediation: {
-              en: "Re-route disbursement via corporate bank transfer or licensed cashless payment intermediary under Decree 52/2024/NĐ-CP.",
-              vi: "Chuyển sang thanh toán chuyển khoản ngân hàng hoặc qua tổ chức trung gian thanh toán được cấp phép theo Nghị định 52/2024/NĐ-CP.",
+              en: `Re-route disbursement via corporate bank transfer or licensed cashless payment intermediary under Decree ${cashlessDecreeRef}.`,
+              vi: `Chuyển sang thanh toán chuyển khoản ngân hàng hoặc qua tổ chức trung gian thanh toán được cấp phép theo Nghị định ${cashlessDecreeRef}.`,
             },
-            statutoryRefs: postVatLaw ? ["48/2024/QH15", "181/2025/NĐ-CP", "52/2024/NĐ-CP"] : ["52/2024/NĐ-CP"],
+            statutoryRefs: postVatLaw
+              ? ["48/2024/QH15", "181/2025/NĐ-CP", cashlessDecreeRef]
+              : [cashlessDecreeRef],
           });
         }
       }

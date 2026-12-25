@@ -30,6 +30,7 @@ import {
   containsDosApiKey,
   DEFAULT_DOS_LAW_BASE_URL,
   formatVietnamIsoDate,
+  isLoopbackHost,
   MAX_HTTP_BODY_BYTES,
   PACKAGE_VERSION,
   redactObjectDeep,
@@ -154,7 +155,50 @@ async function readBoundedRawBody(req, maxBytes = MAX_HTTP_BODY_BYTES) {
   return { ok: true, status: 200, buffer: Buffer.concat(chunks) };
 }
 
+function parseMediaType(rawContentType) {
+  return String(rawContentType ?? "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+}
+
+function isAllowedLoopbackHostHeader(rawHost) {
+  if (typeof rawHost !== "string" || !rawHost.trim()) return true;
+  try {
+    const parsed = new URL(`http://${rawHost.trim()}`);
+    return isLoopbackHost(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedLoopbackOriginHeader(rawOrigin) {
+  if (typeof rawOrigin !== "string" || !rawOrigin.trim()) return true;
+  try {
+    const parsed = new URL(rawOrigin.trim());
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      isLoopbackHost(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function parseJsonRequestBody(req, res, { maxBodyBytes, sendJson }) {
+  const mediaType = parseMediaType(req.headers["content-type"]);
+  if (mediaType !== "application/json") {
+    sendJson(415, {
+      ok: false,
+      error: {
+        code: "UNSUPPORTED_MEDIA_TYPE",
+        message: 'Content-Type must be "application/json".',
+      },
+      disclaimer: BILINGUAL_DISCLAIMER,
+    });
+    return null;
+  }
+
   const rawRes = await readBoundedRawBody(req, maxBodyBytes);
   if (!rawRes.ok) {
     if (rawRes.closeConnection) closeExcessStreamAfterResponse(req, res);
@@ -179,9 +223,10 @@ async function parseJsonRequestBody(req, res, { maxBodyBytes, sendJson }) {
     return null;
   }
 
+  const rawJsonText = rawRes.buffer.toString("utf8").replace(/^\uFEFF/, "");
   let parsed;
   try {
-    parsed = JSON.parse(rawRes.buffer.toString("utf8"));
+    parsed = JSON.parse(rawJsonText);
   } catch {
     sendJson(400, {
       ok: false,
@@ -280,6 +325,30 @@ export async function handleFintechHttpRequest(config, req, res) {
     return;
   }
 
+  // Anti-DNS-rebinding & cross-origin browser CSRF guard on loopback server
+  if (!isAllowedLoopbackHostHeader(req.headers.host)) {
+    sendJson(403, {
+      ok: false,
+      error: {
+        code: "FORBIDDEN_HOST",
+        message: "Host header must target a loopback interface (127.0.0.1 / localhost / [::1]).",
+      },
+      disclaimer: BILINGUAL_DISCLAIMER,
+    });
+    return;
+  }
+  if (!isAllowedLoopbackOriginHeader(req.headers.origin)) {
+    sendJson(403, {
+      ok: false,
+      error: {
+        code: "FORBIDDEN_ORIGIN",
+        message: "Cross-origin browser requests to the loopback compliance server are forbidden.",
+      },
+      disclaimer: BILINGUAL_DISCLAIMER,
+    });
+    return;
+  }
+
   let parsedUrl;
   try {
     parsedUrl = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -336,6 +405,19 @@ export async function handleFintechHttpRequest(config, req, res) {
       );
       return;
     }
+    const mediaType = parseMediaType(req.headers["content-type"]);
+    if (mediaType !== "application/json" && mediaType !== "text/csv") {
+      sendJson(415, {
+        ok: false,
+        error: {
+          code: "UNSUPPORTED_MEDIA_TYPE",
+          message: 'Content-Type must be "application/json" or "text/csv".',
+        },
+        disclaimer: BILINGUAL_DISCLAIMER,
+      });
+      return;
+    }
+
     const rawRes = await readBoundedRawBody(req, maxBodyBytes);
     if (!rawRes.ok) {
       if (rawRes.closeConnection) closeExcessStreamAfterResponse(req, res);
@@ -360,15 +442,11 @@ export async function handleFintechHttpRequest(config, req, res) {
     }
 
     const rawText = rawRes.buffer.toString("utf8");
-    const contentType = String(req.headers["content-type"] ?? "").toLowerCase();
-    const inputFormat = contentType.includes("text/csv")
-      ? "csv"
-      : contentType.includes("application/json")
-        ? "json"
-        : "auto";
-    if (inputFormat === "json" || rawText.trimStart().startsWith("{") || rawText.trimStart().startsWith("[")) {
+    const strippedText = rawText.replace(/^\uFEFF/, "");
+    const inputFormat = mediaType === "text/csv" ? "csv" : "json";
+    if (inputFormat === "json") {
       try {
-        const decoded = JSON.parse(rawText);
+        const decoded = JSON.parse(strippedText);
         if (containsDosApiKey(decoded)) {
           sendJson(400, {
             ok: false,

@@ -167,7 +167,7 @@ export function normalizeAsciiSlug(raw) {
 
 export function normalizePaymentChannel(raw) {
   const slug = normalizeAsciiSlug(raw);
-  if (!slug) return "bank_transfer";
+  if (!slug) return "unknown";
   if (CASH_CHANNEL_ALIASES.has(slug)) return "cash";
   if (Object.hasOwn(ELECTRONIC_CHANNEL_ALIASES, slug)) {
     return ELECTRONIC_CHANNEL_ALIASES[slug];

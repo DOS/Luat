@@ -529,10 +529,10 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
 
     // 6. Vietnamese STT + Mã giao dịch CSV, diacritic booleans, duplicate tx_id, row_index citation & unparseable citation
     const sttCsv = [
-      "STT,Mã giao dịch,Mã khách hàng,Số tiền,Xác thực sinh trắc học,Trạng thái eKYC,Văn bản dẫn chiếu",
-      "1,DUP-1,C1,2000000,không,verified,52/2024/NĐ-CP",
-      "2,DUP-1,C2,2000000,có,verified,101/2012/NĐ-CP",
-      "3,BAD-CIT,C3,2000000,maybe,verified,not-a-valid-statute",
+      "STT,Mã giao dịch,Mã khách hàng,Số tiền,Kênh thanh toán,Xác thực sinh trắc học,Trạng thái eKYC,Văn bản dẫn chiếu",
+      "1,DUP-1,C1,2000000,bank_transfer,không,verified,52/2024/NĐ-CP",
+      "2,DUP-1,C2,2000000,bank_transfer,có,verified,101/2012/NĐ-CP",
+      "3,BAD-CIT,C3,2000000,bank_transfer,maybe,verified,not-a-valid-statute",
     ].join("\n");
     const sttRes = await auditPaymentBatch({ input: sttCsv, format: "csv", asOfDate: "2026-07-01", offline: true });
     assert.equal(sttRes.decision, "HOLD");
@@ -574,16 +574,55 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
     assert.equal(boundedBioOmitDaily.decision, "WARN");
     assert.ok(boundedBioOmitDaily.allFindings.some((f) => f.ruleId === "policy-biometric-daily-cap-omitted"));
 
-    // 8. Unknown payment_channel fails closed (HOLD), cash_payment alias triggers VAT gate, and non-deductible cash excluded from VAT total
+    // 8. Unknown/omitted/blank/non-Latin payment_channel fails closed (HOLD), cash_payment alias triggers VAT gate, and non-deductible cash excluded from VAT total
     const unknownChannel = await auditPaymentBatch({
       batch: [
         { tx_id: "UNK-1", customer_id: "C-U1", amount_vnd: 2_000_000, payment_channel: "voucher_xyz", ekyc_status: "verified" },
+        { tx_id: "UNK-OMIT", customer_id: "C-U2", amount_vnd: 8_500_000, is_vat_deductible_expense: true, counterparty_tax_code: "0101234567", ekyc_status: "verified" },
+        { tx_id: "UNK-BLANK", customer_id: "C-U3", amount_vnd: 2_000_000, payment_channel: "   ", ekyc_status: "verified" },
+        { tx_id: "UNK-CJK", customer_id: "C-U4", amount_vnd: 8_500_000, payment_channel: "現金", is_vat_deductible_expense: true, ekyc_status: "verified" },
       ],
       asOfDate: "2026-07-01",
       offline: true,
     });
     assert.equal(unknownChannel.decision, "HOLD");
-    assert.ok(unknownChannel.allFindings.some((f) => f.ruleId === "tx-unknown-payment-channel"));
+    assert.equal(
+      unknownChannel.transactions.filter((t) =>
+        t.findings.some((f) => f.ruleId === "tx-unknown-payment-channel")
+      ).length,
+      4
+    );
+
+    // 10. NFD decomposed Vietnamese policy, multi-clause biometric prohibition, and pre-2024-07-01 101/2012/NĐ-CP basis
+    const nfdAndClause = await auditComplianceDocument({
+      content: [
+        "Ngưỡng báo cáo giao dịch lớn là 300 triệu VND.".normalize("NFD"),
+        "OTP-only is accepted for all transfers; sharing OTP codes is prohibited.",
+        "Tham khảo 05/VBHN-NHNN.",
+      ].join("\n"),
+      asOfDate: "2024-08-01",
+      offline: true,
+    });
+    assert.equal(nfdAndClause.decision, "HOLD");
+    assert.ok(nfdAndClause.allFindings.some((f) => f.ruleId === "policy-stale-aml-threshold"));
+    assert.ok(nfdAndClause.allFindings.some((f) => f.ruleId === "policy-missing-sbv-biometric-gate"));
+
+    const vbhnPre52 = verifyCitationOffline(
+      { kind: "doc_number", raw: "05/VBHN-NHNN", citedDocNumber: "05/VBHN-NHNN", line: 1 },
+      "2023-10-01"
+    );
+    assert.ok(vbhnPre52.finding.remediation.en.includes("101/2012/NĐ-CP"));
+    assert.ok(!vbhnPre52.finding.remediation.en.includes("52/2024/NĐ-CP"));
+
+    const pre52Cash = await auditPaymentBatch({
+      batch: [
+        { tx_id: "PRE52-CASH", customer_id: "C-P52", tx_date: "2024-01-15", amount_vnd: 25_000_000, payment_channel: "cash", is_vat_deductible_expense: true, ekyc_status: "verified" },
+      ],
+      asOfDate: "2024-01-15",
+      offline: true,
+    });
+    const pre52VatFinding = pre52Cash.allFindings.find((f) => f.ruleId === "vat-cashless-threshold-breach");
+    assert.deepEqual(pre52VatFinding.statutoryRefs, ["101/2012/NĐ-CP"]);
 
     const cashPaymentAlias = await auditPaymentBatch({
       batch: [
@@ -904,6 +943,34 @@ describe("server.mjs — hardened loopback HTTP server (413, dos_sk_ guard, secu
       });
       assert.equal(escapedLeak.status, 400);
       assert.equal((await escapedLeak.json()).error.code, "CLIENT_API_KEY_FORBIDDEN");
+
+      const bomEscapedBatchLeak = await fetch(`${base}/v1/fintech/audit/batch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: '\uFEFF[{"tx_id":"T1","customer_id":"C1","amount_vnd":1000,"payment_channel":"bank_transfer","notes":"dos\\u005fsk_mock_bom"}]',
+      });
+      assert.equal(bomEscapedBatchLeak.status, 400);
+      assert.equal((await bomEscapedBatchLeak.json()).error.code, "CLIENT_API_KEY_FORBIDDEN");
+
+      // 2b. Cross-origin CSRF & Content-Type guards (403 & 415)
+      const badOrigin = await fetch(`${base}/v1/fintech/audit/document`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://evil.example.com",
+        },
+        body: JSON.stringify({ content: "52/2024/NĐ-CP" }),
+      });
+      assert.equal(badOrigin.status, 403);
+      assert.equal((await badOrigin.json()).error.code, "FORBIDDEN_ORIGIN");
+
+      const badMediaType = await fetch(`${base}/v1/fintech/audit/batch`, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: "tx_id,amount_vnd\nT1,1000\n",
+      });
+      assert.equal(badMediaType.status, 415);
+      assert.equal((await badMediaType.json()).error.code, "UNSUPPORTED_MEDIA_TYPE");
 
       // 3. 413 PAYLOAD_TOO_LARGE enforcement
       const oversized = await fetch(`${base}/v1/fintech/audit/document`, {
