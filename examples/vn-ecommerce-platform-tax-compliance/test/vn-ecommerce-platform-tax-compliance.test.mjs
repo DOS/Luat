@@ -668,6 +668,7 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
         "The presumptive tax regime discontinues from 2026-01-01; presumptive tax no longer continues unchanged.",
         "Cashless VAT threshold was lowered from 20,000,000 VND to 5,000,000 VND (orders up to 120,000,000 VND and 20.000.000.000 VNĐ VAT cashless).",
         "The former 20,000,000 VND cashless VAT threshold no longer applies; 20,000,000 VND cashless threshold abolished; now 5,000,000 VND.",
+        "Annual listing fee: 20,000,000 VND (excluding VAT).",
         "New sellers receive a 20 million VND activation bonus on private campaigns.",
         "Sellers must file their own tax return on time.",
       ].join("\n"),
@@ -696,9 +697,10 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       "Nghị định 117/2025/NĐ-CP, Điều 52 Luật 108/2025/QH15.",
       "Nghị định 117/2025/NĐ-CP, Điều 8 Thông tư 40/2021/TT-BTC.",
       "Nghị định 117/2025/NĐ-CP, Điều 8 của Thông tư 40/2021/TT-BTC.",
+      "Article 52 of the Law on Tax Administration No. 108/2025/QH15.",
       `${"filler ".repeat(80)}Pursuant to Decree 117/2025/NĐ-CP withholding applies.`,
     ]);
-    assert.equal(multiArt.all.length, 11);
+    assert.equal(multiArt.all.length, 12);
     assert.equal(multiArt.all[0].citedArticle, "Điều 5");
     assert.equal(multiArt.all[1].citedArticle, "Điều 99");
     assert.equal(multiArt.all[2].citedDocNumber, "108/2025/QH15");
@@ -717,7 +719,9 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
     assert.equal(multiArt.all[8].citedArticle, null); // Điều 8 của Thông tư 40/2021/TT-BTC
     assert.equal(multiArt.all[9].citedDocNumber, "40/2021/TT-BTC");
     assert.equal(multiArt.all[9].citedArticle, "Điều 8");
-    assert.ok(multiArt.all[10].claimText.includes("117/2025/NĐ-CP"));
+    assert.equal(multiArt.all[10].citedDocNumber, "108/2025/QH15");
+    assert.equal(multiArt.all[10].citedArticle, "Article 52"); // Full English law title (>40 chars lookback)
+    assert.ok(multiArt.all[11].claimText.includes("117/2025/NĐ-CP"));
 
     // Unseparated 20000000 VND legacy cashless threshold must also be caught
     const unsep20m = await auditPolicyDocument({
@@ -742,6 +746,11 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
     // Ordinary EN & VI active + passive non-withholding phrasings (including universal "any seller") must trigger HOLD
     for (const badClause of [
       "The platform will not withhold VAT/PIT for household sellers.",
+      "The platform does not withhold taxes for household or individual sellers.",
+      "The platform is not responsible for withholding VAT/PIT for household sellers.",
+      "The platform doesn't withhold VAT/PIT for household sellers.",
+      "Shopee does not withhold any VAT for household sellers.",
+      "The platform does not withhold\nVAT/PIT for household sellers.",
       "The marketplace does not deduct VAT/PIT for individual sellers.",
       "The platform does not withhold VAT/PIT for any seller, including corporate sellers.",
       "VAT/PIT is not withheld for household sellers.",

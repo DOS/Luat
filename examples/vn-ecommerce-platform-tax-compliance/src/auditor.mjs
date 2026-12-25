@@ -606,7 +606,7 @@ export function extractLegalCitations(lines) {
     let lastDocEnd = 0;
     while ((docMatch = STATUTORY_NUMBER_RE.exec(rawLine)) !== null) {
       const docNumber = normalizeDocNumber(docMatch[1]);
-      const prefixStart = Math.max(lastDocEnd, docMatch.index - 40);
+      const prefixStart = Math.max(lastDocEnd, docMatch.index - 120);
       const prefixWindow = rawLine.slice(prefixStart, docMatch.index);
       const docEnd = docMatch.index + docMatch[0].length;
       lastDocEnd = docEnd;
@@ -3225,29 +3225,46 @@ export async function auditSettlementBatch({
 // 2. E-Commerce Platform & Seller Policy Document Auditor (`.md` / `.txt`)
 // ---------------------------------------------------------------------------
 
+function buildPolicyParagraphs(lines) {
+  const paragraphs = [];
+  let current = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i] ?? "";
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      if (current) {
+        paragraphs.push(current);
+        current = null;
+      }
+      continue;
+    }
+    const startsNewBlock = /^(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>)/.test(trimmed);
+    if (!current || startsNewBlock) {
+      if (current) paragraphs.push(current);
+      current = { line: i + 1, text: trimmed };
+    } else {
+      current.text = `${current.text} ${trimmed}`;
+    }
+  }
+  if (current) paragraphs.push(current);
+  return paragraphs;
+}
+
 function auditPolicyClauses(text, asOfDate) {
   const findings = [];
   const lines = text.split(/\r?\n/);
+  const paragraphs = buildPolicyParagraphs(lines);
   const normalizedFull = normalizeCitationText(text).toLowerCase();
   const timeline = resolveEcommerceTaxTimeline(asOfDate);
 
-  const findFirstLine = (re) => {
-    for (let i = 0; i < lines.length; i += 1) {
-      if (re.test(normalizeCitationText(lines[i]))) {
-        return { line: i + 1, excerpt: lines[i].trim().slice(0, 240) };
-      }
-    }
-    return null;
-  };
-
   // Rule 1: Payment-enabled platform disclaiming Decree 117/2025/NĐ-CP VAT/PIT withholding on/after 2025-07-01
-  // Evaluate per clause (split on `;` and `.`) so lawful corporate/non-payment exclusions never false-positive.
+  // Evaluate per clause across joined paragraphs so hard-wrapped Markdown is caught while lawful exclusions stay clean.
   if (timeline.decree_117_2025_active) {
     const noWithholdEnRe =
-      /(?:(?:platform|marketplace)\s+(?:does|do|will|shall)\s+not\s+(?:withhold|deduct)|(?:does|do|will|shall)\s+not\s+(?:withhold|deduct)\s+(?:vat|pit|tax)|(?:is|are|will\s+be|shall\s+be)\s+not\s+(?:withheld|deducted)|not\s+be\s+(?:withheld|deducted)|no\s+vat\/pit\s+withholding)/iu;
+      /(?:(?:(?:does|do|will|shall)\s+not|(?:doesn|don|won)['’]t)\s+(?:withhold|deduct)\b|(?:is|are|will\s+be|shall\s+be)\s+not\s+(?:withheld|deducted)\b|\bnot\s+be\s+(?:withheld|deducted)\b|\bnot\s+(?:responsible|liable|obligated|required)\s+(?:for|to)\s+(?:withhold(?:ing)?|deduct(?:ing)?)\b|\bno\s+(?:vat\/pit|tax(?:es)?)\s+withholding\b)/iu;
     const noWithholdViVerbRe =
       /không\s+(?:được\s+|bị\s+|thực\s+hiện\s+|tiến\s+hành\s+|chịu\s+trách\s+nhiệm\s+|có\s+trách\s+nhiệm\s+|có\s+nghĩa\s+vụ\s+)?khấu\s+trừ(?:\s*(?:,|và|hay|hoặc)\s*(?:kê\s+khai|nộp\s+thay|nộp))*/iu;
-    const taxNounRe = /(?:thuế|\bgtgt\b|\btncn\b|\bvat\b|\bpit\b|\btax\b|117\/2025|decree\s+117|nghị\s+định\s+117)/iu;
+    const taxNounRe = /(?:thuế|\bgtgt\b|\btncn\b|\bvat\b|\bpit\b|\btax(?:es)?\b|117\/2025|decree\s+117|nghị\s+định\s+117)/iu;
     const nonPaymentPlatformRe =
       /(?:non[- ]payment|without\s+(?:integrated\s+)?payment|không\s+có\s+chức\s+năng\s+thanh\s+toán)/i;
     const corporateExclusionRe = /(?:corporate|enterprise|doanh\s+nghiệp|tổ\s+chức)/i;
@@ -3256,13 +3273,14 @@ function auditPolicyClauses(text, asOfDate) {
     const universalSellerRe =
       /(?:\b(?:any|all|every)\s+sellers?\b|(?:(?<!\p{L})(?:mọi|tất\s+cả(?:\s+các)?)\s+người\s+bán(?!\p{L})))/iu;
     let noWithholdHit = null;
-    for (let i = 0; i < lines.length && !noWithholdHit; i += 1) {
-      const majorClauses = normalizeCitationText(lines[i]).split(
+    for (const para of paragraphs) {
+      if (noWithholdHit) break;
+      const majorClauses = normalizeCitationText(para.text).split(
         /[;.]+|\b(?:but|while|whereas)\b|(?:(?<!\p{L})(?:nhưng|còn|trong\s+khi)(?!\p{L}))/iu
       );
       for (const major of majorClauses) {
         const subClauses = major.split(
-          /\s+(?:and|và)\s+(?=(?:does|do|will|shall|is|are|không|withholds?|deducts?|khấu\s+trừ))/iu
+          /\s+(?:and|và)\s+(?=(?:does|do|will|shall|is|are|doesn['’]t|don['’]t|won['’]t|không|withholds?|deducts?|khấu\s+trừ))/iu
         );
         for (let s = 0; s < subClauses.length; s += 1) {
           const clause = subClauses[s];
@@ -3283,7 +3301,7 @@ function auditPolicyClauses(text, asOfDate) {
           ) {
             continue;
           }
-          noWithholdHit = { line: i + 1, excerpt: lines[i].trim().slice(0, 240) };
+          noWithholdHit = { line: para.line, excerpt: para.text.slice(0, 240) };
           break;
         }
         if (noWithholdHit) break;
@@ -3319,18 +3337,20 @@ function auditPolicyClauses(text, asOfDate) {
   if (asOfDate >= LAW_48_2024_EFFECTIVE_DATE) {
     const amount20mRe =
       /(?<![\d.,])(?:20[.,]000[.,]000(?![.,]?\d)|20000000(?![.,]?\d)|20\s*(?:million|triệu)(?!\d))(?:\s*(?:vnd|vnđ|đồng))?/i;
-    const cashlessVatKwRe = /(?:cashless|không\s+dùng\s+tiền\s+mặt|\bvat\b|\bgtgt\b)/i;
+    const cashlessVatKwRe =
+      /(?:cashless|bank\s+transfer|non[- ]cash|deduct(?:ible|ion)?|không\s+dùng\s+tiền\s+mặt|chuyển\s+khoản|khấu\s+trừ)/iu;
     const mentionsNew5mRe =
       /(?<![\d.,])(?:5[.,]000[.,]000(?![.,]?\d)|5000000(?![.,]?\d)|5\s*(?:million|triệu)(?!\d))/i;
     const repealed20mRe =
       /(?:no\s+longer|abolished|repealed|replaced|former|superseded|không\s+còn|bãi\s+bỏ|chấm\s+dứt|thay\s+thế|ngưỡng\s+cũ)/iu;
     let legacy20mHit = null;
-    for (let i = 0; i < lines.length && !legacy20mHit; i += 1) {
-      const clauses = normalizeCitationText(lines[i]).split(/[;]+/);
+    for (const para of paragraphs) {
+      if (legacy20mHit) break;
+      const clauses = normalizeCitationText(para.text).split(/[;]+/);
       for (const clause of clauses) {
         if (!amount20mRe.test(clause) || !cashlessVatKwRe.test(clause)) continue;
         if (mentionsNew5mRe.test(clause) || repealed20mRe.test(clause)) continue;
-        legacy20mHit = { line: i + 1, excerpt: lines[i].trim().slice(0, 240) };
+        legacy20mHit = { line: para.line, excerpt: para.text.slice(0, 240) };
         break;
       }
     }
@@ -3367,12 +3387,13 @@ function auditPolicyClauses(text, asOfDate) {
     const negatedContinuationRe =
       /(?:\b(?:no\s+longer|(?:does|do|will|shall)\s+not\s+(?:continue|remain|apply)|not\s+continue|discontinues?|abolished|ended|ceases?)\b|không\s+còn|không\s+tiếp\s+tục|chấm\s+dứt|bãi\s+bỏ)/iu;
     let presumptiveHit = null;
-    for (let i = 0; i < lines.length && !presumptiveHit; i += 1) {
-      const clauses = normalizeCitationText(lines[i]).split(/[;.]+/);
+    for (const para of paragraphs) {
+      if (presumptiveHit) break;
+      const clauses = normalizeCitationText(para.text).split(/[;.]+/);
       for (const clause of clauses) {
         if (!presumptiveTermRe.test(clause) || !continuationRe.test(clause)) continue;
         if (negatedContinuationRe.test(clause)) continue;
-        presumptiveHit = { line: i + 1, excerpt: lines[i].trim().slice(0, 240) };
+        presumptiveHit = { line: para.line, excerpt: para.text.slice(0, 240) };
         break;
       }
     }
