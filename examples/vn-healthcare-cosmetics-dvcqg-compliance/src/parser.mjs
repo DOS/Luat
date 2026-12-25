@@ -299,6 +299,9 @@ const PLACEHOLDER_IDENTIFIER_SLUGS = new Set([
   "no",
 ]);
 
+const PLACEHOLDER_PHRASE_RE =
+  /(?:^|_)(?:dang_cho|cho_cap|chua_co|chua_duoc_cap|dang_xin_cap|dang_lam|khong_co|khong_ap_dung|pending|tbd|todo|unknown|placeholder|none|null)(?:_|$)/;
+
 function cleanOptionalIdentifier(raw, fieldName) {
   const val = cleanOptionalString(raw, fieldName);
   if (!val) return null;
@@ -306,7 +309,7 @@ function cleanOptionalIdentifier(raw, fieldName) {
   // Real MOH/DOH registration, notification, self-declaration, circulation & XNQC numbers always contain digits
   if (!/\d/.test(val)) return null;
   const slug = normalizeSlugKey(val.replace(/\//g, "_"));
-  if (!slug || PLACEHOLDER_IDENTIFIER_SLUGS.has(slug)) {
+  if (!slug || PLACEHOLDER_IDENTIFIER_SLUGS.has(slug) || PLACEHOLDER_PHRASE_RE.test(slug)) {
     return null;
   }
   return val;

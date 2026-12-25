@@ -125,9 +125,10 @@ const NEGATED_DISCLAIMER_RE =
 
 const UNICODE_BOUNDARY_START = "(?<![\\p{L}\\p{M}\\p{N}_])";
 const UNICODE_BOUNDARY_END = "(?![\\p{L}\\p{M}\\p{N}_])";
-const VN_CURATIVE_MODIFIER = "(?:(?:các|được|hiệu\\s+quả|mọi|nhiều|lành|nhanh|ngay)\\s+){0,2}";
+const VN_CURATIVE_MODIFIER =
+  "(?:(?:các|được|hiệu\\s+quả|mọi|nhiều|lành|nhanh|ngay|bách|hết|dứt|sạch|tăng)\\s+){0,2}";
 const VN_CURATIVE_TARGETS =
-  "(?:bệnh|khỏi|dứt\\s+điểm|triệt\\s+để|tận\\s+gốc|ung\\s+thư|tiểu\\s+đường|(?:cao\\s+)?huyết\\s+áp|viêm|đau|thoái\\s+hóa|loét|mụn|nám|dị\\s+ứng)";
+  "(?:bệnh|khỏi|dứt\\s+điểm|triệt\\s+để|tận\\s+gốc|ung\\s+thư|tiểu\\s+đường|(?:cao\\s+|tăng\\s+)?huyết\\s+áp|viêm|đau|thoái\\s+hóa|loét|mụn|nám|dị\\s+ứng|mất\\s+ngủ|gout|gút|sỏi\\s+thận|sỏi\\s+mật|gan|thận|dạ\\s+dày|xương\\s+khớp|tim\\s+mạch|trĩ|hen|xoang)";
 
 function buildUnicodeBoundaryRegex(patternBody) {
   return new RegExp(`${UNICODE_BOUNDARY_START}${patternBody}${UNICODE_BOUNDARY_END}`, "giu");
@@ -214,6 +215,43 @@ function stripHtmlCommentsLinear(text, collapseInline) {
   return out;
 }
 
+const BLOCK_HTML_TAGS = new Set([
+  "br",
+  "p",
+  "div",
+  "li",
+  "ul",
+  "ol",
+  "tr",
+  "td",
+  "th",
+  "hr",
+  "blockquote",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+]);
+
+function parseRealHtmlTagName(line, start, end) {
+  let i = start + 1;
+  if (line[i] === "/") i += 1;
+  const nameStart = i;
+  if (i >= end || !/[a-zA-Z]/.test(line[i])) return null;
+  i += 1;
+  while (i < end && /[a-zA-Z0-9:-]/.test(line[i])) {
+    i += 1;
+  }
+  if (i === end) return line.slice(nameStart, i).toLowerCase();
+  const delim = line[i];
+  if (delim === " " || delim === "\t" || delim === "/" || delim === ">") {
+    return line.slice(nameStart, i).toLowerCase();
+  }
+  return null;
+}
+
 function stripHtmlTagsLineLinear(line, collapseInline) {
   let out = "";
   let pos = 0;
@@ -224,16 +262,6 @@ function stripHtmlTagsLineLinear(line, collapseInline) {
       out += line.slice(pos);
       break;
     }
-    const nextChar = line[start + 1];
-    const isTagStart =
-      nextChar !== undefined &&
-      (/[a-zA-Z]/.test(nextChar) ||
-        (nextChar === "/" && line[start + 2] !== undefined && /[a-zA-Z]/.test(line[start + 2])));
-    if (!isTagStart) {
-      out += line.slice(pos, start + 1);
-      pos = start + 1;
-      continue;
-    }
     if (nextGt <= start) {
       nextGt = line.indexOf(">", start + 1);
     }
@@ -241,9 +269,23 @@ function stripHtmlTagsLineLinear(line, collapseInline) {
       out += line.slice(pos);
       break;
     }
-    out += line.slice(pos, start);
-    out += collapseInline ? "" : " ".repeat(nextGt - start + 1);
-    pos = nextGt + 1;
+    const tagName = parseRealHtmlTagName(line, start, nextGt);
+    if (tagName !== null) {
+      out += line.slice(pos, start);
+      if (collapseInline && !BLOCK_HTML_TAGS.has(tagName)) {
+        out += "";
+      } else {
+        out += " ".repeat(nextGt - start + 1);
+      }
+      pos = nextGt + 1;
+    } else {
+      // Non-HTML angle brackets (e.g. "<chữa bệnh>") — unwrap brackets to spaces, keeping inner text!
+      out += line.slice(pos, start);
+      out += " ";
+      out += line.slice(start + 1, nextGt);
+      out += " ";
+      pos = nextGt + 1;
+    }
   }
   return out;
 }
@@ -340,10 +382,13 @@ function stripMarkupPreservingLines(nfcText, { collapseInline = false } = {}) {
 const PATIENT_SAFETY_CAUTION_RE =
   /(?:người|bệnh\s+nhân)\s+đang\s+(?:được\s+)?(?:điều\s+trị|chữa\s+trị)(?!\s+(?:bệnh\s+)?(?:dứt\s+điểm|khỏi|tận\s+gốc|triệt\s+để|ung\s+thư|tiểu\s+đường|(?:cao\s+)?huyết\s+áp))(?:\s+bệnh)?/giu;
 
+const EN_NEGATED_DISCLAIMER_RE =
+  /(?:does\s+not|do\s+not|is\s+not\s+intended\s+to|not\s+intended\s+to|cannot|can\s+not)\s+replaces?\s+(?:medicines?|prescription\s+drugs?)/giu;
+
 /**
- * Strip the exact negated mandatory disclaimer phrase and standard patient safety cautions
- * ("Người đang điều trị bệnh cần hỏi ý kiến bác sĩ") while preserving newline positions
- * so compliant health-supplement warnings never false-positive as curative claims.
+ * Strip the exact negated mandatory disclaimer phrase, negated English disclaimers, and
+ * standard patient safety cautions ("Người đang điều trị bệnh cần hỏi ý kiến bác sĩ")
+ * while preserving newline positions so compliant warnings never false-positive.
  */
 function maskMandatoryDisclaimerPreservingLines(rawText, { collapseInline = false } = {}) {
   const plain = stripMarkupPreservingLines(String(rawText ?? "").normalize("NFC"), {
@@ -351,6 +396,7 @@ function maskMandatoryDisclaimerPreservingLines(rawText, { collapseInline = fals
   });
   return plain
     .replace(NEGATED_DISCLAIMER_RE, (match) => match.replace(/[^\r\n]/g, " "))
+    .replace(EN_NEGATED_DISCLAIMER_RE, (match) => match.replace(/[^\r\n]/g, " "))
     .replace(PATIENT_SAFETY_CAUTION_RE, (match) => match.replace(/[^\r\n]/g, " "));
 }
 
@@ -381,16 +427,9 @@ function lineNumberFromOffsets(newlineOffsets, offset) {
  */
 export function scanProhibitedClaims(rawText) {
   const nfcText = String(rawText ?? "").normalize("NFC");
-  const angleUnwrapped = nfcText
-    .replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "")
-    .replace(/[<>]/g, " ")
-    .replace(/[*_~`]/g, "")
-    .replace(NEGATED_DISCLAIMER_RE, (match) => match.replace(/[^\r\n]/g, " "))
-    .replace(PATIENT_SAFETY_CAUTION_RE, (match) => match.replace(/[^\r\n]/g, " "));
   const variants = [
     maskMandatoryDisclaimerPreservingLines(nfcText, { collapseInline: false }),
     maskMandatoryDisclaimerPreservingLines(nfcText, { collapseInline: true }),
-    angleUnwrapped,
   ];
   const origLines = nfcText.split(/\r?\n/);
   const matches = [];
@@ -827,7 +866,7 @@ export function getOfflineProcedure(codeOrSlug, asOfDate) {
 // ---------------------------------------------------------------------------
 
 const CITATION_DOC_NUMBER_RE =
-  /\b(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|NĐ-CP|ND-CP|TT-BYT|TT-BTC|TT-BCT|TT-BKHĐT|TTLT-[A-ZĐ-]+|QĐ-TTg|QD-TTg|QĐ-BYT|UBTVQH\d{1,2})|\d{1,4}\/VBHN-[A-ZĐ]+)\b/gi;
+  /\b(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|UBTVQH\d{1,2}|(?:NĐ|ND|NQ|TT|TTLT|QĐ|QD|CT|PL|LCTN)-[A-ZĐ0-9-]+)|\d{1,4}\/VBHN-[A-ZĐ0-9-]+)\b/giu;
 
 const CANONICAL_URI_IN_TEXT_RE = /\b(vn\/[a-z]+\/(?:19|20|21)\d{2}\/[a-z0-9._-]+(?:\/(?:part|ch|sec|art|cl|pt|app)-[a-z0-9-]+)*)\b/gi;
 

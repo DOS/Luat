@@ -236,6 +236,9 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
       ["Công thức chữa trị ung thư giai đoạn cuối.", "vn-tri-khoi"],
       ["Hỗ trợ điều trị các bệnh về khớp lâu năm.", "vn-dieu-tri"],
       ["Sản phẩm chữa được bệnh dạ dày mạn tính.", "vn-chua-benh"],
+      ["Viên uống chữa bách bệnh và chữa hết bệnh.", "vn-chua-benh"],
+      ["Trà thảo dược điều trị mất ngủ và điều trị gout.", "vn-dieu-tri"],
+      ["Viên uống trị sỏi thận và điều trị tăng huyết áp.", "vn-tri-khoi"],
       ["Viên uống điều trị viêm khớp hiệu quả.", "vn-dieu-tri"],
       ["Kem bôi chữa viêm da dị ứng nhanh chóng.", "vn-chua-benh"],
       ["Viên uống chữa\nbệnh đau đầu mãn tính.", "vn-chua-benh"],
@@ -261,9 +264,23 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
       );
     }
 
-    // Standard patient safety warnings must NOT false-positive as curative claims
+    // Standard patient safety warnings, HTML-formatted disclaimers, & negated English disclaimers must NOT false-positive
     const patientCaution = "Người đang điều trị bệnh cần hỏi ý kiến bác sĩ trước khi sử dụng.";
     assert.deepEqual(scanProhibitedClaims(patientCaution), []);
+
+    for (const htmlDisclaimer of [
+      "Thực phẩm này không phải là thuốc và không có tác dụng <b>thay thế thuốc chữa bệnh</b>.",
+      "Thực phẩm này không phải là thuốc và không có tác dụng<br>thay thế thuốc chữa bệnh.",
+      "Thực phẩm này không phải là thuốc và không có tác dụng&nbsp;thay thế thuốc chữa bệnh.",
+    ]) {
+      assert.equal(checkMandatorySupplementDisclaimer(htmlDisclaimer), true);
+      assert.deepEqual(scanProhibitedClaims(htmlDisclaimer), []);
+    }
+
+    assert.deepEqual(
+      scanProhibitedClaims("This food is not a medicine and does not replace medicine."),
+      [],
+    );
 
     // Markdown blockquote + emphasis wrapped mandatory disclaimer must still be recognized with zero false positives
     const mdBlockquoteDisclaimer =
@@ -693,7 +710,7 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
     assert.equal(bareYearXnqc.decision, "HOLD");
     assert.ok(bareYearXnqc.allFindings.some((f) => f.ruleId === "advertising-missing-confirmation"));
 
-    // Multi-word prose placeholder without digits ("Đang chờ cấp") must be treated as missing
+    // Multi-word prose placeholders with or without digits ("Đang chờ cấp", "Đang chờ cấp 2026", "pending 2026") must be treated as missing
     const prosePlaceholder = await auditor.auditDossierBatch(
       {
         as_of_date: "2026-07-01",
@@ -704,6 +721,14 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
             registration_number: "Đang chờ cấp",
             registration_type: "cosmetic_notification",
           },
+          {
+            product_id: "PH-PROSE-DIGITS",
+            category: "cosmetics",
+            registration_number: "Đang chờ cấp 2026",
+            registration_type: "cosmetic_notification",
+            has_advertising: true,
+            ad_confirmation_number: "pending 2026",
+          },
         ],
       },
       { asOfDate: "2026-07-01" },
@@ -712,6 +737,16 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
     assert.ok(
       prosePlaceholder.products[0].findings.some(
         (f) => f.ruleId === "cosmetics-missing-notification-receipt",
+      ),
+    );
+    assert.ok(
+      prosePlaceholder.products[1].findings.some(
+        (f) => f.ruleId === "cosmetics-missing-notification-receipt",
+      ),
+    );
+    assert.ok(
+      prosePlaceholder.products[1].findings.some(
+        (f) => f.ruleId === "advertising-missing-confirmation",
       ),
     );
 
