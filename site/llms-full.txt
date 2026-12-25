@@ -151,9 +151,11 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
   - `workflows/n8n/legal-watch-webhook-alert.workflow.json`
   - `workflows/n8n/regulatory-impact-and-precedents-watch.workflow.json`
   - `workflows/n8n/tthc-procedure-drift-alert.workflow.json`
+  - `workflows/make/dos-law-mcp-22tools-connector.blueprint.json`
   - `workflows/make/hs-code-fta-tariff-lookup.blueprint.json`
   - `workflows/make/invoice-vendor-risk-check.blueprint.json`
   - `workflows/make/law-search-and-verify.blueprint.json`
+  - `workflows/make/legal-templates-and-version-compare.blueprint.json`
   - `workflows/make/legal-watch-webhook-alert.blueprint.json`
   - `workflows/make/regulatory-impact-and-precedents-watch.blueprint.json`
   - `workflows/make/tthc-procedure-drift-alert.blueprint.json`
