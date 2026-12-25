@@ -27,6 +27,7 @@ import {
   DEFAULT_DEPLOYMENT_ENV,
   DEFAULT_SERVICE_NAME,
   PACKAGE_VERSION,
+  isDatadogIngestHost,
   isValidIsoDate,
   redactSecrets,
 } from "./security.mjs";
@@ -217,6 +218,36 @@ function formatEmitText(report) {
 }
 
 /**
+ * Selects only destination-appropriate credentials from `env` so `DD_API_KEY` is never
+ * leaked to non-Datadog endpoints and `OTEL_BACKEND_TOKEN` is never sent to Datadog
+ * or plaintext `http://` sidecar endpoints.
+ *
+ * @param {string | undefined} rawEndpoint
+ * @param {Record<string, string | undefined>} env
+ * @return {{ bearerToken?: string, datadogApiKey?: string }}
+ */
+export function selectCredentialsForEndpoint(rawEndpoint, env) {
+  if (!rawEndpoint || !String(rawEndpoint).trim()) return {};
+  let parsed;
+  try {
+    parsed = new URL(String(rawEndpoint).trim());
+  } catch {
+    return {};
+  }
+  if (parsed.protocol !== "https:") {
+    return {};
+  }
+  if (isDatadogIngestHost(parsed.hostname)) {
+    return {
+      datadogApiKey: env.DD_API_KEY ? String(env.DD_API_KEY).trim() : undefined,
+    };
+  }
+  return {
+    bearerToken: env.OTEL_BACKEND_TOKEN ? String(env.OTEL_BACKEND_TOKEN).trim() : undefined,
+  };
+}
+
+/**
  * Executes the CLI flow programmatically (for both CLI entrypoint and unit tests).
  *
  * @param {string[]=} argv
@@ -262,11 +293,13 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
   }
 
   if (args.command === "emit") {
+    const resolvedEndpoint = args.endpoint ?? env.OTEL_EXPORTER_OTLP_ENDPOINT;
+    const creds = args.offline ? {} : selectCredentialsForEndpoint(resolvedEndpoint, env);
     const rawReport = await emitSyntheticTelemetry({
       offline: args.offline,
-      endpoint: args.endpoint ?? env.OTEL_EXPORTER_OTLP_ENDPOINT,
-      bearerToken: env.OTEL_BACKEND_TOKEN,
-      datadogApiKey: env.DD_API_KEY,
+      endpoint: resolvedEndpoint,
+      bearerToken: creds.bearerToken,
+      datadogApiKey: creds.datadogApiKey,
       serviceName,
       environment,
       asOfDate,
@@ -288,11 +321,13 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
     packDir: args.packDir,
     mcpToolsPath: args.mcpToolsPath,
   });
+  const resolvedEndpoint = args.endpoint ?? env.OTEL_EXPORTER_OTLP_ENDPOINT;
+  const creds = args.offline ? {} : selectCredentialsForEndpoint(resolvedEndpoint, env);
   const emitReport = await emitSyntheticTelemetry({
     offline: args.offline,
-    endpoint: args.endpoint ?? env.OTEL_EXPORTER_OTLP_ENDPOINT,
-    bearerToken: env.OTEL_BACKEND_TOKEN,
-    datadogApiKey: env.DD_API_KEY,
+    endpoint: resolvedEndpoint,
+    bearerToken: creds.bearerToken,
+    datadogApiKey: creds.datadogApiKey,
     serviceName,
     environment,
     asOfDate,

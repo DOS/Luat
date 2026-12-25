@@ -19,25 +19,25 @@ groups:
 
       - record: dos_law_mcp:errors_5xx:ratio5m
         expr: |
-          sum(rate(dos_law_mcp_requests_total{http_response_status_code=~"5.."}[5m]))
+          (sum(rate(dos_law_mcp_requests_total{http_response_status_code=~"5.."}[5m])) or vector(0))
           /
           clamp_min(sum(rate(dos_law_mcp_requests_total[5m])), 0.001)
 
       - record: dos_law_mcp:errors_5xx:ratio30m
         expr: |
-          sum(rate(dos_law_mcp_requests_total{http_response_status_code=~"5.."}[30m]))
+          (sum(rate(dos_law_mcp_requests_total{http_response_status_code=~"5.."}[30m])) or vector(0))
           /
           clamp_min(sum(rate(dos_law_mcp_requests_total[30m])), 0.001)
 
       - record: dos_law_mcp:errors_5xx:ratio1h
         expr: |
-          sum(rate(dos_law_mcp_requests_total{http_response_status_code=~"5.."}[1h]))
+          (sum(rate(dos_law_mcp_requests_total{http_response_status_code=~"5.."}[1h])) or vector(0))
           /
           clamp_min(sum(rate(dos_law_mcp_requests_total[1h])), 0.001)
 
       - record: dos_law_mcp:errors_5xx:ratio6h
         expr: |
-          sum(rate(dos_law_mcp_requests_total{http_response_status_code=~"5.."}[6h]))
+          (sum(rate(dos_law_mcp_requests_total{http_response_status_code=~"5.."}[6h])) or vector(0))
           /
           clamp_min(sum(rate(dos_law_mcp_requests_total[6h])), 0.001)
 
@@ -70,19 +70,19 @@ groups:
 
       - record: dos_law_mcp:hold_decision:ratio15m
         expr: |
-          sum(rate(dos_law_mcp_gate_decisions_total{dos_law_decision="HOLD"}[15m]))
+          (sum(rate(dos_law_mcp_gate_decisions_total{dos_law_decision="HOLD"}[15m])) or vector(0))
           /
           clamp_min(sum(rate(dos_law_mcp_gate_decisions_total[15m])), 0.001)
 
       - record: dos_law_mcp:insufficient_evidence:ratio15m
         expr: |
-          sum(rate(dos_law_mcp_gate_decisions_total{dos_law_confidence="insufficient_evidence"}[15m]))
+          (sum(rate(dos_law_mcp_gate_decisions_total{dos_law_confidence="insufficient_evidence"}[15m])) or vector(0))
           /
           clamp_min(sum(rate(dos_law_mcp_gate_decisions_total[15m])), 0.001)
 
       - record: dos_law_mcp:vbhn_warning:ratio15m
         expr: |
-          sum(rate(dos_law_mcp_vbhn_warnings_total[15m]))
+          (sum(rate(dos_law_mcp_vbhn_warnings_total[15m])) or vector(0))
           /
           clamp_min(sum(rate(dos_law_mcp_requests_total[15m])), 0.001)
 

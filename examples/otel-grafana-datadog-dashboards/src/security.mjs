@@ -101,13 +101,37 @@ export const TOOL_TIER_MAP = Object.freeze(
 const CONTROL_OR_SPACE_RE = /[\u0000-\u001F\u007F\s]/;
 const CRLF_RE = /[\r\n\u0000]/;
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const RFC1123_HOST_RE =
-  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+// Requires at least one dot for remote hostnames (blocks single-label internal hosts like https://kubernetes or https://vault)
+const RFC1123_FQDN_RE =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
 
+const DATADOG_INGEST_SUFFIXES = Object.freeze([
+  "datadoghq.com",
+  "datadoghq.eu",
+  "ddog-gov.com",
+  "datadoghq.jp",
+]);
+
 const SENSITIVE_KEY_RE =
-  /^(?:dos_api_key|dos_agent_token|otel_backend_token|dd[-_]?api[-_]?key|api[-_]?key|apikey|authorization|proxy-authorization|x-api-key|signing_secret_once|dos\.law\.signing_secret_once|dos\.law\.api_key|dos\.law\.agent_token|dos\.law\.webhook_secret|dos\.law\.tax_code|http\.request\.header\.authorization|http\.request\.header\.x-api-key|http\.request\.header\.cookie|secret|secret[-_]?key|client_secret|webhook_secret|access_token|refresh_token|id_token|token|password|passwd|cookie|set-cookie|private_key)$/i;
+  /^(?:dos_api_key|dos_agent_token|otel_backend_token|dd[-_]?api[-_]?key|api[-_]?key|apikey|authorization|proxy-authorization|x-api-key|x-dos-legal-signature|signing_secret_once|mst|tax_code|dos\.law\.signing_secret_once|dos\.law\.api_key|dos\.law\.agent_token|dos\.law\.webhook_secret|dos\.law\.tax_code|http\.request\.header\.authorization|http\.request\.header\.proxy-authorization|http\.request\.header\.x-api-key|http\.request\.header\.dd-api-key|http\.request\.header\.x-dos-legal-signature|http\.request\.header\.cookie|secret|secret[-_]?key|client_secret|webhook_secret|access_token|refresh_token|id_token|token|password|passwd|cookie|set-cookie|private_key)$/i;
+
+/**
+ * Returns `true` when `hostname` is an official Datadog ingest domain (`*.datadoghq.com`,
+ * `*.datadoghq.eu`, `*.ddog-gov.com`, `*.datadoghq.jp`). Used to prevent leaking `DD_API_KEY`
+ * to non-Datadog OTLP backends or plaintext loopback sidecars.
+ *
+ * @param {string} hostname
+ * @return {boolean}
+ */
+export function isDatadogIngestHost(hostname) {
+  const lower = String(hostname ?? "").trim().toLowerCase().replace(/\.+$/, "");
+  if (!lower) return false;
+  return DATADOG_INGEST_SUFFIXES.some(
+    (suffix) => lower === suffix || lower.endsWith(`.${suffix}`)
+  );
+}
 
 /**
  * Formats today's (or a given Date's) ISO calendar date (`YYYY-MM-DD`) in `Asia/Ho_Chi_Minh`.
@@ -170,8 +194,17 @@ export function resolveAsOfDate(asOfDate, now = new Date()) {
 
 function hasPathTraversal(pathname) {
   if (!pathname) return false;
-  if (pathname.includes("..") || pathname.includes("\\")) return true;
-  if (/%2e/i.test(pathname) || /%5c/i.test(pathname) || /%2f/i.test(pathname)) {
+  if (pathname.includes("..") || pathname.includes("\\") || /(?:^|\/)\.(?:\/|$)/.test(pathname)) {
+    return true;
+  }
+  if (
+    /%2e/i.test(pathname) ||
+    /%5c/i.test(pathname) ||
+    /%2f/i.test(pathname) ||
+    /%252e/i.test(pathname) ||
+    /%255c/i.test(pathname) ||
+    /%252f/i.test(pathname)
+  ) {
     return true;
   }
   return false;
@@ -182,12 +215,16 @@ function isPrivateOrBlockedIpv4(host) {
   if (parts.length !== 4) return false;
   const nums = parts.map((p) => Number(p));
   if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
-  const [a, b] = nums;
+  const [a, b, c] = nums;
   if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
   if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64.0.0/10
   if (a === 169 && b === 254) return true; // Link-local / Cloud Metadata
   if (a === 172 && b >= 16 && b <= 31) return true; // RFC1918
   if (a === 192 && b === 168) return true; // RFC1918
+  if (a === 192 && b === 0 && c === 2) return true; // RFC 5737 TEST-NET-1
+  if (a === 198 && (b === 18 || b === 19)) return true; // RFC 2544 benchmarking
+  if (a === 198 && b === 51 && c === 100) return true; // RFC 5737 TEST-NET-2
+  if (a === 203 && b === 0 && c === 113) return true; // RFC 5737 TEST-NET-3
   return false;
 }
 
@@ -198,7 +235,7 @@ function isBlockedIpv6(hostname) {
   const firstSegment = raw.split(":")[0];
   if (!firstSegment) return true; // ::, ::ffff:..., etc.
   const firstHextet = Number.parseInt(firstSegment, 16);
-  // Only global unicast 2000::/3 (excluding 6to4, doc, Teredo) is public
+  // Only global unicast 2000::/3 (excluding 6to4, doc, benchmarking, ORCHID, Teredo) is public
   if (!Number.isFinite(firstHextet) || firstHextet < 0x2000 || firstHextet > 0x3fff) {
     return true;
   }
@@ -206,6 +243,9 @@ function isBlockedIpv6(hostname) {
     return true;
   }
   if (raw.startsWith("2001:0:") || raw.startsWith("2001::")) {
+    return true;
+  }
+  if (raw.startsWith("2001:2:") || raw.startsWith("2001:10:") || raw.startsWith("2001:20:")) {
     return true;
   }
   return false;
@@ -273,7 +313,14 @@ export function validateOtlpEndpoint(rawUrl, options = {}) {
     throw new Error("SSRF guard: OTLP endpoint URL must not contain query parameters or fragments.");
   }
 
-  const rawAfterOrigin = rawUrl.slice(parsed.origin.length);
+  if (parsed.port === "0") {
+    throw new Error("SSRF guard: OTLP endpoint URL must not specify port 0.");
+  }
+
+  // Extract raw path directly from rawUrl (independent of IDN/punycode origin length changes)
+  const schemeEnd = rawUrl.indexOf("://");
+  const rawPathStart = schemeEnd >= 0 ? rawUrl.indexOf("/", schemeEnd + 3) : -1;
+  const rawAfterOrigin = rawPathStart >= 0 ? rawUrl.slice(rawPathStart) : "";
   if (hasPathTraversal(parsed.pathname) || hasPathTraversal(rawAfterOrigin)) {
     throw new Error("SSRF guard: OTLP endpoint URL must not contain path traversal segments.");
   }
@@ -302,9 +349,9 @@ export function validateOtlpEndpoint(rawUrl, options = {}) {
 
   if (
     allowClusterLocalHttp &&
-    protocol === "http:" &&
+    (protocol === "http:" || protocol === "https:") &&
     host.endsWith(".svc.cluster.local") &&
-    RFC1123_HOST_RE.test(host) &&
+    RFC1123_FQDN_RE.test(host) &&
     !isPrivateOrBlockedIpv4(host) &&
     !isBlockedIpv6(host)
   ) {
@@ -323,8 +370,8 @@ export function validateOtlpEndpoint(rawUrl, options = {}) {
     throw new Error(`SSRF guard: blocked private, metadata, or internal OTLP host "${host}".`);
   }
 
-  if (!host.includes(":") && !RFC1123_HOST_RE.test(host)) {
-    throw new Error(`SSRF guard: invalid OTLP hostname "${host}".`);
+  if (!host.includes(":") && !RFC1123_FQDN_RE.test(host)) {
+    throw new Error(`SSRF guard: invalid or single-label internal OTLP hostname "${host}".`);
   }
 
   return finalize();
@@ -346,30 +393,35 @@ export function assertSafeHeaderValue(value, name) {
 
 function redactStringSecrets(text, literals) {
   let out = text
-    // Serialized JSON secret fields (handles escaped quotes)
+    // Serialized or escaped JSON secret fields (handles both `"key":"val"` and `\"key\":\"val\"`)
     .replace(
-      /"(DOS_API_KEY|dos_api_key|DOS_AGENT_TOKEN|dos_agent_token|OTEL_BACKEND_TOKEN|DD[-_]?API[-_]?KEY|x-api-key|api[-_]?key|apikey|authorization|proxy-authorization|signing_secret_once|webhook_secret|secret[-_]?key|secretKey|client_secret|access_token|refresh_token|id_token|secret|token|password|passwd|cookie|set-cookie|private_key)"\s*:\s*"(?:\\.|[^"\\])*"/gi,
-      (_m, key) => `"${key}":"[REDACTED]"`
+      /(\\?)"((?:http\.request\.header\.)?(?:DOS_API_KEY|dos_api_key|DOS_AGENT_TOKEN|dos_agent_token|OTEL_BACKEND_TOKEN|DD[-_]?API[-_]?KEY|x-api-key|x-dos-legal-signature|api[-_]?key|apikey|authorization|proxy-authorization|signing_secret_once|webhook_secret|secret[-_]?key|secretKey|client_secret|access_token|refresh_token|id_token|secret|token|password|passwd|cookie|set-cookie|private_key))(\1)"\s*:\s*\1"(?:\\.|[^"\\])*\1"/gi,
+      (_m, esc, key) => `${esc}"${key}${esc}":${esc}"[REDACTED]${esc}"`
     )
-    // Authorization Bearer / Basic schemes
-    .replace(/\bBearer\s+[^\s"',;}\]]+/gi, "Bearer [REDACTED]")
-    .replace(/\bBasic\s+[A-Za-z0-9+/=_-]{4,}/gi, "Basic [REDACTED]")
-    // DOS API keys (`dos_sk_*`), DOS agent tokens (`dos_ag_*`), and webhook secrets
-    .replace(/\bdos_sk_[A-Za-z0-9_.-]{3,}/gi, "dos_sk_[REDACTED]")
-    .replace(/\bdos_ag_[A-Za-z0-9_.-]{3,}/gi, "dos_ag_[REDACTED]")
-    .replace(/\b(?:dos_)?whsec_[A-Za-z0-9_.-]{3,}/gi, "[REDACTED_WEBHOOK_SECRET]")
-    // Key=value or Key: value inline secret pairs
+    // Authorization header with any auth scheme (Bearer, Basic, Token, ApiKey, Digest, etc.)
     .replace(
-      /\b(DOS_API_KEY|DOS_AGENT_TOKEN|OTEL_BACKEND_TOKEN|DD[-_]?API[-_]?KEY|X-Api-Key|x-api-key|Authorization|authorization|Proxy-Authorization|signing_secret_once|api[-_]?key|apikey|webhook_secret|client_secret|access_token|refresh_token|id_token|secret[-_]?key|secretKey|secret|password|passwd|cookie|set-cookie|private_key)\s*([:=])\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s"',;}\]]+)/gi,
+      /\b((?:Proxy-)?Authorization)\s*([:=])\s*(?:Bearer|Basic|Token|ApiKey|Digest|AWS4-HMAC-SHA256|[A-Za-z0-9._-]+)\s+[^\s"',;}\]]+/gi,
       (_m, key, sep) => `${key}${sep}[REDACTED]`
     )
-    // Vietnamese taxpayer MST (10-digit or 10-3 branch), emails, and VN phone numbers
+    // Standalone Bearer / Basic schemes
+    .replace(/\bBearer\s+[^\s"',;}\]]+/gi, "Bearer [REDACTED]")
+    .replace(/\bBasic\s+[A-Za-z0-9+/=_-]{4,}/gi, "Basic [REDACTED]")
+    // DOS API keys (`dos_sk_*`), DOS agent tokens (`dos_ag_*`), and webhook secrets (supports base64 chars & underscore prefixes)
+    .replace(/(?<![A-Za-z0-9])dos_sk_[A-Za-z0-9_./+=-]{3,}/gi, "dos_sk_[REDACTED]")
+    .replace(/(?<![A-Za-z0-9])dos_ag_[A-Za-z0-9_./+=-]{3,}/gi, "dos_ag_[REDACTED]")
+    .replace(/(?<![A-Za-z0-9])(?:dos_)?whsec_[A-Za-z0-9_./+=-]{3,}/gi, "[REDACTED_WEBHOOK_SECRET]")
+    // Key=value or Key: value inline secret pairs
+    .replace(
+      /\b((?:http\.request\.header\.)?(?:DOS_API_KEY|DOS_AGENT_TOKEN|OTEL_BACKEND_TOKEN|DD[-_]?API[-_]?KEY|X-Api-Key|x-api-key|X-DOS-Legal-Signature|Authorization|authorization|Proxy-Authorization|signing_secret_once|api[-_]?key|apikey|webhook_secret|client_secret|access_token|refresh_token|id_token|secret[-_]?key|secretKey|secret|password|passwd|cookie|set-cookie|private_key))\s*([:=])\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s"',;}\]]+)/gi,
+      (_m, key, sep) => `${key}${sep}[REDACTED]`
+    )
+    // Vietnamese taxpayer MST (10-digit or 10-3 branch; catches MST-0101234567-001 without touching 12-hex UUID tails)
     .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "[REDACTED_EMAIL]")
     .replace(
       /(?<![0-9a-fA-F])(?:\+84|0)(?:3|5|7|8|9)(?:[\s.-]?\d){8}(?![0-9a-fA-F])/g,
       "[REDACTED_PHONE]"
     )
-    .replace(/(?<![0-9a-fA-F-])\d{10}(?:-\d{3})?(?![0-9a-fA-F])/g, "[REDACTED_TAX_CODE]");
+    .replace(/(?<![0-9a-fA-F])\d{10}(?:-\d{3})?(?![0-9a-fA-F])/g, "[REDACTED_TAX_CODE]");
 
   for (const secret of literals) {
     out = out.split(secret).join("[REDACTED]");
@@ -430,11 +482,14 @@ export function redactSecrets(input, extraSecrets = [], seen = new WeakSet()) {
 }
 
 const UNREDACTED_SECRET_PATTERNS = [
-  /\bdos_sk_(?!\[REDACTED\]|replace_me\b)[A-Za-z0-9_.-]{6,}/i,
-  /\bdos_ag_(?!\[REDACTED\]|replace_me\b)[A-Za-z0-9_.-]{6,}/i,
-  /\b(?:dos_)?whsec_(?!\[REDACTED\])[A-Za-z0-9_.-]{6,}/i,
+  /(?<![A-Za-z0-9])dos_sk_(?!\[REDACTED\]|replace_me\b)[A-Za-z0-9_./+=-]{6,}/i,
+  /(?<![A-Za-z0-9])dos_ag_(?!\[REDACTED\]|replace_me\b)[A-Za-z0-9_./+=-]{6,}/i,
+  /(?<![A-Za-z0-9])(?:dos_)?whsec_(?!\[REDACTED\])[A-Za-z0-9_./+=-]{6,}/i,
   /\bBearer\s+(?!\[REDACTED\]|\$\{env:[A-Z0-9_]+\})[^\s"',;}\]]{6,}/i,
-  /"signing_secret_once"\s*:\s*"(?!\[REDACTED\])[^"]{8,}"/i,
+  /\bBasic\s+(?!\[REDACTED\])[A-Za-z0-9+/=_-]{6,}/i,
+  /\\?"signing_secret_once\\?"\s*:\s*\\?"(?!\[REDACTED\])[^"\\]{8,}\\?"/i,
+  /\b(?:signing_secret_once|X-Api-Key|DD-API-KEY|X-DOS-Legal-Signature)\s*[:=]\s*(?!\[REDACTED\]|\$\{env:[A-Z0-9_]+\})[^\s"',;}\]]{6,}/i,
+  /\b(?:Proxy-)?Authorization\s*[:=]\s*(?!\[REDACTED\]|Bearer\s+\[REDACTED\]|Basic\s+\[REDACTED\]|"Bearer\s+\$\{env:)[^\s"',;}\]]{6,}/i,
 ];
 
 /**
@@ -532,6 +587,12 @@ export function readRequestBodyBounded(req, maxBodyBytes = DEFAULT_MAX_BODY_BYTE
 
     req.on("error", (err) => {
       fail(new HttpBadRequestError(`Request stream error: ${err.message}`));
+    });
+
+    req.on("close", () => {
+      if (!settled && !req.complete) {
+        fail(new HttpBadRequestError("Client aborted request stream before completion."));
+      }
     });
   });
 }

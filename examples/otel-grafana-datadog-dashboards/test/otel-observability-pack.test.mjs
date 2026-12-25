@@ -16,7 +16,7 @@ import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { parseCliArgs, runCli } from "../src/cli.mjs";
+import { parseCliArgs, runCli, selectCredentialsForEndpoint } from "../src/cli.mjs";
 import {
   GEN_AI_SYSTEM,
   OtlpEmitter,
@@ -96,9 +96,16 @@ describe("1. Security — SSRF guards, secret redaction, redirect blocking & 413
       }),
       "http://otel.monitoring.svc.cluster.local:4318/v1/metrics"
     );
+    assert.equal(
+      validateOtlpEndpoint("https://otel.monitoring.svc.cluster.local:4318", {
+        allowClusterLocalHttp: true,
+        signal: "traces",
+      }),
+      "https://otel.monitoring.svc.cluster.local:4318/v1/traces"
+    );
   });
 
-  it("blocks private IPs, metadata hosts, loopback without opt-in, plaintext HTTP, userinfo, and traversal", () => {
+  it("blocks private IPs, metadata hosts, single-label hosts, IDN traversal, port 0, loopback without opt-in, plaintext HTTP, and userinfo", () => {
     const blocked = [
       "",
       "http://127.0.0.1:4318",
@@ -106,9 +113,17 @@ describe("1. Security — SSRF guards, secret redaction, redirect blocking & 413
       "http://localhost:4318",
       "http://[::1]:4318",
       "http://otel.example.com/v1/traces",
+      "https://kubernetes/api/v1",
+      "https://vault:8200/v1/sys/health",
+      "https://otel.example.com:0/v1/traces",
+      "https://bücher.example/a/../secret",
+      "https://otel.example.com/%252e%252e/admin",
+      "https://otel.example.com/v1/./traces",
       "https://10.0.0.1/v1/traces",
       "https://172.16.0.5/v1/traces",
       "https://192.168.1.10/v1/traces",
+      "https://192.0.2.10/v1/traces",
+      "https://198.18.0.1/v1/traces",
       "https://100.64.0.1/v1/traces",
       "https://169.254.169.254/latest/meta-data",
       "https://0.0.0.0/v1/traces",
@@ -147,13 +162,18 @@ describe("1. Security — SSRF guards, secret redaction, redirect blocking & 413
   it("deeply redacts dos_sk_*, dos_ag_*, Authorization, X-Api-Key, signing_secret_once, whsec_*, and taxpayer MST", () => {
     const sample = {
       headerLine: "Authorization: Bearer dos_sk_mock_alpha1234567890",
-      agentToken: "dos_ag_mock_agent9876543210",
+      nonBearerAuth: "Authorization: ApiKey custom_non_bearer_secret_98765",
+      agentToken: "prefix_dos_ag_mock_agent9876543210",
       xApiKeyLine: "X-Api-Key: custom_api_secret_99999",
-      signing_secret_once: "dos_whsec_live_secret_value_12345678901234567890",
+      signing_secret_once: "dos_whsec_AbCd+EfGh/IjKl==999",
+      mst: "0109988776",
+      "http.request.header.dd-api-key": "dd_header_secret_123456",
       nested: {
         authorization: "Basic dXNlcjpwYXNz",
         "x-api-key": "secret-header-value",
-        note: 'json {"signing_secret_once":"super_secret_1234567890"} mst=0101234567-001 email=legal@company.vn phone=+84912345678',
+        uuidPreserved: "550e8400-e29b-41d4-a716-446655440000",
+        escapedJson: '\\"signing_secret_once\\":\\"escaped_secret_1234567890\\"',
+        note: 'json {"signing_secret_once":"super_secret_1234567890"} whsec_AbCd+EfGh/IjKl==999 MST-0101234567-001 email=legal@company.vn phone=+84912345678',
       },
       err: new Error("Failed with dos_ag_mock_errtoken12345 and custom_literal_xyz789"),
     };
@@ -162,18 +182,25 @@ describe("1. Security — SSRF guards, secret redaction, redirect blocking & 413
     const redacted = redactSecrets(sample, ["custom_literal_xyz789"]);
     assert.equal(redacted.self, "[Circular]");
     assert.equal(redacted.signing_secret_once, "[REDACTED]");
+    assert.equal(redacted.mst, "[REDACTED]");
+    assert.equal(redacted["http.request.header.dd-api-key"], "[REDACTED]");
     assert.equal(redacted.nested.authorization, "[REDACTED]");
     assert.equal(redacted.nested["x-api-key"], "[REDACTED]");
+    assert.equal(redacted.nested.uuidPreserved, "550e8400-e29b-41d4-a716-446655440000");
     assert.equal(redacted.err.includes("dos_ag_mock_errtoken12345"), false);
     assert.equal(redacted.err.includes("custom_literal_xyz789"), false);
 
     const serialized = JSON.stringify(redacted);
     for (const leaked of [
       "dos_sk_mock_alpha1234567890",
+      "custom_non_bearer_secret_98765",
       "dos_ag_mock_agent9876543210",
       "custom_api_secret_99999",
-      "dos_whsec_live_secret_value",
+      "AbCd+EfGh/IjKl==999",
+      "0109988776",
+      "dd_header_secret_123456",
       "dXNlcjpwYXNz",
+      "escaped_secret_1234567890",
       "super_secret_1234567890",
       "0101234567-001",
       "legal@company.vn",
@@ -183,8 +210,13 @@ describe("1. Security — SSRF guards, secret redaction, redirect blocking & 413
       assert.equal(serialized.includes(leaked), false, `Found leaked value: ${leaked}`);
     }
     assert.equal(hasUnredactedSecret(serialized, ["custom_literal_xyz789"]), false);
-    assert.equal(hasUnredactedSecret("leaked dos_sk_mock_12345678"), true);
+    assert.equal(hasUnredactedSecret("leaked prefix_dos_sk_mock_12345678"), true);
     assert.equal(hasUnredactedSecret("leaked dos_ag_mock_12345678"), true);
+    assert.equal(hasUnredactedSecret("Basic dXNlcjpwYXNz"), true);
+    assert.equal(hasUnredactedSecret("X-Api-Key: leaked_api_key_999"), true);
+    assert.equal(hasUnredactedSecret("DD-API-KEY: leaked_dd_key_999"), true);
+    assert.equal(hasUnredactedSecret('\\"signing_secret_once\\":\\"leaked_secret_12345\\"'), true);
+    assert.equal(hasUnredactedSecret("Authorization: ApiKey leaked_token_123"), true);
   });
 
   it("blocks HTTP 3xx redirects fail-closed and enforces bounded request/response byte caps (413)", async () => {
@@ -306,6 +338,30 @@ describe("2. Offline Asset Validator — 22-tool parity, YAML/JSON structure, ne
     assert.ok(badOtel.errors.some((e) => e.includes("memory_limiter FIRST")));
     assert.ok(badOtel.errors.some((e) => e.includes("dos_ag_")));
 
+    // Reject Go RE2-incompatible PCRE lookarounds & unescaped confmap $1 in OTTL
+    const badRe2Otel = validateOtelCollectorConfig(
+      otelRaw.replace(
+        '"(^|[^0-9a-fA-F])\\\\d{10}(?:-\\\\d{3})?($|[^0-9a-fA-F])"',
+        '"(?<![0-9])\\\\d{10}"'
+      )
+    );
+    assert.equal(badRe2Otel.ok, false);
+    assert.ok(badRe2Otel.errors.some((e) => e.includes("RE2-compatible")));
+
+    const badConfmapOtel = validateOtelCollectorConfig(
+      otelRaw.replace('"$$1=[REDACTED]"', '"$1=[REDACTED]"')
+    );
+    assert.equal(badConfmapOtel.ok, false);
+    assert.ok(badConfmapOtel.errors.some((e) => e.includes("escape '$' as '$$'")));
+
+    // Reject Datadog monitor query vs critical threshold mismatch
+    const ddMonRaw = readFileSync(join(PACK_DIR, "datadog/monitors.json"), "utf8");
+    const badDdMon = validateDatadogMonitors(ddMonRaw.replace("dos.law.mcp.redaction.failures", "other"));
+    assert.equal(badDdMon.ok, false);
+    const badDdThresh = validateDatadogMonitors(ddMonRaw.replace("> 0.0144", "> 0.006"));
+    assert.equal(badDdThresh.ok, false);
+    assert.ok(badDdThresh.errors.some((e) => e.includes("must strictly match options.thresholds.critical")));
+
     const catalog = loadCanonicalToolCatalog();
     const grafanaRaw = readFileSync(
       join(PACK_DIR, "grafana/dos-law-mcp-overview.dashboard.json"),
@@ -332,10 +388,6 @@ describe("2. Offline Asset Validator — 22-tool parity, YAML/JSON structure, ne
       catalog
     );
     assert.equal(badDdDash.ok, false);
-
-    const ddMonRaw = readFileSync(join(PACK_DIR, "datadog/monitors.json"), "utf8");
-    const badDdMon = validateDatadogMonitors(ddMonRaw.replace("dos.law.mcp.redaction.failures", "other"));
-    assert.equal(badDdMon.ok, false);
 
     // Full pack hygiene failure on leaked secret in a temp copy
     const tempDir = mkdtempSync(join(tmpdir(), "dos-obs-pack-"));
@@ -396,9 +448,36 @@ describe("3. OTLP/HTTP JSON GenAI Emitter — Trace/Metric contracts, W3C tracep
       assert.equal(attrMap["dos.law.as_of_date"].stringValue, "2025-07-01");
     }
 
-    const metricOut = buildOtlpMetricsPayload(scenarios, { asOfDate: "2025-07-01" });
+    const metricOut = buildOtlpMetricsPayload(
+      [
+        ...scenarios,
+        {
+          tool_name: "get_procedure",
+          tier: "free",
+          decision: "WARN",
+          confidence: "medium",
+          http_status: 200,
+          latency_ms: 210,
+          decree_drift_alert: true,
+          superseded_decree: "01/2021|legacy",
+          replacement_decree: "168/2025/NĐ-CP",
+        },
+      ],
+      { asOfDate: "2025-07-01" }
+    );
     assert.equal(metricOut.metricCount, 7);
     assert.equal(metricOut.redactionVerified, true);
+    const driftMetric = metricOut.payload.resourceMetrics[0].scopeMetrics[0].metrics.find(
+      (m) => m.name === "dos.law.mcp.decree.drift.alerts"
+    );
+    assert.ok(
+      driftMetric.sum.dataPoints.some((dp) =>
+        dp.attributes.some(
+          (a) => a.key === "superseded_decree" && a.value.stringValue === "01/2021|legacy"
+        )
+      ),
+      "Pipe characters in attributes must not corrupt metric Map keys"
+    );
     const metricNames = metricOut.payload.resourceMetrics[0].scopeMetrics[0].metrics.map((m) => m.name);
     for (const expectedMetric of [
       "dos.law.mcp.requests",
@@ -500,6 +579,19 @@ describe("4. CLI Argument Parsing & Subprocess Execution", () => {
     assert.throws(() => parseCliArgs(["emit", "--as-of", "2025-02-30"]), /Invalid --as-of/);
     assert.throws(() => parseCliArgs(["emit", "--traceparent", "bad"]), /Invalid --traceparent/);
     assert.throws(() => parseCliArgs(["validate", "--bogus"]), /Unknown CLI argument/);
+
+    // Verify destination-scoped credential selection prevents cross-backend secret leakage
+    const envWithBoth = {
+      OTEL_BACKEND_TOKEN: "otel_backend_secret_123",
+      DD_API_KEY: "dd_api_secret_456",
+    };
+    assert.deepEqual(selectCredentialsForEndpoint("https://otlp.datadoghq.com", envWithBoth), {
+      datadogApiKey: "dd_api_secret_456",
+    });
+    assert.deepEqual(selectCredentialsForEndpoint("https://otlp.example.com", envWithBoth), {
+      bearerToken: "otel_backend_secret_123",
+    });
+    assert.deepEqual(selectCredentialsForEndpoint("http://127.0.0.1:4318", envWithBoth), {});
   });
 
   it("executes CLI validate, emit --offline, all --offline, and --help via subprocess", async () => {

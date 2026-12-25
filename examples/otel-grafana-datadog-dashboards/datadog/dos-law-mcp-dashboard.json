@@ -79,7 +79,7 @@
             "response_format": "scalar",
             "formulas": [
               {
-                "formula": "(1 - (errors / default_zero(total))) * 100"
+                "formula": "(1 - (default_zero(errors) / total)) * 100"
               }
             ],
             "queries": [
@@ -116,6 +116,7 @@
         "requests": [
           {
             "response_format": "scalar",
+            "formulas": [{ "formula": "rps" }],
             "queries": [
               {
                 "name": "rps",
@@ -138,6 +139,7 @@
         "requests": [
           {
             "response_format": "scalar",
+            "formulas": [{ "formula": "failures" }],
             "queries": [
               {
                 "name": "failures",
@@ -238,15 +240,28 @@
       "id": 108,
       "definition": {
         "type": "toplist",
-        "title": "Top MCP Tools by Request Volume & P95 Latency (22 Tools)",
+        "title": "Top MCP Tools by Request Volume (All 22 Tools)",
         "requests": [
           {
             "response_format": "scalar",
+            "formulas": [
+              {
+                "formula": "tool_rps",
+                "limit": {
+                  "count": 22,
+                  "order": "desc"
+                }
+              }
+            ],
+            "sort": {
+              "count": 22,
+              "order_by": [{ "type": "formula", "index": 0, "order": "desc" }]
+            },
             "queries": [
               {
                 "name": "tool_rps",
                 "data_source": "metrics",
-                "query": "top(sum:dos.law.mcp.requests{$service,$env} by {mcp.tool.name,dos.law.tier}.as_rate(), 22, 'mean', 'desc')",
+                "query": "sum:dos.law.mcp.requests{$service,$env} by {mcp.tool.name,dos.law.tier}.as_rate()",
                 "aggregator": "avg"
               }
             ]

@@ -186,10 +186,32 @@ export function lintYamlStructure(yamlText, label = "yaml") {
   return { valid: errs.length === 0, topLevelKeys, errors: errs };
 }
 
+function stripYamlComments(yamlText) {
+  return String(yamlText ?? "")
+    .split(/\r?\n/)
+    .map((line) => {
+      let inSingle = false;
+      let inDouble = false;
+      for (let i = 0; i < line.length; i += 1) {
+        const ch = line[i];
+        if (ch === "'" && !inDouble) {
+          inSingle = !inSingle;
+        } else if (ch === '"' && !inSingle && line[i - 1] !== "\\") {
+          inDouble = !inDouble;
+        } else if (ch === "#" && !inSingle && !inDouble && (i === 0 || /\s/.test(line[i - 1]))) {
+          return line.slice(0, i);
+        }
+      }
+      return line;
+    })
+    .join("\n");
+}
+
 /**
  * Validates `otel/otel-collector-config.yaml` structure, loopback receiver defaults,
  * `memory_limiter` ordering, redaction processors (`attributes/dos_law_redact`,
- * `transform/dos_law_redact`), secret coverage, W3C `traceparent`, and exporters.
+ * `transform/dos_law_redact`), Go RE2 compatibility, confmap `$$` escaping,
+ * secret coverage, W3C `traceparent`, and exporters.
  *
  * @param {string} yamlText
  * @return {{ ok: boolean, errors: string[], checks: Record<string, boolean> }}
@@ -206,26 +228,36 @@ export function validateOtelCollectorConfig(yamlText) {
     }
   }
 
-  const hasHttpReceiver = /http:\s*\r?\n[\s\S]*?endpoint:\s*127\.0\.0\.1:4318/.test(yamlText);
-  const hasGrpcReceiver = /grpc:\s*\r?\n[\s\S]*?endpoint:\s*127\.0\.0\.1:4317/.test(yamlText);
-  const hasBodySizeCap = /max_request_body_size:\s*\d+/.test(yamlText);
-  const hasMemoryLimiter = /\bmemory_limiter:/.test(yamlText);
-  const hasAttributesRedact = /\battributes\/dos_law_redact:/.test(yamlText);
-  const hasTransformRedact = /\btransform\/dos_law_redact:/.test(yamlText);
+  // Strip YAML comments so deleted active config cannot be masked by header comments
+  const activeYaml = stripYamlComments(yamlText);
+
+  const hasHttpReceiver = /http:\s*\r?\n[\s\S]*?endpoint:\s*127\.0\.0\.1:4318/.test(activeYaml);
+  const hasGrpcReceiver = /grpc:\s*\r?\n[\s\S]*?endpoint:\s*127\.0\.0\.1:4317/.test(activeYaml);
+  const hasBodySizeCap = /max_request_body_size:\s*\d+/.test(activeYaml);
+  const hasMemoryLimiter = /\bmemory_limiter:/.test(activeYaml);
+  const hasAttributesRedact = /\battributes\/dos_law_redact:/.test(activeYaml);
+  const hasTransformRedact = /\btransform\/dos_law_redact:/.test(activeYaml);
   const hasPrometheusExporter = /\bprometheus:\s*\r?\n[\s\S]*?endpoint:\s*127\.0\.0\.1:8889/.test(
-    yamlText
+    activeYaml
   );
-  const hasOtlpHttpExporter = /\botlphttp:/.test(yamlText);
+  const hasOtlpHttpExporter = /\botlphttp:/.test(activeYaml);
   const hasTraceparentNote = /\btraceparent\b/.test(yamlText);
-  const hasDangerousDebug = /debug:\s*\r?\n\s*verbosity:\s*detailed/i.test(yamlText);
+  const hasDangerousDebug = /debug:\s*\r?\n\s*verbosity:\s*detailed/i.test(activeYaml);
+
+  // Guard against Go RE2-incompatible PCRE lookarounds & unescaped confmap `$1` in OTTL statements
+  const ottlLines = activeYaml
+    .split(/\r?\n/)
+    .filter((l) => /replace_(?:all_)?patterns?|delete_matching_keys/.test(l));
+  const hasPcreLookaround = ottlLines.some((l) => /\(\?[<!=]/.test(l));
+  const hasUnescapedConfmapBackref = ottlLines.some((l) => /(?<!\$)\$\{?[1-9]\}?/.test(l));
 
   const tracesPipelineMatch =
     /traces:\s*\r?\n\s*receivers:\s*\[([^\]]+)\]\s*\r?\n\s*processors:\s*\[([^\]]+)\]\s*\r?\n\s*exporters:\s*\[([^\]]+)\]/.exec(
-      yamlText
+      activeYaml
     );
   const metricsPipelineMatch =
     /metrics:\s*\r?\n\s*receivers:\s*\[([^\]]+)\]\s*\r?\n\s*processors:\s*\[([^\]]+)\]\s*\r?\n\s*exporters:\s*\[([^\]]+)\]/.exec(
-      yamlText
+      activeYaml
     );
 
   const tracesProcessors = tracesPipelineMatch
@@ -256,7 +288,7 @@ export function validateOtelCollectorConfig(yamlText) {
     "dos.law.tax_code",
   ];
   const missingRedactionTokens = requiredRedactionTokens.filter(
-    (tok) => !yamlText.toLowerCase().includes(tok.toLowerCase())
+    (tok) => !activeYaml.toLowerCase().includes(tok.toLowerCase())
   );
 
   if (!hasHttpReceiver) {
@@ -274,6 +306,16 @@ export function validateOtelCollectorConfig(yamlText) {
   if (!hasAttributesRedact || !hasTransformRedact || !tracesWiredRedaction || !metricsWiredRedaction) {
     errors.push(
       "OTel Collector must configure and wire attributes/dos_law_redact and transform/dos_law_redact processors."
+    );
+  }
+  if (hasPcreLookaround) {
+    errors.push(
+      "OTel Collector OTTL statements must be Go RE2-compatible (PCRE lookarounds like (?<! or (?! crash Collector startup)."
+    );
+  }
+  if (hasUnescapedConfmapBackref) {
+    errors.push(
+      "OTel Collector OTTL replacement backreferences must escape '$' as '$$' for confmap (e.g. '$$1' or '$${1}')."
     );
   }
   if (missingRedactionTokens.length > 0) {
@@ -305,6 +347,8 @@ export function validateOtelCollectorConfig(yamlText) {
       metricsMemoryLimiterFirst,
       tracesWiredRedaction,
       metricsWiredRedaction,
+      re2Compatible: !hasPcreLookaround,
+      confmapEscaped: !hasUnescapedConfmapBackref,
       redactionCoverageComplete: missingRedactionTokens.length === 0,
       hasPrometheusExporter,
       hasOtlpHttpExporter,
@@ -560,23 +604,49 @@ export function validateDatadogDashboard(jsonText, catalog) {
     errors.push("Datadog dashboard must define template_variables.");
   }
 
-  const hasP50 = jsonText.includes("p50:dos.law.mcp.duration.milliseconds");
-  const hasP95 = jsonText.includes("p95:dos.law.mcp.duration.milliseconds");
-  const hasP99 = jsonText.includes("p99:dos.law.mcp.duration.milliseconds");
+  const widgetQueries = [];
+  const noteContents = [];
+  for (const w of dash?.widgets ?? []) {
+    const def = w?.definition;
+    if (def?.type === "note" && typeof def.content === "string") {
+      noteContents.push(def.content);
+    }
+    for (const req of def?.requests ?? []) {
+      for (const q of req?.queries ?? []) {
+        if (typeof q?.query === "string") {
+          widgetQueries.push(q.query);
+        }
+      }
+      if (typeof req?.q === "string") {
+        widgetQueries.push(req.q);
+      }
+    }
+  }
+  const combinedQueries = widgetQueries.join("\n");
+  const combinedNotes = noteContents.join("\n");
+  const mcpToolVar = (dash?.template_variables ?? []).find((v) => v?.name === "mcp_tool");
+  const varTools = new Set(Array.isArray(mcpToolVar?.available_values) ? mcpToolVar.available_values : []);
+
+  const hasP50 = combinedQueries.includes("p50:dos.law.mcp.duration.milliseconds");
+  const hasP95 = combinedQueries.includes("p95:dos.law.mcp.duration.milliseconds");
+  const hasP99 = combinedQueries.includes("p99:dos.law.mcp.duration.milliseconds");
   const hasGateDecisions =
-    jsonText.includes("dos.law.decision:ALLOW") &&
-    jsonText.includes("dos.law.decision:WARN") &&
-    jsonText.includes("dos.law.decision:HOLD") &&
-    jsonText.includes("dos.law.confidence:insufficient_evidence");
-  const hasVbhn = jsonText.includes("dos.law.mcp.vbhn.warnings");
+    combinedQueries.includes("dos.law.decision:ALLOW") &&
+    combinedQueries.includes("dos.law.decision:WARN") &&
+    combinedQueries.includes("dos.law.decision:HOLD") &&
+    combinedQueries.includes("dos.law.confidence:insufficient_evidence");
+  const hasVbhn = combinedQueries.includes("dos.law.mcp.vbhn.warnings");
   const hasDrift545 =
-    jsonText.includes("dos.law.mcp.decree.drift.alerts") &&
-    jsonText.includes("01/2021/NĐ-CP") &&
-    jsonText.includes("168/2025/NĐ-CP");
-  const hasRedaction = jsonText.includes("dos.law.mcp.redaction.failures");
+    combinedQueries.includes("dos.law.mcp.decree.drift.alerts") &&
+    combinedQueries.includes("01/2021/NĐ-CP") &&
+    combinedQueries.includes("168/2025/NĐ-CP");
+  const hasRedaction = combinedQueries.includes("dos.law.mcp.redaction.failures");
   const hasDisclaimers =
-    jsonText.includes(BILINGUAL_DISCLAIMER.en) && jsonText.includes(BILINGUAL_DISCLAIMER.vi);
-  const missingTools = catalog.tools.filter((t) => !jsonText.includes(t));
+    combinedNotes.includes(BILINGUAL_DISCLAIMER.en) &&
+    combinedNotes.includes(BILINGUAL_DISCLAIMER.vi);
+  const missingTools = catalog.tools.filter(
+    (t) => !combinedQueries.includes(t) || !varTools.has(t)
+  );
 
   if (!hasP50 || !hasP95 || !hasP99) {
     errors.push("Datadog dashboard must include p50, p95, and p99 latency queries.");
@@ -657,6 +727,13 @@ export function validateDatadogMonitors(jsonText) {
     }
     if (!m?.options?.thresholds || typeof m.options.thresholds.critical !== "number") {
       errors.push(`Datadog monitor[${i}] missing options.thresholds.critical.`);
+    } else if (typeof m?.query === "string") {
+      const threshMatch = /(?:>=|<=|>|<|==)\s*(-?\d+(?:\.\d+)?)\s*$/.exec(m.query.trim());
+      if (!threshMatch || Number(threshMatch[1]) !== m.options.thresholds.critical) {
+        errors.push(
+          `Datadog monitor[${i}] (${m.name}) query threshold (${threshMatch ? threshMatch[1] : "missing"}) must strictly match options.thresholds.critical (${m.options.thresholds.critical}).`
+        );
+      }
     }
   }
 

@@ -443,23 +443,34 @@ export function buildOtlpMetricsPayload(scenarios, options = {}) {
     const outcome = httpStatus >= 500 ? "http_5xx" : httpStatus >= 400 ? "http_4xx" : "ok";
     const latencyMs = Number.isFinite(item.latency_ms) && item.latency_ms >= 0 ? item.latency_ms : 100;
 
-    const reqKey = `${toolName}|${tier}|${httpStatus}|${outcome}`;
-    requestGroups.set(reqKey, (requestGroups.get(reqKey) || 0) + 1);
+    const reqKey = JSON.stringify([toolName, tier, httpStatus, outcome]);
+    if (!requestGroups.has(reqKey)) {
+      requestGroups.set(reqKey, { toolName, tier, httpStatus, outcome, count: 0 });
+    }
+    requestGroups.get(reqKey).count += 1;
 
-    const latKey = `${toolName}|${tier}`;
-    if (!latencyGroups.has(latKey)) latencyGroups.set(latKey, []);
-    latencyGroups.get(latKey).push(latencyMs);
+    const latKey = JSON.stringify([toolName, tier]);
+    if (!latencyGroups.has(latKey)) {
+      latencyGroups.set(latKey, { toolName, tier, values: [] });
+    }
+    latencyGroups.get(latKey).values.push(latencyMs);
 
-    const decKey = `${toolName}|${tier}|${decision}|${confidence}`;
-    decisionGroups.set(decKey, (decisionGroups.get(decKey) || 0) + 1);
+    const decKey = JSON.stringify([toolName, tier, decision, confidence]);
+    if (!decisionGroups.has(decKey)) {
+      decisionGroups.set(decKey, { toolName, tier, decision, confidence, count: 0 });
+    }
+    decisionGroups.get(decKey).count += 1;
 
     if (item.vbhn_warning) vbhnCount += 1;
 
     if (item.decree_drift_alert) {
-      const sup = String(item.superseded_decree || "01/2021/NĐ-CP");
-      const rep = String(item.replacement_decree || "168/2025/NĐ-CP");
-      const dKey = `${sup}|${rep}`;
-      driftGroups.set(dKey, (driftGroups.get(dKey) || 0) + 1);
+      const superseded = String(item.superseded_decree || "01/2021/NĐ-CP");
+      const replacement = String(item.replacement_decree || "168/2025/NĐ-CP");
+      const dKey = JSON.stringify([superseded, replacement]);
+      if (!driftGroups.has(dKey)) {
+        driftGroups.set(dKey, { superseded, replacement, count: 0 });
+      }
+      driftGroups.get(dKey).count += 1;
     }
   }
 
@@ -474,14 +485,13 @@ export function buildOtlpMetricsPayload(scenarios, options = {}) {
     },
   });
 
-  const requestDataPoints = Array.from(requestGroups.entries()).map(([key, count]) => {
-    const [toolName, tier, statusStr, outcome] = key.split("|");
-    return {
+  const requestDataPoints = Array.from(requestGroups.values()).map(
+    ({ toolName, tier, httpStatus, outcome, count }) => ({
       attributes: toOtlpAttributes(
         {
           "mcp.tool.name": toolName,
           "dos.law.tier": tier,
-          "http.response.status_code": Number(statusStr),
+          "http.response.status_code": httpStatus,
           "dos.law.outcome": outcome,
         },
         extraSecrets
@@ -489,12 +499,11 @@ export function buildOtlpMetricsPayload(scenarios, options = {}) {
       startTimeUnixNano,
       timeUnixNano,
       asInt: String(count),
-    };
-  });
+    })
+  );
 
-  const latencyDataPoints = Array.from(latencyGroups.entries()).map(([key, values]) => {
-    const [toolName, tier] = key.split("|");
-    return {
+  const latencyDataPoints = Array.from(latencyGroups.values()).map(
+    ({ toolName, tier, values }) => ({
       attributes: toOtlpAttributes(
         {
           "mcp.tool.name": toolName,
@@ -505,12 +514,11 @@ export function buildOtlpMetricsPayload(scenarios, options = {}) {
       startTimeUnixNano,
       timeUnixNano,
       ...buildHistogramBuckets(values, HISTOGRAM_BOUNDS_MS),
-    };
-  });
+    })
+  );
 
-  const decisionDataPoints = Array.from(decisionGroups.entries()).map(([key, count]) => {
-    const [toolName, tier, decision, confidence] = key.split("|");
-    return {
+  const decisionDataPoints = Array.from(decisionGroups.values()).map(
+    ({ toolName, tier, decision, confidence, count }) => ({
       attributes: toOtlpAttributes(
         {
           "mcp.tool.name": toolName,
@@ -523,8 +531,8 @@ export function buildOtlpMetricsPayload(scenarios, options = {}) {
       startTimeUnixNano,
       timeUnixNano,
       asInt: String(count),
-    };
-  });
+    })
+  );
 
   const vbhnDataPoints = [
     {
@@ -537,21 +545,18 @@ export function buildOtlpMetricsPayload(scenarios, options = {}) {
 
   const driftDataPoints =
     driftGroups.size > 0
-      ? Array.from(driftGroups.entries()).map(([key, count]) => {
-          const [superseded, replacement] = key.split("|");
-          return {
-            attributes: toOtlpAttributes(
-              {
-                superseded_decree: superseded,
-                replacement_decree: replacement,
-              },
-              extraSecrets
-            ),
-            startTimeUnixNano,
-            timeUnixNano,
-            asInt: String(count),
-          };
-        })
+      ? Array.from(driftGroups.values()).map(({ superseded, replacement, count }) => ({
+          attributes: toOtlpAttributes(
+            {
+              superseded_decree: superseded,
+              replacement_decree: replacement,
+            },
+            extraSecrets
+          ),
+          startTimeUnixNano,
+          timeUnixNano,
+          asInt: String(count),
+        }))
       : [
           {
             attributes: toOtlpAttributes(

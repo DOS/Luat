@@ -108,7 +108,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "1 - (sum(rate(dos_law_mcp_requests_total{service_name=~\"$service_name\",http_response_status_code=~\"5..\"}[5m])) / clamp_min(sum(rate(dos_law_mcp_requests_total{service_name=~\"$service_name\"}[5m])), 0.001))",
+          "expr": "1 - ((sum(rate(dos_law_mcp_requests_total{service_name=~\"$service_name\",http_response_status_code=~\"5..\"}[5m])) or vector(0)) / clamp_min(sum(rate(dos_law_mcp_requests_total{service_name=~\"$service_name\"}[5m])), 0.001))",
           "legendFormat": "Availability"
         }
       ]
@@ -164,7 +164,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(dos_law_mcp_requests_total{service_name=~\"$service_name\",http_response_status_code=~\"402|429|5..\"}[5m])) / clamp_min(sum(rate(dos_law_mcp_requests_total{service_name=~\"$service_name\"}[5m])), 0.001)",
+          "expr": "(sum(rate(dos_law_mcp_requests_total{service_name=~\"$service_name\",http_response_status_code=~\"402|429|5..\"}[5m])) or vector(0)) / clamp_min(sum(rate(dos_law_mcp_requests_total{service_name=~\"$service_name\"}[5m])), 0.001)",
           "legendFormat": "Error Rate"
         }
       ]
@@ -290,6 +290,9 @@
         "defaults": { "decimals": 2 },
         "overrides": []
       },
+      "transformations": [
+        { "id": "merge", "options": {} }
+      ],
       "targets": [
         {
           "refId": "RPS",
@@ -365,7 +368,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(dos_law_mcp_gate_decisions_total{service_name=~\"$service_name\",dos_law_confidence=\"insufficient_evidence\"}[15m])) / clamp_min(sum(rate(dos_law_mcp_gate_decisions_total{service_name=~\"$service_name\"}[15m])), 0.001)",
+          "expr": "(sum(rate(dos_law_mcp_gate_decisions_total{service_name=~\"$service_name\",dos_law_confidence=\"insufficient_evidence\"}[15m])) or vector(0)) / clamp_min(sum(rate(dos_law_mcp_gate_decisions_total{service_name=~\"$service_name\"}[15m])), 0.001)",
           "legendFormat": "insufficient_evidence"
         }
       ]
