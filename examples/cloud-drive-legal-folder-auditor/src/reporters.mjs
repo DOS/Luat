@@ -49,7 +49,12 @@ function pickLocalizedText(bilingual, lang = "bilingual") {
 }
 
 function encodeSarifArtifactUri(relPath) {
-  return String(relPath || "document")
+  const raw = String(relPath || "document");
+  const wellFormed =
+    typeof raw.toWellFormed === "function"
+      ? raw.toWellFormed()
+      : raw.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
+  return wellFormed
     .replace(/\\/g, "/")
     .split("/")
     .map((seg) => encodeURIComponent(seg))

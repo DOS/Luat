@@ -39,6 +39,7 @@ import {
   isSsrfBlockedHost,
   redactObjectDeep,
   redactSecrets,
+  sanitizeCloudSegment,
   validateDosLawBaseUrl,
   validateGoogleDriveApiBaseUrl,
   validateSharePointDownloadUrl,
@@ -2007,5 +2008,114 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
     } finally {
       await mockAbolishedDos.close();
     }
+  });
+
+  it("handles 1-column & blank-sibling HS tables, /uri/ luat.app links, natural HS phrasing, and lone UTF-16 surrogates", () => {
+    // 1. One-column Markdown HS table (`| Mã HS |`) with 8-digit & 6-digit codes
+    const oneColMd = extractLegalEntities(["| Mã HS |", "| --- |", "| 84713020 |", "| 847130 |"]);
+    assert.deepEqual(
+      oneColMd.hsCodes.map((h) => h.hsCode),
+      ["84713020", "847130"]
+    );
+
+    // 2. Blank-sibling Markdown HS table (`| | Mã HS |`) including a non-HS data row
+    const blankSiblingMd = extractLegalEntities([
+      "| | Mã HS |",
+      "| --- | --- |",
+      "| Laptop | 84713020 |",
+      "| Desk | N/A |",
+      "| Coffee | 09012110 |",
+    ]);
+    assert.deepEqual(
+      blankSiblingMd.hsCodes.map((h) => h.hsCode),
+      ["84713020", "09012110"]
+    );
+
+    // 3. One-column DOCX table (`| Mã HS |`), blank-sibling DOCX table (`| | Mã HS |`),
+    //    and merged title row overridden by a weak multi-cell header (`Biểu thuế HS (8 số)`)
+    const docxTablesXml =
+      `<w:tbl>` +
+      `<w:tr><w:tc><w:p><w:r><w:t>Mã HS</w:t></w:r></w:p></w:tc></w:tr>` +
+      `<w:tr><w:tc><w:p><w:r><w:t>84713020</w:t></w:r></w:p></w:tc></w:tr>` +
+      `<w:tr><w:tc><w:p><w:r><w:t>847130</w:t></w:r></w:p></w:tc></w:tr>` +
+      `</w:tbl>` +
+      `<w:p><w:r><w:t></w:t></w:r></w:p>` +
+      `<w:tbl>` +
+      `<w:tr><w:tc><w:p><w:r><w:t></w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Mã HS</w:t></w:r></w:p></w:tc></w:tr>` +
+      `<w:tr><w:tc><w:p><w:r><w:t>Phone</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>85171300</w:t></w:r></w:p></w:tc></w:tr>` +
+      `</w:tbl>` +
+      `<w:p><w:r><w:t></w:t></w:r></w:p>` +
+      `<w:tbl>` +
+      `<w:tr><w:tc><w:tcPr><w:gridSpan w:val="3"/></w:tcPr><w:p><w:r><w:t>Danh mục mã HS nhập khẩu</w:t></w:r></w:p></w:tc></w:tr>` +
+      `<w:tr><w:tc><w:p><w:r><w:t>STT</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Tên hàng</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Biểu thuế HS (8 số)</w:t></w:r></w:p></w:tc></w:tr>` +
+      `<w:tr><w:tc><w:p><w:r><w:t>1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Cà phê</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>09012110</w:t></w:r></w:p></w:tc></w:tr>` +
+      `</w:tbl>`;
+    const docxTables = buildDocxBuffer([], { extraXml: docxTablesXml });
+    const docxEntities = extractLegalEntities(parseDocxBuffer(docxTables).paragraphs);
+    assert.deepEqual(
+      docxEntities.hsCodes.map((h) => h.hsCode),
+      ["84713020", "847130", "85171300", "09012110"]
+    );
+
+    // 4. `https://luat.app/uri/vn/...` accepted while non-luat or unknown path prefix remains rejected
+    const uriEntities = extractLegalEntities([
+      "Tham chiếu https://luat.app/uri/vn/nd/2021/01-nd-cp và luat.app/uri/vn/luat/2014/58-2014-qh13",
+      "Ignore https://evil.com/uri/vn/nd/2021/01-nd-cp and https://luat.app/other/vn/nd/2021/01-nd-cp",
+    ]);
+    assert.deepEqual(
+      uriEntities.canonicalUris.map((u) => u.canonicalUri),
+      ["vn/nd/2021/01-nd-cp", "vn/luat/2014/58-2014-qh13"]
+    );
+
+    // 5. Natural HS phrasing: `là`, `is`, and bounded parenthetical `(8 số)`
+    const naturalHs = extractLegalEntities([
+      "Mã HS là 84713020 cho máy tính xách tay.",
+      "HS code is 85171300 for smartphones.",
+      "Mã HS (8 số): 09012110 và Mã HS (8 số) là 19011020.",
+    ]);
+    assert.deepEqual(
+      naturalHs.hsCodes.map((h) => h.hsCode),
+      ["84713020", "85171300", "09012110", "19011020"]
+    );
+
+    // 6. Lone UTF-16 surrogates in cloud filenames & SARIF artifact URI encoding never throw URIError
+    const sanitized = sanitizeCloudSegment("legal_\uD83D_policy.md");
+    assert.equal(sanitized, "legal_\uFFFD_policy.md");
+
+    const sarif = buildSarifReport({
+      source: "gdrive",
+      asOfDate: "2026-07-01",
+      offline: true,
+      totals: {
+        filesScanned: 1,
+        filesAudited: 1,
+        filesSkipped: 0,
+        cacheHits: 0,
+        cacheMisses: 1,
+        entitiesChecked: 1,
+        errors: 0,
+        findingsBySeverity: { critical: 1, high: 0, medium: 0, low: 0 },
+      },
+      skipped: [],
+      files: [],
+      allFindings: [
+        {
+          fileId: "gd-1",
+          relPath: "folder/broken_\uD83D_emoji.md",
+          ruleId: "citation-expired-superseded",
+          severity: "critical",
+          line: 1,
+          entityKind: "statute",
+          entityValue: "01/2021/NĐ-CP",
+          status: "EXPIRED",
+          message: { en: "Expired", vi: "Hết hiệu lực" },
+        },
+      ],
+    });
+    assert.equal(sarif.runs[0].results.length, 1);
+    assert.equal(
+      sarif.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri,
+      "folder/broken_%EF%BF%BD_emoji.md"
+    );
   });
 });

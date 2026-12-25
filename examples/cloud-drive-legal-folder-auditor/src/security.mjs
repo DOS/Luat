@@ -956,7 +956,11 @@ export function sanitizeCloudSegment(rawName, { allowSlashes = false } = {}) {
   if (typeof rawName !== "string") {
     throw new Error("Cloud item name must be a string");
   }
-  const trimmed = rawName.trim();
+  const wellFormed =
+    typeof rawName.toWellFormed === "function"
+      ? rawName.toWellFormed()
+      : rawName.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
+  const trimmed = wellFormed.trim();
   if (
     !trimmed ||
     trimmed.length > 255 ||

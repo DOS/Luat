@@ -448,7 +448,7 @@ const TTHC_CONTEXT_LINE_RE =
 const HS_DOTTED_RE =
   /(?<![\p{L}\p{N}._-])(\d{4}\.\d{2}(?:\.\d{2})?)(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/gu;
 const HS_CONTEXTUAL_RE =
-  /(?:m[aã][^\S\r\n]+hs|hs[^\S\r\n]*codes?|hs[^\S\r\n]*tariff|bi[eể]u[^\S\r\n]+thu[eế][^\S\r\n]+hs|\bhs\b)(?:[^\S\r\n]*[:#|\\-][^\S\r\n]*|[^\S\r\n]+)(\d{4}(?:\.\d{2}){1,2}|\d{6}|\d{8})(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/giu;
+  /(?:m[aã][^\S\r\n]{1,8}hs|hs[^\S\r\n]{0,8}codes?|hs[^\S\r\n]{0,8}tariff|bi[eể]u[^\S\r\n]{1,8}thu[eế][^\S\r\n]{1,8}hs|\bhs\b)(?:[^\S\r\n]{0,16}\([^()\r\n]{1,32}\))?(?:[^\S\r\n]{1,16}(?:l[aà]|is)(?:[^\S\r\n]{0,16}[:#|\\-][^\S\r\n]{0,16}|[^\S\r\n]{1,16})|[^\S\r\n]{0,16}[:#|\\-][^\S\r\n]{0,16}|[^\S\r\n]{1,16})(\d{4}(?:\.\d{2}){1,2}|\d{6}|\d{8})(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/giu;
 const HS_LIST_CONTINUATION_RE =
   /^(?:[^\S\r\n]*[,;/][^\S\r\n]*(?:(?:v[aà]|and|or)[^\S\r\n]+)?|[^\S\r\n]+(?:v[aà]|and|or)[^\S\r\n]+)(\d{4}(?:\.\d{2}){1,2}|\d{6}|\d{8})(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/iu;
 const QUANTITY_OR_CURRENCY_SUFFIX_RE =
@@ -482,8 +482,8 @@ function isInsideNonLuatUrl(line, matchIndex) {
   }
   if (!prefix) return false;
   // When `vn/` is preceded by any host or relative path (e.g. `www.pwc.com/`, `assets/`, `https://evil/`),
-  // accept ONLY if the enclosing host is strictly `luat.app`.
-  return !/^(?:https?:\/\/)?luat\.app\/(?:law\/)?$/i.test(prefix);
+  // accept ONLY if the enclosing host is strictly `luat.app` (`/`, `/law/`, or `/uri/`).
+  return !/^(?:https?:\/\/)?luat\.app\/(?:(?:law|uri)\/)?$/i.test(prefix);
 }
 
 function normalizeLineForLegalMatch(line) {
@@ -569,10 +569,14 @@ function stripLeadingBulletLinear(str) {
 
   let activeTthcSection = false;
   let activeHsSection = false;
+  // Table header rank: 0 = none, 1 = single-cell provisional weak, 2 = single-cell provisional exact,
+  // 3 = multi-cell weak, 4 = multi-cell exact. Any multi-cell header (exact or weak) overrides a
+  // provisional single-non-empty-cell header (e.g. merged title row `| Danh mục mã HS | | |`), while
+  // standalone 1-column (`| Mã HS |`) and blank-sibling (`| | Mã HS |`) headers still lock cleanly.
   let activeTthcTableCol = -1;
-  let activeTthcHeaderExact = false;
+  let activeTthcHeaderRank = 0;
   let activeHsTableCol = -1;
-  let activeHsHeaderExact = false;
+  let activeHsHeaderRank = 0;
 
   for (let i = 0; i < lines.length; i += 1) {
     const lineNum = i + 1;
@@ -581,9 +585,9 @@ function stripLeadingBulletLinear(str) {
     if (!trimmedLine) {
       // Blank lines terminate tables and carried label sections cleanly
       activeHsTableCol = -1;
-      activeHsHeaderExact = false;
+      activeHsHeaderRank = 0;
       activeTthcTableCol = -1;
-      activeTthcHeaderExact = false;
+      activeTthcHeaderRank = 0;
       activeHsSection = false;
       activeTthcSection = false;
       continue;
@@ -607,8 +611,7 @@ function stripLeadingBulletLinear(str) {
         .map((c) => c.replace(/[*_`]/g, "").trim());
       const isSeparatorRow = mdCells.every((c) => /^:?-{2,}:?$/.test(c));
       const nonEmptyCount = mdCells.filter((c) => c.length > 0).length;
-      // Skip single-cell merged title rows (e.g. `| Danh mục mã HS nhập khẩu | | |`) from locking columns
-      if (!isSeparatorRow && nonEmptyCount >= 2) {
+      if (!isSeparatorRow && nonEmptyCount >= 1) {
         const nextTrimmed = i + 1 < lines.length ? String(lines[i + 1] ?? "").trim() : "";
         const nextIsSeparator =
           nextTrimmed.includes("|") &&
@@ -619,45 +622,59 @@ function stripLeadingBulletLinear(str) {
 
         const exactHsIdx = mdCells.findIndex((c) => HS_WHOLE_HEADER_RE.test(c));
         const weakHsIdx = exactHsIdx === -1 ? mdCells.findIndex((c) => HS_EXPLICIT_LABEL_RE.test(c)) : -1;
+        const candidateHsRank =
+          exactHsIdx !== -1
+            ? nonEmptyCount >= 2
+              ? 4
+              : 2
+            : weakHsIdx !== -1
+              ? nonEmptyCount >= 2
+                ? 3
+                : 1
+              : 0;
         const rowHasNoHsCodes = mdCells.every((c) => !cellContainsHsCode(c));
         if (rowHasNoHsCodes) {
-          if (exactHsIdx !== -1 && (activeHsTableCol === -1 || !activeHsHeaderExact || nextIsSeparator)) {
-            activeHsTableCol = exactHsIdx;
-            activeHsHeaderExact = true;
-          } else if (weakHsIdx !== -1 && (activeHsTableCol === -1 || nextIsSeparator)) {
-            activeHsTableCol = weakHsIdx;
-            activeHsHeaderExact = false;
+          if (candidateHsRank > 0 && (candidateHsRank > activeHsHeaderRank || nextIsSeparator)) {
+            activeHsTableCol = exactHsIdx !== -1 ? exactHsIdx : weakHsIdx;
+            activeHsHeaderRank = candidateHsRank;
           } else if (nextIsSeparator) {
             activeHsTableCol = -1;
-            activeHsHeaderExact = false;
+            activeHsHeaderRank = 0;
           }
         }
 
         const exactTthcIdx = mdCells.findIndex((c) => TTHC_WHOLE_HEADER_RE.test(c));
         const weakTthcIdx =
           exactTthcIdx === -1 ? mdCells.findIndex((c) => TTHC_CONTEXT_LINE_RE.test(c)) : -1;
+        const candidateTthcRank =
+          exactTthcIdx !== -1
+            ? nonEmptyCount >= 2
+              ? 4
+              : 2
+            : weakTthcIdx !== -1
+              ? nonEmptyCount >= 2
+                ? 3
+                : 1
+              : 0;
         const rowHasNoTthcCodes = mdCells.every((c) => !/^[123]\.\d{6}/.test(c));
         if (rowHasNoTthcCodes) {
           if (
-            exactTthcIdx !== -1 &&
-            (activeTthcTableCol === -1 || !activeTthcHeaderExact || nextIsSeparator)
+            candidateTthcRank > 0 &&
+            (candidateTthcRank > activeTthcHeaderRank || nextIsSeparator)
           ) {
-            activeTthcTableCol = exactTthcIdx;
-            activeTthcHeaderExact = true;
-          } else if (weakTthcIdx !== -1 && (activeTthcTableCol === -1 || nextIsSeparator)) {
-            activeTthcTableCol = weakTthcIdx;
-            activeTthcHeaderExact = false;
+            activeTthcTableCol = exactTthcIdx !== -1 ? exactTthcIdx : weakTthcIdx;
+            activeTthcHeaderRank = candidateTthcRank;
           } else if (nextIsSeparator) {
             activeTthcTableCol = -1;
-            activeTthcHeaderExact = false;
+            activeTthcHeaderRank = 0;
           }
         }
       }
     } else {
       activeHsTableCol = -1;
-      activeHsHeaderExact = false;
+      activeHsHeaderRank = 0;
       activeTthcTableCol = -1;
-      activeTthcHeaderExact = false;
+      activeTthcHeaderRank = 0;
     }
 
     const strippedBulletLine =
