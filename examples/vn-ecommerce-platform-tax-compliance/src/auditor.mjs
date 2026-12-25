@@ -38,6 +38,7 @@ import {
   fetchJsonStrict,
   formatVietnamIsoDate,
   isConsolidatedVbhn,
+  MAX_BATCH_ROWS,
   MAX_DOCUMENT_BYTES,
   normalizeIsoDate,
   normalizeSellerTaxCode,
@@ -67,13 +68,14 @@ export const DECREE_70_2025_EFFECTIVE_DATE = "2025-06-01";
 export const DECREE_117_2025_EFFECTIVE_DATE = "2025-07-01";
 export const LAW_48_2024_EFFECTIVE_DATE = "2025-07-01";
 export const DECREE_168_2025_EFFECTIVE_DATE = "2025-07-01";
-export const LAW_108_2025_EFFECTIVE_DATE = "2026-01-01";
+export const LAW_108_2025_HKD_EFFECTIVE_DATE = "2026-01-01"; // Art. 52 HKD declaration & e-invoice transition
+export const LAW_108_2025_EFFECTIVE_DATE = "2026-07-01"; // General cutover replacing Law 38/2019/QH14
 export const DECREE_254_2026_EFFECTIVE_DATE = "2026-07-01";
 
 export const LAW_48_2024_CASHLESS_THRESHOLD_VND = 5_000_000;
 export const PRE_2025_CASHLESS_THRESHOLD_VND = 20_000_000;
 export const HKD_EINVOICE_POS_REVENUE_THRESHOLD_VND = 1_000_000_000;
-export const MAX_LIVE_REQUESTS_PER_AUDIT = 120;
+export const MAX_LIVE_REQUESTS_PER_AUDIT = MAX_BATCH_ROWS * 2 + 20;
 
 export const SEVERITY_RANK = Object.freeze({
   critical: 4,
@@ -198,9 +200,9 @@ export const OFFLINE_STATUTE_FIXTURES = Object.freeze({
   "38/2019/QH14": Object.freeze({
     doc_number: "38/2019/QH14",
     canonical_uri: "vn/luat/2019/38-2019-qh14",
-    title: "Luật Quản lý thuế 2019 (chuyển tiếp kê khai HKD theo Điều 52 Luật 108/2025/QH15 từ 01/01/2026)",
+    title: "Luật Quản lý thuế 2019 (hết hiệu lực chung từ 01/07/2026; riêng quy định HKD chuyển tiếp từ 01/01/2026 theo Điều 52 Luật 108/2025/QH15)",
     valid_from: "2020-07-01",
-    expired_on: "2026-01-01",
+    expired_on: "2026-07-01",
     replaced_by_doc_number: "108/2025/QH15",
     replaced_by_uri: "vn/luat/2025/108-2025-qh15",
     is_vbhn: false,
@@ -216,8 +218,9 @@ export const OFFLINE_STATUTE_FIXTURES = Object.freeze({
   "108/2025/QH15": Object.freeze({
     doc_number: "108/2025/QH15",
     canonical_uri: "vn/luat/2025/108-2025-qh15",
-    title: "Luật Quản lý thuế 2025 (Điều 52: chuyển đổi kê khai thuế & hóa đơn điện tử HKD từ 01/01/2026)",
-    valid_from: "2026-01-01",
+    title: "Luật Quản lý thuế 2025 (hiệu lực chung từ 01/07/2026; Điều 52 về kê khai & hóa đơn HKD hiệu lực từ 01/01/2026)",
+    valid_from: "2026-07-01",
+    early_hkd_valid_from: "2026-01-01",
     expired_on: null,
     is_vbhn: false,
   }),
@@ -364,7 +367,7 @@ const STATUTORY_NUMBER_RE =
   /(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,40}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2})|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![\p{L}\p{N}-])/giu;
 const PRECEDING_ARTICLE_RE = /([ĐđDd]i[eề]u\s+\d+[a-z]?)(?![\p{L}\p{N}])/giu;
 const CANONICAL_URI_RE =
-  /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
+  /(?<![\w.-])(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
 
 function normalizeDocNumber(raw) {
   return String(raw ?? "")
@@ -416,7 +419,8 @@ export function resolveEcommerceTaxTimeline(asOfDate) {
   const law48Active = date >= LAW_48_2024_EFFECTIVE_DATE;
   const consumerLaw19Active = date >= CONSUMER_LAW_19_2023_EFFECTIVE_DATE;
   const decree168Active = date >= DECREE_168_2025_EFFECTIVE_DATE;
-  const law108Active = date >= LAW_108_2025_EFFECTIVE_DATE;
+  const law108HkdActive = date >= LAW_108_2025_HKD_EFFECTIVE_DATE;
+  const law108GeneralActive = date >= LAW_108_2025_EFFECTIVE_DATE;
 
   let operativeEinvoiceDecree = "123/2020/NĐ-CP";
   let amendingEinvoiceDecree = null;
@@ -443,8 +447,8 @@ export function resolveEcommerceTaxTimeline(asOfDate) {
       : PRE_2025_CASHLESS_THRESHOLD_VND,
     operative_einvoice_decree: operativeEinvoiceDecree,
     amending_einvoice_decree: amendingEinvoiceDecree,
-    tax_administration_law: law108Active ? "108/2025/QH15" : "38/2019/QH14",
-    hkd_law_108_art_52_active: law108Active,
+    tax_administration_law: law108GeneralActive ? "108/2025/QH15" : "38/2019/QH14",
+    hkd_law_108_art_52_active: law108HkdActive,
     enterprise_registration_decree: decree168Active ? "168/2025/NĐ-CP" : "01/2021/NĐ-CP",
   };
 }
@@ -723,8 +727,14 @@ export function verifyCitationOffline(citation, asOfDate) {
 
   if (fixture) {
     const resolvedUrl = buildLuatAppUriUrl(fixture.canonical_uri);
+    const citesEarlyArt52 =
+      Boolean(fixture.early_hkd_valid_from) &&
+      (/(?:art\.?\s*52|điều\s*52|art-52)/i.test(
+        `${citation.citedArticle || ""} ${citation.claimText || ""} ${citation.canonicalUri || ""}`
+      ));
+    const effectiveValidFrom = citesEarlyArt52 ? fixture.early_hkd_valid_from : fixture.valid_from;
 
-    if (validDate < fixture.valid_from) {
+    if (validDate < effectiveValidFrom) {
       return {
         ...citation,
         mode: "offline",
@@ -740,7 +750,7 @@ export function verifyCitationOffline(citation, asOfDate) {
         isVbhn: false,
         resolvedUrl,
         warnings: [
-          `${fixture.doc_number} takes effect on ${fixture.valid_from} (not yet effective as of ${validDate}).`,
+          `${fixture.doc_number} takes effect on ${effectiveValidFrom} (not yet effective as of ${validDate}).`,
         ],
         finding: {
           source: "citation",
@@ -756,12 +766,12 @@ export function verifyCitationOffline(citation, asOfDate) {
             vi: `Văn bản ${fixture.doc_number} chưa có hiệu lực vào ngày ${validDate}`,
           },
           riskSummary: {
-            en: `${fixture.doc_number} enters into force on ${fixture.valid_from}. Citing it as operative on ${validDate} causes temporal compliance drift.`,
-            vi: `${fixture.doc_number} có hiệu lực từ ${fixture.valid_from}, chưa áp dụng tại thời điểm ${validDate}.`,
+            en: `${fixture.doc_number} enters into force on ${effectiveValidFrom}. Citing it as operative on ${validDate} causes temporal compliance drift.`,
+            vi: `${fixture.doc_number} có hiệu lực từ ${effectiveValidFrom}, chưa áp dụng tại thời điểm ${validDate}.`,
           },
           remediation: {
-            en: `Cite the operative statute in force on ${validDate} and note the ${fixture.valid_from} transition separately.`,
-            vi: `Dẫn chiếu văn bản đang có hiệu lực tại ngày ${validDate} và ghi chú riêng mốc chuyển tiếp ${fixture.valid_from}.`,
+            en: `Cite the operative statute in force on ${validDate} and note the ${effectiveValidFrom} transition separately.`,
+            vi: `Dẫn chiếu văn bản đang có hiệu lực tại ngày ${validDate} và ghi chú riêng mốc chuyển tiếp ${effectiveValidFrom}.`,
           },
           statutoryRefs: [fixture.doc_number],
         },
@@ -1015,8 +1025,8 @@ export function buildOfflineEcommerceTaxImpact({
 
   const crossesDecree117 =
     validA < DECREE_117_2025_EFFECTIVE_DATE && validB >= DECREE_117_2025_EFFECTIVE_DATE;
-  const crossesLaw108 =
-    validA < LAW_108_2025_EFFECTIVE_DATE && validB >= LAW_108_2025_EFFECTIVE_DATE;
+  const crossesLaw108Hkd =
+    validA < LAW_108_2025_HKD_EFFECTIVE_DATE && validB >= LAW_108_2025_HKD_EFFECTIVE_DATE;
   const crossesDecree254 =
     validA < DECREE_254_2026_EFFECTIVE_DATE && validB >= DECREE_254_2026_EFFECTIVE_DATE;
 
@@ -1055,16 +1065,16 @@ export function buildOfflineEcommerceTaxImpact({
     );
   }
 
-  if (crossesLaw108) {
+  if (crossesLaw108Hkd) {
     added.push({
       rule_code: "LAW-108-2025-ART52-HKD-DECLARATION",
       domain: "tax",
       title:
-        "Tax Administration Law 108/2025/QH15 Art. 52 transitions household businesses from presumptive tax to declaration & e-invoice compliance",
-      effective_from: LAW_108_2025_EFFECTIVE_DATE,
+        "Tax Administration Law 108/2025/QH15 Art. 52 transitions household businesses from presumptive tax to declaration & e-invoice compliance (general Law 108/2025 cutover: 2026-07-01)",
+      effective_from: LAW_108_2025_HKD_EFFECTIVE_DATE,
     });
     actionItems.push(
-      "Update seller onboarding policies and HKD guidance from Law 38/2019/QH14 presumptive tax to Law 108/2025/QH15 Art. 52 declaration & e-invoice compliance (effective 2026-01-01)."
+      "Update seller onboarding policies and HKD guidance from Law 38/2019/QH14 presumptive tax to Law 108/2025/QH15 Art. 52 declaration & e-invoice compliance (HKD effective 2026-01-01; general Law 108/2025 effective 2026-07-01)."
     );
   }
 
@@ -1080,7 +1090,7 @@ export function buildOfflineEcommerceTaxImpact({
     );
   }
 
-  const hasHighImpact = crossesDecree117 || crossesLaw108 || crossesDecree254;
+  const hasHighImpact = crossesDecree117 || crossesLaw108Hkd || crossesDecree254;
 
   return {
     mode: "offline_dry_run",
@@ -1294,6 +1304,57 @@ export class DosLawEcommerceClient {
     }
 
     if (verdict === "expired" || apiData.effective_on_date === false) {
+      const apiWarnings = Array.isArray(apiData.evidence_pack?.warnings)
+        ? apiData.evidence_pack.warnings
+        : [];
+      const firstEffDate =
+        partitioned.operative[0]?.effective_date || evidenceItems[0]?.effective_date || null;
+      const isNotYetEffective =
+        verdict !== "expired" &&
+        ((typeof firstEffDate === "string" && firstEffDate > validDate) ||
+          apiWarnings.some((w) => /not[_ ]yet[_ ]effective/i.test(String(w))));
+
+      if (isNotYetEffective) {
+        return {
+          ...citation,
+          mode: "live",
+          asOfDate: validDate,
+          docNumber,
+          canonicalUri: firstUri,
+          verdict: "not_yet_effective",
+          status: "NOT_YET_EFFECTIVE",
+          severity: "medium",
+          verified: false,
+          superseded: false,
+          isVbhn: false,
+          resolvedUrl,
+          warnings: apiWarnings,
+          finding: {
+            source: "citation",
+            ruleId: "citation-not-yet-effective",
+            category: "citation_verification",
+            severity: "medium",
+            line: citation.line || 1,
+            orderId: citation.orderId || null,
+            sellerId: citation.sellerId || null,
+            excerpt: citation.claimText || citation.raw,
+            title: {
+              en: `Statute ${docNumber} is not yet effective on ${validDate}`,
+              vi: `Văn bản ${docNumber} chưa có hiệu lực vào ngày ${validDate}`,
+            },
+            riskSummary: {
+              en: `DOS Legal Core verified ${docNumber} as not yet effective on ${validDate}${firstEffDate ? ` (effective ${firstEffDate})` : ""}.`,
+              vi: `DOS Legal Core xác nhận văn bản ${docNumber} chưa có hiệu lực vào ngày ${validDate}${firstEffDate ? ` (hiệu lực từ ${firstEffDate})` : ""}.`,
+            },
+            remediation: {
+              en: `Cite the operative statute effective on ${validDate}.`,
+              vi: `Dẫn chiếu văn bản đang có hiệu lực tại ngày ${validDate}.`,
+            },
+            statutoryRefs: [docNumber],
+          },
+        };
+      }
+
       return {
         ...citation,
         mode: "live",
@@ -1307,7 +1368,7 @@ export class DosLawEcommerceClient {
         superseded: true,
         isVbhn: false,
         resolvedUrl,
-        warnings: Array.isArray(apiData.evidence_pack?.warnings) ? apiData.evidence_pack.warnings : [],
+        warnings: apiWarnings,
         finding: {
           source: "citation",
           ruleId: "citation-expired-superseded",
@@ -1369,6 +1430,47 @@ export class DosLawEcommerceClient {
           remediation: {
             en: "Verify exact statutory document number and article on https://luat.app/.",
             vi: "Kiểm tra lại chính xác số hiệu và điều khoản văn bản trên https://luat.app/.",
+          },
+          statutoryRefs: [docNumber],
+        },
+      };
+    }
+
+    if (verdict === "partially_supported") {
+      return {
+        ...citation,
+        mode: "live",
+        asOfDate: validDate,
+        docNumber,
+        canonicalUri: firstUri,
+        verdict,
+        status: "PARTIALLY_SUPPORTED",
+        severity: "medium",
+        verified: false,
+        superseded: false,
+        isVbhn: false,
+        resolvedUrl,
+        warnings: Array.isArray(apiData.evidence_pack?.warnings) ? apiData.evidence_pack.warnings : [],
+        finding: {
+          source: "citation",
+          ruleId: "citation-partially-supported",
+          category: "citation_verification",
+          severity: "medium",
+          line: citation.line || 1,
+          orderId: citation.orderId || null,
+          sellerId: citation.sellerId || null,
+          excerpt: citation.claimText || citation.raw,
+          title: {
+            en: `Citation ${docNumber} is only partially supported by DOS Legal Core on ${validDate}`,
+            vi: `Trích dẫn ${docNumber} chỉ được hỗ trợ một phần bởi DOS Legal Core tại ngày ${validDate}`,
+          },
+          riskSummary: {
+            en: `Claim text citing ${docNumber} may omit statutory conditions, exceptions, or amendments.`,
+            vi: `Nội dung dẫn chiếu ${docNumber} có thể chưa phản ánh đầy đủ điều kiện, ngoại lệ hoặc nội dung sửa đổi.`,
+          },
+          remediation: {
+            en: "Review the exact primary statutory text on https://luat.app/ and tighten the policy wording.",
+            vi: "Đối chiếu trực tiếp điều khoản gốc trên https://luat.app/ và chỉnh sửa lại câu chữ quy chế.",
           },
           statutoryRefs: [docNumber],
         },
@@ -1740,7 +1842,7 @@ export async function auditSettlementBatch({
 
   const parsedBatch = parseSettlementFeed(rawFeed, {
     format,
-    defaultSettlementDate: explicitAsOf ?? null,
+    defaultSettlementDate: null,
   });
 
   const batchDefaultDate =
@@ -1765,19 +1867,20 @@ export async function auditSettlementBatch({
 
   for (const order of parsedBatch.orders) {
     const orderFindings = [];
+    const physicalLine = order.source_line ?? order.row_index;
     const pushFinding = (f) => {
       const full = {
         ...f,
         orderId: order.order_id,
         sellerId: order.seller_id,
-        line: order.row_index,
+        line: physicalLine,
       };
       orderFindings.push(full);
       allFindings.push(full);
     };
 
-    // 1. Validate settlement_date
-    const effectiveRawDate = explicitAsOf || order.settlement_date || batchDefaultDate;
+    // 1. Validate settlement_date (never overwrite a row's explicit settlement_date with batch --as-of)
+    const effectiveRawDate = order.settlement_date || explicitAsOf || batchDefaultDate;
     const normalizedDate = normalizeIsoDate(effectiveRawDate);
     const effectiveDate = normalizedDate || batchDefaultDate;
     if (!normalizedDate) {
@@ -2147,6 +2250,33 @@ export async function auditSettlementBatch({
       }
 
       // 5e. HKD Law 108/2025/QH15 Art. 52 (2026-01-01) & E-Invoice POS transition check
+      const VALID_HKD_METHODS = new Set(["declaration", "presumptive", "per_occurrence"]);
+      if (
+        order.seller_type === "household_business" &&
+        order.hkd_tax_method !== null &&
+        !VALID_HKD_METHODS.has(order.hkd_tax_method)
+      ) {
+        pushFinding({
+          source: "law_108_2025",
+          ruleId: "hkd-tax-method-invalid",
+          category: "input_validation",
+          severity: "high",
+          excerpt: `order_id=${order.order_id} seller_id=${order.seller_id} hkd_tax_method=${order.hkd_tax_method}`,
+          title: {
+            en: `Unrecognized hkd_tax_method "${order.hkd_tax_method}" for household seller ${order.seller_id}`,
+            vi: `Phương pháp tính thuế HKD không hợp lệ "${order.hkd_tax_method}" tại người bán ${order.seller_id}`,
+          },
+          riskSummary: {
+            en: "Household business tax method must be normalized to declaration, presumptive, or per_occurrence.",
+            vi: "Phương pháp tính thuế hộ kinh doanh phải thuộc declaration (kê khai), presumptive (khoán), hoặc per_occurrence (từng lần phát sinh).",
+          },
+          remediation: {
+            en: "Correct hkd_tax_method to declaration (kê khai) or per_occurrence.",
+            vi: "Cập nhật hkd_tax_method sang declaration (kê khai) hoặc per_occurrence.",
+          },
+          statutoryRefs: ["108/2025/QH15"],
+        });
+      }
       if (order.seller_type === "household_business" && timeline.hkd_law_108_art_52_active) {
         const highRevenueHkd =
           (typeof order.annual_revenue_vnd === "number" &&
@@ -2254,13 +2384,17 @@ export async function auditSettlementBatch({
         };
 
         // 5h. Business risk lookup (`POST /v1/law/risk/lookup` or deterministic offline fixture)
+        // Fail-closed: only allow silently when overall_status === "no_adverse_record" && degraded !== true && no active adverse signals.
         try {
           businessRisk = offline
             ? buildOfflineBusinessRiskFixture(mstValidation.tax_code, nowIso)
             : await client.lookupBusinessRisk(mstValidation.tax_code);
 
+          const overallStatus = businessRisk?.overall_status ?? "status_unverified";
+          const isDegraded = businessRisk?.entity_profile?.degraded === true;
+
           if (
-            businessRisk?.overall_status === "adverse_bulletin_recorded" ||
+            overallStatus === "adverse_bulletin_recorded" ||
             hasActiveAdverseSignal(businessRisk?.confirmed_signals)
           ) {
             pushFinding({
@@ -2268,7 +2402,7 @@ export async function auditSettlementBatch({
               ruleId: "corporate-seller-tax-risk-adverse",
               category: "corporate_tax_risk",
               severity: "critical",
-              excerpt: `order_id=${order.order_id} mst=${mstValidation.tax_code} status=${businessRisk.entity_profile?.tax_status_label || businessRisk.overall_status}`,
+              excerpt: `order_id=${order.order_id} mst=${mstValidation.tax_code} status=${businessRisk.entity_profile?.tax_status_label || overallStatus}`,
               title: {
                 en: `Adverse GDT tax bulletin recorded for corporate seller MST ${mstValidation.tax_code}`,
                 vi: `Cảnh báo rủi ro thuế cho MST doanh nghiệp ${mstValidation.tax_code} (${businessRisk.entity_profile?.tax_status_label || "có thông báo rủi ro"})`,
@@ -2283,24 +2417,66 @@ export async function auditSettlementBatch({
               },
               statutoryRefs: [timeline.operative_einvoice_decree, timeline.enterprise_registration_decree],
             });
-          } else if (businessRisk?.overall_status === "not_found") {
+          } else if (overallStatus === "tax_status_abnormal") {
+            pushFinding({
+              source: "risk_lookup",
+              ruleId: "corporate-seller-tax-status-abnormal",
+              category: "corporate_tax_risk",
+              severity: "critical",
+              excerpt: `order_id=${order.order_id} mst=${mstValidation.tax_code} overall_status=tax_status_abnormal tax_status=${businessRisk.entity_profile?.tax_status_label || "abnormal"}`,
+              title: {
+                en: `Abnormal GDT taxpayer status recorded for corporate seller MST ${mstValidation.tax_code}`,
+                vi: `Tình trạng hoạt động bất thường cho MST doanh nghiệp ${mstValidation.tax_code}`,
+              },
+              riskSummary: {
+                en: "Taxpayer status is abnormal (suspended, dissolved, or non-operating). Corporate withholding exclusion and e-invoices cannot be trusted.",
+                vi: "Tình trạng NNT bất thường (tạm ngừng/giải thể/không hoạt động). Không thể miễn khấu trừ hoặc hạch toán hóa đơn điện tử.",
+              },
+              remediation: {
+                en: "HOLD payout and verify live registration status on https://tracuunnt.gdt.gov.vn/ and https://dangkykinhdoanh.gov.vn/.",
+                vi: "TẠM DỪNG (HOLD) giải ngân và kiểm tra trực tiếp tại https://tracuunnt.gdt.gov.vn/ và https://dangkykinhdoanh.gov.vn/.",
+              },
+              statutoryRefs: [timeline.operative_einvoice_decree, timeline.enterprise_registration_decree],
+            });
+          } else if (overallStatus === "not_found") {
             pushFinding({
               source: "risk_lookup",
               ruleId: "corporate-seller-tax-risk-not-found",
               category: "corporate_tax_risk",
-              severity: "medium",
+              severity: "high",
               excerpt: `order_id=${order.order_id} mst=${mstValidation.tax_code} overall_status=not_found`,
               title: {
                 en: `Corporate seller MST ${mstValidation.tax_code} not found in taxpayer registry`,
                 vi: `Không tìm thấy thông tin MST doanh nghiệp ${mstValidation.tax_code} trên hệ thống tra cứu`,
               },
               riskSummary: {
-                en: "Unverified corporate MST requires manual confirmation before granting Decree 117 withholding exclusion.",
-                vi: "MST doanh nghiệp chưa tìm thấy trên cơ sở dữ liệu cần xác minh thủ công trước khi loại trừ khấu trừ theo NĐ 117.",
+                en: "Unverified corporate MST fails closed before granting Decree 117 withholding exclusion.",
+                vi: "MST doanh nghiệp chưa tìm thấy trên cơ sở dữ liệu cần tạm dừng xác minh trước khi loại trừ khấu trừ theo NĐ 117.",
               },
               remediation: {
                 en: "Verify Business Registration Certificate (Decree 168/2025/NĐ-CP) and GDT status manually.",
                 vi: "Đối chiếu GCN Đăng ký doanh nghiệp (Nghị định 168/2025/NĐ-CP) và tra cứu Tổng cục Thuế.",
+              },
+              statutoryRefs: [timeline.enterprise_registration_decree],
+            });
+          } else if (overallStatus !== "no_adverse_record" || isDegraded) {
+            pushFinding({
+              source: "risk_lookup",
+              ruleId: "corporate-seller-tax-risk-unverified",
+              category: "corporate_tax_risk",
+              severity: "high",
+              excerpt: `order_id=${order.order_id} mst=${mstValidation.tax_code} overall_status=${overallStatus} degraded=${isDegraded}`,
+              title: {
+                en: `Fail-closed HOLD: corporate seller MST ${mstValidation.tax_code} taxpayer status is unverified or degraded (${overallStatus})`,
+                vi: `Tạm dừng an toàn (HOLD): tình trạng thuế MST ${mstValidation.tax_code} chưa xác minh hoặc dữ liệu suy giảm (${overallStatus})`,
+              },
+              riskSummary: {
+                en: "DOS Legal Core returned status_unverified, an unknown status, or a degraded taxpayer profile. Fail closed until manually verified.",
+                vi: "Hệ thống trả về status_unverified hoặc hồ sơ NNT bị suy giảm (degraded). Cần tạm dừng để kiểm tra thủ công.",
+              },
+              remediation: {
+                en: "Verify corporate MST directly on https://tracuunnt.gdt.gov.vn/ before releasing payout.",
+                vi: "Kiểm tra trực tiếp MST trên https://tracuunnt.gdt.gov.vn/ trước khi thanh toán.",
               },
               statutoryRefs: [timeline.enterprise_registration_decree],
             });
@@ -2330,10 +2506,11 @@ export async function auditSettlementBatch({
       }
 
       // 5i. Corporate e-invoice compliance (`123/2020/NĐ-CP` -> `70/2025/NĐ-CP` -> `254/2026/NĐ-CP`)
+      // Fail-closed: any value other than explicit `true` triggers a high finding.
+      const einvLabel = timeline.amending_einvoice_decree
+        ? `${timeline.operative_einvoice_decree} (amended by ${timeline.amending_einvoice_decree})`
+        : timeline.operative_einvoice_decree;
       if (order.einvoice_issued === false) {
-        const einvLabel = timeline.amending_einvoice_decree
-          ? `${timeline.operative_einvoice_decree} (amended by ${timeline.amending_einvoice_decree})`
-          : timeline.operative_einvoice_decree;
         pushFinding({
           source: "einvoice",
           ruleId: "corporate-einvoice-missing",
@@ -2351,6 +2528,30 @@ export async function auditSettlementBatch({
           remediation: {
             en: `Require verified e-invoice XML on https://hoadondientu.gdt.gov.vn/ before finalizing settlement.`,
             vi: `Yêu cầu hóa đơn điện tử hợp lệ đối chiếu trên https://hoadondientu.gdt.gov.vn/ trước khi hoàn tất đối soát.`,
+          },
+          statutoryRefs: [
+            timeline.operative_einvoice_decree,
+            ...(timeline.amending_einvoice_decree ? [timeline.amending_einvoice_decree] : []),
+          ],
+        });
+      } else if (order.einvoice_issued !== true) {
+        pushFinding({
+          source: "einvoice",
+          ruleId: "corporate-einvoice-unverified",
+          category: "einvoice_compliance",
+          severity: "high",
+          excerpt: `order_id=${order.order_id} seller_id=${order.seller_id} einvoice_issued=${String(order.einvoice_issued)} as_of=${effectiveDate}`,
+          title: {
+            en: `Corporate seller ${order.seller_id} e-invoice issuance is missing or unverified (${einvLabel})`,
+            vi: `Chưa xác minh tình trạng xuất hóa đơn điện tử của doanh nghiệp ${order.seller_id} (${einvLabel})`,
+          },
+          riskSummary: {
+            en: `Fail-closed gate: corporate settlements require explicit confirmation (einvoice_issued=true) under Decree ${einvLabel}.`,
+            vi: `Cổng an toàn đóng: quyết toán người bán doanh nghiệp cần xác nhận rõ trạng thái đã xuất hóa đơn điện tử (einvoice_issued=true) theo Nghị định ${einvLabel}.`,
+          },
+          remediation: {
+            en: "Supply valid einvoice_issued=true after verifying e-invoice XML on https://hoadondientu.gdt.gov.vn/.",
+            vi: "Cập nhật einvoice_issued=true sau khi xác minh hóa đơn điện tử trên https://hoadondientu.gdt.gov.vn/.",
           },
           statutoryRefs: [
             timeline.operative_einvoice_decree,
@@ -2412,7 +2613,7 @@ export async function auditSettlementBatch({
       const extracted = extractLegalCitations([order.cited_doc_number]);
       for (const cit of extracted.all) {
         const verifiedCit = await verifySingleCitation(
-          { ...cit, orderId: order.order_id, sellerId: order.seller_id, line: order.row_index },
+          { ...cit, orderId: order.order_id, sellerId: order.seller_id, line: physicalLine },
           effectiveDate,
           { offline, client }
         );
@@ -2474,18 +2675,51 @@ export async function auditSettlementBatch({
 
   let complianceImpact = null;
   if (includeImpact) {
-    complianceImpact = offline
-      ? buildOfflineEcommerceTaxImpact({
-          dateA: "2025-06-30",
-          dateB: batchDefaultDate,
-          entityProfile: entityProfile || { entity_type: "llc", industry_code: "ecommerce_marketplace" },
-        })
-      : await client.assessComplianceImpact({
+    if (offline) {
+      complianceImpact = buildOfflineEcommerceTaxImpact({
+        dateA: "2025-06-30",
+        dateB: batchDefaultDate,
+        entityProfile: entityProfile || { entity_type: "llc", industry_code: "ecommerce_marketplace" },
+      });
+    } else {
+      try {
+        complianceImpact = await client.assessComplianceImpact({
           docUri: "vn/nd/2025/117-nd-cp",
           dateA: "2025-06-30",
           dateB: batchDefaultDate,
           entityProfile: entityProfile || { entity_type: "llc", industry_code: "ecommerce_marketplace" },
         });
+      } catch (err) {
+        const msg = err?.message || String(err);
+        complianceImpact = {
+          mode: "live_error",
+          target_uri: "vn/nd/2025/117-nd-cp",
+          date_a: "2025-06-30",
+          date_b: batchDefaultDate,
+          impact_level: "unknown",
+          error: msg,
+          human_review_required: true,
+        };
+        allFindings.push({
+          source: "compliance_impact",
+          ruleId: "dos-api-impact-failed",
+          category: "regulatory_impact",
+          severity: "medium",
+          line: 1,
+          excerpt: "POST /v1/law/compliance/impact failed",
+          title: {
+            en: "Live DOS Legal API regulatory impact lookup failed (audit findings preserved)",
+            vi: "Lỗi tra cứu tác động quy phạm trực tuyến từ DOS Legal API (kết quả kiểm tra vẫn được giữ nguyên)",
+          },
+          riskSummary: { en: msg, vi: msg },
+          remediation: {
+            en: "Retry POST /v1/law/compliance/impact with valid DOS_API_KEY.",
+            vi: "Thử lại POST /v1/law/compliance/impact với DOS_API_KEY hợp lệ.",
+          },
+          statutoryRefs: ["117/2025/NĐ-CP"],
+        });
+      }
+    }
   }
 
   const partitionedCits = partitionOperativeAndVbhn(citationVerifications);
@@ -2553,10 +2787,24 @@ function auditPolicyClauses(text, asOfDate) {
   };
 
   // Rule 1: Payment-enabled platform disclaiming Decree 117/2025/NĐ-CP VAT/PIT withholding on/after 2025-07-01
+  // Skip clauses that specifically describe lawful exclusions (corporate sellers or non-payment platforms).
   if (timeline.decree_117_2025_active) {
-    const noWithholdHit = findFirstLine(
-      /(?:platform\s+does\s+not\s+withhold|no\s+vat\/pit\s+withholding|sàn\s+không\s+khấu\s+trừ\s+thuế|không\s+thực\s+hiện\s+khấu\s+trừ\s+thuế)/i
-    );
+    const noWithholdRe =
+      /(?:platform\s+does\s+not\s+withhold|no\s+vat\/pit\s+withholding|sàn\s+không\s+khấu\s+trừ\s+thuế|không\s+thực\s+hiện\s+khấu\s+trừ\s+thuế)/i;
+    const scopedExclusionRe =
+      /(?:corporate|enterprise|doanh\s+nghiệp|tổ\s+chức|non[- ]payment|without\s+(?:integrated\s+)?payment|không\s+có\s+chức\s+năng\s+thanh\s+toán)/i;
+    const mentionsHkdOrIndividualRe =
+      /(?:household|individual|hộ\s+kinh\s+doanh|hkd|cá\s+nhân)/i;
+    let noWithholdHit = null;
+    for (let i = 0; i < lines.length; i += 1) {
+      const normLine = normalizeCitationText(lines[i]);
+      if (!noWithholdRe.test(normLine)) continue;
+      if (scopedExclusionRe.test(normLine) && !mentionsHkdOrIndividualRe.test(normLine)) {
+        continue;
+      }
+      noWithholdHit = { line: i + 1, excerpt: lines[i].trim().slice(0, 240) };
+      break;
+    }
     if (noWithholdHit) {
       findings.push({
         source: "policy_clause",
@@ -2646,7 +2894,7 @@ function auditPolicyClauses(text, asOfDate) {
   if (asOfDate >= CONSUMER_LAW_19_2023_EFFECTIVE_DATE) {
     const hasConsumer19 =
       normalizedFull.includes("19/2023/qh15") ||
-      /(?:return|refund|complaint|sponsored|influencer|kol|hoàn\s+tiền|khiếu\s+nại|người\s+có\s+ảnh\s+hưởng|quảng\s+cáo\s+được\s+tài\s+trợ)/i.test(
+      /(?:return\s+(?:policy|window|process|and\s+refund|\/refund)|refund|complaint|dispute\s+resolution|sponsored\s+(?:listing|ad|content)|influencer|kol|đổi\s+trả|hoàn\s+tiền|khiếu\s+nại|người\s+có\s+ảnh\s+hưởng|quảng\s+cáo\s+được\s+tài\s+trợ)/i.test(
         normalizedFull
       );
     if (!hasConsumer19) {
@@ -2782,18 +3030,51 @@ export async function auditPolicyDocument({
 
   let complianceImpact = null;
   if (includeImpact) {
-    complianceImpact = offline
-      ? buildOfflineEcommerceTaxImpact({
-          dateA: "2025-06-30",
-          dateB: effectiveDate,
-          entityProfile: entityProfile || { entity_type: "llc", industry_code: "ecommerce_marketplace" },
-        })
-      : await client.assessComplianceImpact({
+    if (offline) {
+      complianceImpact = buildOfflineEcommerceTaxImpact({
+        dateA: "2025-06-30",
+        dateB: effectiveDate,
+        entityProfile: entityProfile || { entity_type: "llc", industry_code: "ecommerce_marketplace" },
+      });
+    } else {
+      try {
+        complianceImpact = await client.assessComplianceImpact({
           docUri: "vn/nd/2025/117-nd-cp",
           dateA: "2025-06-30",
           dateB: effectiveDate,
           entityProfile: entityProfile || { entity_type: "llc", industry_code: "ecommerce_marketplace" },
         });
+      } catch (err) {
+        const msg = err?.message || String(err);
+        complianceImpact = {
+          mode: "live_error",
+          target_uri: "vn/nd/2025/117-nd-cp",
+          date_a: "2025-06-30",
+          date_b: effectiveDate,
+          impact_level: "unknown",
+          error: msg,
+          human_review_required: true,
+        };
+        allFindings.push({
+          source: "compliance_impact",
+          ruleId: "dos-api-impact-failed",
+          category: "regulatory_impact",
+          severity: "medium",
+          line: 1,
+          excerpt: "POST /v1/law/compliance/impact failed",
+          title: {
+            en: "Live DOS Legal API regulatory impact lookup failed (audit findings preserved)",
+            vi: "Lỗi tra cứu tác động quy phạm trực tuyến từ DOS Legal API (kết quả kiểm tra vẫn được giữ nguyên)",
+          },
+          riskSummary: { en: msg, vi: msg },
+          remediation: {
+            en: "Retry POST /v1/law/compliance/impact with valid DOS_API_KEY.",
+            vi: "Thử lại POST /v1/law/compliance/impact với DOS_API_KEY hợp lệ.",
+          },
+          statutoryRefs: ["117/2025/NĐ-CP"],
+        });
+      }
+    }
   }
 
   return {

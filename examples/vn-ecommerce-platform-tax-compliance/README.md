@@ -30,7 +30,7 @@ For **payment-enabled e-commerce platforms** (`platform_has_payment = true`) set
 
 - **E-Commerce Decree:** `52/2013/NĐ-CP` amended by `85/2021/NĐ-CP` (MOIT `https://online.gov.vn/` registration & seller KYC).
 - **Consumer Protection:** Law `19/2023/QH15` (effective `2024-07-01`, replacing expired `59/2010/QH12`) Art. 39 digital platform disclosures, return/complaint channels, and sponsored/KOL ad transparency.
-- **Tax Administration & HKD E-Invoice Transition:** Law `108/2025/QH15` Art. 52 (effective `2026-01-01`, replacing Law `38/2019/QH14` presumptive lump-sum tax `thuế khoán`) + Decree `70/2025/NĐ-CP` -> `254/2026/NĐ-CP` (`2026-07-01`).
+- **Tax Administration & HKD E-Invoice Transition:** Law `108/2025/QH15` (general cutover `2026-07-01` replacing Law `38/2019/QH14`; Art. 52 HKD declaration & e-invoice transition effective `2026-01-01` ending presumptive lump-sum tax `thuế khoán`) + Decree `70/2025/NĐ-CP` -> `254/2026/NĐ-CP` (`2026-07-01`).
 - **Enterprise Registration (`#545`):** Decree `168/2025/NĐ-CP` (effective `2025-07-01`, replacing expired `01/2021/NĐ-CP`).
 - **VBHN Separation:** Consolidated texts (*Văn bản hợp nhất*, e.g. `15/VBHN-BTC`, `01/VBHN-BCT`) are strictly separated from operative primary statutes.
 

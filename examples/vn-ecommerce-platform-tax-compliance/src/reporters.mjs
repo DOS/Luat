@@ -63,8 +63,20 @@ function escapeMdCell(raw) {
     .replace(/`/g, "'");
 }
 
+function escapeMdInlineText(raw) {
+  return String(raw ?? "")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/([[\]`*_~])/g, "\\$1");
+}
+
 function formatMdCodeSpan(raw) {
-  const clean = String(raw ?? "").replace(/[\r\n]+/g, " ");
+  const clean = String(raw ?? "")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
   if (!clean.includes("`")) return `\`${clean}\``;
   return `\`\` ${clean.replace(/`/g, "'")} \`\``;
 }
@@ -351,12 +363,12 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
         `### [${String(f.severity || "medium").toUpperCase()}] \`${escapeMdCell(f.ruleId)}\` (${targetMeta}, category: \`${escapeMdCell(f.category)}\`)`
       );
       lines.push("");
-      lines.push(`- **Issue:** ${pickLocalizedText(f.title, lang)}`);
+      lines.push(`- **Issue:** ${escapeMdInlineText(pickLocalizedText(f.title, lang))}`);
       if (f.excerpt) {
         lines.push(`- **Evidence / Excerpt:** ${formatMdCodeSpan(f.excerpt)}`);
       }
-      lines.push(`- **Risk Summary:** ${pickLocalizedText(f.riskSummary, lang)}`);
-      lines.push(`- **Remediation:** ${pickLocalizedText(f.remediation, lang)}`);
+      lines.push(`- **Risk Summary:** ${escapeMdInlineText(pickLocalizedText(f.riskSummary, lang))}`);
+      lines.push(`- **Remediation:** ${escapeMdInlineText(pickLocalizedText(f.remediation, lang))}`);
       if (Array.isArray(f.statutoryRefs) && f.statutoryRefs.length > 0) {
         lines.push(`- **Statutory Basis:** ${f.statutoryRefs.join(", ")}`);
       }

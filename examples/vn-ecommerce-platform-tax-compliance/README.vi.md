@@ -30,7 +30,7 @@ Bộ công cụ CLI & máy chủ HTTP nội bộ (`127.0.0.1`) **không phụ th
 
 - **Thương mại điện tử:** Nghị định `52/2013/NĐ-CP` (sửa đổi bởi `85/2021/NĐ-CP`) về đăng ký Bộ Công Thương (`https://online.gov.vn/`) và xác thực người bán.
 - **Bảo vệ người tiêu dùng:** Luật `19/2023/QH15` (hiệu lực `2024-07-01`, thay thế Luật `59/2010/QH12` đã hết hiệu lực) — Điều 39 minh bạch quảng cáo tài trợ/KOL, cơ chế đổi trả và tiếp nhận khiếu nại.
-- **Quản lý thuế & chuyển đổi HKD:** Luật `108/2025/QH15` Điều 52 (hiệu lực `2026-01-01`, chấm dứt thuế khoán cũ theo Luật `38/2019/QH14`) kết hợp Nghị định `70/2025/NĐ-CP` -> `254/2026/NĐ-CP` (`2026-07-01`).
+- **Quản lý thuế & chuyển đổi HKD:** Luật `108/2025/QH15` (hiệu lực chung từ `2026-07-01` thay thế Luật `38/2019/QH14`; riêng Điều 52 về chuyển đổi HKD từ thuế khoán sang kê khai & hóa đơn điện tử có hiệu lực sớm từ `2026-01-01`) kết hợp Nghị định `70/2025/NĐ-CP` -> `254/2026/NĐ-CP` (`2026-07-01`).
 - **Đăng ký doanh nghiệp (`#545`):** Nghị định `168/2025/NĐ-CP` (hiệu lực `2025-07-01`, thay thế `01/2021/NĐ-CP`).
 - **Tách bạch VBHN:** Tách riêng Văn bản hợp nhất (`15/VBHN-BTC`, `01/VBHN-BCT`) khỏi văn bản quy phạm pháp luật gốc đang có hiệu lực.
 

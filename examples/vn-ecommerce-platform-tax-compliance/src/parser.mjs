@@ -24,111 +24,110 @@ const VN_DOT_THOUSANDS_RE = /^-?[1-9]\d{0,2}(?:\.\d{3})+$/;
 const STRICT_DECIMAL_RE = /^-?\d+(?:\.\d+)?$/;
 
 const HEADER_ALIASES = Object.freeze({
-  order_id: "order_id",
-  settlement_id: "order_id",
-  line_id: "order_id",
-  ma_don_hang: "order_id",
-  ma_doi_soat: "order_id",
-  stt: "order_id",
+  order_id: { field: "order_id", priority: 10 },
+  ma_don_hang: { field: "order_id", priority: 9 },
+  settlement_id: { field: "order_id", priority: 8 },
+  ma_doi_soat: { field: "order_id", priority: 7 },
+  line_id: { field: "order_id", priority: 6 },
 
-  platform: "platform",
-  marketplace: "platform",
-  san_tmdt: "platform",
-  san: "platform",
+  platform: { field: "platform", priority: 10 },
+  marketplace: { field: "platform", priority: 9 },
+  san_tmdt: { field: "platform", priority: 8 },
+  san: { field: "platform", priority: 7 },
 
-  platform_has_payment: "platform_has_payment",
-  payment_enabled_platform: "platform_has_payment",
-  has_payment_function: "platform_has_payment",
-  san_co_chuc_nang_thanh_toan: "platform_has_payment",
-  co_thanh_toan: "platform_has_payment",
+  platform_has_payment: { field: "platform_has_payment", priority: 10 },
+  payment_enabled_platform: { field: "platform_has_payment", priority: 9 },
+  has_payment_function: { field: "platform_has_payment", priority: 8 },
+  san_co_chuc_nang_thanh_toan: { field: "platform_has_payment", priority: 7 },
+  co_thanh_toan: { field: "platform_has_payment", priority: 6 },
 
-  seller_id: "seller_id",
-  shop_id: "seller_id",
-  ma_nguoi_ban: "seller_id",
-  ma_gian_hang: "seller_id",
+  seller_id: { field: "seller_id", priority: 10 },
+  shop_id: { field: "seller_id", priority: 9 },
+  ma_nguoi_ban: { field: "seller_id", priority: 8 },
+  ma_gian_hang: { field: "seller_id", priority: 7 },
 
-  seller_name: "seller_name",
-  shop_name: "seller_name",
-  ten_nguoi_ban: "seller_name",
-  ten_gian_hang: "seller_name",
+  seller_name: { field: "seller_name", priority: 10 },
+  shop_name: { field: "seller_name", priority: 9 },
+  ten_nguoi_ban: { field: "seller_name", priority: 8 },
+  ten_gian_hang: { field: "seller_name", priority: 7 },
 
-  seller_type: "seller_type",
-  loai_nguoi_ban: "seller_type",
-  doi_tuong_ban: "seller_type",
+  seller_type: { field: "seller_type", priority: 10 },
+  loai_nguoi_ban: { field: "seller_type", priority: 9 },
+  doi_tuong_ban: { field: "seller_type", priority: 8 },
 
-  residency_status: "residency_status",
-  residency: "residency_status",
-  tinh_trang_cu_tru: "residency_status",
-  cu_tru: "residency_status",
+  residency_status: { field: "residency_status", priority: 10 },
+  residency: { field: "residency_status", priority: 9 },
+  tinh_trang_cu_tru: { field: "residency_status", priority: 8 },
+  cu_tru: { field: "residency_status", priority: 7 },
 
-  seller_tax_id: "seller_tax_id",
-  tax_code: "seller_tax_id",
-  mst: "seller_tax_id",
-  ma_so_thue: "seller_tax_id",
+  seller_tax_id: { field: "seller_tax_id", priority: 10 },
+  tax_code: { field: "seller_tax_id", priority: 9 },
+  mst: { field: "seller_tax_id", priority: 8 },
+  ma_so_thue: { field: "seller_tax_id", priority: 7 },
 
-  seller_cccd: "seller_cccd",
-  cccd: "seller_cccd",
-  personal_id: "seller_cccd",
-  so_dinh_danh: "seller_cccd",
-  so_cccd: "seller_cccd",
+  seller_cccd: { field: "seller_cccd", priority: 10 },
+  cccd: { field: "seller_cccd", priority: 9 },
+  personal_id: { field: "seller_cccd", priority: 8 },
+  so_dinh_danh: { field: "seller_cccd", priority: 7 },
+  so_cccd: { field: "seller_cccd", priority: 6 },
 
-  seller_passport_or_foreign_id: "seller_passport_or_foreign_id",
-  passport_number: "seller_passport_or_foreign_id",
-  foreign_tax_id: "seller_passport_or_foreign_id",
-  ho_chieu: "seller_passport_or_foreign_id",
+  seller_passport_or_foreign_id: { field: "seller_passport_or_foreign_id", priority: 10 },
+  passport_number: { field: "seller_passport_or_foreign_id", priority: 9 },
+  foreign_tax_id: { field: "seller_passport_or_foreign_id", priority: 8 },
+  ho_chieu: { field: "seller_passport_or_foreign_id", priority: 7 },
 
-  supply_category: "supply_category",
-  category: "supply_category",
-  tax_category: "supply_category",
-  nhom_hang_hoa_dich_vu: "supply_category",
-  nhom_nganh: "supply_category",
+  supply_category: { field: "supply_category", priority: 10 },
+  tax_category: { field: "supply_category", priority: 9 },
+  category: { field: "supply_category", priority: 8 },
+  nhom_hang_hoa_dich_vu: { field: "supply_category", priority: 7 },
+  nhom_nganh: { field: "supply_category", priority: 6 },
 
-  gross_revenue_vnd: "gross_revenue_vnd",
-  order_amount_vnd: "gross_revenue_vnd",
-  revenue_vnd: "gross_revenue_vnd",
-  doanh_thu_vnd: "gross_revenue_vnd",
-  doanh_thu: "gross_revenue_vnd",
+  gross_revenue_vnd: { field: "gross_revenue_vnd", priority: 10 },
+  order_amount_vnd: { field: "gross_revenue_vnd", priority: 9 },
+  revenue_vnd: { field: "gross_revenue_vnd", priority: 8 },
+  doanh_thu_vnd: { field: "gross_revenue_vnd", priority: 7 },
+  doanh_thu: { field: "gross_revenue_vnd", priority: 6 },
 
-  vat_withheld_vnd: "vat_withheld_vnd",
-  vat_deducted_vnd: "vat_withheld_vnd",
-  thue_gtgt_khau_tru: "vat_withheld_vnd",
-  gtgt_khau_tru_vnd: "vat_withheld_vnd",
+  vat_withheld_vnd: { field: "vat_withheld_vnd", priority: 10 },
+  vat_deducted_vnd: { field: "vat_withheld_vnd", priority: 9 },
+  thue_gtgt_khau_tru: { field: "vat_withheld_vnd", priority: 8 },
+  gtgt_khau_tru_vnd: { field: "vat_withheld_vnd", priority: 7 },
 
-  pit_withheld_vnd: "pit_withheld_vnd",
-  pit_deducted_vnd: "pit_withheld_vnd",
-  thue_tncn_khau_tru: "pit_withheld_vnd",
-  tncn_khau_tru_vnd: "pit_withheld_vnd",
+  pit_withheld_vnd: { field: "pit_withheld_vnd", priority: 10 },
+  pit_deducted_vnd: { field: "pit_withheld_vnd", priority: 9 },
+  thue_tncn_khau_tru: { field: "pit_withheld_vnd", priority: 8 },
+  tncn_khau_tru_vnd: { field: "pit_withheld_vnd", priority: 7 },
 
-  settlement_date: "settlement_date",
-  payout_date: "settlement_date",
-  order_date: "settlement_date",
-  as_of_date: "settlement_date",
-  ngay_doi_soat: "settlement_date",
-  ngay_thanh_toan: "settlement_date",
+  settlement_date: { field: "settlement_date", priority: 10 },
+  ngay_doi_soat: { field: "settlement_date", priority: 9 },
+  payout_date: { field: "settlement_date", priority: 8 },
+  ngay_thanh_toan: { field: "settlement_date", priority: 7 },
+  order_date: { field: "settlement_date", priority: 5 },
+  as_of_date: { field: "settlement_date", priority: 4 },
 
-  payment_method: "payment_method",
-  phuong_thuc_thanh_toan: "payment_method",
-  hinh_thuc_thanh_toan: "payment_method",
+  payment_method: { field: "payment_method", priority: 10 },
+  phuong_thuc_thanh_toan: { field: "payment_method", priority: 9 },
+  hinh_thuc_thanh_toan: { field: "payment_method", priority: 8 },
 
-  einvoice_issued: "einvoice_issued",
-  has_einvoice: "einvoice_issued",
-  da_xuat_hoa_don: "einvoice_issued",
+  einvoice_issued: { field: "einvoice_issued", priority: 10 },
+  has_einvoice: { field: "einvoice_issued", priority: 9 },
+  da_xuat_hoa_don: { field: "einvoice_issued", priority: 8 },
 
-  einvoice_type: "einvoice_type",
-  loai_hoa_don: "einvoice_type",
+  einvoice_type: { field: "einvoice_type", priority: 10 },
+  loai_hoa_don: { field: "einvoice_type", priority: 9 },
 
-  hkd_tax_method: "hkd_tax_method",
-  phuong_phap_tinh_thue: "hkd_tax_method",
+  hkd_tax_method: { field: "hkd_tax_method", priority: 10 },
+  phuong_phap_tinh_thue: { field: "hkd_tax_method", priority: 9 },
 
-  annual_revenue_vnd: "annual_revenue_vnd",
-  doanh_thu_nam_vnd: "annual_revenue_vnd",
+  annual_revenue_vnd: { field: "annual_revenue_vnd", priority: 10 },
+  doanh_thu_nam_vnd: { field: "annual_revenue_vnd", priority: 9 },
 
-  cited_doc_number: "cited_doc_number",
-  citation: "cited_doc_number",
-  van_ban_dan_chieu: "cited_doc_number",
+  cited_doc_number: { field: "cited_doc_number", priority: 10 },
+  citation: { field: "cited_doc_number", priority: 9 },
+  van_ban_dan_chieu: { field: "cited_doc_number", priority: 8 },
 });
 
-function normalizeHeaderName(rawHeader) {
+function normalizeRawHeaderKey(rawHeader) {
   const key = String(rawHeader ?? "")
     .replace(/^\uFEFF/, "")
     .trim()
@@ -141,14 +140,23 @@ function normalizeHeaderName(rawHeader) {
   if (!key || FORBIDDEN_KEYS.has(key)) {
     return null;
   }
-  return Object.hasOwn(HEADER_ALIASES, key) ? HEADER_ALIASES[key] : key;
+  return key;
+}
+
+function resolveHeaderDescriptor(rawHeader) {
+  const rawKey = normalizeRawHeaderKey(rawHeader);
+  if (!rawKey) return null;
+  if (Object.hasOwn(HEADER_ALIASES, rawKey)) {
+    return { rawKey, ...HEADER_ALIASES[rawKey] };
+  }
+  return { rawKey, field: rawKey, priority: 1 };
 }
 
 /**
- * Parse strict RFC 4180 CSV text into an array of row arrays.
+ * Parse strict RFC 4180 CSV text into an array of `{ cells, startLine }` records.
  * Handles UTF-8 BOM, CRLF/LF, quoted fields, embedded commas/newlines, and `""` quote escapes.
  */
-export function parseCsvRows(csvText, { maxRows = MAX_BATCH_ROWS + 1 } = {}) {
+export function parseCsvRowsWithLines(csvText, { maxRows = MAX_BATCH_ROWS + 1 } = {}) {
   if (typeof csvText !== "string") {
     throw new Error("CSV input must be a string.");
   }
@@ -158,17 +166,29 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_ROWS + 1 } = {}) {
   let field = "";
   let inQuotes = false;
   let fieldJustClosedQuote = false;
+  let currentLine = 1;
+  let rowStartLine = 1;
+  let rowHasStarted = false;
+
+  const markRowStart = () => {
+    if (!rowHasStarted) {
+      rowStartLine = currentLine;
+      rowHasStarted = true;
+    }
+  };
 
   const pushRow = () => {
     if (row.length === 1 && row[0] === "" && rows.length > 0) {
       row = [];
+      rowHasStarted = false;
       return;
     }
-    rows.push(row);
+    rows.push({ cells: row, startLine: rowStartLine });
     if (rows.length > maxRows) {
       throw new Error(`CSV batch exceeds maximum limit of ${maxRows - 1} settlement rows.`);
     }
     row = [];
+    rowHasStarted = false;
   };
 
   for (let i = 0; i < text.length; i += 1) {
@@ -184,7 +204,20 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_ROWS + 1 } = {}) {
           fieldJustClosedQuote = true;
         }
       } else {
-        field += ch;
+        if (ch === "\r") {
+          if (text[i + 1] === "\n") {
+            field += "\r\n";
+            i += 1;
+          } else {
+            field += "\r";
+          }
+          currentLine += 1;
+        } else if (ch === "\n") {
+          field += "\n";
+          currentLine += 1;
+        } else {
+          field += ch;
+        }
       }
       continue;
     }
@@ -202,6 +235,7 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_ROWS + 1 } = {}) {
         field = "";
         fieldJustClosedQuote = false;
         pushRow();
+        currentLine += 1;
         continue;
       }
       if (ch === "\n") {
@@ -209,6 +243,7 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_ROWS + 1 } = {}) {
         field = "";
         fieldJustClosedQuote = false;
         pushRow();
+        currentLine += 1;
         continue;
       }
       if (ch === " " || ch === "\t") {
@@ -220,6 +255,7 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_ROWS + 1 } = {}) {
     }
 
     if (ch === '"' && field.length === 0) {
+      markRowStart();
       inQuotes = true;
       continue;
     }
@@ -227,23 +263,29 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_ROWS + 1 } = {}) {
       throw new Error(`Malformed CSV: unescaped quote inside unquoted field at offset ${i}.`);
     }
     if (ch === ",") {
+      markRowStart();
       row.push(field);
       field = "";
       continue;
     }
     if (ch === "\r") {
+      markRowStart();
       if (text[i + 1] === "\n") i += 1;
       row.push(field);
       field = "";
       pushRow();
+      currentLine += 1;
       continue;
     }
     if (ch === "\n") {
+      markRowStart();
       row.push(field);
       field = "";
       pushRow();
+      currentLine += 1;
       continue;
     }
+    markRowStart();
     field += ch;
   }
 
@@ -252,11 +294,19 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_ROWS + 1 } = {}) {
   }
 
   if (field.length > 0 || row.length > 0 || fieldJustClosedQuote) {
+    markRowStart();
     row.push(field);
     pushRow();
   }
 
   return rows;
+}
+
+/**
+ * Parse strict RFC 4180 CSV text into an array of row cell arrays.
+ */
+export function parseCsvRows(csvText, { maxRows = MAX_BATCH_ROWS + 1 } = {}) {
+  return parseCsvRowsWithLines(csvText, { maxRows }).map((r) => r.cells);
 }
 
 function cleanOptionalString(raw) {
@@ -391,17 +441,59 @@ function normalizePaymentMethod(raw) {
   return key;
 }
 
+function normalizeHkdTaxMethod(raw) {
+  const s = cleanOptionalString(raw);
+  if (!s) return null;
+  const key = s
+    .toLowerCase()
+    .replace(/đ/g, "d")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\s-]+/g, "_")
+    .replace(/[^a-z0-9_]/g, "");
+  if (!key) return null;
+  if (
+    ["presumptive", "khoan", "thue_khoan", "phuong_phap_khoan", "lump_sum", "lumpsum"].includes(key)
+  ) {
+    return "presumptive";
+  }
+  if (
+    ["declaration", "ke_khai", "phuong_phap_ke_khai", "self_declaration", "tu_ke_khai"].includes(key)
+  ) {
+    return "declaration";
+  }
+  if (
+    ["per_occurrence", "tung_lan_phat_sinh", "lan_phat_sinh", "phat_sinh"].includes(key)
+  ) {
+    return "per_occurrence";
+  }
+  return key;
+}
+
 function normalizeRawOrderRecord(rawObj, index, defaults = {}) {
   const mapped = Object.create(null);
+  const mappedPriority = Object.create(null);
+  const seenRawKeys = new Set();
+
   for (const [rawKey, rawVal] of Object.entries(rawObj ?? {})) {
-    const key = normalizeHeaderName(rawKey);
-    if (!key) continue;
-    if (Object.hasOwn(mapped, key)) {
+    const desc = resolveHeaderDescriptor(rawKey);
+    if (!desc) continue;
+    if (seenRawKeys.has(desc.rawKey)) {
       throw new Error(
-        `Duplicate canonical field "${key}" on settlement row ${index + 1} (conflicting key "${rawKey}").`
+        `Duplicate field "${desc.rawKey}" on settlement row ${index + 1}.`
       );
     }
-    mapped[key] = rawVal;
+    seenRawKeys.add(desc.rawKey);
+    const hasExisting = Object.hasOwn(mapped, desc.field);
+    const currentVal = cleanOptionalString(rawVal);
+    if (
+      !hasExisting ||
+      desc.priority > mappedPriority[desc.field] ||
+      (cleanOptionalString(mapped[desc.field]) === null && currentVal !== null)
+    ) {
+      mapped[desc.field] = rawVal;
+      mappedPriority[desc.field] = desc.priority;
+    }
   }
 
   const orderId =
@@ -414,6 +506,7 @@ function normalizeRawOrderRecord(rawObj, index, defaults = {}) {
 
   return {
     row_index: index + 1,
+    source_line: defaults.sourceLine ?? index + 1,
     order_id: orderId,
     platform: cleanOptionalString(mapped.platform) ?? defaults.defaultPlatform ?? "unknown",
     platform_has_payment: platformHasPayment,
@@ -428,11 +521,11 @@ function normalizeRawOrderRecord(rawObj, index, defaults = {}) {
     gross_revenue_vnd: parseOptionalAmountVnd(mapped.gross_revenue_vnd),
     vat_withheld_vnd: parseOptionalAmountVnd(mapped.vat_withheld_vnd),
     pit_withheld_vnd: parseOptionalAmountVnd(mapped.pit_withheld_vnd),
-    settlement_date: cleanOptionalString(mapped.settlement_date) ?? defaults.defaultSettlementDate ?? null,
+    settlement_date: cleanOptionalString(mapped.settlement_date),
     payment_method: normalizePaymentMethod(mapped.payment_method),
     einvoice_issued: einvoiceIssued,
     einvoice_type: cleanOptionalString(mapped.einvoice_type),
-    hkd_tax_method: cleanOptionalString(mapped.hkd_tax_method)?.toLowerCase() ?? null,
+    hkd_tax_method: normalizeHkdTaxMethod(mapped.hkd_tax_method),
     annual_revenue_vnd: parseOptionalAmountVnd(mapped.annual_revenue_vnd),
     cited_doc_number: cleanOptionalString(mapped.cited_doc_number),
   };
@@ -450,21 +543,22 @@ export function parseCsvSettlements(
     maxRows = MAX_BATCH_ROWS,
   } = {}
 ) {
-  const rows = parseCsvRows(csvText, { maxRows: maxRows + 1 });
+  const rows = parseCsvRowsWithLines(csvText, { maxRows: maxRows + 1 });
   if (rows.length < 2) {
     throw new Error("CSV settlement feed must include a header row and at least one order row.");
   }
 
-  const headers = rows[0].map((h) => normalizeHeaderName(h));
-  const seenHeaders = new Set();
-  for (const h of headers) {
-    if (!h) continue;
-    if (seenHeaders.has(h)) {
-      throw new Error(`Malformed CSV header: duplicate canonical column "${h}".`);
+  const headerDescs = rows[0].cells.map((h) => resolveHeaderDescriptor(h));
+  const seenRawHeaders = new Set();
+  for (const desc of headerDescs) {
+    if (!desc) continue;
+    if (seenRawHeaders.has(desc.rawKey)) {
+      throw new Error(`Malformed CSV header: duplicate column "${desc.rawKey}".`);
     }
-    seenHeaders.add(h);
+    seenRawHeaders.add(desc.rawKey);
   }
-  if (!headers.includes("seller_type") && !headers.includes("gross_revenue_vnd")) {
+  const canonicalFields = new Set(headerDescs.filter(Boolean).map((d) => d.field));
+  if (!canonicalFields.has("seller_type") && !canonicalFields.has("gross_revenue_vnd")) {
     throw new Error(
       'CSV header row must include settlement columns such as "seller_type" and "gross_revenue_vnd".'
     );
@@ -472,26 +566,27 @@ export function parseCsvSettlements(
 
   const orders = [];
   for (let i = 1; i < rows.length; i += 1) {
-    const row = rows[i];
+    const row = rows[i].cells;
+    const startLine = rows[i].startLine;
     if (row.every((cell) => String(cell ?? "").trim() === "")) {
       continue;
     }
-    if (row.length !== headers.length) {
+    if (row.length !== headerDescs.length) {
       throw new Error(
-        `Malformed CSV at row ${i + 1}: expected ${headers.length} columns but found ${row.length} (check for unquoted commas).`
+        `Malformed CSV at line ${startLine}: expected ${headerDescs.length} columns but found ${row.length} (check for unquoted commas).`
       );
     }
     const obj = Object.create(null);
-    for (let col = 0; col < headers.length; col += 1) {
-      const header = headers[col];
-      if (!header) continue;
-      obj[header] = row[col] ?? "";
+    for (let col = 0; col < headerDescs.length; col += 1) {
+      const desc = headerDescs[col];
+      if (!desc) continue;
+      obj[desc.rawKey] = row[col] ?? "";
     }
     orders.push(
       normalizeRawOrderRecord(obj, orders.length, {
         defaultPlatform,
         defaultPlatformHasPayment,
-        defaultSettlementDate,
+        sourceLine: startLine,
       })
     );
   }
