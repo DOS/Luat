@@ -17898,12 +17898,15 @@
   const VN_IND_HC_VI_DISCLAIMER_RE =
     /thực\s+phẩm\s+này\s+không\s+phải\s+là\s+thuốc(?:\s*[,;]\s*|\s+và\s+|\s+)không\s+có\s+tác\s+dụng\s+thay\s+thế\s+thuốc\s+chữa\s+bệnh/gi;
   const VN_IND_HC_VI_DISCLAIMER_STRIP_RE =
-    /(?:(?:thực\s+phẩm|sản\s+phẩm)\s+này\s+không\s+phải\s+là\s+thuốc(?:\s*[,;.]\s*|\s+và\s+|\s+))?không\s+(?:có\s+tác\s+dụng\s+)?thay\s+thế\s+thuốc(?:\s+chữa\s+bệnh)?/gi;
+    /(?:(?:thực\s+phẩm|sản\s+phẩm)\s+này\s+không\s+phải\s+là\s+thuốc(?:\s*[,;.]\s*|\s+và\s+|\s+))?không\s+(?:(?:có\s+tác\s+dụng|nhằm|dùng\s+để)\s+)?thay\s+thế\s+(?:hoàn\s+toàn\s+)?thuốc(?:\s+chữa\s+bệnh)?/gi;
   const VN_IND_HC_EN_DISCLAIMER_RE =
     /(?:this\s+product\s+is\s+)?not\s+(?:a\s+)?medicine(?:\s*(?:,|;|\/|\.)\s*(?:it\s+)?(?:is\s+)?|\s+and\s+(?:it\s+)?(?:is\s+)?|\s+)(?:does\s+not|not\s+intended\s+to|cannot|not\s+meant\s+to)\s+replace\s+medicine/gi;
   const VN_IND_HC_EN_DISCLAIMER_STRIP_RE =
     /(?:does\s+not|not\s+intended\s+to|cannot|not\s+meant\s+to)\s+replace\s+medicine/gi;
 
+  const VN_IND_HC_VI_BENIGN_TRI_RE = /(?:giá|quản|chính)\s+trị(?![a-zà-ỹ])/gi;
+  const VN_IND_HC_EN_CULINARY_CURE_RE =
+    /\b(?:dry[-\s]+cured|salt[-\s]+cured|smoke[-\s]+cured|air[-\s]+cured|sugar[-\s]+cured|cured\s+(?:ham|meat|pork|beef|sausage|fish|salmon|bacon|cheese))\b/gi;
   const VN_IND_HC_VI_NEGATED_CLAIM_RE =
     /không\s+(?:dùng\s+để|có\s+tác\s+dụng|nhằm|phải\s+để)\s+(?:chẩn\s+đoán|điều\s+trị|chữa\s+(?:bệnh|trị|khỏi)|phòng\s+ngừa)(?:(?:\s*,\s*(?:hoặc\s+|và\s+)?|\s+(?:hoặc|và)\s+)(?:chẩn\s+đoán|điều\s+trị|chữa\s+(?:bệnh|trị|khỏi)|phòng\s+ngừa))*(?:\s+bệnh)?/gi;
   const VN_IND_HC_EN_NEGATED_CLAIM_RE =
@@ -17913,7 +17916,7 @@
     Object.freeze({
       id: "curative_vi",
       categories: Object.freeze(["cosmetics", "health_supplement", "ordinary_food"]),
-      re: /(?:^|[^a-zà-ỹ])(?:chữa\s+[a-zà-ỹ]+|đặc\s+trị|điều\s+trị|trị\s+(?:dứt\s+điểm|khỏi|tận\s+gốc|bệnh|tiểu\s+đường|viêm|mụn|nám|tàn\s+nhang|sẹo|rụng\s+tóc|hói|gout|gút|ung\s+thư|huyết\s+áp|gan|thận|dạ\s+dày|xương\s+khớp|khớp|trĩ|nấm|vẩy\s+nến|chàm|mất\s+ngủ|ho|cảm|sốt|đau|nhức)|khỏi\s+bệnh\s+hoàn\s+toàn)|\b(?:cures?|curing|cured|heals?|healing)\b|\b(?:treats?|treating|treatment(?:\s+(?:of|for))?)\s+(?:[a-z]+\s+){0,2}(?:disease|diabetes|cancer|acne|eczema|psoriasis|arthritis|hypertension|infection|inflammation|pain|insomnia|ulcer|asthma|hepatitis|gout|tumor|illness|disorder|condition|symptoms?)\b/i,
+      re: /(?:^|[^a-zà-ỹ])(?:chữa\s+[a-zà-ỹ]+|đặc\s+trị|điều\s+trị|trị\s+(?:dứt\s+điểm|khỏi|tận\s+gốc|bệnh|tiểu\s+đường|viêm|mụn|nám|tàn\s+nhang|sẹo|rụng\s+tóc|hói|gout|gút|ung\s+thư|huyết\s+áp|gan|thận|dạ\s+dày|xương\s+khớp|khớp|trĩ|nấm|vẩy\s+nến|chàm|mất\s+ngủ|ho|cảm\s+cúm|cảm\s+lạnh|sốt|đau|nhức)|khỏi\s+bệnh\s+hoàn\s+toàn)(?![a-zà-ỹ])|\b(?:cures?|curing|cured|heals?|healing|treats?|treating|treatment(?:\s+(?:of|for))?)\s+(?:[a-z]+\s+){0,2}(?:disease|diabetes|cancer|acne|eczema|psoriasis|arthritis|hypertension|infection|inflammation|pain|insomnia|ulcer|asthma|hepatitis|gout|tumor|illness|disorder|condition|symptoms?|wounds?)\b/i,
       label_vi: "Tuyên bố chữa bệnh / điều trị / đặc trị (cấm với mỹ phẩm & thực phẩm)",
       label_en: "Prohibited curative / disease-treatment claim (banned for cosmetics & foods)",
     }),
@@ -17927,7 +17930,7 @@
     Object.freeze({
       id: "replace_drug",
       categories: Object.freeze(["cosmetics", "health_supplement", "ordinary_food"]),
-      re: /(?:^|[^a-zà-ỹ])(?:có\s+tác\s+dụng\s+thay\s+thế\s+thuốc|thay\s+thế\s+thuốc\s+chữa\s+bệnh|replaces?\s+medicine|heals?\s+disease|treats?\s+and\s+cures?)/i,
+      re: /(?:^|[^a-zà-ỹ])(?:có\s+tác\s+dụng\s+thay\s+thế\s+thuốc|thay\s+thế\s+(?:hoàn\s+toàn\s+)?thuốc(?![a-zà-ỹ])|replaces?\s+medicine|heals?\s+disease|treats?\s+and\s+cures?)/i,
       label_vi: "Tuyên bố thay thế thuốc chữa bệnh hoặc chữa khỏi bệnh",
       label_en: "Claiming to replace medicine or heal/cure disease",
     }),
@@ -18494,7 +18497,9 @@
         : domesticEftTriggered
           ? `Kích hoạt báo cáo chuyển tiền điện tử trong nước ≥ 500M VND (TT 09/2023) & AML ≥ 400M VND (${formatVnIndVnd(effectiveDailyVnd)})`
           : amlLargeTxTriggered
-            ? `Kích hoạt báo cáo giao dịch giá trị lớn ≥ 400.000.000 VND (${formatVnIndVnd(effectiveDailyVnd)})`
+            ? channel === "cash"
+              ? `Kích hoạt báo cáo giao dịch tiền mặt giá trị lớn ≥ 400.000.000 VND (${formatVnIndVnd(effectiveDailyVnd)})`
+              : `Cảnh báo giám sát EDD ≥ 400.000.000 VND (EFT nội địa báo cáo từ 500M · ${formatVnIndVnd(effectiveDailyVnd)})`
             : channel === "cross_border"
               ? `Dưới ngưỡng báo cáo chuyển tiền quốc tế 1.000 USD / ~25M VND (${formatVnIndVnd(effectiveDailyVnd)})`
               : `Dưới ngưỡng báo cáo AML 400M VND / EFT 500M VND (${formatVnIndVnd(effectiveDailyVnd)})`;
@@ -18506,7 +18511,9 @@
         : domesticEftTriggered
           ? `Domestic EFT Report ≥ 500M VND (Cir. 09/2023) & AML ≥ 400M VND Triggered (${formatVnIndVnd(effectiveDailyVnd)})`
           : amlLargeTxTriggered
-            ? `Large-Value AML Report Triggered ≥ 400,000,000 VND (${formatVnIndVnd(effectiveDailyVnd)})`
+            ? channel === "cash"
+              ? `Large-Value Cash AML Report Triggered ≥ 400,000,000 VND (${formatVnIndVnd(effectiveDailyVnd)})`
+              : `AML EDD Watch ≥ 400,000,000 VND (Domestic EFT Reporting Triggers at 500M · ${formatVnIndVnd(effectiveDailyVnd)})`
             : channel === "cross_border"
               ? `Below Cross-Border EFT Threshold USD 1,000 / ~25M VND (${formatVnIndVnd(effectiveDailyVnd)})`
               : `Below 400M VND AML / 500M VND Domestic EFT Threshold (${formatVnIndVnd(effectiveDailyVnd)})`;
@@ -18518,7 +18525,9 @@
         : domesticEftTriggered
           ? "Chuyển tiền điện tử trong nước từ 500.000.000 VND trở lên bắt buộc báo cáo EFT theo Điều 9 Thông tư 09/2023/TT-NHNN (đồng thời vượt ngưỡng tham chiếu 400M VND của QĐ 11/2023/QĐ-TTg)."
           : amlLargeTxTriggered
-            ? "Đạt/vượt ngưỡng 400.000.000 VND theo Quyết định 11/2023/QĐ-TTg & Điều 25 Luật 14/2022/QH15 — phải báo cáo giao dịch có giá trị lớn cho NHNN và kiểm soát EDD/STR."
+            ? channel === "cash"
+              ? "Giao dịch tiền mặt đạt/vượt ngưỡng 400.000.000 VND theo Quyết định 11/2023/QĐ-TTg & Điều 25 Luật 14/2022/QH15 — bắt buộc báo cáo giao dịch giá trị lớn cho NHNN."
+              : "Giao dịch điện tử trong khoảng 400–<500M VND: lưu ý giám sát EDD (QĐ 11/2023/QĐ-TTg áp dụng báo cáo giá trị lớn 400M với tiền mặt; báo cáo EFT nội địa bắt buộc từ 500M theo Điều 9 TT 09/2023/TT-NHNN)."
             : "Chưa chạm ngưỡng báo cáo theo QĐ 11/2023/QĐ-TTg (400M VND) / TT 09/2023/TT-NHNN (500M nội địa, 1.000 USD quốc tế) và không có dấu hiệu STR.";
 
     const amlDetailEn = strRequired
@@ -18528,7 +18537,9 @@
         : domesticEftTriggered
           ? "Domestic electronic transfer ≥ 500,000,000 VND requires mandatory EFT reporting under Art. 9 Circular 09/2023/TT-NHNN (and exceeds the 400M VND Decision 11/2023/QĐ-TTg large-value benchmark)."
           : amlLargeTxTriggered
-            ? "Meets/exceeds 400,000,000 VND threshold under Decision 11/2023/QĐ-TTg & Art. 25 Law 14/2022/QH15 — report large-value transaction to SBV and screen for STR."
+            ? channel === "cash"
+              ? "Cash transaction meets/exceeds 400,000,000 VND under Decision 11/2023/QĐ-TTg & Art. 25 Law 14/2022/QH15 — mandatory large-value cash report to SBV."
+              : "Electronic transfer in 400M–<500M VND band: apply EDD monitoring watch (Decision 11/2023/QĐ-TTg 400M large-value rule applies to cash; mandatory domestic EFT reporting starts at 500M VND under Art. 9 Circular 09/2023/TT-NHNN)."
             : "Below Decision 11/2023/QĐ-TTg (400M VND) and Circular 09/2023/TT-NHNN (500M domestic / USD 1,000 cross-border EFT) reporting thresholds with no STR flags.";
 
     const amlUri = strRequired
@@ -18712,14 +18723,16 @@
     const englishOnlyDisclaimer = cat.requires_supplement_disclaimer && !hasViDisclaimer && hasEnDisclaimer;
     const missingMandatoryDisclaimer = cat.requires_supplement_disclaimer && !hasViDisclaimer && !hasEnDisclaimer;
 
-    // Strip only tight negated disclaimer/non-treatment clauses (never wildcard across arbitrary copy)
+    // Strip only tight negated disclaimer/non-treatment clauses & benign homographs (zero lookbehinds)
     const scanText = normalizedCopy
       .replace(VN_IND_HC_VI_DISCLAIMER_RE, " ")
       .replace(VN_IND_HC_VI_DISCLAIMER_STRIP_RE, " ")
       .replace(VN_IND_HC_VI_NEGATED_CLAIM_RE, " ")
+      .replace(VN_IND_HC_VI_BENIGN_TRI_RE, " ")
       .replace(VN_IND_HC_EN_DISCLAIMER_RE, " ")
       .replace(VN_IND_HC_EN_DISCLAIMER_STRIP_RE, " ")
-      .replace(VN_IND_HC_EN_NEGATED_CLAIM_RE, " ");
+      .replace(VN_IND_HC_EN_NEGATED_CLAIM_RE, " ")
+      .replace(VN_IND_HC_EN_CULINARY_CURE_RE, " ");
 
     const isFoodCat = categoryKey === "health_supplement" || categoryKey === "ordinary_food";
     const matchedClaims = [];
@@ -18819,13 +18832,17 @@
         gate === "HOLD"
           ? "Nội dung quảng cáo / nhãn bị CHẶN do chứa tuyên bố chữa bệnh bị cấm hoặc thiếu khuyến cáo bắt buộc TPBVSK theo NĐ 15/2018/NĐ-CP."
           : gate === "WARN"
-            ? "Đã xác định bộ hồ sơ bắt buộc theo phân nhóm sản phẩm; hãy nhập nội dung quảng cáo để rà soát."
+            ? englishOnlyDisclaimer
+              ? 'Cảnh báo: Chỉ phát hiện khuyến cáo tiếng Anh — lưu hành/quảng cáo TPBVSK tại Việt Nam bắt buộc ghi nguyên văn tiếng Việt theo Điều 27 NĐ 15/2018/NĐ-CP.'
+              : "Đã xác định bộ hồ sơ bắt buộc theo phân nhóm sản phẩm; hãy nhập nội dung quảng cáo để rà soát."
             : "Bộ hồ sơ DVCQG đã xác định và nội dung nhãn/quảng cáo vượt qua kiểm tra tuyên bố cấm & khuyến cáo bắt buộc.",
       summary_en:
         gate === "HOLD"
           ? "Copy BLOCKED due to prohibited medical/curative claim(s) or missing mandatory Art. 27 Decree 15/2018/NĐ-CP supplement disclaimer."
           : gate === "WARN"
-            ? "Required DVCQG dossier resolved; enter label/ad copy to run the prohibited-claim scanner."
+            ? englishOnlyDisclaimer
+              ? "Warning: English-only supplement disclaimer detected — Vietnam market labels and ads require the exact Vietnamese wording under Art. 27 Decree 15/2018/NĐ-CP."
+              : "Required DVCQG dossier resolved; enter label/ad copy to run the prohibited-claim scanner."
             : "DVCQG dossier resolved and label/ad copy passed prohibited-claim and mandatory disclaimer checks.",
       metrics: [
         {

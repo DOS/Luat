@@ -6096,13 +6096,13 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         });
         assert.equal(res.gate, "ALLOW", `Expected ALLOW for clean ${catKey}`);
       }
-      // Comma-form VI disclaimer, negated non-treatment copy (incl. chẩn đoán & Oxford comma), ordinary food "treat" must ALLOW
+      // Comma-form VI disclaimer, negated non-treatment copy (incl. chẩn đoán & Oxford comma), ordinary food "treat"/"giá trị cảm quan"/"giá trị hoàn hảo"/"dry-cured ham" must ALLOW
       for (const [cat, validCopy] of [
         ["health_supplement", "Hỗ trợ tiêu hóa. Thực phẩm này không phải là thuốc, không có tác dụng thay thế thuốc chữa bệnh."],
         ["health_supplement", "Sản phẩm không dùng để chẩn đoán, điều trị bệnh. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh."],
         ["health_supplement", "Sản phẩm không thay thế thuốc chữa bệnh. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh."],
         ["health_supplement", "Not intended to diagnose, treat, or cure any disease. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh."],
-        ["ordinary_food", "A crunchy treat for the whole family, rich in giá trị dinh dưỡng."],
+        ["ordinary_food", "A crunchy treat for the whole family, rich in giá trị dinh dưỡng, giá trị cảm quan và giá trị hoàn hảo. Dry-cured ham."],
       ]) {
         const res = portal.evaluateHealthcareCompliance({ category: cat, adCopy: validCopy });
         assert.equal(res.gate, "ALLOW", `Valid copy must ALLOW (${cat}): ${validCopy}`);
@@ -6117,11 +6117,13 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         const res = portal.evaluateHealthcareCompliance({ category: "health_supplement", adCopy: enOnlyCopy });
         assert.equal(res.gate, "WARN", `English-only TPBVSK disclaimer must WARN: ${enOnlyCopy}`);
         assert.equal(res.matched_claims.length, 0);
+        assert.ok(res.summary_en.includes("Vietnamese wording") && res.summary_vi.includes("tiếng Việt"));
       }
-      // Regression: bypass attempts, common VI/EN curative phrasings & NFD decomposed Vietnamese must HOLD
+      // Regression: bypass attempts, common VI/EN curative phrasings, thay thế thuốc huyết áp & NFD decomposed Vietnamese must HOLD
       for (const bypassCopy of [
         "This product is not a medicine, it cures cancer, and does not replace medicine.",
         "Viên uống thay thế thuốc chữa bệnh tiểu đường! Lưu ý không có tác dụng phụ.",
+        "Viên uống thay thế thuốc huyết áp. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
         "Not a medicine, replaces medicine.",
         "Viên uống chữa bệnh tiểu đường. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
         "Viên uống chữa tiểu đường. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
