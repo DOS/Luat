@@ -758,6 +758,9 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       "The platform never withholds VAT/PIT for household sellers.",
       "The platform does not withhold taxes for household or individual sellers.",
       "The platform is not responsible for withholding VAT/PIT for household sellers.",
+      "The platform shall not be responsible for withholding VAT/PIT for household sellers.",
+      "The platform will not be liable for withholding VAT/PIT for household sellers.",
+      "The platform does not currently withhold VAT/PIT for household sellers.",
       "The platform is not responsible for VAT/PIT withholding for household sellers.",
       "The platform cannot withhold VAT/PIT for household sellers.",
       "The platform doesn't withhold VAT/PIT for household sellers.",
@@ -773,6 +776,9 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       "Sàn không phải khấu trừ thuế cho hộ kinh doanh.",
       "Sàn không phải chịu trách nhiệm khấu trừ thuế cho hộ kinh doanh.",
       "Sàn không chịu trách nhiệm khấu trừ thuế cho hộ kinh doanh.",
+      "Sàn không chịu trách nhiệm về việc khấu trừ thuế cho hộ kinh doanh.",
+      "Sàn không có nghĩa vụ kê khai, khấu trừ thuế cho hộ kinh doanh.",
+      "Sàn không có nghĩa vụ kê khai và khấu trừ thuế cho hộ kinh doanh.",
       "Sàn không khấu trừ và nộp thay thuế GTGT, TNCN cho hộ kinh doanh.",
       "Thuế GTGT/TNCN không được khấu trừ đối với hộ kinh doanh.",
       "Sàn không có trách nhiệm khấu trừ thuế cho hộ kinh doanh.",
@@ -805,6 +811,17 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
         `Expected Law 108 presumptive tax HOLD for: ${badPresumptive}`
       );
     }
+
+    // Long whitespace runs must complete in linear time (no quadratic regex backtracking)
+    const wsStart = performance.now();
+    const wsRes = await auditPolicyDocument({
+      content: `MOIT online.gov.vn & refund policy.\na${" ".repeat(200_000)}b`,
+      asOfDate: "2026-07-15",
+      offline: true,
+    });
+    const wsElapsedMs = performance.now() - wsStart;
+    assert.equal(wsRes.decision, "ALLOW");
+    assert.ok(wsElapsedMs < 1000, `Policy audit with 200k spaces took ${wsElapsedMs.toFixed(1)}ms (expected <1000ms)`);
     // Offline unknown statute & unknown VBHN fail closed (WARN, verified=false)
     const unknownOffline = verifyCitationOffline(
       { kind: "doc_number", raw: "999/2025/NĐ-CP", citedDocNumber: "999/2025/NĐ-CP", line: 1 },
@@ -1185,19 +1202,20 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
           const status =
             body.doc_uri_or_node_uri === "vn/nd/2025/999-nd-cp"
               ? "unknown"
-              : body.doc_uri_or_node_uri === "vn/vbhn/2020/99-vbhn-btc"
-                ? "expired"
-                : "effective";
-          res.end(
-            JSON.stringify({
-              uri: body.doc_uri_or_node_uri,
-              as_of_date: body.as_of_date,
-              effectiveness_status: status,
-              valid_range: ["2025-07-01", null],
-              modifying_edges: [],
-              warnings: [],
-            })
-          );
+              : body.doc_uri_or_node_uri === "vn/nd/2025/998-nd-cp"
+                ? undefined
+                : body.doc_uri_or_node_uri === "vn/vbhn/2020/99-vbhn-btc"
+                  ? "expired"
+                  : "effective";
+          const payload = {
+            uri: body.doc_uri_or_node_uri,
+            as_of_date: body.as_of_date,
+            valid_range: ["2025-07-01", null],
+            modifying_edges: [],
+            warnings: [],
+          };
+          if (status !== undefined) payload.effectiveness_status = status;
+          res.end(JSON.stringify(payload));
           return;
         }
         if (req.url === "/v1/law/risk/lookup") {
@@ -1320,10 +1338,10 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
       assert.equal(prePolicyRes.complianceImpact.mode, "live_error");
 
       // Fail-closed live citations: effective_on_date=null, confidence="insufficient_evidence",
-      // nonexistent VBHN, expired statute with VBHN-only evidence, expired VBHN URI, and unknown effectiveness status must all HOLD
+      // nonexistent VBHN, expired statute with VBHN-only evidence, expired VBHN URI, and unknown/missing effectiveness status must all HOLD
       const unconfRes = await auditPolicyDocument({
         content:
-          "Citing 91/2022/NĐ-CP, 40/2021/TT-BTC, 999/VBHN-BTC, 13/2008/QH12, vn/nd/2025/999-nd-cp, and vn/vbhn/2020/99-vbhn-btc with MOIT online.gov.vn and refund policy.",
+          "Citing 91/2022/NĐ-CP, 40/2021/TT-BTC, 999/VBHN-BTC, 13/2008/QH12, vn/nd/2025/999-nd-cp, vn/nd/2025/998-nd-cp, and vn/vbhn/2020/99-vbhn-btc with MOIT online.gov.vn and refund policy.",
         asOfDate: "2026-07-15",
         offline: false,
         apiKey: mockKey,
@@ -1332,7 +1350,12 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
       });
       assert.equal(unconfRes.decision, "HOLD");
       const unconfFindings = unconfRes.allFindings.filter((f) => f.ruleId === "citation-unverified-live");
-      assert.equal(unconfFindings.length, 3); // 91/2022, 40/2021, and vn/nd/2025/999-nd-cp
+      assert.equal(unconfFindings.length, 4); // 91/2022, 40/2021, vn/nd/2025/999-nd-cp (unknown), and vn/nd/2025/998-nd-cp (missing status)
+      assert.equal(
+        unconfRes.citations.expiredOrSupersededCount,
+        0,
+        "Missing effectiveness_status on operative URI vn/nd/2025/998-nd-cp must NOT inflate operative expiredOrSupersededCount"
+      );
       assert.ok(
         unconfRes.allFindings.some((f) => f.ruleId === "citation-not-found" && f.severity === "high"),
         "Nonexistent VBHN must fail closed as high/not-found"
