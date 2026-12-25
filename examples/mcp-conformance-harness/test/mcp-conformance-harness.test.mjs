@@ -514,8 +514,50 @@ describe("examples/mcp-conformance-harness — negative fault-injection runs (fa
           .status,
         "skip"
       );
+      // Explicit opt-in probeServerSecurityRejections: true must NOT exit green on skipped probes
+      const strictReport = await runConformanceSuite({
+        endpoint: mockPaidTier.url,
+        allowLoopback: true,
+        mode: "live",
+        probeServerSecurityRejections: true,
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(strictReport.passed, false);
+      assert.equal(
+        strictReport.checks.find(
+          (c) => c.id === "security.subscribe_changes.ssrf_webhook_rejection"
+        ).status,
+        "fail"
+      );
     } finally {
       await mockPaidTier.close();
+    }
+
+    // Canonical nested tool error envelope { error: { code: "SSRF_BLOCKED", message: ... } } passes validation check
+    const mockCanonicalToolErr = await startMockMcpServer({
+      faults: {
+        securityProbeToolError: {
+          error: {
+            code: "SSRF_BLOCKED",
+            message: "webhook_url rejected by SSRF policy and tenant_org_id is forbidden",
+          },
+        },
+      },
+    });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mockCanonicalToolErr.url,
+        allowLoopback: true,
+        mode: "offline",
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(
+        report.checks.find((c) => c.id === "security.subscribe_changes.ssrf_webhook_rejection")
+          .status,
+        "pass"
+      );
+    } finally {
+      await mockCanonicalToolErr.close();
     }
   });
 
@@ -753,8 +795,89 @@ describe("examples/mcp-conformance-harness — security, guardrails & JUnit XML 
           cashless_threshold_vnd: 5000000,
           cashless_proof_required: "mandatory",
         },
+        business_risk_summary: {
+          overall_status: "no_adverse_record",
+        },
       }).action,
       "ALLOW"
+    );
+    // Missing or adverse business_risk_summary on invoice check must HOLD / REFUSE
+    assert.equal(
+      evaluateAgentGuardrail("check_invoice_vendor_risk", {
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: {
+          regime_label: "law_48_2024",
+          gate4_approved: true,
+          cashless_threshold_vnd: 5000000,
+          cashless_proof_required: "mandatory",
+        },
+      }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("check_invoice_vendor_risk", {
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: {
+          regime_label: "law_48_2024",
+          gate4_approved: true,
+          cashless_threshold_vnd: 5000000,
+          cashless_proof_required: "mandatory",
+        },
+        business_risk_summary: {
+          overall_status: "adverse_bulletin_recorded",
+        },
+      }).action,
+      "REFUSE"
+    );
+    // EvidencePack answer_mode & quality_tier enforcement
+    assert.equal(
+      evaluateAgentGuardrail("search_laws", {
+        answer_mode: "execution",
+        confidence: "high",
+        evidence: [
+          { node_uri: "vn/nd/2020/123-nd-cp", quality_tier: "silver", effectiveness_at_date: "effective" },
+        ],
+      }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("search_laws", {
+        answer_mode: "execution",
+        confidence: "high",
+        evidence: [
+          { node_uri: "vn/nd/2020/123-nd-cp", quality_tier: "gold", effectiveness_at_date: "effective" },
+        ],
+      }).action,
+      "ALLOW"
+    );
+    const silverKnowledge = evaluateAgentGuardrail("search_laws", {
+      answer_mode: "knowledge",
+      confidence: "high",
+      evidence: [
+        { node_uri: "vn/nd/2020/123-nd-cp", quality_tier: "silver", effectiveness_at_date: "effective" },
+      ],
+    });
+    assert.equal(silverKnowledge.action, "ALLOW");
+    assert.ok(silverKnowledge.warnings.some((w) => /silver/i.test(w)));
+    assert.equal(
+      evaluateAgentGuardrail("search_laws", {
+        answer_mode: "knowledge",
+        confidence: "high",
+        evidence: [
+          { node_uri: "vn/nd/2020/123-nd-cp", quality_tier: "bronze", effectiveness_at_date: "effective" },
+        ],
+      }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("search_laws", {
+        answer_mode: "unknown_mode",
+        confidence: "high",
+        evidence: [
+          { node_uri: "vn/nd/2020/123-nd-cp", quality_tier: "gold", effectiveness_at_date: "effective" },
+        ],
+      }).action,
+      "HOLD"
     );
     assert.equal(
       evaluateAgentGuardrail("search_laws", {
@@ -960,12 +1083,17 @@ describe("examples/mcp-conformance-harness — security, guardrails & JUnit XML 
     assert.ok(!junit.includes("dos_sk_should_not_appear_12345"));
     assert.ok(junit.includes("dos_sk_[REDACTED]"));
 
-    // Verify SSE parser handles comments & multi-line data frames and rejects mismatched id
+    // Verify SSE parser handles comments, multi-line data frames, JSON-RPC batch arrays, and rejects mismatched id
     const sseParsed = parseSseJsonRpcResponse(
       ': keepalive\n\nevent: message\ndata: {"jsonrpc":"2.0",\ndata: "id":7,"result":{"ok":true}}\n\n',
       7
     );
     assert.deepEqual(sseParsed, { jsonrpc: "2.0", id: 7, result: { ok: true } });
+    const sseBatchParsed = parseSseJsonRpcResponse(
+      'event: message\ndata: [{"jsonrpc":"2.0","id":6,"result":{"a":1}},{"jsonrpc":"2.0","id":7,"result":{"b":2}}]\n\n',
+      7
+    );
+    assert.deepEqual(sseBatchParsed, { jsonrpc: "2.0", id: 7, result: { b: 2 } });
     assert.throws(
       () =>
         parseSseJsonRpcResponse(

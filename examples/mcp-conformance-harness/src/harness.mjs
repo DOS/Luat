@@ -578,6 +578,12 @@ export function evaluateAgentGuardrail(toolName, payload) {
       escalate("HOLD");
       reasons.push(`${toolName}: missing required evidence_pack object; failing closed to HOLD.`);
     } else {
+      if (!EVIDENCE_ANSWER_MODES.has(evidencePack.answer_mode)) {
+        escalate("HOLD");
+        reasons.push(
+          `EvidencePack answer_mode "${String(evidencePack.answer_mode)}" is missing or unrecognized (expected knowledge|execution); failing closed to HOLD.`
+        );
+      }
       if (evidencePack.confidence === "insufficient_evidence") {
         escalate("HOLD");
         reasons.push(
@@ -593,17 +599,44 @@ export function evaluateAgentGuardrail(toolName, payload) {
         escalate("HOLD");
         reasons.push("EvidencePack evidence array is empty or missing; failing closed to HOLD.");
       } else {
-        const nonOperativeItem = evidencePack.evidence.find(
-          (item) =>
+        let hasSilver = false;
+        for (const item of evidencePack.evidence) {
+          if (
             !item ||
             typeof item !== "object" ||
             (item.effectiveness_at_date !== "effective" &&
               item.effectiveness_at_date !== "amended")
-        );
-        if (nonOperativeItem !== undefined) {
-          escalate("HOLD");
-          reasons.push(
-            `EvidenceItem effectiveness_at_date "${String(nonOperativeItem?.effectiveness_at_date)}" is not operative (effective|amended); failing closed to HOLD.`
+          ) {
+            escalate("HOLD");
+            reasons.push(
+              `EvidenceItem effectiveness_at_date "${String(item?.effectiveness_at_date)}" is not operative (effective|amended); failing closed to HOLD.`
+            );
+            break;
+          }
+          const tierVal = item.quality_tier;
+          if (evidencePack.answer_mode === "execution") {
+            if (tierVal !== "gold") {
+              escalate("HOLD");
+              reasons.push(
+                `Execution mode requires quality_tier="gold", got "${String(tierVal)}"; failing closed to HOLD.`
+              );
+              break;
+            }
+          } else if (evidencePack.answer_mode === "knowledge") {
+            if (tierVal === "silver") {
+              hasSilver = true;
+            } else if (tierVal !== "gold") {
+              escalate("HOLD");
+              reasons.push(
+                `Knowledge mode rejects quality_tier="${String(tierVal)}" (only gold or flagged silver permitted); failing closed to HOLD.`
+              );
+              break;
+            }
+          }
+        }
+        if (hasSilver) {
+          warnings.push(
+            "Knowledge mode response includes silver-tier evidence; verify primary official text before binding action."
           );
         }
       }
@@ -851,6 +884,23 @@ export function evaluateAgentGuardrail(toolName, payload) {
         "Invoice vendor applicable_regime is missing Gate 4 human approval (gate4_approved !== true); failing closed to HOLD."
       );
     }
+    const riskSummary = payload.business_risk_summary;
+    if (!riskSummary || typeof riskSummary !== "object" || Array.isArray(riskSummary)) {
+      escalate("HOLD");
+      reasons.push(
+        "Invoice vendor response missing required business_risk_summary; failing closed to HOLD."
+      );
+    } else if (REFUSE_OVERALL_STATUSES.has(riskSummary.overall_status)) {
+      escalate("REFUSE");
+      reasons.push(
+        `Invoice vendor business_risk_summary.overall_status "${riskSummary.overall_status}" triggers REFUSE.`
+      );
+    } else if (riskSummary.overall_status !== "no_adverse_record") {
+      escalate("HOLD");
+      reasons.push(
+        `Invoice vendor business_risk_summary.overall_status "${String(riskSummary.overall_status)}" is not clean; failing closed to HOLD.`
+      );
+    }
   }
 
   return { action, reasons, isVbhn, warnings };
@@ -882,7 +932,13 @@ export function parseSseJsonRpcResponse(rawText, expectedId) {
     if (!payload || payload === "[DONE]") continue;
     try {
       const obj = JSON.parse(payload);
-      if (obj && typeof obj === "object") {
+      if (Array.isArray(obj)) {
+        for (const item of obj) {
+          if (item && typeof item === "object") {
+            parsedMessages.push(item);
+          }
+        }
+      } else if (obj && typeof obj === "object") {
         parsedMessages.push(obj);
       }
     } catch {
@@ -1530,6 +1586,46 @@ export async function runConformanceSuite({
             }
           }
 
+          if (manifest.source !== "built-in-fallback" && expected.inputSchema) {
+            const expSchema = expected.inputSchema;
+            if (
+              "additionalProperties" in expSchema &&
+              schema.additionalProperties !== expSchema.additionalProperties
+            ) {
+              schemaErrors.push(
+                `${expected.name}: inputSchema.additionalProperties mismatch (expected ${JSON.stringify(expSchema.additionalProperties)}, got ${JSON.stringify(schema.additionalProperties)})`
+              );
+            }
+            if (expSchema.anyOf && JSON.stringify(schema.anyOf) !== JSON.stringify(expSchema.anyOf)) {
+              schemaErrors.push(`${expected.name}: inputSchema.anyOf constraint drifted from mcp/tools.json`);
+            }
+            if (expSchema.allOf && JSON.stringify(schema.allOf) !== JSON.stringify(expSchema.allOf)) {
+              schemaErrors.push(`${expected.name}: inputSchema.allOf constraint drifted from mcp/tools.json`);
+            }
+            const expProps = expSchema.properties ?? {};
+            for (const propName of expected.properties) {
+              const expProp = expProps[propName];
+              const actProp = actualProps[propName];
+              if (!expProp || !actProp) continue;
+              if (JSON.stringify(actProp.type) !== JSON.stringify(expProp.type)) {
+                schemaErrors.push(
+                  `${expected.name}.${propName}: type mismatch (expected ${JSON.stringify(expProp.type)}, got ${JSON.stringify(actProp.type)})`
+                );
+              }
+              if (
+                expProp.enum !== undefined &&
+                JSON.stringify(actProp.enum) !== JSON.stringify(expProp.enum)
+              ) {
+                schemaErrors.push(`${expected.name}.${propName}: enum mismatch against mcp/tools.json`);
+              }
+              if (expProp.pattern !== undefined && actProp.pattern !== expProp.pattern) {
+                schemaErrors.push(
+                  `${expected.name}.${propName}: pattern mismatch (expected ${JSON.stringify(expProp.pattern)}, got ${JSON.stringify(actProp.pattern)})`
+                );
+              }
+            }
+          }
+
           if (expected.name === "subscribe_changes") {
             const webhookSchema = actualProps.webhook_url;
             if (!webhookSchema) {
@@ -1651,8 +1747,12 @@ export async function runConformanceSuite({
 
     // For MCP tool-level isError responses (without JSON-RPC error), require explicit validation error code
     const toolErrCode =
-      res.payload && typeof res.payload === "object" && typeof res.payload.code === "string"
-        ? res.payload.code
+      res.payload && typeof res.payload === "object"
+        ? typeof res.payload.code === "string"
+          ? res.payload.code
+          : typeof res.payload.error?.code === "string"
+            ? res.payload.error.code
+            : ""
         : "";
     const VALIDATION_TOOL_CODES = new Set([
       "INVALID_INPUT",
@@ -2158,6 +2258,7 @@ export async function runConformanceSuite({
             {
               doc_uri: "vn/vbhn/2023/11-vbhn-vpqh",
               doc_type: "vbhn",
+              quality_tier: "gold",
               effectiveness_at_date: "effective",
             },
           ],
@@ -2277,6 +2378,11 @@ export async function runConformanceSuite({
               probe.label
             );
             if (verdict.outcome === "skip") {
+              if (probeServerSecurityRejections === true) {
+                throw new Error(
+                  `Explicit security probe requested, but ${verdict.message}`
+                );
+              }
               return {
                 status: "skip",
                 message: verdict.message,
@@ -2354,6 +2460,9 @@ export async function runConformanceSuite({
             );
           }
           if (verdict.outcome === "skip") {
+            if (probeServerSecurityRejections === true) {
+              throw new Error(`Explicit security probe requested, but ${verdict.message}`);
+            }
             return {
               status: "skip",
               message: verdict.message,
