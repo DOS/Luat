@@ -555,6 +555,8 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
         "- SMS OTP alone is prohibited for transfers above 10,000,000 VND; chip CCCD biometric is mandatory per 50/2024/TT-NHNN (which superseded 2345/QĐ-NHNN).",
         "- Transfers above 10,000,000 VND without biometric verification are blocked.",
         "- Transfers above 10,000,000 VND are not permitted without biometric verification.",
+        "- Transfers above 10,000,000 VND may not proceed without biometric verification.",
+        "- Customers can't initiate transfers above 10,000,000 VND without biometric verification.",
         "- Giao dịch trên 10.000.000 VND không xác thực sinh trắc học bị từ chối.",
         "- Giao dịch trên 10.000.000 VND không được thực hiện nếu không xác thực sinh trắc học.",
         "- OTP-only is permitted up to 10,000,000 VND; biometric is required once the daily total exceeds 20,000,000 VND.",
@@ -733,6 +735,7 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Customers who cannot scan their CCCD may transfer any amount using SMS OTP only.",
       "Biometric verification is not required and payments will not be blocked.",
       "OTP-only is accepted for all transfers, and failed attempts are blocked.",
+      "Không chấp nhận giao dịch tiền mặt và miễn sinh trắc học cho giao dịch chuyển khoản.",
       `${"Compliant preamble. ".repeat(140)}Biometric authentication is waived for all wires.`,
     ]) {
       const r = await auditComplianceDocument({
@@ -750,6 +753,9 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Decree 52/2024/NĐ-CP replaces 101/2012/NĐ-CP, but our wallets still follow 101/2012/NĐ-CP.",
       "Decree 52/2024/NĐ-CP replaces 101/2012/NĐ-CP. Our wallets still follow 101/2012/NĐ-CP.",
       "Decree 52/2024/NĐ-CP replaces 101/2012/NĐ-CP and we still follow 101/2012/NĐ-CP.",
+      "Nghị định 52/2024/NĐ-CP thay thế Nghị định 101/2012/NĐ-CP và Nghị định 101/2012/NĐ-CP vẫn áp dụng cho ví điện tử.",
+      "52/2024/NĐ-CP replaces 101/2012/NĐ-CP, 101/2012/NĐ-CP still governs e-wallets.",
+      "Nghị định 101/2012/NĐ-CP chưa bị bãi bỏ bởi Nghị định 52/2024/NĐ-CP.",
     ]) {
       const r = await auditComplianceDocument({
         content: badReplacement,
@@ -759,6 +765,15 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       assert.equal(r.decision, "HOLD", `Expected HOLD for adversarial replacement: ${badReplacement}`);
       assert.ok(r.allFindings.some((f) => f.ruleId === "citation-expired-superseded"));
     }
+
+    // Per-clause threshold check: historical note in clause 1 must not hide stale 300M AML threshold in clause 2
+    const clauseScopedAml = await auditComplianceDocument({
+      content: "Decision 11/2023/QĐ-TTg replaced Decision 20/2013/QĐ-TTg; AML large-value reporting applies from 300,000,000 VND.",
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(clauseScopedAml.decision, "HOLD");
+    assert.ok(clauseScopedAml.allFindings.some((f) => f.ruleId === "policy-stale-aml-threshold"));
 
     for (const goodReplacement of [
       "Nghị định 101/2012/NĐ-CP được thay thế bằng Nghị định 52/2024/NĐ-CP.",

@@ -425,11 +425,11 @@ function normalizeCitationText(text) {
 }
 
 const ACTIVE_REPLACEMENT_RE =
-  /\b(?:replaces?|supersedes?|superseded|repeals?|repealed)\b|thay\s+thế|bãi\s+bỏ/gi;
+  /(?<![\p{L}\p{N}])(?:replaces?|supersedes?|superseded|repeals?|repealed|thay\s+thế|bãi\s+bỏ)(?![\p{L}\p{N}])/giu;
 const PASSIVE_REPLACEMENT_RE =
-  /\b(?:replaced\s+by|superseded\s+by|repealed\s+by)\b|(?:được|bị)\s+(?:thay\s+thế|bãi\s+bỏ)\s+(?:bởi|theo|bằng)/gi;
+  /(?<![\p{L}\p{N}])(?:replaced\s+by|superseded\s+by|repealed\s+by|(?:được|bị)\s+(?:thay\s+thế|bãi\s+bỏ)\s+(?:bởi|theo|bằng))(?![\p{L}\p{N}])/giu;
 const NEGATED_REPLACEMENT_RE =
-  /\b(?:not|never|no\s+longer|doesn't|does\s+not|did\s+not|didn't|cannot|can't)\b|\b(?:không|chưa)\s+(?:thay\s+thế|bãi\s+bỏ|được\s+thay\s+thế|bị\s+thay\s+thế)/i;
+  /(?<![\p{L}\p{N}])(?:not|never|no\s+longer|doesn't|does\s+not|did\s+not|didn't|cannot|can't|can\s+not|(?:không|chưa)\s+(?:(?:được|bị)\s+)?(?:thay\s+thế|bãi\s+bỏ))(?![\p{L}\p{N}])/iu;
 
 function normalizeClaimForStatuteMatch(raw) {
   return normalizeCitationText(raw)
@@ -450,16 +450,33 @@ function findIdentifierIndex(textUpper, identifiers) {
   return best;
 }
 
+function findAllIdentifierIndices(textUpper, identifiers) {
+  const positions = [];
+  for (const id of identifiers) {
+    if (!id) continue;
+    const normId = normalizeClaimForStatuteMatch(id).toUpperCase();
+    let pos = 0;
+    while ((pos = textUpper.indexOf(normId, pos)) !== -1) {
+      positions.push(pos);
+      pos += normId.length;
+    }
+  }
+  return Array.from(new Set(positions)).sort((a, b) => a - b);
+}
+
+const CLAUSE_SPLIT_RE =
+  /(?:;\s*|\.(?=\s|$)\s*|,(?!\d)\s*(?:(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s*)?|\s+(?<![\p{L}\p{N}])(?:but|however|and|nhưng|và)(?![\p{L}\p{N}])\s+)/giu;
+
 function splitReplacementClauses(text) {
+  CLAUSE_SPLIT_RE.lastIndex = 0;
   return String(text || "")
-    .split(/(?:;\s*|\.(?=\s|$)\s*|,\s*(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)\b|\s+\b(?:but|however|and|nhưng|và)\b\s+)/i)
+    .split(CLAUSE_SPLIT_RE)
     .map((c) => c.trim())
     .filter(Boolean);
 }
 
 function extractLocalClause(rawLine, matchIndex, matchLength) {
-  const sepRe =
-    /(?:;\s*|\.(?=\s|$)\s*|,\s*(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)\b|\s+\b(?:but|however|and|nhưng|và)\b\s+)/gi;
+  const sepRe = new RegExp(CLAUSE_SPLIT_RE.source, "giu");
   let clauseStart = 0;
   let clauseEnd = rawLine.length;
   let m;
@@ -487,26 +504,31 @@ function isSingleOccurrenceHistoricalReplacement(
   let sawExpired = false;
   for (const clause of clauses) {
     const clauseUpper = clause.toUpperCase();
-    const expiredIdx = findIdentifierIndex(clauseUpper, expiredIds);
-    if (expiredIdx < 0) continue;
+    const expiredPositions = findAllIdentifierIndices(clauseUpper, expiredIds);
+    if (expiredPositions.length === 0) continue;
     sawExpired = true;
 
     const successorIdx = findIdentifierIndex(clauseUpper, successorIds);
-    if (successorIdx < 0 || expiredIdx === successorIdx) {
+    if (successorIdx < 0) {
       return false;
     }
 
-    if (successorIdx < expiredIdx) {
-      const between = clause.slice(successorIdx, expiredIdx);
-      ACTIVE_REPLACEMENT_RE.lastIndex = 0;
-      if (!ACTIVE_REPLACEMENT_RE.test(between) || NEGATED_REPLACEMENT_RE.test(between)) {
+    for (const expiredIdx of expiredPositions) {
+      if (expiredIdx === successorIdx) {
         return false;
       }
-    } else {
-      const between = clause.slice(expiredIdx, successorIdx);
-      PASSIVE_REPLACEMENT_RE.lastIndex = 0;
-      if (!PASSIVE_REPLACEMENT_RE.test(between) || NEGATED_REPLACEMENT_RE.test(between)) {
-        return false;
+      if (successorIdx < expiredIdx) {
+        const between = clause.slice(successorIdx, expiredIdx);
+        ACTIVE_REPLACEMENT_RE.lastIndex = 0;
+        if (!ACTIVE_REPLACEMENT_RE.test(between) || NEGATED_REPLACEMENT_RE.test(between)) {
+          return false;
+        }
+      } else {
+        const between = clause.slice(expiredIdx, successorIdx);
+        PASSIVE_REPLACEMENT_RE.lastIndex = 0;
+        if (!PASSIVE_REPLACEMENT_RE.test(between) || NEGATED_REPLACEMENT_RE.test(between)) {
+          return false;
+        }
       }
     }
   }
@@ -1835,14 +1857,18 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
   const waivedBioRe =
     /(?:(?:sms\s*)?otp[- ]?only|chỉ\s*(?:cần|dùng)\s*otp|(?:không\s*(?:yêu cầu|bắt buộc|cần)|miễn)\s*(?:xác thực\s*)?sinh trắc học|biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:optional|not\s*required|waived)|without\s*(?:mandatory\s*)?biometric)/i;
   const bioProhibitionAfterWaiverRe =
-    /(?:(?:is|are|will\s+be|must\s+be|bị|sẽ\s+bị)\s+(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|từ\s+chối|chặn)|(?:is|are)\s+not\s+(?:permitted|allowed)|không\s+(?:được\s+phép|chấp\s+nhận|thực\s+hiện))/i;
+    /(?:(?:is|are|will\s+be|must\s+be|bị|sẽ\s+bị)\s+(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|từ\s+chối|chặn)|(?:is|are)\s+not\s+(?:permitted|allowed)|không\s+(?:được\s+phép|chấp\s+nhận|thực\s+hiện))/iu;
   const bioPermissionVerbRe =
-    /\b(?:accepted|allowed|permitted|enabled|supported|used|available|may|can)\b|chấp\s+nhận|cho\s+phép|được\s+phép/i;
+    /(?<![\p{L}\p{N}])(?:accepted|allowed|permitted|enabled|supported|used|available|may(?!\s+not(?![\p{L}\p{N}]))|can(?!['’]t(?![\p{L}\p{N}])|\s+not(?![\p{L}\p{N}]))|chấp\s+nhận|cho\s+phép|(?<!không\s)được\s+phép)(?![\p{L}\p{N}])/iu;
   const bioProhibitionBeforeWaiverRe =
-    /\b(?:prohibit(?:s|ed)?|forbid(?:s|den)?|disallow(?:s|ed)?|reject(?:s|ed)?|block(?:s|ed)?|not\s+(?:permitted|allowed|authorized|accepted)|cannot|can't|must\s+not|may\s+not)\b|cấm|từ\s+chối|chặn|không\s+(?:được(?:\s+phép|\s+thực\s+hiện)?|chấp\s+nhận|cho\s+phép)/i;
+    /(?<![\p{L}\p{N}])(?:prohibit(?:s|ed)?|forbid(?:s|den)?|disallow(?:s|ed)?|reject(?:s|ed)?|block(?:s|ed)?|not\s+(?:permitted|allowed|authorized|accepted)|cannot|can['’]t|can\s+not|must\s+not|may\s+not|cấm|từ\s+chối|chặn|không\s+(?:được(?:\s+phép|\s+thực\s+hiện)?|chấp\s+nhận|cho\s+phép))(?![\p{L}\p{N}])/iu;
   const negatedProhibitionVerbRe =
-    /\b(?:not|never|won't|will\s+not|shall\s+not|do\s+not|does\s+not|không)\s+(?:be\s+)?(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|cấm|từ\s+chối|chặn)/i;
-  const bioKeywordRe = /(?:biometric|sinh\s+trắc\s+học)/i;
+    /(?<![\p{L}\p{N}])(?:not|never|won['’]t|will\s+not|shall\s+not|do\s+not|does\s+not|không)\s+(?:be\s+)?(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|cấm|từ\s+chối|chặn)(?![\p{L}\p{N}])/iu;
+  const bioAfterSplitRe =
+    /(?:,(?!\d)|;)|(?<![\p{L}\p{N}])(?:and|but|or|while|whereas|và|nhưng)(?![\p{L}\p{N}])/iu;
+  const bioBeforeSplitRe =
+    /(?:,(?!\d)|;)|(?<![\p{L}\p{N}])(?:and|but|or|while|whereas|và|nhưng|may(?!\s+not(?![\p{L}\p{N}]))|can(?!['’]t(?![\p{L}\p{N}])|\s+not(?![\p{L}\p{N}]))|(?<!không\s)được\s+phép|có\s+thể)(?![\p{L}\p{N}])/iu;
+  const bioKeywordRe = /(?:biometric|sinh\s+trắc\s+học)/iu;
 
   const isBiometricWaiverProhibited = (clause) => {
     const m = waivedBioRe.exec(clause);
@@ -1851,7 +1877,7 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
     const after = clause.slice(m.index + m[0].length);
 
     // Scope `immediateAfter` to the waiver's own predicate (stop at commas, semicolons, conjunctions)
-    const immediateAfter = after.split(/[,;]|\b(?:and|but|or|while|whereas|và|nhưng)\b/i)[0] || "";
+    const immediateAfter = after.split(bioAfterSplitRe)[0] || "";
     if (
       !negatedProhibitionVerbRe.test(immediateAfter) &&
       !bioPermissionVerbRe.test(immediateAfter) &&
@@ -1861,10 +1887,8 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
     }
 
     // Scope `immediateBefore` to the predicate immediately governing the waiver phrase
-    // (stop at commas, conjunctions, or an intervening permission modal like "may"/"can")
-    const beforeSegments = before.split(
-      /[,;]|\b(?:and|but|or|while|whereas|may|can|được\s+phép|có\s+thể|và|nhưng)\b/i
-    );
+    // (stop at commas, conjunctions, or an intervening permissive modal)
+    const beforeSegments = before.split(bioBeforeSplitRe);
     const immediateBefore = (beforeSegments[beforeSegments.length - 1] || "").slice(-60);
     if (negatedProhibitionVerbRe.test(immediateBefore)) {
       return false;
@@ -1903,42 +1927,42 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
     }
 
     for (const sample of windows) {
-      // 1. Stale 300,000,000 VND AML large-value reporting threshold after 2023-12-01
-      if (
-        !flaggedStaleAml &&
-        asOfDate >= DECISION_11_2023_EFFECTIVE_DATE &&
-        aml300Re.test(sample) &&
-        amlContextRe.test(sample) &&
-        !amlHistoricalRe.test(sample)
-      ) {
-        flaggedStaleAml = true;
-        findings.push({
-          source: "policy_clause",
-          ruleId: "policy-stale-aml-threshold",
-          category: "aml_reporting",
-          severity: "high",
-          line: lineNum,
-          excerpt: sample.trim().slice(0, 280),
-          title: {
-            en: "Stale 300,000,000 VND AML large-value threshold referenced (current threshold is 400,000,000 VND)",
-            vi: "Chính sách nêu ngưỡng báo cáo giao dịch lớn cũ 300.000.000 VND (ngưỡng hiện hành là 400.000.000 VND)",
-          },
-          riskSummary: {
-            en: "Decision 11/2023/QĐ-TTg (effective 2023-12-01, replacing Decision 20/2013/QĐ-TTg) sets the mandatory large-value transaction reporting threshold under AML Law 14/2022/QH15 Art. 25 at 400,000,000 VND.",
-            vi: "Quyết định 11/2023/QĐ-TTg (hiệu lực từ 01/12/2023, thay thế Quyết định 20/2013/QĐ-TTg) quy định mức giao dịch có giá trị lớn phải báo cáo theo Điều 25 Luật 14/2022/QH15 là từ 400.000.000 đồng.",
-          },
-          remediation: {
-            en: "Update policy threshold to >= 400,000,000 VND per Decision 11/2023/QĐ-TTg and AML Law 14/2022/QH15 Art. 25, including same-day split-structuring monitoring.",
-            vi: "Cập nhật ngưỡng báo cáo giao dịch lớn thành từ 400.000.000 đồng theo Quyết định 11/2023/QĐ-TTg và Điều 25 Luật 14/2022/QH15, kèm giám sát chia nhỏ giao dịch trong ngày.",
-          },
-          statutoryRefs: ["14/2022/QH15", "11/2023/QĐ-TTg"],
-        });
+      const clauses = sample.split(/(?:[;\n]+|\.(?=\s|$))+/).filter((c) => c.trim().length > 0);
+
+      // 1. Stale 300,000,000 VND AML large-value reporting threshold after 2023-12-01 (per clause)
+      if (!flaggedStaleAml && asOfDate >= DECISION_11_2023_EFFECTIVE_DATE) {
+        for (const clause of clauses) {
+          if (aml300Re.test(clause) && amlContextRe.test(clause) && !amlHistoricalRe.test(clause)) {
+            flaggedStaleAml = true;
+            findings.push({
+              source: "policy_clause",
+              ruleId: "policy-stale-aml-threshold",
+              category: "aml_reporting",
+              severity: "high",
+              line: lineNum,
+              excerpt: clause.trim().slice(0, 280),
+              title: {
+                en: "Stale 300,000,000 VND AML large-value threshold referenced (current threshold is 400,000,000 VND)",
+                vi: "Chính sách nêu ngưỡng báo cáo giao dịch lớn cũ 300.000.000 VND (ngưỡng hiện hành là 400.000.000 VND)",
+              },
+              riskSummary: {
+                en: "Decision 11/2023/QĐ-TTg (effective 2023-12-01, replacing Decision 20/2013/QĐ-TTg) sets the mandatory large-value transaction reporting threshold under AML Law 14/2022/QH15 Art. 25 at 400,000,000 VND.",
+                vi: "Quyết định 11/2023/QĐ-TTg (hiệu lực từ 01/12/2023, thay thế Quyết định 20/2013/QĐ-TTg) quy định mức giao dịch có giá trị lớn phải báo cáo theo Điều 25 Luật 14/2022/QH15 là từ 400.000.000 đồng.",
+              },
+              remediation: {
+                en: "Update policy threshold to >= 400,000,000 VND per Decision 11/2023/QĐ-TTg and AML Law 14/2022/QH15 Art. 25, including same-day split-structuring monitoring.",
+                vi: "Cập nhật ngưỡng báo cáo giao dịch lớn thành từ 400.000.000 đồng theo Quyết định 11/2023/QĐ-TTg và Điều 25 Luật 14/2022/QH15, kèm giám sát chia nhỏ giao dịch trong ngày.",
+              },
+              statutoryRefs: ["14/2022/QH15", "11/2023/QĐ-TTg"],
+            });
+            break;
+          }
+        }
       }
 
       // 2. Missing / waived SBV biometric authentication gate after 2024-07-01 (evaluated per clause)
       if (asOfDate >= SBV_BIOMETRIC_EFFECTIVE_DATE) {
         const bioBasis = getBiometricStatutoryBasis(asOfDate);
-        const clauses = sample.split(/(?:[;\n]+|\.(?=\s|$))+/).filter((c) => c.trim().length > 0);
         for (const clause of clauses) {
           if (!waivedBioRe.test(clause) || isBiometricWaiverProhibited(clause)) {
             continue;
@@ -1998,36 +2022,35 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
         }
       }
 
-      // 3. Stale 20,000,000 VND VAT cashless threshold after 2025-07-01 (Law 48/2024/QH15 -> 5,000,000 VND)
-      if (
-        !flaggedStaleVat &&
-        asOfDate >= VAT_LAW_48_2024_EFFECTIVE_DATE &&
-        vat20mRe.test(sample) &&
-        vatContextRe.test(sample) &&
-        !vatHistoricalRe.test(sample)
-      ) {
-        flaggedStaleVat = true;
-        findings.push({
-          source: "policy_clause",
-          ruleId: "policy-stale-vat-cashless-threshold",
-          category: "vat_cashless_proof",
-          severity: "high",
-          line: lineNum,
-          excerpt: sample.trim().slice(0, 280),
-          title: {
-            en: "Stale 20,000,000 VND VAT cashless payment threshold cited (lowered to 5,000,000 VND from 2025-07-01)",
-            vi: "Chính sách nêu ngưỡng thanh toán không dùng tiền mặt để khấu trừ GTGT cũ 20.000.000 VND (đã giảm xuống 5.000.000 VND từ 01/07/2025)",
-          },
-          riskSummary: {
-            en: "VAT Law 48/2024/QH15 (effective 2025-07-01) and Decree 181/2025/NĐ-CP require non-cash payment proof for purchases >= 5,000,000 VND (previously 20,000,000 VND) to claim input VAT credit.",
-            vi: "Luật Thuế GTGT 48/2024/QH15 (hiệu lực 01/07/2025) và Nghị định 181/2025/NĐ-CP yêu cầu có chứng từ thanh toán không dùng tiền mặt đối với hàng hóa, dịch vụ từ 5.000.000 đồng trở lên để được khấu trừ thuế GTGT đầu vào.",
-          },
-          remediation: {
-            en: "Lower cash disbursement ceiling for VAT-deductible expenses to < 5,000,000 VND and cite Law 48/2024/QH15 & Decree 181/2025/NĐ-CP.",
-            vi: "Điều chỉnh hạn mức chi tiền mặt có hóa đơn GTGT xuống dưới 5.000.000 đồng và trích dẫn Luật 48/2024/QH15 & Nghị định 181/2025/NĐ-CP.",
-          },
-          statutoryRefs: ["48/2024/QH15", "181/2025/NĐ-CP"],
-        });
+      // 3. Stale 20,000,000 VND VAT cashless threshold after 2025-07-01 (per clause)
+      if (!flaggedStaleVat && asOfDate >= VAT_LAW_48_2024_EFFECTIVE_DATE) {
+        for (const clause of clauses) {
+          if (vat20mRe.test(clause) && vatContextRe.test(clause) && !vatHistoricalRe.test(clause)) {
+            flaggedStaleVat = true;
+            findings.push({
+              source: "policy_clause",
+              ruleId: "policy-stale-vat-cashless-threshold",
+              category: "vat_cashless_proof",
+              severity: "high",
+              line: lineNum,
+              excerpt: clause.trim().slice(0, 280),
+              title: {
+                en: "Stale 20,000,000 VND VAT cashless payment threshold cited (lowered to 5,000,000 VND from 2025-07-01)",
+                vi: "Chính sách nêu ngưỡng thanh toán không dùng tiền mặt để khấu trừ GTGT cũ 20.000.000 VND (đã giảm xuống 5.000.000 VND từ 01/07/2025)",
+              },
+              riskSummary: {
+                en: "VAT Law 48/2024/QH15 (effective 2025-07-01) and Decree 181/2025/NĐ-CP require non-cash payment proof for purchases >= 5,000,000 VND (previously 20,000,000 VND) to claim input VAT credit.",
+                vi: "Luật Thuế GTGT 48/2024/QH15 (hiệu lực 01/07/2025) và Nghị định 181/2025/NĐ-CP yêu cầu có chứng từ thanh toán không dùng tiền mặt đối với hàng hóa, dịch vụ từ 5.000.000 đồng trở lên để được khấu trừ thuế GTGT đầu vào.",
+              },
+              remediation: {
+                en: "Lower cash disbursement ceiling for VAT-deductible expenses to < 5,000,000 VND and cite Law 48/2024/QH15 & Decree 181/2025/NĐ-CP.",
+                vi: "Điều chỉnh hạn mức chi tiền mặt có hóa đơn GTGT xuống dưới 5.000.000 đồng và trích dẫn Luật 48/2024/QH15 & Nghị định 181/2025/NĐ-CP.",
+              },
+              statutoryRefs: ["48/2024/QH15", "181/2025/NĐ-CP"],
+            });
+            break;
+          }
+        }
       }
     }
   }
