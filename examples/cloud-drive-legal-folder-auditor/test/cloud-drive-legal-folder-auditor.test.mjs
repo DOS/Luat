@@ -1669,6 +1669,22 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
     const tPipe = performance.now();
     extractLegalEntities(["vn/a/2020/a|".repeat(20_000)]);
     assert.ok(performance.now() - tPipe < 300, "Pipe-separated URI lookback must stay linear");
+
+    // 10. Statutory numbers followed by `-` or `–` or `A–B` ranges, HS quantity exclusion, and non-TTHC decimals
+    const dashEdge = extractLegalEntities([
+      "Nghị định 01/2021/NĐ-CP– đã hết hiệu lực; 15/2020/TT-BTC– hướng dẫn; 58/2014/QH13–41/2024/QH15.",
+      "Mã HS 8471.30.20, số lượng 100000 chiếc; Hệ số 1.234567.",
+    ]);
+    assert.deepEqual(
+      dashEdge.statuteCitations.map((c) => c.citedDocNumber),
+      ["01/2021/NĐ-CP", "15/2020/TT-BTC", "58/2014/QH13", "41/2024/QH15"]
+    );
+    assert.deepEqual(
+      dashEdge.hsCodes.map((h) => h.hsCode),
+      ["84713020"],
+      "Quantity `100000 chiếc` must NOT be treated as an HS code"
+    );
+    assert.equal(dashEdge.procedureCodes.length, 0, "Unlabeled decimal `Hệ số 1.234567` must NOT match as TTHC");
   });
 
   it("flags SharePoint remoteItem shortcuts as document-not-audited and refuses to overwrite non-cache --cache files", async () => {

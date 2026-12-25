@@ -349,8 +349,9 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
     }
 
     const failed = shouldFailOnSeverity(report.allFindings, opts.failOnSeverity);
+    const hasApiError = report.files.some((f) => f.status === "api_error");
     return {
-      exitCode: failed ? 2 : 0,
+      exitCode: failed ? 2 : hasApiError ? 1 : 0,
       stdout: opts.outPath ? "" : rendered,
       stderr: "",
       report,

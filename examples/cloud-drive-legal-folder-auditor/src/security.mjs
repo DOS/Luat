@@ -1050,7 +1050,7 @@ function assertValidRequestUrl(url, { expectedOrigin = null, allowLoopback = fal
   return parsed;
 }
 
-function parseRetryAfterMs(headerVal, maxMs = 5_000) {
+function parseRetryAfterMs(headerVal, maxMs = 60_000) {
   if (typeof headerVal !== "string" || !headerVal.trim()) return null;
   const trimmed = headerVal.trim();
   if (/^\d+(?:\.\d+)?$/.test(trimmed)) {

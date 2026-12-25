@@ -436,16 +436,20 @@ function lookupOfflineStatuteFixture(entity) {
 const CANONICAL_URI_RE =
   /(?<![A-Za-z0-9._-])(vn\/[a-z0-9_-]{1,16}\/\d{4}\/[a-z0-9._-]{1,64}(?:\/[a-z0-9._-]{1,48}){0,8})\/?(?![A-Za-z0-9._/-])/gi;
 const STATUTORY_NUMBER_RE =
-  /(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,40}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2})|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![\p{L}\p{N}-])/giu;
+  /(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|(?:TT|TTLT|Q[ĐD]|NQ|PL|CT|VBHN)(?:-[A-ZĐ0-9]{1,12}){1,4}|UBTVQH\d{1,2})|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)(?:-[A-ZĐ0-9]{1,12}){1,4})(?![\p{L}\p{N}])/giu;
 const PRECEDING_ARTICLE_RE = /([ĐđDd]i[eề]u\s+\d+[a-z]?)(?![\p{L}\p{N}])/giu;
 const TTHC_CODE_EXTRACT_RE =
   /(?<![\p{L}\p{N}._-])([123]\.\d{6}(?:\.\d{3}\.\d{2}\.\d{2})?(?:\.[A-Z]\d{2,3})?)(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/gu;
+const TTHC_CONTEXT_LINE_RE =
+  /(?:\btthc\b|th[uủ][^\S\r\n]+t[uụ]c|ma_thu_tuc|dichvucong|dvcqg|procedure)/iu;
 const HS_DOTTED_RE =
   /(?<![\p{L}\p{N}._-])(\d{4}\.\d{2}(?:\.\d{2})?)(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/gu;
 const HS_CONTEXTUAL_RE =
   /(?:m[aã][^\S\r\n]+hs|hs[^\S\r\n]*code|hs[^\S\r\n]*tariff|bi[eể]u[^\S\r\n]+thu[eế][^\S\r\n]+hs|\bhs\b)(?:[^\S\r\n]*[:#-][^\S\r\n]*|[^\S\r\n]+)(\d{4}(?:\.\d{2}){1,2}|\d{6}|\d{8})(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/giu;
-const HS_UNDOTTED_IN_CONTEXT_RE =
-  /(?<![\p{L}\p{N}._-])(\d{6}|\d{8})(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/gu;
+const HS_LIST_CONTINUATION_RE =
+  /^(?:[^\S\r\n]*[,;/][^\S\r\n]*(?:(?:v[aà]|and|or)[^\S\r\n]+)?|[^\S\r\n]+(?:v[aà]|and|or)[^\S\r\n]+)(\d{4}(?:\.\d{2}){1,2}|\d{6}|\d{8})(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/iu;
+const QUANTITY_OR_CURRENCY_SUFFIX_RE =
+  /^[^\S\r\n]+(?:chi[eế]c|c[aá]i|b[oộ]|kg|g|t[aấ]n|l[ií]t|m[eé]t|th[uù]ng|h[oộ]p|pcs|units?|vnd|vn[đd]|usd|eur|[đd][oồ]ng)(?![\p{L}\p{N}_])/iu;
 
 const HS_CONTEXT_LINE_RE =
   /(?:m[aã]\s+hs|hs\s*code|hs\s*tariff|bi[eể]u\s+thu[eế]|thu[eế]\s+su[aấ]t|h[aả]i\s+quan|customs|\bmfn\b|\bfta\b|\bevfta\b|\batiga\b|\bhs\b)/iu;
@@ -604,13 +608,16 @@ export function extractLegalEntities(input) {
       });
     }
 
-    // 3. Canonical DVCQG TTHC procedure codes (including full-form .000.00.00[.Hxx] suffixes)
+    // 3. Canonical DVCQG TTHC procedure codes (requires TTHC/procedure context or known canonical code)
+    const hasTthcContext = TTHC_CONTEXT_LINE_RE.test(rawLine);
     TTHC_CODE_EXTRACT_RE.lastIndex = 0;
     let pMatch;
     while ((pMatch = TTHC_CODE_EXTRACT_RE.exec(rawLine)) !== null) {
       const rawCode = pMatch[1];
       const code = normalizeTthcProcedureCode(rawCode);
       if (!isValidTthcProcedureCode(code)) continue;
+      const baseCode = code.replace(/^([123]\.\d{6})\.[A-Z]\d{2,3}$/, "$1");
+      if (!hasTthcContext && !OFFLINE_PROCEDURE_FIXTURES[baseCode]) continue;
       const key = `${code}@${lineNum}`;
       if (seenProcedures.has(key)) continue;
       seenProcedures.add(key);
@@ -653,42 +660,35 @@ export function extractLegalEntities(input) {
 
     HS_CONTEXTUAL_RE.lastIndex = 0;
     while ((hMatch = HS_CONTEXTUAL_RE.exec(rawLine)) !== null) {
-      const digits = normalizeHsCodeInput(hMatch[1]);
-      if (!digits || digits.length < 6) continue;
-      const key = `${digits}@${lineNum}`;
-      if (seenHs.has(key)) continue;
-      seenHs.add(key);
-
-      hsCodes.push({
-        kind: "hs_code",
-        raw: hMatch[1],
-        hsCode: digits,
-        hsCodeFormatted: formatHsCodeDigits(digits),
-        line: lineNum,
-        claimText: buildMatchClaimWindow(rawLine, hMatch.index, hMatch[0].length),
-        isVbhn: false,
-      });
-    }
-
-    if (hasExplicitHsLabel) {
-      HS_UNDOTTED_IN_CONTEXT_RE.lastIndex = 0;
-      while ((hMatch = HS_UNDOTTED_IN_CONTEXT_RE.exec(rawLine)) !== null) {
-        const digits = normalizeHsCodeInput(hMatch[1]);
-        if (!digits || digits.length < 6) continue;
-        if (looksLikeCompactCalendarDate(digits)) continue;
+      const recordHs = (rawToken, matchStart, matchLen) => {
+        const digits = normalizeHsCodeInput(rawToken);
+        if (!digits || digits.length < 6) return;
+        if (!rawToken.includes(".") && looksLikeCompactCalendarDate(digits)) return;
+        const trailing = rawLine.slice(matchStart + matchLen);
+        if (QUANTITY_OR_CURRENCY_SUFFIX_RE.test(trailing)) return;
         const key = `${digits}@${lineNum}`;
-        if (seenHs.has(key)) continue;
+        if (seenHs.has(key)) return;
         seenHs.add(key);
-
         hsCodes.push({
           kind: "hs_code",
-          raw: hMatch[1],
+          raw: rawToken,
           hsCode: digits,
           hsCodeFormatted: formatHsCodeDigits(digits),
           line: lineNum,
-          claimText: buildMatchClaimWindow(rawLine, hMatch.index, hMatch[1].length),
+          claimText: buildMatchClaimWindow(rawLine, matchStart, matchLen),
           isVbhn: false,
         });
+      };
+
+      recordHs(hMatch[1], hMatch.index, hMatch[0].length);
+
+      // Follow contiguous HS list items (e.g. `Mã HS: 84713020, 09012110 và 85171300`)
+      let listCursor = hMatch.index + hMatch[0].length;
+      while (listCursor < rawLine.length) {
+        const cont = HS_LIST_CONTINUATION_RE.exec(rawLine.slice(listCursor));
+        if (!cont) break;
+        recordHs(cont[1], listCursor, cont[0].length);
+        listCursor += cont[0].length;
       }
     }
   }
@@ -1128,7 +1128,7 @@ export class DosLawClient {
     cache = new Map(),
     maxRetries = 2,
     retryBaseDelayMs = 200,
-    maxRetryDelayMs = 2_000,
+    maxRetryDelayMs = 60_000,
     sleepImpl = (ms) => new Promise((r) => setTimeout(r, ms)),
   } = {}) {
     const cleanKey = typeof apiKey === "string" ? apiKey.trim() : "";

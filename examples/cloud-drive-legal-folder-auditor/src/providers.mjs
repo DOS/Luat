@@ -49,25 +49,61 @@ export const DEFAULT_MAX_DEPTH = 16;
 export const DEFAULT_MAX_PAGES = 50;
 export const DEFAULT_MAX_TOTAL_BYTES = 100 * 1024 * 1024; // 100 MiB cumulative memory budget
 
+const RETRYABLE_PROVIDER_STATUSES = new Set([429, 500, 502, 503, 504]);
+
+function isDriveRateLimit403(res) {
+  if (res.status !== 403) return false;
+  const reasons = Array.isArray(res.data?.error?.errors)
+    ? res.data.error.errors.map((e) => String(e?.reason || ""))
+    : [];
+  if (reasons.some((r) => /rateLimitExceeded|userRateLimitExceeded/i.test(r))) return true;
+  return /rateLimitExceeded|userRateLimitExceeded/i.test(res.rawText || "");
+}
+
+function isTransientProviderError(err) {
+  const msg = String(err?.message || "");
+  return (
+    /failed:|timeout|aborted|ECONNRESET|ETIMEDOUT|fetch failed/i.test(msg) &&
+    !/blocked|SSRF|redirect|413 guard/i.test(msg)
+  );
+}
+
 async function fetchJsonWithRetry(
   url,
   opts,
-  { maxRetries = 2, retryBaseDelayMs = 200, maxRetryDelayMs = 2_000 } = {}
+  { maxRetries = 2, retryBaseDelayMs = 200, maxRetryDelayMs = 60_000 } = {}
 ) {
   let attempt = 0;
   while (true) {
-    const res = await fetchJsonStrict(url, opts);
-    if ((res.status === 429 || res.status === 503) && attempt < maxRetries) {
-      attempt += 1;
-      const backoff = Math.min(retryBaseDelayMs * 2 ** (attempt - 1), maxRetryDelayMs);
-      const delayMs =
-        typeof res.retryAfterMs === "number" ? Math.min(res.retryAfterMs, maxRetryDelayMs) : backoff;
-      if (delayMs > 0) {
-        await new Promise((r) => setTimeout(r, delayMs));
+    try {
+      const res = await fetchJsonStrict(url, opts);
+      if (
+        (RETRYABLE_PROVIDER_STATUSES.has(res.status) || isDriveRateLimit403(res)) &&
+        attempt < maxRetries
+      ) {
+        attempt += 1;
+        const backoff = Math.min(retryBaseDelayMs * 2 ** (attempt - 1), maxRetryDelayMs);
+        const delayMs =
+          typeof res.retryAfterMs === "number"
+            ? Math.min(res.retryAfterMs, maxRetryDelayMs)
+            : backoff;
+        if (delayMs > 0) {
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
+        continue;
       }
-      continue;
+      return res;
+    } catch (err) {
+      if (isTransientProviderError(err) && attempt < maxRetries) {
+        attempt += 1;
+        const backoff = Math.min(retryBaseDelayMs * 2 ** (attempt - 1), maxRetryDelayMs);
+        if (backoff > 0) {
+          await new Promise((r) => setTimeout(r, backoff));
+        }
+        continue;
+      }
+      throw err;
     }
-    return res;
   }
 }
 
@@ -84,22 +120,36 @@ const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingm
 async function fetchBufferWithRetry(
   url,
   opts,
-  { maxRetries = 2, retryBaseDelayMs = 200, maxRetryDelayMs = 2_000 } = {}
+  { maxRetries = 2, retryBaseDelayMs = 200, maxRetryDelayMs = 60_000 } = {}
 ) {
   let attempt = 0;
   while (true) {
-    const res = await fetchBufferStrict(url, opts);
-    if ((res.status === 429 || res.status === 503) && attempt < maxRetries) {
-      attempt += 1;
-      const backoff = Math.min(retryBaseDelayMs * 2 ** (attempt - 1), maxRetryDelayMs);
-      const delayMs =
-        typeof res.retryAfterMs === "number" ? Math.min(res.retryAfterMs, maxRetryDelayMs) : backoff;
-      if (delayMs > 0) {
-        await new Promise((r) => setTimeout(r, delayMs));
+    try {
+      const res = await fetchBufferStrict(url, opts);
+      if (RETRYABLE_PROVIDER_STATUSES.has(res.status) && attempt < maxRetries) {
+        attempt += 1;
+        const backoff = Math.min(retryBaseDelayMs * 2 ** (attempt - 1), maxRetryDelayMs);
+        const delayMs =
+          typeof res.retryAfterMs === "number"
+            ? Math.min(res.retryAfterMs, maxRetryDelayMs)
+            : backoff;
+        if (delayMs > 0) {
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
+        continue;
       }
-      continue;
+      return res;
+    } catch (err) {
+      if (isTransientProviderError(err) && attempt < maxRetries) {
+        attempt += 1;
+        const backoff = Math.min(retryBaseDelayMs * 2 ** (attempt - 1), maxRetryDelayMs);
+        if (backoff > 0) {
+          await new Promise((r) => setTimeout(r, backoff));
+        }
+        continue;
+      }
+      throw err;
     }
-    return res;
   }
 }
 
