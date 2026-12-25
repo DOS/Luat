@@ -1194,6 +1194,126 @@
       tthcDriftAnnounceResult: (code, gate, drifted) =>
         `Đã kiểm toán TTHC ${code}: cổng ${gate}, phát hiện ${drifted} căn cứ có độ trễ hiệu lực.`,
       tthcDriftAnnounceError: (codes) => `Kiểm toán TTHC thất bại (${codes}) — cổng HOLD.`,
+      regImpactTitle:
+        "Sân chơi So sánh Tác động Pháp lý Trước–Sau (POST /v1/law/compliance/impact · #regulatory-impact-playground)",
+      regImpactDesc:
+        "Mô phỏng 100% trên trình duyệt (0 kết nối mạng) cho POST /v1/law/compliance/impact và công cụ MCP assess_regulatory_impact giữa hai mốc ngày date_a → date_b (bắt buộc date_a <= date_b): tách bạch rõ ràng impact_basis (mapped_obligations | unmapped_text_change | no_change theo quy chuẩn #11148), phân tách văn bản sửa đổi có hiệu lực (operative_amending_acts) khỏi Văn bản hợp nhất tham khảo (VBHN), gắn human_review_required: true, giữ tenant_org_id gắn chặt phía server và sinh đoạn mã POSIX shell-escaped cho REST, MCP, CLI và SDK TypeScript / Python.",
+      regImpactDisclaimerTitle: "Miễn trừ trách nhiệm pháp lý & thuế:",
+      regImpactDisclaimerBody:
+        "Lưu ý: Sân chơi đánh giá tác động pháp lý offline này chỉ phục vụ mô phỏng kỹ thuật và tích hợp hệ thống tuân thủ — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Mọi kết quả luôn gắn cờ human_review_required: true; luôn đối chiếu trực tiếp qua api.dos.ai (POST /v1/law/compliance/impact, MCP assess_regulatory_impact) và tham vấn luật sư / chuyên gia thuế trước khi áp dụng cho doanh nghiệp.",
+      regImpactPresetsLabel: "4 kịch bản đối chiếu tác động pháp lý trước–sau mẫu:",
+      regImpactPresetsAria: "Chọn kịch bản đánh giá tác động pháp lý",
+      regImpactPresetEnterprise: "1. Đăng ký DN 2025-07-01 (#545 · 59/2020→76/2025 & 01/2021→168/2025)",
+      regImpactPresetVat: "2. Thuế GTGT & Ngưỡng 5M VND (13/2008 → 48/2024/QH15)",
+      regImpactPresetBhxh: "3. Bảo hiểm xã hội BHXH (58/2014 → 41/2024/QH15)",
+      regImpactPresetEinvoice: "4. Chuyển tiếp HĐĐT 2026-07-01 (123/2020 & 70/2025 → 254/2026)",
+      regImpactUriLabel: "Canonical URI mục tiêu (doc_uri hoặc node_uri)",
+      regImpactUriPlaceholder: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+      regImpactUriHint:
+        "4 phân đoạn → gửi doc_uri; có /art-... hoặc /cl-... → gửi node_uri (không dùng #fragment).",
+      regImpactDateALabel: "Ngày cơ sở (date_a, YYYY-MM-DD, bắt buộc <= date_b)",
+      regImpactDateAHint: "Mốc trước thay đổi (ví dụ 2025-06-30 hoặc 2026-06-30).",
+      regImpactDateBLabel: "Ngày đối chiếu (date_b, YYYY-MM-DD, bắt buộc >= date_a)",
+      regImpactDateBHint: "Mốc sau thay đổi; nếu date_a > date_b hệ thống chặn tự động (fail-closed).",
+      regImpactEntityTypeLabel: "Loại hình đơn vị (entity_profile.entity_type)",
+      regImpactEntitySme: "sme · Doanh nghiệp nhỏ và vừa",
+      regImpactEntityLlc: "llc · Công ty TNHH",
+      regImpactEntityJsc: "jsc · Công ty Cổ phần",
+      regImpactEntityHkd: "hkd · Hộ kinh doanh",
+      regImpactEntityFdi: "fdi · Doanh nghiệp FDI",
+      regImpactEntityIndividual: "individual · Cá nhân",
+      regImpactEntityOther: "other · Tổ chức khác",
+      regImpactTaxMethodLabel: "Phương pháp thuế (entity_profile.tax_method)",
+      regImpactTaxDeduction: "deduction · Khấu trừ thuế GTGT",
+      regImpactTaxDirect: "direct · Tính thuế trực tiếp",
+      regImpactTaxPresumptive: "presumptive · Khoán (HKD)",
+      regImpactTaxNone: "(không gửi tax_method)",
+      regImpactDomainsLabel: "Lĩnh vực lọc nghĩa vụ (domains — thử mapped vs unmapped)",
+      regImpactDomEnterprise: "enterprise, business-registration · Đăng ký doanh nghiệp",
+      regImpactDomVat: "tax, vat · Thuế giá trị gia tăng",
+      regImpactDomBhxh: "labor, social-insurance · Lao động & BHXH",
+      regImpactDomEinvoice: "tax, e-invoices · Hóa đơn điện tử",
+      regImpactDomUnmapped: "customs · Lĩnh vực chưa ánh xạ quy tắc (unmapped_text_change)",
+      regImpactDomAll: "all · Tất cả lĩnh vực (không truyền domains)",
+      regImpactEnvLabel: "Môi trường Gateway cho đoạn mã tích hợp",
+      regImpactEnvProd: "Production (api.dos.ai)",
+      regImpactEnvBeta: "Beta (beta-api.dos.ai)",
+      regImpactQuickActionsAria: "Thử nhanh trạng thái #11148 và kiểm tra lỗi ngày",
+      regImpactTestNoChangeBtn: "Thử no_change (cùng giai đoạn)",
+      regImpactTestUnmappedBtn: "Thử unmapped_text_change (#11148)",
+      regImpactTestInvertedBtn: "Thử lỗi date_a > date_b",
+      regImpactResetBtn: "Khôi phục kịch bản",
+      regImpactSummaryHeading:
+        "1. Căn cứ Đánh giá (#11148 impact_basis), Mức độ Tác động, Văn bản Sửa đổi & Tách biệt VBHN",
+      regImpactDeltasHeading:
+        "2. Chênh lệch Nghĩa vụ Tuân thủ (Added / Modified / Removed), Việc cần làm & Lưu ý Chuyển tiếp",
+      regImpactSnippetsHeading:
+        "3. Đoạn mã Tích hợp Sẵn sàng Sao chép (REST, MCP, CLI & TypeScript / Python SDK)",
+      regImpactSnippetTabsAria: "Chọn định dạng đoạn mã đánh giá tác động pháp lý",
+      regImpactTabRest: "REST (POST /v1/law/compliance/impact)",
+      regImpactTabMcp: "MCP (assess_regulatory_impact)",
+      regImpactTabCli: "CLI (dos-law-check)",
+      regImpactTabSdk: "SDK (TypeScript & Python)",
+      regImpactErrTitle:
+        "Tham số không hợp lệ (fail-closed) — đã chặn đánh giá & sinh đoạn mã",
+      regImpactErrUri:
+        "INVALID_TARGET_URI: Canonical URI phải đúng chuẩn vn/{doc_type}/{year}/{slug}[/art-...][/cl-...] (ví dụ vn/nd/2020/123-nd-cp/art-10/cl-2) và không chứa #fragment.",
+      regImpactErrDateA:
+        "INVALID_DATE_A: Ngày cơ sở date_a phải là ngày lịch ISO hợp lệ YYYY-MM-DD (ví dụ 2025-06-30).",
+      regImpactErrDateB:
+        "INVALID_DATE_B: Ngày đối chiếu date_b phải là ngày lịch ISO hợp lệ YYYY-MM-DD (ví dụ 2025-07-01).",
+      regImpactErrDateInverted: (a, b) =>
+        `DATE_RANGE_INVERTED: Bắt buộc date_a <= date_b (đang nhập ${a} > ${b}). Hệ thống đã chặn tự động theo chuẩn fail-closed.`,
+      regImpactErrEntityType:
+        "INVALID_ENTITY_TYPE: Loại hình đơn vị phải thuộc sme, hkd, llc, jsc, fdi, individual hoặc other.",
+      regImpactErrTaxMethod:
+        "INVALID_TAX_METHOD: Phương pháp thuế chỉ chấp nhận deduction, direct, presumptive hoặc bỏ trống.",
+      regImpactBlockedNote:
+        "Sửa các trường đang báo lỗi (đảm bảo Canonical URI hợp lệ và date_a <= date_b) để xem chênh lệch nghĩa vụ và sinh đoạn mã REST / MCP / CLI / SDK.",
+      regImpactBasisMappedTitle:
+        "mapped_obligations · Có chênh lệch nghĩa vụ tuân thủ đã được chuyên gia duyệt (human_approved)",
+      regImpactBasisUnmappedTitle:
+        "unmapped_text_change · Văn bản pháp luật đã thay đổi nhưng chưa ánh xạ quy tắc tuân thủ (#11148)",
+      regImpactBasisNoChangeTitle:
+        "no_change · Không có thay đổi văn bản hoặc nghĩa vụ tuân thủ trong khoảng ngày đã chọn",
+      regImpactUnmappedTitle: "Cảnh báo fail-closed #11148 (unmapped_text_change):",
+      regImpactUnmappedBody:
+        "Nội dung điều khoản đã thay đổi giữa date_a và date_b, nhưng 0 quy tắc tuân thủ (human_approved) khớp bộ lọc hiện tại. KHÔNG tự gán nhãn mức độ thấp (low) hoặc kết luận 'không tác động' — bắt buộc chuyển rà soát pháp lý / tuân thủ bởi chuyên gia (human_review_required: true).",
+      regImpactMetricAdded: "added_obligations · Nghĩa vụ mới",
+      regImpactMetricModified: "modified_obligations · Sửa đổi",
+      regImpactMetricRemoved: "removed_obligations · Bãi bỏ",
+      regImpactMetricHunks: "diff_hunks · +Thêm / ~Sửa / -Xóa",
+      regImpactProvenanceLabel: "Nguồn truy vết bất biến (Immutable Provenance & Tenant Guard)",
+      regImpactTenantGuardNote:
+        "tenant_org_id được gắn chặt phía server từ DOS_API_KEY / OAuth 2.1 — không bao giờ truyền trong payload client.",
+      regImpactOperativeHeading: "Văn bản sửa đổi / thay thế có hiệu lực (operative_amending_acts — không gồm VBHN)",
+      regImpactNoOperativeNote:
+        "Không có văn bản sửa đổi hoặc thay thế mới có hiệu lực trong khoảng date_a → date_b.",
+      regImpactVbhnHeading: "Văn bản hợp nhất tham khảo (VBHN — KHÔNG phải văn bản sửa đổi có hiệu lực)",
+      regImpactVbhnNote:
+        "VBHN chỉ mang tính hợp nhất tham khảo hành chính (isConsolidatedLegalDocRef = true), không có hiệu lực pháp lý độc lập để sửa đổi hay bãi bỏ văn bản gốc. Luôn tách riêng khỏi operative_amending_acts.",
+      regImpactVbhnTargetWarn:
+        "Cảnh báo: target_uri bạn nhập là một Văn bản hợp nhất (vn/vbhn/...). Không dùng VBHN làm căn cứ sửa đổi độc lập — hãy đối chiếu văn bản quy phạm gốc.",
+      regImpactSectionAdded: "Nghĩa vụ tuân thủ mới phát sinh (added_obligations)",
+      regImpactSectionModified: "Nghĩa vụ tuân thủ bị sửa đổi (modified_obligations)",
+      regImpactSectionRemoved: "Nghĩa vụ tuân thủ hết hiệu lực / bãi bỏ (removed_obligations)",
+      regImpactBeforeLabel: "Trước (date_a)",
+      regImpactAfterLabel: "Sau (date_b)",
+      regImpactChangedFieldsLabel: (fields) => `Trường thay đổi: ${fields}`,
+      regImpactActionItemsHeading: "Danh mục hành động khuyến nghị (action_items)",
+      regImpactTransitionNotesHeading: "Lưu ý chuyển tiếp & cảnh báo (transition_notes & warnings)",
+      regImpactNoDeltasNote:
+        "Không có nghĩa vụ tuân thủ nào được thêm, sửa hoặc bãi bỏ trong cửa sổ đối chiếu này.",
+      regImpactSnippetNoteProd:
+        "Đích Production (api.dos.ai) · Khớp chặt OpenAPI v1 & mcp/tools.json (additionalProperties: false), KHÔNG chứa tenant_org_id, đã POSIX single-quote escaped với $DOS_API_KEY.",
+      regImpactSnippetNoteBeta:
+        "Đích Beta (beta-api.dos.ai) · Khớp chặt OpenAPI v1 & mcp/tools.json (additionalProperties: false), KHÔNG chứa tenant_org_id, đã POSIX single-quote escaped với $DOS_API_KEY.",
+      regImpactSnippetNoteSdk:
+        "Ví dụ TypeScript (@dos.ai/law) & Python (dos-law) tích hợp kiểm tra #11148 impact_basis và isConsolidatedLegalDocRef / is_consolidated_legal_doc_ref để tách VBHN khỏi operative_amending_acts.",
+      regImpactAnnounceResult: (basis, level, count) =>
+        `Đã đánh giá tác động pháp lý: impact_basis=${basis}, mức ${level}, ${count} nghĩa vụ thay đổi, human_review_required=true.`,
+      regImpactAnnounceError: (codes) =>
+        `Đánh giá tác động pháp lý thất bại (${codes}) — đã chặn fail-closed.`,
     },
     en: {
       docTitle: `DOS/Luat — Vietnamese Legal Intelligence & MCP ${MCP_VER} Developer Portal`,
@@ -2364,6 +2484,126 @@
       tthcDriftAnnounceResult: (code, gate, drifted) =>
         `TTHC ${code} drift audit updated: gate ${gate}, ${drifted} drifted legal basis item(s).`,
       tthcDriftAnnounceError: (codes) => `TTHC drift validation failed (${codes}) — gate HOLD.`,
+      regImpactTitle:
+        "Interactive Regulatory Impact Diff Playground (POST /v1/law/compliance/impact · #regulatory-impact-playground)",
+      regImpactDesc:
+        "100% client-side, zero-network simulator for POST /v1/law/compliance/impact and MCP assess_regulatory_impact across two exact dates (date_a → date_b, strictly enforcing date_a <= date_b): surfaces #11148 impact_basis (mapped_obligations | unmapped_text_change | no_change), strictly separates operative_amending_acts from non-operative VBHN consolidated references, enforces human_review_required: true and server-bound tenant_org_id isolation, and generates POSIX shell-escaped REST, MCP, CLI, and TypeScript / Python SDK snippets.",
+      regImpactDisclaimerTitle: "Legal & Tax Disclaimer:",
+      regImpactDisclaimerBody:
+        "Note: This offline regulatory impact diff playground is strictly for technical simulation and compliance integration testing — not legal advice, not tax advice, and not professional advice. Every assessment returns human_review_required: true; always verify live obligations via api.dos.ai (POST /v1/law/compliance/impact, MCP assess_regulatory_impact) and consult qualified Vietnamese legal or tax counsel before acting.",
+      regImpactPresetsLabel: "4 realistic before-vs-after regulatory impact presets:",
+      regImpactPresetsAria: "Select a regulatory impact diff preset",
+      regImpactPresetEnterprise: "1. Enterprise Registration 2025-07-01 (#545 · 59/2020→76/2025 & 01/2021→168/2025)",
+      regImpactPresetVat: "2. VAT & 5M VND Cashless (13/2008 → 48/2024/QH15)",
+      regImpactPresetBhxh: "3. Social Insurance BHXH (58/2014 → 41/2024/QH15)",
+      regImpactPresetEinvoice: "4. E-Invoice Cutover 2026-07-01 (123/2020 & 70/2025 → 254/2026)",
+      regImpactUriLabel: "Target Canonical URI (doc_uri or node_uri)",
+      regImpactUriPlaceholder: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+      regImpactUriHint:
+        "4 segments → emits doc_uri; clause path (/art-.../cl-...) → emits node_uri (never use #fragments).",
+      regImpactDateALabel: "Baseline Date (date_a, YYYY-MM-DD, must be <= date_b)",
+      regImpactDateAHint: "Pre-cutover baseline date (e.g., 2025-06-30 or 2026-06-30).",
+      regImpactDateBLabel: "Comparison Date (date_b, YYYY-MM-DD, must be >= date_a)",
+      regImpactDateBHint: "Post-cutover date; fails closed with aria-invalid when date_a > date_b.",
+      regImpactEntityTypeLabel: "Entity Type (entity_profile.entity_type)",
+      regImpactEntitySme: "sme · Small & Medium Enterprise",
+      regImpactEntityLlc: "llc · Limited Liability Company (TNHH)",
+      regImpactEntityJsc: "jsc · Joint Stock Company (CTCP)",
+      regImpactEntityHkd: "hkd · Household Business (HKD)",
+      regImpactEntityFdi: "fdi · Foreign-Invested Enterprise (FDI)",
+      regImpactEntityIndividual: "individual · Individual",
+      regImpactEntityOther: "other · Other Organization",
+      regImpactTaxMethodLabel: "Tax Method (entity_profile.tax_method)",
+      regImpactTaxDeduction: "deduction · VAT Credit / Deduction Method",
+      regImpactTaxDirect: "direct · Direct Calculation Method",
+      regImpactTaxPresumptive: "presumptive · Presumptive (HKD)",
+      regImpactTaxNone: "(omit tax_method)",
+      regImpactDomainsLabel: "Obligation Domain Filter (domains — test mapped vs unmapped)",
+      regImpactDomEnterprise: "enterprise, business-registration · Enterprise Registration",
+      regImpactDomVat: "tax, vat · Value-Added Tax (VAT)",
+      regImpactDomBhxh: "labor, social-insurance · Labor & Social Insurance (BHXH)",
+      regImpactDomEinvoice: "tax, e-invoices · E-Invoices",
+      regImpactDomUnmapped: "customs · Unmapped Domain (unmapped_text_change demo)",
+      regImpactDomAll: "all · All Domains (omit domains field)",
+      regImpactEnvLabel: "Target Gateway Environment for Snippets",
+      regImpactEnvProd: "Production (api.dos.ai)",
+      regImpactEnvBeta: "Beta (beta-api.dos.ai)",
+      regImpactQuickActionsAria: "Quick-test #11148 states and date validation",
+      regImpactTestNoChangeBtn: "Test no_change (same regime)",
+      regImpactTestUnmappedBtn: "Test unmapped_text_change (#11148)",
+      regImpactTestInvertedBtn: "Test date_a > date_b error",
+      regImpactResetBtn: "Reset preset",
+      regImpactSummaryHeading:
+        "1. Impact Basis (#11148), Severity, Operative Amending Acts & VBHN Separation",
+      regImpactDeltasHeading:
+        "2. Compliance Obligation Deltas (Added / Modified / Removed), Action Items & Transition Notes",
+      regImpactSnippetsHeading:
+        "3. Copyable Integration Snippets (REST, MCP, CLI & TypeScript / Python SDK)",
+      regImpactSnippetTabsAria: "Choose regulatory impact integration snippet format",
+      regImpactTabRest: "REST (POST /v1/law/compliance/impact)",
+      regImpactTabMcp: "MCP (assess_regulatory_impact)",
+      regImpactTabCli: "CLI (dos-law-check)",
+      regImpactTabSdk: "SDK (TypeScript & Python)",
+      regImpactErrTitle:
+        "Invalid input parameters (fail-closed) — impact evaluation & snippets blocked",
+      regImpactErrUri:
+        "INVALID_TARGET_URI: Target must be a valid Canonical ELI/AKN URI vn/{doc_type}/{year}/{slug}[/art-...][/cl-...] (e.g., vn/nd/2020/123-nd-cp/art-10/cl-2) with zero #fragments.",
+      regImpactErrDateA:
+        "INVALID_DATE_A: Baseline date_a must be a valid ISO calendar date YYYY-MM-DD (e.g., 2025-06-30).",
+      regImpactErrDateB:
+        "INVALID_DATE_B: Comparison date_b must be a valid ISO calendar date YYYY-MM-DD (e.g., 2025-07-01).",
+      regImpactErrDateInverted: (a, b) =>
+        `DATE_RANGE_INVERTED: Strictly requires date_a <= date_b (received ${a} > ${b}). Blocked fail-closed.`,
+      regImpactErrEntityType:
+        "INVALID_ENTITY_TYPE: entity_type must be one of sme, hkd, llc, jsc, fdi, individual, or other.",
+      regImpactErrTaxMethod:
+        "INVALID_TAX_METHOD: tax_method must be deduction, direct, presumptive, or empty.",
+      regImpactBlockedNote:
+        "Fix the invalid field(s) above (valid Canonical URI and date_a <= date_b) to compute obligation deltas and generate REST / MCP / CLI / SDK snippets.",
+      regImpactBasisMappedTitle:
+        "mapped_obligations · Human-approved compliance obligation deltas matched",
+      regImpactBasisUnmappedTitle:
+        "unmapped_text_change · Statutory text changed with zero mapped compliance rules (#11148)",
+      regImpactBasisNoChangeTitle:
+        "no_change · Neither statutory text nor mapped obligations changed in window",
+      regImpactUnmappedTitle: "#11148 Fail-Closed Escalation (unmapped_text_change):",
+      regImpactUnmappedBody:
+        "Statutory text changed between date_a and date_b, but zero human_approved compliance obligation rules match the active filter. NEVER fabricate an unsupported 'low' or 'no operational impact' label — escalate for qualified human legal/compliance review (human_review_required: true).",
+      regImpactMetricAdded: "added_obligations · Added",
+      regImpactMetricModified: "modified_obligations · Modified",
+      regImpactMetricRemoved: "removed_obligations · Removed",
+      regImpactMetricHunks: "diff_hunks · +Add / ~Rep / -Del",
+      regImpactProvenanceLabel: "Immutable Provenance & Server-Bound Tenant Guard",
+      regImpactTenantGuardNote:
+        "tenant_org_id is strictly server-bound from DOS_API_KEY / OAuth 2.1 — NEVER emitted in client payloads.",
+      regImpactOperativeHeading: "Operative Amending / Superseding Acts (operative_amending_acts — zero VBHN)",
+      regImpactNoOperativeNote:
+        "No operative amending or superseding acts took effect within (date_a, date_b].",
+      regImpactVbhnHeading: "Consolidated Reference Text (VBHN — Non-Operative Reference Only)",
+      regImpactVbhnNote:
+        "VBHN is an administrative consolidation reference only (isConsolidatedLegalDocRef = true) with zero independent legal force to amend or repeal statutes. Always keep strictly separate from operative_amending_acts.",
+      regImpactVbhnTargetWarn:
+        "Warning: The target_uri is a Consolidated Text (vn/vbhn/...). NEVER cite VBHN as an operative amending act — compare against the operative primary Law or Decree URI.",
+      regImpactSectionAdded: "Added Compliance Obligations (added_obligations)",
+      regImpactSectionModified: "Modified Compliance Obligations (modified_obligations)",
+      regImpactSectionRemoved: "Removed / Superseded Obligations (removed_obligations)",
+      regImpactBeforeLabel: "Before (date_a)",
+      regImpactAfterLabel: "After (date_b)",
+      regImpactChangedFieldsLabel: (fields) => `Changed fields: ${fields}`,
+      regImpactActionItemsHeading: "Recommended Action Items (action_items)",
+      regImpactTransitionNotesHeading: "Transition Notes & Warnings (transition_notes & warnings)",
+      regImpactNoDeltasNote:
+        "No human-approved compliance obligations were added, modified, or removed in this comparison window.",
+      regImpactSnippetNoteProd:
+        "Production target (api.dos.ai) · Strictly matches OpenAPI v1 & mcp/tools.json (additionalProperties: false), zero tenant_org_id, POSIX single-quote escaped using $DOS_API_KEY.",
+      regImpactSnippetNoteBeta:
+        "Beta target (beta-api.dos.ai) · Strictly matches OpenAPI v1 & mcp/tools.json (additionalProperties: false), zero tenant_org_id, POSIX single-quote escaped using $DOS_API_KEY.",
+      regImpactSnippetNoteSdk:
+        "TypeScript (@dos.ai/law) & Python (dos-law) SDK starters enforcing #11148 impact_basis checks and isConsolidatedLegalDocRef / is_consolidated_legal_doc_ref VBHN separation.",
+      regImpactAnnounceResult: (basis, level, count) =>
+        `Regulatory impact updated: impact_basis=${basis}, impact_level=${level}, ${count} obligation delta(s), human_review_required=true.`,
+      regImpactAnnounceError: (codes) =>
+        `Regulatory impact validation failed (${codes}) — blocked fail-closed.`,
     },
   };
 
@@ -2422,6 +2662,10 @@
     tthcDriftEnv: "prod",
     tthcDriftSnippetTab: "rest",
     tthcDriftDirty: false,
+    regImpactPreset: "enterprise_545",
+    regImpactEnv: "prod",
+    regImpactSnippetTab: "rest",
+    regImpactDirty: false,
   };
 
   function t(key, ...args) {
@@ -14212,6 +14456,1589 @@
     }
   }
 
+  // --- Interactive Playground 1m: Interactive Regulatory Impact Diff Playground (#regulatory-impact-playground) ---
+  const REG_IMPACT_SNIPPET_TABS = Object.freeze(["rest", "mcp", "cli", "sdk"]);
+  const REG_IMPACT_ENTITY_TYPES = Object.freeze([
+    "sme",
+    "hkd",
+    "llc",
+    "jsc",
+    "fdi",
+    "individual",
+    "other",
+  ]);
+  const REG_IMPACT_TAX_METHODS = Object.freeze(["", "deduction", "direct", "presumptive"]);
+  const REG_IMPACT_BASES = Object.freeze([
+    "mapped_obligations",
+    "unmapped_text_change",
+    "no_change",
+  ]);
+
+  function isConsolidatedLegalDocRef(docUri, docNumber) {
+    const uri = String(docUri ?? "").trim().toLowerCase();
+    if (uri.startsWith("vn/vbhn/")) return true;
+    const num = String(docNumber ?? "").trim();
+    if (/\bvbhn\b|văn\s+bản\s+hợp\s+nhất|van\s+ban\s+hop\s+nhat/i.test(num)) return true;
+    return false;
+  }
+
+  function separateOperativeFromConsolidated(diffSummary) {
+    const operativeActs = [];
+    const consolidatedRefs = [];
+    const seenCons = new Set();
+
+    const rawActs = Array.isArray(diffSummary?.operative_amending_acts)
+      ? diffSummary.operative_amending_acts
+      : [];
+    for (const act of rawActs) {
+      if (!act || !act.doc_uri) continue;
+      if (isConsolidatedLegalDocRef(act.doc_uri, act.doc_number)) {
+        const key = String(act.doc_uri).toLowerCase();
+        if (!seenCons.has(key)) {
+          seenCons.add(key);
+          consolidatedRefs.push({
+            doc_uri: act.doc_uri,
+            doc_number: act.doc_number || null,
+            effective_date: act.effective_date || null,
+            reclassified_from_operative: true,
+          });
+        }
+      } else {
+        operativeActs.push(act);
+      }
+    }
+
+    if (
+      diffSummary?.consolidated_source_doc_uri ||
+      diffSummary?.consolidated_source_doc_number
+    ) {
+      const cUri = diffSummary.consolidated_source_doc_uri || null;
+      const cNum = diffSummary.consolidated_source_doc_number || null;
+      const key = String(cUri || cNum).toLowerCase();
+      if (!seenCons.has(key)) {
+        seenCons.add(key);
+        consolidatedRefs.push({
+          doc_uri: cUri,
+          doc_number: cNum,
+          effective_date: diffSummary.consolidated_source_effective_date || null,
+          reclassified_from_operative: false,
+        });
+      }
+    }
+
+    return { operativeActs, consolidatedRefs };
+  }
+
+  const REG_IMPACT_PRESETS = Object.freeze({
+    enterprise_545: Object.freeze({
+      id: "enterprise_545",
+      titleVi: "Đăng ký Doanh nghiệp (#545 · Luật 59/2020→76/2025 & NĐ 01/2021→168/2025)",
+      titleEn: "Enterprise Registration (#545 · Law 59/2020→76/2025 & Decree 01/2021→168/2025)",
+      targetUri: "vn/nd/2021/01-2021-nd-cp",
+      targetUriAliases: Object.freeze([
+        "vn/nd/2021/01-2021-nd-cp",
+        "vn/nd/2021/01-2021-nd-cp/art-21",
+        "vn/luat/2020/59-2020-qh14",
+      ]),
+      dateA: "2025-06-30",
+      dateB: "2025-07-01",
+      noChangeWindow: Object.freeze({ dateA: "2025-01-01", dateB: "2025-06-30" }),
+      entityProfile: Object.freeze({
+        entity_type: "llc",
+        industry_code: "6201",
+        annual_revenue_vnd: 12000000000,
+        employee_count: 35,
+        tax_method: "deduction",
+      }),
+      domains: Object.freeze(["enterprise", "business-registration"]),
+      mappedDomains: Object.freeze(["enterprise", "business-registration"]),
+      applicableEntityTypes: Object.freeze(["sme", "llc", "jsc", "fdi", "other"]),
+      consolidatedRef: Object.freeze({
+        doc_number: "05/VBHN-BKHĐT",
+        doc_uri: "vn/vbhn/2023/05-vbhn-bkhdt",
+        effective_date: "2023-06-01",
+      }),
+      versionAId: "01950000-0000-7000-8000-000000005451",
+      versionBId: "01950000-0000-7000-8000-000000005452",
+      cutovers: Object.freeze([
+        Object.freeze({
+          effectiveDate: "2025-07-01",
+          addedHunks: 4,
+          deletedHunks: 2,
+          replacedHunks: 5,
+          operativeActs: Object.freeze([
+            Object.freeze({
+              doc_uri: "vn/luat/2025/76-2025-qh15",
+              doc_number: "76/2025/QH15",
+              effective_date: "2025-07-01",
+              relation_type: "amends",
+              affected_node_uris: Object.freeze([
+                "vn/luat/2020/59-2020-qh14/art-17",
+                "vn/luat/2020/59-2020-qh14/art-25",
+              ]),
+            }),
+            Object.freeze({
+              doc_uri: "vn/nd/2025/168-2025-nd-cp",
+              doc_number: "168/2025/NĐ-CP",
+              effective_date: "2025-07-01",
+              relation_type: "replaces",
+              affected_node_uris: Object.freeze(["vn/nd/2021/01-2021-nd-cp"]),
+            }),
+            Object.freeze({
+              doc_uri: "vn/tt/2025/68-2025-tt-btc",
+              doc_number: "68/2025/TT-BTC",
+              effective_date: "2025-07-01",
+              relation_type: "replaces",
+              affected_node_uris: Object.freeze(["vn/tt/2021/01-2021-tt-bkhdt"]),
+            }),
+          ]),
+          addedObligations: Object.freeze([
+            Object.freeze({
+              rule_id: "01950000-0000-7000-8000-000000010545",
+              rule_code: "ENT_BENEFICIAL_OWNERSHIP_2025",
+              domain: "enterprise",
+              titleVi: "Kê khai & lưu giữ danh sách chủ sở hữu hưởng lợi khi đăng ký / thay đổi nội dung đăng ký doanh nghiệp (Luật 76/2025/QH15 & NĐ 168/2025/NĐ-CP)",
+              titleEn: "Declare and maintain Beneficial Ownership register upon incorporation or corporate changes (Law 76/2025/QH15 & Decree 168/2025/ND-CP)",
+              due_date: "2025-07-01",
+              status: "human_approved",
+              source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000005452"]),
+              details_jsonb: Object.freeze({
+                operative_basis: "76/2025/QH15 & 168/2025/NĐ-CP",
+                drift_ref: "#545",
+              }),
+            }),
+          ]),
+          modifiedObligations: Object.freeze([
+            Object.freeze({
+              rule_code: "ENT_REG_DOSSIER_2025",
+              domain: "business-registration",
+              titleVi: "Bộ hồ sơ & biểu mẫu đăng ký thành lập / thay đổi doanh nghiệp",
+              titleEn: "Enterprise incorporation & corporate change registration dossier and statutory forms",
+              before: Object.freeze({
+                rule_id: "01950000-0000-7000-8000-000000010546",
+                rule_code: "ENT_REG_DOSSIER_2025",
+                domain: "business-registration",
+                title: "Nộp hồ sơ theo Nghị định 01/2021/NĐ-CP và mẫu Thông tư 01/2021/TT-BKHĐT",
+                due_date: null,
+                status: "human_approved",
+                source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000005451"]),
+                details_jsonb: Object.freeze({
+                  decree: "01/2021/NĐ-CP",
+                  forms_circular: "01/2021/TT-BKHĐT",
+                }),
+              }),
+              after: Object.freeze({
+                rule_id: "01950000-0000-7000-8000-000000010547",
+                rule_code: "ENT_REG_DOSSIER_2025",
+                domain: "business-registration",
+                title: "Nộp hồ sơ theo Nghị định 168/2025/NĐ-CP và mẫu Thông tư 68/2025/TT-BTC",
+                due_date: "2025-07-01",
+                status: "human_approved",
+                source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000005452"]),
+                details_jsonb: Object.freeze({
+                  decree: "168/2025/NĐ-CP",
+                  forms_circular: "68/2025/TT-BTC",
+                }),
+              }),
+              changed_fields: Object.freeze(["details_jsonb.decree", "details_jsonb.forms_circular", "title"]),
+              changeSummaryVi:
+                "Nghị định 01/2021/NĐ-CP hết hiệu lực từ 01/07/2025 (#545), thay thế hoàn toàn bởi Nghị định 168/2025/NĐ-CP và bộ biểu mẫu Thông tư 68/2025/TT-BTC.",
+              changeSummaryEn:
+                "Decree 01/2021/ND-CP expired on 2025-07-01 (#545) and is superseded by Decree 168/2025/ND-CP and Circular 68/2025/TT-BTC registration forms.",
+            }),
+          ]),
+          removedObligations: Object.freeze([
+            Object.freeze({
+              rule_id: "01950000-0000-7000-8000-000000010548",
+              rule_code: "ENT_LEGACY_DEC01_FORM",
+              domain: "business-registration",
+              titleVi: "Nộp phụ lục giấy mẫu cũ theo Nghị định 01/2021/NĐ-CP (đã bãi bỏ từ 01/07/2025)",
+              titleEn: "Legacy Decree 01/2021/ND-CP paper registration appendix (repealed 2025-07-01)",
+              due_date: null,
+              status: "human_approved",
+              source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000005451"]),
+              details_jsonb: Object.freeze({
+                repealed_by: "168/2025/NĐ-CP",
+              }),
+            }),
+          ]),
+          actionItemsVi: Object.freeze([
+            "Cập nhật toàn bộ biểu mẫu hồ sơ đăng ký doanh nghiệp sang Thông tư 68/2025/TT-BTC và viện dẫn Nghị định 168/2025/NĐ-CP (bỏ viện dẫn NĐ 01/2021/NĐ-CP).",
+            "Lập sổ theo dõi chủ sở hữu hưởng lợi (Beneficial Owner) theo Luật 76/2025/QH15 để sẵn sàng kê khai bổ sung khi thay đổi ĐKKD.",
+          ]),
+          actionItemsEn: Object.freeze([
+            "Migrate corporate registration templates from Decree 01/2021/ND-CP to Decree 168/2025/ND-CP and Circular 68/2025/TT-BTC.",
+            "Prepare the Beneficial Ownership register mandated by Law 76/2025/QH15 prior to the next business-registration amendment filing.",
+          ]),
+          transitionNotesVi: Object.freeze([
+            "Mốc #545 (2025-07-01): Luật 76/2025/QH15 sửa đổi Luật Doanh nghiệp 59/2020/QH14 đồng thời Nghị định 168/2025/NĐ-CP thay thế hoàn toàn Nghị định 01/2021/NĐ-CP.",
+          ]),
+          transitionNotesEn: Object.freeze([
+            "#545 Cutover (2025-07-01): Law 76/2025/QH15 amends Law 59/2020/QH14 while Decree 168/2025/ND-CP fully supersedes Decree 01/2021/ND-CP.",
+          ]),
+        }),
+      ]),
+    }),
+    vat_cashless_5m: Object.freeze({
+      id: "vat_cashless_5m",
+      titleVi: "Thuế GTGT & Ngưỡng Không dùng tiền mặt 5M VND (Luật 13/2008 → 48/2024/QH15)",
+      titleEn: "VAT & 5M VND Cashless Threshold (Law 13/2008 → Law 48/2024/QH15)",
+      targetUri: "vn/luat/2008/13-2008-qh12/art-12/cl-2",
+      targetUriAliases: Object.freeze([
+        "vn/luat/2008/13-2008-qh12/art-12/cl-2",
+        "vn/luat/2008/13-2008-qh12",
+        "vn/luat/2024/48-2024-qh15",
+      ]),
+      dateA: "2025-06-30",
+      dateB: "2025-07-01",
+      noChangeWindow: Object.freeze({ dateA: "2025-01-01", dateB: "2025-06-30" }),
+      entityProfile: Object.freeze({
+        entity_type: "sme",
+        industry_code: "4711",
+        annual_revenue_vnd: 18000000000,
+        employee_count: 25,
+        tax_method: "deduction",
+      }),
+      domains: Object.freeze(["tax", "vat"]),
+      mappedDomains: Object.freeze(["tax", "vat"]),
+      applicableEntityTypes: Object.freeze(["sme", "llc", "jsc", "fdi", "hkd", "other"]),
+      consolidatedRef: Object.freeze({
+        doc_number: "01/VBHN-VPQH",
+        doc_uri: "vn/vbhn/2016/01-vbhn-vpqh",
+        effective_date: "2016-04-28",
+      }),
+      versionAId: "01950000-0000-7000-8000-000000004801",
+      versionBId: "01950000-0000-7000-8000-000000004802",
+      cutovers: Object.freeze([
+        Object.freeze({
+          effectiveDate: "2025-07-01",
+          addedHunks: 3,
+          deletedHunks: 1,
+          replacedHunks: 3,
+          operativeActs: Object.freeze([
+            Object.freeze({
+              doc_uri: "vn/luat/2024/48-2024-qh15",
+              doc_number: "48/2024/QH15",
+              effective_date: "2025-07-01",
+              relation_type: "replaces",
+              affected_node_uris: Object.freeze(["vn/luat/2008/13-2008-qh12/art-12/cl-2"]),
+            }),
+            Object.freeze({
+              doc_uri: "vn/nd/2025/181-2025-nd-cp",
+              doc_number: "181/2025/NĐ-CP",
+              effective_date: "2025-07-01",
+              relation_type: "implements",
+              affected_node_uris: Object.freeze(["vn/luat/2024/48-2024-qh15/art-14/cl-2"]),
+            }),
+          ]),
+          addedObligations: Object.freeze([
+            Object.freeze({
+              rule_id: "01950000-0000-7000-8000-000000014801",
+              rule_code: "VAT_5M_VOUCHER_AUDIT_2025",
+              domain: "vat",
+              titleVi: "Lưu trữ chứng từ thanh toán không dùng tiền mặt bắt buộc cho mọi hóa đơn đầu vào từ 5.000.000 VND trở lên",
+              titleEn: "Archive mandatory non-cash payment vouchers for every input VAT invoice >= 5,000,000 VND",
+              due_date: "2025-07-01",
+              status: "human_approved",
+              source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000004802"]),
+              details_jsonb: Object.freeze({
+                threshold_vnd: 5000000,
+                operative_basis: "48/2024/QH15 & 181/2025/NĐ-CP",
+              }),
+            }),
+          ]),
+          modifiedObligations: Object.freeze([
+            Object.freeze({
+              rule_code: "VAT_CASHLESS_DEDUCTION_THRESHOLD",
+              domain: "tax",
+              titleVi: "Ngưỡng chứng từ thanh toán không dùng tiền mặt để khấu trừ thuế GTGT đầu vào",
+              titleEn: "Cashless payment proof threshold for input VAT deduction",
+              before: Object.freeze({
+                rule_id: "01950000-0000-7000-8000-000000014802",
+                rule_code: "VAT_CASHLESS_DEDUCTION_THRESHOLD",
+                domain: "tax",
+                title: "Ngưỡng thanh toán không dùng tiền mặt >= 20.000.000 VND (Luật 13/2008/QH12)",
+                due_date: null,
+                status: "human_approved",
+                source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000004801"]),
+                details_jsonb: Object.freeze({ threshold_vnd: 20000000, law: "13/2008/QH12" }),
+              }),
+              after: Object.freeze({
+                rule_id: "01950000-0000-7000-8000-000000014803",
+                rule_code: "VAT_CASHLESS_DEDUCTION_THRESHOLD",
+                domain: "tax",
+                title: "Ngưỡng thanh toán không dùng tiền mặt >= 5.000.000 VND (Luật 48/2024/QH15 & NĐ 181/2025/NĐ-CP)",
+                due_date: "2025-07-01",
+                status: "human_approved",
+                source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000004802"]),
+                details_jsonb: Object.freeze({ threshold_vnd: 5000000, law: "48/2024/QH15" }),
+              }),
+              changed_fields: Object.freeze(["details_jsonb.threshold_vnd", "details_jsonb.law", "title"]),
+              changeSummaryVi:
+                "Giảm ngưỡng chứng từ thanh toán không dùng tiền mặt để khấu trừ thuế GTGT từ 20.000.000 VND xuống 5.000.000 VND từ 01/07/2025.",
+              changeSummaryEn:
+                "Lowers mandatory non-cash payment proof threshold for input VAT deduction from 20,000,000 VND to 5,000,000 VND effective 2025-07-01.",
+            }),
+          ]),
+          removedObligations: Object.freeze([
+            Object.freeze({
+              rule_id: "01950000-0000-7000-8000-000000014804",
+              rule_code: "VAT_20M_CASH_SAFE_HARBOR",
+              domain: "vat",
+              titleVi: "Miễn chứng từ chuyển khoản cho hóa đơn đầu vào bằng tiền mặt từ 5 đến dưới 20 triệu VND (hết hiệu lực từ 01/07/2025)",
+              titleEn: "Cash-invoice input VAT deduction safe harbor between 5M and <20M VND (expired 2025-07-01)",
+              due_date: null,
+              status: "human_approved",
+              source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000004801"]),
+              details_jsonb: Object.freeze({ superseded_by: "48/2024/QH15" }),
+            }),
+          ]),
+          actionItemsVi: Object.freeze([
+            "Cấu hình quy tắc chặn hạch toán tiền mặt (AP HOLD) trong ERP cho mọi hóa đơn đầu vào từ 5.000.000 VND trở lên kể từ ngày 01/07/2025.",
+            "Rà soát quy chế tạm ứng, hoàn ứng nhân viên và hợp đồng nhà cung cấp để yêu cầu chuyển khoản ngân hàng từ mốc 5 triệu VND.",
+          ]),
+          actionItemsEn: Object.freeze([
+            "Enforce ERP accounts-payable HOLD rules blocking cash settlements >= 5,000,000 VND from 2025-07-01.",
+            "Update employee expense reimbursement and vendor settlement policies to mandate bank transfer from 5M VND.",
+          ]),
+          transitionNotesVi: Object.freeze([
+            "Luật Thuế GTGT 48/2024/QH15 thay thế Luật 13/2008/QH12 từ 01/07/2025; Nghị định 181/2025/NĐ-CP quy định chi tiết mức 5 triệu VND đã bao gồm thuế GTGT.",
+          ]),
+          transitionNotesEn: Object.freeze([
+            "VAT Law 48/2024/QH15 replaces Law 13/2008/QH12 on 2025-07-01; Decree 181/2025/ND-CP details the 5,000,000 VND VAT-inclusive cashless requirement.",
+          ]),
+        }),
+      ]),
+    }),
+    social_insurance_bhxh: Object.freeze({
+      id: "social_insurance_bhxh",
+      titleVi: "Bảo hiểm xã hội BHXH (Luật 58/2014/QH13 → Luật 41/2024/QH15)",
+      titleEn: "Social Insurance BHXH Expansion (Law 58/2014/QH13 → Law 41/2024/QH15)",
+      targetUri: "vn/luat/2014/58-2014-qh13/art-2/cl-1",
+      targetUriAliases: Object.freeze([
+        "vn/luat/2014/58-2014-qh13/art-2/cl-1",
+        "vn/luat/2014/58-2014-qh13",
+        "vn/luat/2024/41-2024-qh15",
+      ]),
+      dateA: "2025-06-30",
+      dateB: "2025-07-01",
+      noChangeWindow: Object.freeze({ dateA: "2025-01-01", dateB: "2025-06-30" }),
+      entityProfile: Object.freeze({
+        entity_type: "sme",
+        industry_code: "6201",
+        annual_revenue_vnd: 8000000000,
+        employee_count: 18,
+        tax_method: "deduction",
+      }),
+      domains: Object.freeze(["labor", "social-insurance"]),
+      mappedDomains: Object.freeze(["labor", "social-insurance"]),
+      applicableEntityTypes: Object.freeze(["sme", "llc", "jsc", "fdi", "hkd", "other"]),
+      consolidatedRef: Object.freeze({
+        doc_number: "14/VBHN-VPQH",
+        doc_uri: "vn/vbhn/2020/14-vbhn-vpqh",
+        effective_date: "2020-07-15",
+      }),
+      versionAId: "01950000-0000-7000-8000-000000004101",
+      versionBId: "01950000-0000-7000-8000-000000004102",
+      cutovers: Object.freeze([
+        Object.freeze({
+          effectiveDate: "2025-07-01",
+          addedHunks: 5,
+          deletedHunks: 1,
+          replacedHunks: 4,
+          operativeActs: Object.freeze([
+            Object.freeze({
+              doc_uri: "vn/luat/2024/41-2024-qh15",
+              doc_number: "41/2024/QH15",
+              effective_date: "2025-07-01",
+              relation_type: "replaces",
+              affected_node_uris: Object.freeze(["vn/luat/2014/58-2014-qh13/art-2/cl-1"]),
+            }),
+          ]),
+          addedObligations: Object.freeze([
+            Object.freeze({
+              rule_id: "01950000-0000-7000-8000-000000014101",
+              rule_code: "BHXH_PART_TIME_MANDATORY_2025",
+              domain: "social-insurance",
+              titleVi: "Đóng BHXH bắt buộc cho người lao động làm việc không trọn thời gian (part-time) có tiền lương tháng >= mức tham chiếu tối thiểu",
+              titleEn: "Enroll part-time employees earning >= statutory reference salary floor into compulsory BHXH",
+              due_date: "2025-07-01",
+              status: "human_approved",
+              source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000004102"]),
+              details_jsonb: Object.freeze({
+                law: "41/2024/QH15",
+                article: "Điều 2 Khoản 1",
+              }),
+            }),
+            Object.freeze({
+              rule_id: "01950000-0000-7000-8000-000000014102",
+              rule_code: "BHXH_MANAGER_AND_HKD_OWNER_2025",
+              domain: "labor",
+              titleVi: "Mở rộng BHXH bắt buộc cho người quản lý doanh nghiệp không hưởng tiền lương và chủ hộ kinh doanh có ĐKKD",
+              titleEn: "Expand compulsory BHXH coverage to non-salaried enterprise managers and registered household business (HKD) owners",
+              due_date: "2025-07-01",
+              status: "human_approved",
+              source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000004102"]),
+              details_jsonb: Object.freeze({
+                covered_groups: ["non_salaried_managers", "registered_hkd_owners"],
+              }),
+            }),
+          ]),
+          modifiedObligations: Object.freeze([
+            Object.freeze({
+              rule_code: "BHXH_PENSION_YEARS_AND_REF_LEVEL",
+              domain: "social-insurance",
+              titleVi: "Điều kiện số năm đóng BHXH hưởng lương hưu & căn cứ mức tham chiếu",
+              titleEn: "Minimum BHXH contribution years for pension & reference salary base",
+              before: Object.freeze({
+                rule_id: "01950000-0000-7000-8000-000000014103",
+                rule_code: "BHXH_PENSION_YEARS_AND_REF_LEVEL",
+                domain: "social-insurance",
+                title: "Đủ 20 năm đóng BHXH; trần đóng theo mức lương cơ sở (Luật 58/2014/QH13)",
+                due_date: null,
+                status: "human_approved",
+                source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000004101"]),
+                details_jsonb: Object.freeze({ min_pension_years: 20, salary_base: "muc_luong_co_so" }),
+              }),
+              after: Object.freeze({
+                rule_id: "01950000-0000-7000-8000-000000014104",
+                rule_code: "BHXH_PENSION_YEARS_AND_REF_LEVEL",
+                domain: "social-insurance",
+                title: "Giảm xuống tối thiểu 15 năm đóng BHXH; chuyển sang mức tham chiếu (Luật 41/2024/QH15)",
+                due_date: "2025-07-01",
+                status: "human_approved",
+                source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000004102"]),
+                details_jsonb: Object.freeze({ min_pension_years: 15, salary_base: "muc_tham_chieu" }),
+              }),
+              changed_fields: Object.freeze(["details_jsonb.min_pension_years", "details_jsonb.salary_base", "title"]),
+              changeSummaryVi:
+                "Giảm số năm đóng BHXH tối thiểu hưởng lương hưu từ 20 xuống 15 năm và thay mức lương cơ sở bằng mức tham chiếu từ 01/07/2025.",
+              changeSummaryEn:
+                "Reduces minimum BHXH contribution years for pension eligibility from 20 to 15 years and transitions to the statutory reference level on 2025-07-01.",
+            }),
+          ]),
+          removedObligations: Object.freeze([
+            Object.freeze({
+              rule_id: "01950000-0000-7000-8000-000000014105",
+              rule_code: "BHXH_PARTTIME_MANAGER_EXEMPTION",
+              domain: "labor",
+              titleVi: "Miễn tham gia BHXH bắt buộc đối với hợp đồng bán thời gian & người quản lý doanh nghiệp không hưởng lương (hết hiệu lực từ 01/07/2025)",
+              titleEn: "Blanket compulsory BHXH exemption for part-time workers and non-salaried corporate managers (repealed 2025-07-01)",
+              due_date: null,
+              status: "human_approved",
+              source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000004101"]),
+              details_jsonb: Object.freeze({ superseded_by: "41/2024/QH15" }),
+            }),
+          ]),
+          actionItemsVi: Object.freeze([
+            "Rà soát toàn bộ hợp đồng part-time, cộng tác viên có yếu tố quan hệ lao động và người quản lý doanh nghiệp không hưởng lương trước kỳ kê khai tháng 07/2025.",
+            "Cập nhật công thức bảng lương và dự toán chi phí BHXH doanh nghiệp theo Luật BHXH 41/2024/QH15.",
+          ]),
+          actionItemsEn: Object.freeze([
+            "Audit part-time labor contracts, substance-over-form contractor engagements, and non-salaried corporate officers ahead of July 2025 payroll.",
+            "Update payroll formulas and employer social-insurance budget forecasts under Law 41/2024/QH15.",
+          ]),
+          transitionNotesVi: Object.freeze([
+            "Luật Bảo hiểm xã hội 41/2024/QH15 thay thế Luật 58/2014/QH13 từ 01/07/2025, mở rộng diện tham gia BHXH bắt buộc và bổ sung chế tài chậm đóng / trốn đóng.",
+          ]),
+          transitionNotesEn: Object.freeze([
+            "Social Insurance Law 41/2024/QH15 supersedes Law 58/2014/QH13 on 2025-07-01, expanding compulsory BHXH scope and formalizing late-payment/evasion sanctions.",
+          ]),
+        }),
+      ]),
+    }),
+    einvoice_decree_254: Object.freeze({
+      id: "einvoice_decree_254",
+      titleVi: "Chuyển tiếp Hóa đơn Điện tử 2026-07-01 (NĐ 123/2020 & 70/2025 → NĐ 254/2026/NĐ-CP)",
+      titleEn: "E-Invoice Decree Cutover 2026-07-01 (Decree 123/2020 & 70/2025 → Decree 254/2026/ND-CP)",
+      targetUri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+      targetUriAliases: Object.freeze([
+        "vn/nd/2020/123-nd-cp/art-10/cl-2",
+        "vn/nd/2020/123-nd-cp",
+        "vn/nd/2025/70-nd-cp",
+        "vn/nd/2026/254-nd-cp",
+      ]),
+      dateA: "2026-06-30",
+      dateB: "2026-07-01",
+      noChangeWindow: Object.freeze({ dateA: "2026-01-01", dateB: "2026-06-30" }),
+      entityProfile: Object.freeze({
+        entity_type: "sme",
+        industry_code: "4711",
+        annual_revenue_vnd: 5000000000,
+        employee_count: 25,
+        tax_method: "deduction",
+      }),
+      domains: Object.freeze(["tax", "e-invoices"]),
+      mappedDomains: Object.freeze(["tax", "e-invoices"]),
+      applicableEntityTypes: Object.freeze(["sme", "llc", "jsc", "fdi", "hkd", "other"]),
+      consolidatedRef: Object.freeze({
+        doc_number: "12/VBHN-BTC",
+        doc_uri: "vn/vbhn/2025/12-vbhn-btc",
+        effective_date: "2025-08-01",
+      }),
+      versionAId: "01950000-0000-7000-8000-000000002541",
+      versionBId: "01950000-0000-7000-8000-000000002542",
+      cutovers: Object.freeze([
+        Object.freeze({
+          effectiveDate: "2025-06-01",
+          addedHunks: 2,
+          deletedHunks: 0,
+          replacedHunks: 2,
+          operativeActs: Object.freeze([
+            Object.freeze({
+              doc_uri: "vn/nd/2025/70-nd-cp",
+              doc_number: "70/2025/NĐ-CP",
+              effective_date: "2025-06-01",
+              relation_type: "amends",
+              affected_node_uris: Object.freeze(["vn/nd/2020/123-nd-cp/art-10/cl-2"]),
+            }),
+          ]),
+          addedObligations: Object.freeze([
+            Object.freeze({
+              rule_id: "01950000-0000-7000-8000-000000012540",
+              rule_code: "EINVOICE_POS_SYNC_DEC70_2025",
+              domain: "e-invoices",
+              titleVi: "Áp dụng hóa đơn điện tử khởi tạo từ máy tính tiền kết nối chuyển dữ liệu cơ quan thuế (NĐ 70/2025/NĐ-CP)",
+              titleEn: "Adopt POS cash-register e-invoices linked directly to tax-authority data transfer (Decree 70/2025/ND-CP)",
+              due_date: "2025-06-01",
+              status: "human_approved",
+              source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000002541"]),
+              details_jsonb: Object.freeze({ decree: "70/2025/NĐ-CP" }),
+            }),
+          ]),
+          modifiedObligations: Object.freeze([]),
+          removedObligations: Object.freeze([]),
+          actionItemsVi: Object.freeze([
+            "Cập nhật cấu trúc dữ liệu hóa đơn điện tử và quy trình điều chỉnh/thay thế theo Nghị định 70/2025/NĐ-CP từ 01/06/2025.",
+          ]),
+          actionItemsEn: Object.freeze([
+            "Update e-invoice payload schemas and adjustment/replacement procedures under Decree 70/2025/ND-CP effective 2025-06-01.",
+          ]),
+          transitionNotesVi: Object.freeze([
+            "Nghị định 70/2025/NĐ-CP sửa đổi, bổ sung Nghị định 123/2020/NĐ-CP có hiệu lực từ 01/06/2025.",
+          ]),
+          transitionNotesEn: Object.freeze([
+            "Decree 70/2025/ND-CP amending Decree 123/2020/ND-CP took effect on 2025-06-01.",
+          ]),
+        }),
+        Object.freeze({
+          effectiveDate: "2026-07-01",
+          addedHunks: 4,
+          deletedHunks: 2,
+          replacedHunks: 4,
+          operativeActs: Object.freeze([
+            Object.freeze({
+              doc_uri: "vn/nd/2026/254-nd-cp",
+              doc_number: "254/2026/NĐ-CP",
+              effective_date: "2026-07-01",
+              relation_type: "replaces",
+              affected_node_uris: Object.freeze([
+                "vn/nd/2020/123-nd-cp/art-10/cl-2",
+                "vn/nd/2025/70-nd-cp",
+              ]),
+            }),
+          ]),
+          addedObligations: Object.freeze([
+            Object.freeze({
+              rule_id: "01950000-0000-7000-8000-000000012541",
+              rule_code: "EINVOICE_DEC254_CUTOVER_2026",
+              domain: "e-invoices",
+              titleVi: "Chuyển đổi hoàn toàn chuẩn XML, ký số & quy trình truyền nhận hóa đơn điện tử theo Nghị định 254/2026/NĐ-CP",
+              titleEn: "Cut over XML invoice schemas, digital signing, and tax-authority transmission workflows to Decree 254/2026/ND-CP",
+              due_date: "2026-07-01",
+              status: "human_approved",
+              source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000002542"]),
+              details_jsonb: Object.freeze({
+                operative_basis: "254/2026/NĐ-CP",
+                supersedes: ["123/2020/NĐ-CP", "70/2025/NĐ-CP"],
+              }),
+            }),
+          ]),
+          modifiedObligations: Object.freeze([
+            Object.freeze({
+              rule_code: "EINVOICE_SCHEMA_AND_TRANSMISSION",
+              domain: "tax",
+              titleVi: "Nghị định điều chỉnh nội dung bắt buộc, thời điểm lập & truyền dữ liệu hóa đơn điện tử",
+              titleEn: "Governing decree for mandatory e-invoice fields, issuance timing, and tax transmission",
+              before: Object.freeze({
+                rule_id: "01950000-0000-7000-8000-000000012542",
+                rule_code: "EINVOICE_SCHEMA_AND_TRANSMISSION",
+                domain: "tax",
+                title: "Áp dụng Nghị định 123/2020/NĐ-CP (sửa đổi bởi Nghị định 70/2025/NĐ-CP)",
+                due_date: null,
+                status: "human_approved",
+                source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000002541"]),
+                details_jsonb: Object.freeze({
+                  governing_decree: "123/2020/NĐ-CP + 70/2025/NĐ-CP",
+                }),
+              }),
+              after: Object.freeze({
+                rule_id: "01950000-0000-7000-8000-000000012543",
+                rule_code: "EINVOICE_SCHEMA_AND_TRANSMISSION",
+                domain: "tax",
+                title: "Thay thế hoàn toàn bằng Nghị định 254/2026/NĐ-CP từ 01/07/2026",
+                due_date: "2026-07-01",
+                status: "human_approved",
+                source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000002542"]),
+                details_jsonb: Object.freeze({
+                  governing_decree: "254/2026/NĐ-CP",
+                }),
+              }),
+              changed_fields: Object.freeze(["details_jsonb.governing_decree", "title"]),
+              changeSummaryVi:
+                "Nghị định 254/2026/NĐ-CP có hiệu lực từ 01/07/2026 thay thế toàn bộ Nghị định 123/2020/NĐ-CP và Nghị định 70/2025/NĐ-CP.",
+              changeSummaryEn:
+                "Decree 254/2026/ND-CP takes effect on 2026-07-01, superseding both Decree 123/2020/ND-CP and Decree 70/2025/ND-CP.",
+            }),
+          ]),
+          removedObligations: Object.freeze([
+            Object.freeze({
+              rule_id: "01950000-0000-7000-8000-000000012544",
+              rule_code: "EINVOICE_DEC123_LEGACY_TEMPLATE",
+              domain: "e-invoices",
+              titleVi: "Phát hành hóa đơn điện tử theo mẫu cũ Nghị định 123/2020/NĐ-CP & 70/2025/NĐ-CP (hết hiệu lực từ 01/07/2026)",
+              titleEn: "Legacy Decree 123/2020/ND-CP & 70/2025/ND-CP e-invoice templates (superseded 2026-07-01)",
+              due_date: null,
+              status: "human_approved",
+              source_version_ids: Object.freeze(["01950000-0000-7000-8000-000000002541"]),
+              details_jsonb: Object.freeze({ superseded_by: "254/2026/NĐ-CP" }),
+            }),
+          ]),
+          actionItemsVi: Object.freeze([
+            "Kiểm thử nâng cấp nhà cung cấp hóa đơn điện tử (MISA meInvoice, VNPT, Viettel...) và ánh xạ ERP sang Nghị định 254/2026/NĐ-CP trước ngày 01/07/2026.",
+            "Cập nhật kiểm tra căn cứ pháp lý hóa đơn đầu vào, tuyệt đối không trích dẫn VBHN (12/VBHN-BTC) như văn bản sửa đổi có hiệu lực.",
+          ]),
+          actionItemsEn: Object.freeze([
+            "Test e-invoice provider upgrades (MISA meInvoice, VNPT, Viettel) and ERP XML mappings for Decree 254/2026/ND-CP ahead of 2026-07-01.",
+            "Update incoming-invoice validation rules and keep consolidated VBHN references (12/VBHN-BTC) strictly separate from operative amending decrees.",
+          ]),
+          transitionNotesVi: Object.freeze([
+            "Mốc 2026-07-01: Nghị định 254/2026/NĐ-CP thay thế đồng thời Nghị định 123/2020/NĐ-CP và Nghị định 70/2025/NĐ-CP.",
+          ]),
+          transitionNotesEn: Object.freeze([
+            "2026-07-01 Cutover: Decree 254/2026/ND-CP supersedes both Decree 123/2020/ND-CP and Decree 70/2025/ND-CP.",
+          ]),
+        }),
+      ]),
+    }),
+  });
+
+  function resolveRegImpactPresetForUri(targetUri, preferredPresetId) {
+    const lower = String(targetUri ?? "").trim().toLowerCase();
+    if (
+      preferredPresetId &&
+      REG_IMPACT_PRESETS[preferredPresetId] &&
+      REG_IMPACT_PRESETS[preferredPresetId].targetUriAliases.includes(lower)
+    ) {
+      return REG_IMPACT_PRESETS[preferredPresetId];
+    }
+    for (const preset of Object.values(REG_IMPACT_PRESETS)) {
+      if (preset.targetUriAliases.includes(lower)) {
+        return preset;
+      }
+    }
+    return null;
+  }
+
+  function parseRegImpactDomains(rawDomains) {
+    if (Array.isArray(rawDomains)) {
+      return rawDomains.map((d) => String(d).trim()).filter(Boolean).slice(0, 20);
+    }
+    const str = String(rawDomains ?? "").trim();
+    if (!str) return [];
+    return str
+      .split(/[,\s]+/)
+      .map((d) => d.trim())
+      .filter(Boolean)
+      .slice(0, 20);
+  }
+
+  function buildRegulatoryImpactRequestPayload(evalRes) {
+    if (!evalRes || !evalRes.valid) return null;
+    const isNodeUri = evalRes.uriSegmentsCount > 4;
+    const entityProfile = {
+      entity_type: evalRes.entityType,
+    };
+    if (evalRes.industryCode) entityProfile.industry_code = evalRes.industryCode;
+    if (typeof evalRes.annualRevenueVnd === "number" && Number.isFinite(evalRes.annualRevenueVnd)) {
+      entityProfile.annual_revenue_vnd = evalRes.annualRevenueVnd;
+    }
+    if (Number.isInteger(evalRes.employeeCount) && evalRes.employeeCount >= 0) {
+      entityProfile.employee_count = evalRes.employeeCount;
+    }
+    if (evalRes.taxMethod) entityProfile.tax_method = evalRes.taxMethod;
+
+    const payload = {
+      ...(isNodeUri ? { node_uri: evalRes.targetUri } : { doc_uri: evalRes.targetUri }),
+      date_a: evalRes.dateA,
+      date_b: evalRes.dateB,
+      entity_profile: entityProfile,
+    };
+    if (Array.isArray(evalRes.domains) && evalRes.domains.length > 0) {
+      payload.domains = evalRes.domains;
+    }
+    // Strictly never emit tenant_org_id (server-bound from authenticated API key / OAuth 2.1).
+    return payload;
+  }
+
+  function evaluateRegulatoryImpact(input, langKey = "vi") {
+    const rawUri = String(input?.targetUri ?? "").trim();
+    const uriCheck = parseAndValidateCanonicalUri(rawUri);
+    const dateARaw = String(input?.dateA ?? "").trim();
+    const dateBRaw = String(input?.dateB ?? "").trim();
+    const dateACheck = validateIsoDate(dateARaw, true);
+    const dateBCheck = validateIsoDate(dateBRaw, true);
+    const entityTypeRaw = String(input?.entityType ?? "sme").trim();
+    const taxMethodRaw = input?.taxMethod === undefined || input?.taxMethod === null
+      ? ""
+      : String(input.taxMethod).trim();
+    const domains = parseRegImpactDomains(input?.domains);
+
+    const errors = [];
+    if (!uriCheck.valid) errors.push("INVALID_TARGET_URI");
+    if (!dateACheck.valid) errors.push("INVALID_DATE_A");
+    if (!dateBCheck.valid) errors.push("INVALID_DATE_B");
+    if (dateACheck.valid && dateBCheck.valid && dateARaw > dateBRaw) {
+      errors.push("DATE_RANGE_INVERTED");
+    }
+    if (!REG_IMPACT_ENTITY_TYPES.includes(entityTypeRaw)) {
+      errors.push("INVALID_ENTITY_TYPE");
+    }
+    if (!REG_IMPACT_TAX_METHODS.includes(taxMethodRaw)) {
+      errors.push("INVALID_TAX_METHOD");
+    }
+
+    if (errors.length > 0) {
+      return {
+        valid: false,
+        errors,
+        targetUri: rawUri,
+        uriSegmentsCount: 0,
+        dateA: dateARaw,
+        dateB: dateBRaw,
+        entityType: entityTypeRaw,
+        taxMethod: taxMethodRaw,
+        domains,
+        targetIsVbhn: isConsolidatedLegalDocRef(rawUri, ""),
+        presetId: null,
+        requestPayload: null,
+        response: null,
+        separatedProvenance: { operativeActs: [], consolidatedRefs: [] },
+      };
+    }
+
+    const normalizedUri = uriCheck.parsed.raw;
+    const uriSegmentsCount = normalizedUri.split("/").length;
+    const targetIsVbhn = isConsolidatedLegalDocRef(normalizedUri, "");
+    const matchedPreset = resolveRegImpactPresetForUri(normalizedUri, input?.presetId);
+    const isEn = langKey === "en";
+
+    const industryCode = matchedPreset ? matchedPreset.entityProfile.industry_code : undefined;
+    const annualRevenueVnd = matchedPreset ? matchedPreset.entityProfile.annual_revenue_vnd : undefined;
+    const employeeCount = matchedPreset ? matchedPreset.entityProfile.employee_count : undefined;
+
+    const warnings = [];
+    if (targetIsVbhn) {
+      warnings.push(
+        isEn
+          ? "Target URI is a Consolidated Text (VBHN, vn/vbhn/...). VBHN is reference-only and never an operative amending act."
+          : "target_uri là Văn bản hợp nhất (VBHN, vn/vbhn/...). VBHN chỉ mang tính tham khảo và không có hiệu lực sửa đổi độc lập."
+      );
+    }
+
+    let activeCutovers = [];
+    let hasTextChange = false;
+    let versionAId = "01950000-0000-7000-8000-000000009001";
+    let versionBId = "01950000-0000-7000-8000-000000009001";
+    let consolidatedRef = null;
+
+    if (matchedPreset) {
+      versionAId = matchedPreset.versionAId;
+      consolidatedRef = matchedPreset.consolidatedRef;
+      activeCutovers = matchedPreset.cutovers.filter(
+        (c) => dateARaw < c.effectiveDate && dateBRaw >= c.effectiveDate
+      );
+      hasTextChange = activeCutovers.length > 0;
+      versionBId = hasTextChange ? matchedPreset.versionBId : matchedPreset.versionAId;
+    } else {
+      // Custom Canonical URI outside the 4 offline presets:
+      // same-day window => no_change; wider window => unmapped_text_change (fail-closed #11148).
+      hasTextChange = dateARaw < dateBRaw;
+      versionBId = hasTextChange
+        ? "01950000-0000-7000-8000-000000009002"
+        : "01950000-0000-7000-8000-000000009001";
+      if (targetIsVbhn) {
+        consolidatedRef = {
+          doc_number: normalizedUri.split("/")[3].toUpperCase(),
+          doc_uri: normalizedUri,
+          effective_date: null,
+        };
+      }
+    }
+
+    const addedObligations = [];
+    const modifiedObligations = [];
+    const removedObligations = [];
+    const operativeActsRaw = [];
+    const actionItems = [];
+    const transitionNotes = [];
+    let addedHunks = 0;
+    let deletedHunks = 0;
+    let replacedHunks = 0;
+
+    if (hasTextChange && matchedPreset) {
+      const domainMatches =
+        domains.length === 0 ||
+        domains.some((d) => matchedPreset.mappedDomains.includes(d.toLowerCase()));
+      const entityMatches = matchedPreset.applicableEntityTypes.includes(entityTypeRaw);
+
+      for (const cut of activeCutovers) {
+        addedHunks += cut.addedHunks;
+        deletedHunks += cut.deletedHunks;
+        replacedHunks += cut.replacedHunks;
+        for (const act of cut.operativeActs) {
+          operativeActsRaw.push(act);
+        }
+        for (const note of isEn ? cut.transitionNotesEn : cut.transitionNotesVi) {
+          transitionNotes.push(note);
+        }
+        if (domainMatches && entityMatches) {
+          for (const ob of cut.addedObligations) {
+            addedObligations.push({
+              rule_id: ob.rule_id,
+              rule_code: ob.rule_code,
+              domain: ob.domain,
+              title: isEn ? ob.titleEn : ob.titleVi,
+              due_date: ob.due_date,
+              status: ob.status,
+              source_version_ids: [...ob.source_version_ids],
+              details_jsonb: { ...ob.details_jsonb, entity_type: entityTypeRaw },
+            });
+          }
+          for (const ob of cut.modifiedObligations) {
+            modifiedObligations.push({
+              rule_code: ob.rule_code,
+              domain: ob.domain,
+              title: isEn ? ob.titleEn : ob.titleVi,
+              before: {
+                ...ob.before,
+                source_version_ids: [...ob.before.source_version_ids],
+                details_jsonb: { ...ob.before.details_jsonb },
+              },
+              after: {
+                ...ob.after,
+                source_version_ids: [...ob.after.source_version_ids],
+                details_jsonb: { ...ob.after.details_jsonb, entity_type: entityTypeRaw },
+              },
+              changed_fields: [...ob.changed_fields],
+              change_summary: isEn ? ob.changeSummaryEn : ob.changeSummaryVi,
+            });
+          }
+          for (const ob of cut.removedObligations) {
+            removedObligations.push({
+              rule_id: ob.rule_id,
+              rule_code: ob.rule_code,
+              domain: ob.domain,
+              title: isEn ? ob.titleEn : ob.titleVi,
+              due_date: ob.due_date,
+              status: ob.status,
+              source_version_ids: [...ob.source_version_ids],
+              details_jsonb: { ...ob.details_jsonb },
+            });
+          }
+          for (const item of isEn ? cut.actionItemsEn : cut.actionItemsVi) {
+            actionItems.push(item);
+          }
+        }
+      }
+    } else if (hasTextChange && !matchedPreset) {
+      addedHunks = 1;
+      replacedHunks = 1;
+      transitionNotes.push(
+        isEn
+          ? `Offline simulator detected a multi-day window (${dateARaw} → ${dateBRaw}) on custom URI ${normalizedUri} without mapped offline compliance rules.`
+          : `Trình mô phỏng offline ghi nhận khoảng thời gian (${dateARaw} → ${dateBRaw}) trên URI tùy chỉnh ${normalizedUri} chưa có quy tắc tuân thủ ánh xạ cục bộ.`
+      );
+    }
+
+    const totalMappedDeltas =
+      addedObligations.length + modifiedObligations.length + removedObligations.length;
+
+    let impactBasis = "no_change";
+    let impactLevel = "none";
+
+    if (!hasTextChange) {
+      impactBasis = "no_change";
+      impactLevel = "none";
+      transitionNotes.push(
+        isEn
+          ? `No statutory text changes or obligation cutovers occurred between ${dateARaw} and ${dateBRaw}.`
+          : `Không phát sinh sửa đổi điều khoản hay mốc chuyển tiếp nghĩa vụ giữa ${dateARaw} và ${dateBRaw}.`
+      );
+    } else if (totalMappedDeltas > 0) {
+      impactBasis = "mapped_obligations";
+      impactLevel = activeCutovers.length >= 2 ? "critical" : "high";
+    } else {
+      impactBasis = "unmapped_text_change";
+      // Fail-closed #11148: NEVER fabricate an unsupported "low" or "none" impact level when statutory text changed without mapped rules.
+      impactLevel = "medium";
+      warnings.push(
+        isEn
+          ? "unmapped_text_change (#11148): Statutory text changed between date_a and date_b, but zero human_approved compliance obligation rules matched the active domains/entity_profile. Do not downgrade to 'low' — escalate for human legal review."
+          : "unmapped_text_change (#11148): Văn bản pháp luật đã thay đổi giữa date_a và date_b, nhưng không có quy tắc tuân thủ human_approved khớp bộ lọc domains/entity_profile hiện tại. Không tự hạ xuống mức 'low' — bắt buộc rà soát thủ công."
+      );
+      actionItems.push(
+        isEn
+          ? "Run live POST /v1/law/compliance/impact & compare_versions on api.dos.ai and escalate the clause diff to qualified legal counsel."
+          : "Chạy trực tiếp POST /v1/law/compliance/impact & compare_versions trên api.dos.ai và chuyển diff điều khoản cho luật sư / chuyên gia tuân thủ rà soát."
+      );
+    }
+
+    if (consolidatedRef) {
+      warnings.push(
+        isEn
+          ? `Consolidated reference ${consolidatedRef.doc_number} (${consolidatedRef.doc_uri}) is reference-only (VBHN) and excluded from operative_amending_acts.`
+          : `Văn bản hợp nhất ${consolidatedRef.doc_number} (${consolidatedRef.doc_uri}) chỉ mang tính tham khảo (VBHN) và được tách hoàn toàn khỏi operative_amending_acts.`
+      );
+    }
+
+    const latestOperative =
+      operativeActsRaw.length > 0 ? operativeActsRaw[operativeActsRaw.length - 1] : null;
+    const rawDiffSummary = {
+      node_uri: normalizedUri,
+      version_a_id: versionAId,
+      version_b_id: versionBId,
+      changed: hasTextChange,
+      added_hunks: addedHunks,
+      deleted_hunks: deletedHunks,
+      replaced_hunks: replacedHunks,
+      amending_doc_number: latestOperative ? latestOperative.doc_number : null,
+      amending_doc_uri: latestOperative ? latestOperative.doc_uri : null,
+      amendment_effective_date: latestOperative ? latestOperative.effective_date : null,
+      operative_amending_acts: operativeActsRaw,
+      consolidated_source_doc_number: consolidatedRef ? consolidatedRef.doc_number : null,
+      consolidated_source_doc_uri: consolidatedRef ? consolidatedRef.doc_uri : null,
+      consolidated_source_effective_date: consolidatedRef ? consolidatedRef.effective_date : null,
+    };
+
+    const separatedProvenance = separateOperativeFromConsolidated(rawDiffSummary);
+    rawDiffSummary.operative_amending_acts = separatedProvenance.operativeActs;
+
+    const affectedRuleCodes = Array.from(
+      new Set([
+        ...addedObligations.map((o) => o.rule_code),
+        ...modifiedObligations.map((o) => o.rule_code),
+        ...removedObligations.map((o) => o.rule_code),
+      ])
+    );
+
+    const sourceVersionIds = Array.from(
+      new Set([versionAId, versionBId].filter(Boolean))
+    );
+
+    const response = {
+      target_uri: normalizedUri,
+      date_a: dateARaw,
+      date_b: dateBRaw,
+      impact_level: impactLevel,
+      impact_basis: impactBasis,
+      added_obligations: addedObligations,
+      modified_obligations: modifiedObligations,
+      removed_obligations: removedObligations,
+      affected_rule_codes: affectedRuleCodes,
+      action_items: actionItems,
+      transition_notes: transitionNotes,
+      diff_summary: rawDiffSummary,
+      source_version_ids: sourceVersionIds,
+      human_review_required: true,
+      warnings,
+    };
+
+    const evalRes = {
+      valid: true,
+      errors: [],
+      targetUri: normalizedUri,
+      uriSegmentsCount,
+      dateA: dateARaw,
+      dateB: dateBRaw,
+      entityType: entityTypeRaw,
+      industryCode,
+      annualRevenueVnd,
+      employeeCount,
+      taxMethod: taxMethodRaw,
+      domains,
+      targetIsVbhn,
+      presetId: matchedPreset ? matchedPreset.id : null,
+      presetTitleVi: matchedPreset ? matchedPreset.titleVi : normalizedUri,
+      presetTitleEn: matchedPreset ? matchedPreset.titleEn : normalizedUri,
+      response,
+      separatedProvenance,
+    };
+    evalRes.requestPayload = buildRegulatoryImpactRequestPayload(evalRes);
+    return evalRes;
+  }
+
+  function buildRegulatoryImpactSnippets(evalRes, opts = {}) {
+    if (!evalRes || !evalRes.valid || !evalRes.requestPayload) {
+      return {
+        valid: false,
+        baseUrl: "",
+        mcpUrl: "",
+        snippets: { rest: "", mcp: "", cli: "", sdk: "" },
+      };
+    }
+
+    const env = opts.env === "beta" ? "beta" : "prod";
+    const baseUrl = env === "beta" ? "https://beta-api.dos.ai/v1/law" : "https://api.dos.ai/v1/law";
+    const mcpUrl = env === "beta" ? "https://beta-api.dos.ai/mcp/law" : "https://api.dos.ai/mcp/law";
+    const q = (val) => `'${escapeShellSingleQuote(String(val))}'`;
+    const payload = evalRes.requestPayload;
+    const payloadJson = JSON.stringify(payload);
+
+    const restSnippet = [
+      `# REST v1 Regulatory Impact Assessment: POST ${baseUrl}/compliance/impact`,
+      `# Note: tenant_org_id is strictly server-bound from $DOS_API_KEY (never sent in body).`,
+      `curl -sS -X POST ${q(`${baseUrl}/compliance/impact`)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  -H 'Accept: application/json' \\`,
+      `  --data-raw ${q(payloadJson)}`,
+    ].join("\n");
+
+    const mcpRpcPayload = {
+      jsonrpc: "2.0",
+      id: "reg-impact-1",
+      method: "tools/call",
+      params: {
+        name: "assess_regulatory_impact",
+        arguments: payload,
+      },
+    };
+
+    const mcpSnippet = [
+      `# Streamable HTTP MCP 2025-03-26: assess_regulatory_impact (${mcpUrl})`,
+      `curl -sS -X POST ${q(mcpUrl)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  -H 'Accept: application/json, text/event-stream' \\`,
+      `  -H 'MCP-Protocol-Version: 2025-03-26' \\`,
+      `  --data-raw ${q(JSON.stringify(mcpRpcPayload))}`,
+    ].join("\n");
+
+    const cliSnippet = [
+      `# 1. MCP tool invocation via dos-law-check mcp-test (strict schema validation)`,
+      `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check mcp-test \\`,
+      `  --endpoint ${q(mcpUrl)} \\`,
+      `  --tool 'assess_regulatory_impact' \\`,
+      `  --args ${q(payloadJson)} \\`,
+      `  --json`,
+      "",
+      `# 2. REST gateway health & auth verification via dos-law-check rest-check`,
+      `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check rest-check \\`,
+      `  --base-url ${q(baseUrl)} \\`,
+      `  --json`,
+    ].join("\n");
+
+    const tsBaseOpt = env === "beta" ? `,\n  baseUrl: ${JSON.stringify(baseUrl)}` : "";
+    const pyBaseOpt = env === "beta" ? `, base_url=${JSON.stringify(baseUrl)}` : "";
+    const pyArgsLines = [];
+    if (payload.node_uri) pyArgsLines.push(`    node_uri=${JSON.stringify(payload.node_uri)},`);
+    if (payload.doc_uri) pyArgsLines.push(`    doc_uri=${JSON.stringify(payload.doc_uri)},`);
+    pyArgsLines.push(`    date_a=${JSON.stringify(payload.date_a)},`);
+    pyArgsLines.push(`    date_b=${JSON.stringify(payload.date_b)},`);
+    pyArgsLines.push(`    entity_profile=${JSON.stringify(payload.entity_profile)},`);
+    if (payload.domains) pyArgsLines.push(`    domains=${JSON.stringify(payload.domains)},`);
+
+    const sdkSnippet = [
+      `// --- TypeScript SDK (@dos.ai/law) ---`,
+      `import { DosLawClient, isConsolidatedLegalDocRef } from "@dos.ai/law";`,
+      "",
+      `const client = new DosLawClient({`,
+      `  apiKey: process.env.DOS_API_KEY!${tsBaseOpt}`,
+      `});`,
+      `const impact = await client.assessRegulatoryImpact(${JSON.stringify(payload, null, 2)});`,
+      `const operativeActs = (impact.diff_summary.operative_amending_acts ?? []).filter(`,
+      `  (act) => !isConsolidatedLegalDocRef(act.doc_uri, act.doc_number)`,
+      `);`,
+      `console.log({ impact_basis: impact.impact_basis, impact_level: impact.impact_level, operativeActs, human_review_required: impact.human_review_required });`,
+      "",
+      `# --- Python SDK (dos-law) ---`,
+      `import os`,
+      `from dos_law import DosLawClient, is_consolidated_legal_doc_ref`,
+      "",
+      `client = DosLawClient(api_key=os.environ["DOS_API_KEY"]${pyBaseOpt})`,
+      `impact = client.assess_regulatory_impact(`,
+      ...pyArgsLines,
+      `)`,
+      `operative_acts = [`,
+      `    act for act in impact["diff_summary"].get("operative_amending_acts", [])`,
+      `    if not is_consolidated_legal_doc_ref(act.get("doc_uri"), act.get("doc_number"))`,
+      `]`,
+      `print(impact["impact_basis"], impact["impact_level"], len(operative_acts), impact["human_review_required"])`,
+    ].join("\n");
+
+    return {
+      valid: true,
+      baseUrl,
+      mcpUrl,
+      snippets: {
+        rest: restSnippet,
+        mcp: mcpSnippet,
+        cli: cliSnippet,
+        sdk: sdkSnippet,
+      },
+    };
+  }
+
+  function applyRegulatoryImpactPreset(presetKey, shouldRender = true) {
+    const preset = REG_IMPACT_PRESETS[presetKey] || REG_IMPACT_PRESETS.enterprise_545;
+    state.regImpactPreset = preset.id;
+    state.regImpactDirty = false;
+    const uriEl = document.getElementById("reg-impact-uri-input");
+    const dateAEl = document.getElementById("reg-impact-date-a-input");
+    const dateBEl = document.getElementById("reg-impact-date-b-input");
+    const entityEl = document.getElementById("reg-impact-entity-type-select");
+    const taxEl = document.getElementById("reg-impact-tax-method-select");
+    const domEl = document.getElementById("reg-impact-domains-select");
+
+    if (uriEl) uriEl.value = preset.targetUri;
+    if (dateAEl) dateAEl.value = preset.dateA;
+    if (dateBEl) dateBEl.value = preset.dateB;
+    if (entityEl) entityEl.value = preset.entityProfile.entity_type;
+    if (taxEl) taxEl.value = preset.entityProfile.tax_method || "";
+    if (domEl) domEl.value = preset.domains.join(",");
+    if (shouldRender) {
+      renderRegulatoryImpactPlayground();
+    }
+  }
+
+  function renderRegulatoryImpactPlayground() {
+    const uriEl = document.getElementById("reg-impact-uri-input");
+    const dateAEl = document.getElementById("reg-impact-date-a-input");
+    const dateBEl = document.getElementById("reg-impact-date-b-input");
+    const entityEl = document.getElementById("reg-impact-entity-type-select");
+    const taxEl = document.getElementById("reg-impact-tax-method-select");
+    const domEl = document.getElementById("reg-impact-domains-select");
+    const envEl = document.getElementById("reg-impact-env-select");
+    const summaryOut = document.getElementById("reg-impact-summary-output");
+    const deltasOut = document.getElementById("reg-impact-deltas-output");
+    const snippetsOut = document.getElementById("reg-impact-snippets-output");
+    const tabsBarEl = document.getElementById("reg-impact-snippet-tabs");
+    const announcerEl = document.getElementById("reg-impact-status-announcer");
+    if (!uriEl || !dateAEl || !dateBEl || !summaryOut || !deltasOut || !snippetsOut) {
+      return;
+    }
+
+    for (const btn of document.querySelectorAll(".reg-impact-preset-btn")) {
+      btn.setAttribute(
+        "aria-pressed",
+        String(!state.regImpactDirty && btn.dataset.regImpactPreset === state.regImpactPreset)
+      );
+    }
+
+    const activeTab = REG_IMPACT_SNIPPET_TABS.includes(state.regImpactSnippetTab)
+      ? state.regImpactSnippetTab
+      : "rest";
+    state.regImpactSnippetTab = activeTab;
+    if (tabsBarEl) {
+      for (const tabBtn of tabsBarEl.querySelectorAll('[role="tab"]')) {
+        const isSel = tabBtn.dataset.tabKey === activeTab;
+        tabBtn.setAttribute("aria-selected", String(isSel));
+        tabBtn.setAttribute("tabindex", isSel ? "0" : "-1");
+      }
+      snippetsOut.setAttribute("aria-labelledby", `reg-impact-tab-${activeTab}`);
+    }
+
+    const langKey = state.lang === "en" ? "en" : "vi";
+    const evalRes = evaluateRegulatoryImpact(
+      {
+        presetId: state.regImpactPreset,
+        targetUri: uriEl.value,
+        dateA: dateAEl.value,
+        dateB: dateBEl.value,
+        entityType: entityEl ? entityEl.value : "sme",
+        taxMethod: taxEl ? taxEl.value : "",
+        domains: domEl ? domEl.value : "",
+      },
+      langKey
+    );
+
+    const dateInverted = evalRes.errors.includes("DATE_RANGE_INVERTED");
+    uriEl.setAttribute(
+      "aria-invalid",
+      evalRes.errors.includes("INVALID_TARGET_URI") ? "true" : "false"
+    );
+    dateAEl.setAttribute(
+      "aria-invalid",
+      evalRes.errors.includes("INVALID_DATE_A") || dateInverted ? "true" : "false"
+    );
+    dateBEl.setAttribute(
+      "aria-invalid",
+      evalRes.errors.includes("INVALID_DATE_B") || dateInverted ? "true" : "false"
+    );
+    if (entityEl) {
+      entityEl.setAttribute(
+        "aria-invalid",
+        evalRes.errors.includes("INVALID_ENTITY_TYPE") ? "true" : "false"
+      );
+    }
+    if (taxEl) {
+      taxEl.setAttribute(
+        "aria-invalid",
+        evalRes.errors.includes("INVALID_TAX_METHOD") ? "true" : "false"
+      );
+    }
+
+    summaryOut.replaceChildren();
+    deltasOut.replaceChildren();
+    snippetsOut.replaceChildren();
+
+    if (!evalRes.valid) {
+      const errorList = el("ul", { className: "einvoice-checklist" });
+      for (const code of evalRes.errors) {
+        let msg = code;
+        if (code === "INVALID_TARGET_URI") msg = t("regImpactErrUri");
+        else if (code === "INVALID_DATE_A") msg = t("regImpactErrDateA");
+        else if (code === "INVALID_DATE_B") msg = t("regImpactErrDateB");
+        else if (code === "DATE_RANGE_INVERTED") {
+          msg = t("regImpactErrDateInverted", evalRes.dateA, evalRes.dateB);
+        } else if (code === "INVALID_ENTITY_TYPE") msg = t("regImpactErrEntityType");
+        else if (code === "INVALID_TAX_METHOD") msg = t("regImpactErrTaxMethod");
+        errorList.append(el("li", {}, msg));
+      }
+
+      summaryOut.append(
+        el(
+          "div",
+          {
+            className: "reg-impact-summary-card is-error",
+            role: "alert",
+            "data-reg-impact-state": "error",
+          },
+          el(
+            "div",
+            {},
+            el("div", { className: "kv-label" }, "POST /v1/law/compliance/impact · fail-closed"),
+            el("div", { className: "status-banner-title" }, `✕ ${t("regImpactErrTitle")}`)
+          ),
+          el(
+            "div",
+            { className: "einvoice-gate-badges" },
+            ...evalRes.errors.map((code) => el("span", { className: "badge badge-paid" }, code))
+          )
+        ),
+        errorList
+      );
+      deltasOut.append(el("p", { className: "snippet-note" }, t("regImpactBlockedNote")));
+      snippetsOut.append(el("p", { className: "snippet-note" }, t("regImpactBlockedNote")));
+      if (announcerEl) {
+        announcerEl.textContent = t("regImpactAnnounceError", evalRes.errors.join(", "));
+      }
+      return;
+    }
+
+    const res = evalRes.response;
+    const basis = res.impact_basis;
+    const level = res.impact_level;
+    const cardTone =
+      basis === "no_change"
+        ? "none"
+        : basis === "unmapped_text_change"
+          ? "unmapped"
+          : level === "critical"
+            ? "critical"
+            : "high";
+    const basisTitle =
+      basis === "mapped_obligations"
+        ? `⚠ ${t("regImpactBasisMappedTitle")}`
+        : basis === "unmapped_text_change"
+          ? `✕ ${t("regImpactBasisUnmappedTitle")}`
+          : `✓ ${t("regImpactBasisNoChangeTitle")}`;
+    const levelBadgeCls =
+      level === "none"
+        ? "badge badge-free"
+        : level === "medium"
+          ? "badge badge-accent"
+          : "badge badge-paid";
+
+    summaryOut.append(
+      el(
+        "div",
+        {
+          className: `reg-impact-summary-card is-${cardTone}`,
+          "data-reg-impact-basis": basis,
+          "data-reg-impact-level": level,
+        },
+        el(
+          "div",
+          {},
+          el(
+            "div",
+            { className: "kv-label" },
+            `${langKey === "en" ? evalRes.presetTitleEn : evalRes.presetTitleVi} · ${res.date_a} → ${res.date_b}`
+          ),
+          el("div", { className: "status-banner-title" }, basisTitle)
+        ),
+        el(
+          "div",
+          { className: "einvoice-gate-badges" },
+          el("span", { className: levelBadgeCls }, `impact_level: ${level.toUpperCase()}`),
+          el("span", { className: "badge" }, `impact_basis: ${basis}`),
+          el("span", { className: "badge badge-accent" }, "human_review_required: true")
+        )
+      )
+    );
+
+    if (basis === "unmapped_text_change") {
+      summaryOut.append(
+        el(
+          "div",
+          { className: "reg-impact-unmapped-box", role: "note" },
+          el("strong", {}, `${t("regImpactUnmappedTitle")} `),
+          el("span", {}, t("regImpactUnmappedBody"))
+        )
+      );
+    }
+
+    const diff = res.diff_summary;
+    const hunksSummary = `+${diff.added_hunks} / ~${diff.replaced_hunks} / -${diff.deleted_hunks}`;
+    const metricsGrid = el("div", { className: "reg-impact-metrics-grid" });
+    for (const metric of [
+      { cls: "is-added", count: String(res.added_obligations.length), label: t("regImpactMetricAdded") },
+      { cls: "is-modified", count: String(res.modified_obligations.length), label: t("regImpactMetricModified") },
+      { cls: "is-removed", count: String(res.removed_obligations.length), label: t("regImpactMetricRemoved") },
+      { cls: "", count: hunksSummary, label: t("regImpactMetricHunks") },
+    ]) {
+      metricsGrid.append(
+        el(
+          "div",
+          { className: `reg-impact-metric-tile ${metric.cls}`.trim() },
+          el("span", { className: "reg-impact-metric-count" }, metric.count),
+          el("span", { className: "field-hint" }, metric.label)
+        )
+      );
+    }
+    summaryOut.append(metricsGrid);
+
+    summaryOut.append(
+      el(
+        "div",
+        { className: "reg-impact-provenance-box" },
+        el("div", { className: "kv-label" }, t("regImpactProvenanceLabel")),
+        el(
+          "div",
+          { className: "cite-eval-citation-meta" },
+          el("code", {}, res.target_uri),
+          el("code", {}, `version_a_id: ${diff.version_a_id}`),
+          el("code", {}, `version_b_id: ${diff.version_b_id}`)
+        ),
+        el("p", { className: "field-hint" }, t("regImpactTenantGuardNote"))
+      )
+    );
+
+    // Strictly separate Operative Amending Acts from VBHN consolidated references
+    const { operativeActs, consolidatedRefs } = evalRes.separatedProvenance;
+    const opSection = el(
+      "div",
+      { className: "reg-impact-provenance-box", "data-reg-impact-section": "operative-acts" },
+      el("div", { className: "kv-label" }, t("regImpactOperativeHeading"))
+    );
+    if (operativeActs.length === 0) {
+      opSection.append(el("p", { className: "field-hint" }, t("regImpactNoOperativeNote")));
+    } else {
+      const opList = el("ul", { className: "einvoice-checklist" });
+      for (const act of operativeActs) {
+        opList.append(
+          el(
+            "li",
+            {},
+            el("strong", {}, act.doc_number || act.doc_uri),
+            " · ",
+            el("code", {}, act.doc_uri),
+            act.relation_type ? ` (${act.relation_type})` : "",
+            act.effective_date ? ` · effective ${act.effective_date}` : ""
+          )
+        );
+      }
+      opSection.append(opList);
+    }
+    summaryOut.append(opSection);
+
+    if (consolidatedRefs.length > 0 || evalRes.targetIsVbhn) {
+      const vbhnBox = el(
+        "div",
+        { className: "reg-impact-vbhn-box", role: "note", "data-reg-impact-section": "vbhn-references" },
+        el("strong", {}, `${t("regImpactVbhnHeading")}: `)
+      );
+      if (evalRes.targetIsVbhn) {
+        vbhnBox.append(el("p", {}, t("regImpactVbhnTargetWarn")));
+      }
+      for (const ref of consolidatedRefs) {
+        vbhnBox.append(
+          el(
+            "div",
+            { className: "cite-eval-citation-meta" },
+            el("strong", {}, ref.doc_number || "VBHN"),
+            ref.doc_uri ? el("code", {}, ref.doc_uri) : null,
+            ref.effective_date ? el("span", {}, `consolidated ${ref.effective_date}`) : null,
+            el("span", { className: "badge badge-accent" }, "isConsolidatedLegalDocRef=true · non-operative")
+          )
+        );
+      }
+      vbhnBox.append(el("p", { className: "field-hint" }, t("regImpactVbhnNote")));
+      summaryOut.append(vbhnBox);
+    }
+
+    // Right column: Obligation Deltas (Added / Modified / Removed), Action Items & Transition Notes
+    const totalDeltas =
+      res.added_obligations.length +
+      res.modified_obligations.length +
+      res.removed_obligations.length;
+
+    if (totalDeltas === 0) {
+      deltasOut.append(el("p", { className: "snippet-note" }, t("regImpactNoDeltasNote")));
+    } else {
+      if (res.added_obligations.length > 0) {
+        const list = el("div", { className: "reg-impact-delta-list" });
+        deltasOut.append(el("div", { className: "kv-label" }, t("regImpactSectionAdded")));
+        for (const ob of res.added_obligations) {
+          list.append(
+            el(
+              "div",
+              { className: "reg-impact-delta-card is-added", "data-delta-kind": "added" },
+              el(
+                "div",
+                { className: "cite-eval-citation-head" },
+                el("strong", {}, ob.rule_code),
+                el("span", { className: "badge badge-free" }, `+ ADDED · ${ob.status}`)
+              ),
+              el("p", { className: "playbook-risk-text" }, ob.title),
+              el(
+                "div",
+                { className: "cite-eval-citation-meta" },
+                el("code", {}, `domain: ${ob.domain}`),
+                ob.due_date ? el("span", {}, `due: ${ob.due_date}`) : null
+              )
+            )
+          );
+        }
+        deltasOut.append(list);
+      }
+
+      if (res.modified_obligations.length > 0) {
+        const list = el("div", { className: "reg-impact-delta-list" });
+        deltasOut.append(el("div", { className: "kv-label" }, t("regImpactSectionModified")));
+        for (const ob of res.modified_obligations) {
+          list.append(
+            el(
+              "div",
+              { className: "reg-impact-delta-card is-modified", "data-delta-kind": "modified" },
+              el(
+                "div",
+                { className: "cite-eval-citation-head" },
+                el("strong", {}, ob.rule_code),
+                el("span", { className: "badge badge-accent" }, `~ MODIFIED · ${ob.domain}`)
+              ),
+              el("div", { className: "kv-label" }, ob.title),
+              el(
+                "div",
+                { className: "reg-impact-before-after" },
+                el(
+                  "div",
+                  { className: "reg-impact-ba-pane" },
+                  el("strong", {}, `${t("regImpactBeforeLabel")}: `),
+                  el("span", {}, ob.before.title)
+                ),
+                el(
+                  "div",
+                  { className: "reg-impact-ba-pane" },
+                  el("strong", {}, `${t("regImpactAfterLabel")}: `),
+                  el("span", {}, ob.after.title)
+                )
+              ),
+              el("div", { className: "field-hint" }, t("regImpactChangedFieldsLabel", ob.changed_fields.join(", "))),
+              el("p", { className: "playbook-risk-text" }, ob.change_summary)
+            )
+          );
+        }
+        deltasOut.append(list);
+      }
+
+      if (res.removed_obligations.length > 0) {
+        const list = el("div", { className: "reg-impact-delta-list" });
+        deltasOut.append(el("div", { className: "kv-label" }, t("regImpactSectionRemoved")));
+        for (const ob of res.removed_obligations) {
+          list.append(
+            el(
+              "div",
+              { className: "reg-impact-delta-card is-removed", "data-delta-kind": "removed" },
+              el(
+                "div",
+                { className: "cite-eval-citation-head" },
+                el("strong", {}, ob.rule_code),
+                el("span", { className: "badge badge-paid" }, `- REMOVED · ${ob.domain}`)
+              ),
+              el("p", { className: "playbook-risk-text" }, ob.title)
+            )
+          );
+        }
+        deltasOut.append(list);
+      }
+    }
+
+    if (res.action_items.length > 0) {
+      deltasOut.append(
+        el("div", { className: "kv-label" }, t("regImpactActionItemsHeading")),
+        el(
+          "ul",
+          { className: "einvoice-checklist" },
+          ...res.action_items.map((item) => el("li", {}, item))
+        )
+      );
+    }
+
+    if (res.transition_notes.length > 0 || res.warnings.length > 0) {
+      deltasOut.append(
+        el("div", { className: "kv-label" }, t("regImpactTransitionNotesHeading")),
+        el(
+          "ul",
+          { className: "einvoice-checklist" },
+          ...res.transition_notes.map((n) => el("li", {}, n)),
+          ...res.warnings.map((w) => el("li", {}, `⚠ ${w}`))
+        )
+      );
+    }
+
+    const env = envEl && envEl.value === "beta" ? "beta" : "prod";
+    state.regImpactEnv = env;
+    const snippetBundle = buildRegulatoryImpactSnippets(evalRes, { env });
+    const activeCode = snippetBundle.snippets[activeTab] || "";
+    const noteText =
+      activeTab === "sdk"
+        ? t("regImpactSnippetNoteSdk")
+        : env === "beta"
+          ? t("regImpactSnippetNoteBeta")
+          : t("regImpactSnippetNoteProd");
+
+    snippetsOut.append(
+      el("p", { className: "snippet-note" }, noteText),
+      makeCopyableCode(
+        `reg-impact-snippet-code-${activeTab}`,
+        activeCode,
+        `${t("copyBtn")} ${activeTab}`
+      )
+    );
+
+    if (announcerEl) {
+      announcerEl.textContent = t(
+        "regImpactAnnounceResult",
+        basis,
+        level,
+        totalDeltas
+      );
+    }
+  }
+
   // --- Interactive Playground 2: HMAC-SHA256 Webhook Signature Tester ---
   const WEBHOOK_PRESETS = {
     amended: {
@@ -19533,6 +21360,7 @@
     renderCitationEvalPlayground();
     renderEinvoiceRiskPlayground();
     renderTthcDriftExplorer();
+    renderRegulatoryImpactPlayground();
     renderWebhookTester();
     renderWalkthroughs();
   }
@@ -20331,6 +22159,111 @@
     });
   }
 
+  const regImpactFormEl = document.getElementById("reg-impact-form");
+  const regImpactUriEl = document.getElementById("reg-impact-uri-input");
+  const regImpactDateAEl = document.getElementById("reg-impact-date-a-input");
+  const regImpactDateBEl = document.getElementById("reg-impact-date-b-input");
+  const regImpactEntityEl = document.getElementById("reg-impact-entity-type-select");
+  const regImpactTaxEl = document.getElementById("reg-impact-tax-method-select");
+  const regImpactDomEl = document.getElementById("reg-impact-domains-select");
+  const regImpactEnvEl = document.getElementById("reg-impact-env-select");
+  const regImpactTabsBar = document.getElementById("reg-impact-snippet-tabs");
+  const regImpactTestNoChangeBtn = document.getElementById("reg-impact-test-no-change-btn");
+  const regImpactTestUnmappedBtn = document.getElementById("reg-impact-test-unmapped-btn");
+  const regImpactTestInvertedBtn = document.getElementById("reg-impact-test-inverted-btn");
+  const regImpactResetBtn = document.getElementById("reg-impact-reset-btn");
+
+  if (regImpactUriEl && !regImpactUriEl.value) {
+    applyRegulatoryImpactPreset(state.regImpactPreset, false);
+  }
+  if (regImpactFormEl) {
+    regImpactFormEl.addEventListener("submit", (event) => {
+      event.preventDefault();
+      renderRegulatoryImpactPlayground();
+      const firstInvalid = regImpactFormEl.querySelector('[aria-invalid="true"]');
+      if (firstInvalid && typeof firstInvalid.focus === "function") {
+        firstInvalid.focus();
+      }
+    });
+  }
+  for (const fieldEl of [regImpactUriEl, regImpactDateAEl, regImpactDateBEl]) {
+    if (fieldEl) {
+      fieldEl.addEventListener("input", () => {
+        state.regImpactDirty = true;
+        renderRegulatoryImpactPlayground();
+      });
+    }
+  }
+  for (const selEl of [regImpactEntityEl, regImpactTaxEl, regImpactDomEl]) {
+    if (selEl) {
+      selEl.addEventListener("change", () => {
+        state.regImpactDirty = true;
+        renderRegulatoryImpactPlayground();
+      });
+    }
+  }
+  if (regImpactEnvEl) {
+    regImpactEnvEl.addEventListener("change", () => {
+      renderRegulatoryImpactPlayground();
+    });
+  }
+  for (const btn of document.querySelectorAll(".reg-impact-preset-btn")) {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.regImpactPreset) {
+        applyRegulatoryImpactPreset(btn.dataset.regImpactPreset, true);
+      }
+    });
+  }
+  if (regImpactTestNoChangeBtn) {
+    regImpactTestNoChangeBtn.addEventListener("click", () => {
+      const preset = REG_IMPACT_PRESETS[state.regImpactPreset] || REG_IMPACT_PRESETS.enterprise_545;
+      state.regImpactDirty = true;
+      if (regImpactDateAEl) regImpactDateAEl.value = preset.noChangeWindow.dateA;
+      if (regImpactDateBEl) regImpactDateBEl.value = preset.noChangeWindow.dateB;
+      renderRegulatoryImpactPlayground();
+    });
+  }
+  if (regImpactTestUnmappedBtn) {
+    regImpactTestUnmappedBtn.addEventListener("click", () => {
+      const preset = REG_IMPACT_PRESETS[state.regImpactPreset] || REG_IMPACT_PRESETS.enterprise_545;
+      state.regImpactDirty = true;
+      if (regImpactDateAEl) regImpactDateAEl.value = preset.dateA;
+      if (regImpactDateBEl) regImpactDateBEl.value = preset.dateB;
+      if (regImpactDomEl) regImpactDomEl.value = "customs";
+      renderRegulatoryImpactPlayground();
+    });
+  }
+  if (regImpactTestInvertedBtn) {
+    regImpactTestInvertedBtn.addEventListener("click", () => {
+      const preset = REG_IMPACT_PRESETS[state.regImpactPreset] || REG_IMPACT_PRESETS.enterprise_545;
+      state.regImpactDirty = true;
+      if (regImpactDateAEl) regImpactDateAEl.value = preset.dateB;
+      if (regImpactDateBEl) regImpactDateBEl.value = preset.dateA;
+      renderRegulatoryImpactPlayground();
+    });
+  }
+  if (regImpactResetBtn) {
+    regImpactResetBtn.addEventListener("click", () => {
+      applyRegulatoryImpactPreset(state.regImpactPreset, true);
+    });
+  }
+  if (regImpactTabsBar) {
+    for (const tabBtn of regImpactTabsBar.querySelectorAll('[role="tab"]')) {
+      tabBtn.addEventListener("click", () => {
+        if (tabBtn.dataset.tabKey) {
+          state.regImpactSnippetTab = tabBtn.dataset.tabKey;
+          renderRegulatoryImpactPlayground();
+        }
+      });
+    }
+    wireTablistKeyboard(regImpactTabsBar, (tabKey) => {
+      if (tabKey) {
+        state.regImpactSnippetTab = tabKey;
+        renderRegulatoryImpactPlayground();
+      }
+    });
+  }
+
   const whSecretEl = document.getElementById("wh-secret");
   const whTimestampEl = document.getElementById("wh-timestamp");
   const whBodyEl = document.getElementById("wh-body");
@@ -20507,6 +22440,18 @@
     buildTthcDriftSnippets,
     applyTthcDriftPreset,
     renderTthcDriftExplorer,
+    REG_IMPACT_SNIPPET_TABS,
+    REG_IMPACT_ENTITY_TYPES,
+    REG_IMPACT_TAX_METHODS,
+    REG_IMPACT_BASES,
+    REG_IMPACT_PRESETS,
+    isConsolidatedLegalDocRef,
+    separateOperativeFromConsolidated,
+    buildRegulatoryImpactRequestPayload,
+    evaluateRegulatoryImpact,
+    buildRegulatoryImpactSnippets,
+    applyRegulatoryImpactPreset,
+    renderRegulatoryImpactPlayground,
     computeBrowserHmacSha256,
     constantTimeEqual,
     getSandboxTargets,
