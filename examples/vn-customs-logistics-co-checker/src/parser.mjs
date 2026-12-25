@@ -267,6 +267,7 @@ function normalizeRawLineRecord(rawObj, index, defaults = {}) {
     cif_value_usd: cifUsd,
     cif_value_vnd: cifVnd,
     fx_rate_vnd: fxRate !== undefined ? fxRate : defaults.defaultFxRateVnd,
+    fx_rate_from_default: fxRate === undefined && defaults.defaultFxRateVnd !== undefined,
     fta_claimed: cleanOptionalString(mapped.fta_claimed) ?? "MFN",
     co_form: cleanOptionalString(mapped.co_form),
     co_number: cleanOptionalString(mapped.co_number),

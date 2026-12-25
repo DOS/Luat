@@ -133,6 +133,12 @@ async function main() {
   });
 
   if (opts.serve) {
+    const loopbackHosts = new Set(["127.0.0.1", "localhost", "::1"]);
+    if (!offline && !loopbackHosts.has(opts.host.toLowerCase()) && !checker.webhookSecret) {
+      throw new Error(
+        `Refusing to bind non-loopback host "${opts.host}" in live mode without CHECKER_WEBHOOK_SECRET configured.`,
+      );
+    }
     const server = createCustomsCheckerHttpServer(checker, {
       requireWebhookSignature: Boolean(checker.webhookSecret),
     });

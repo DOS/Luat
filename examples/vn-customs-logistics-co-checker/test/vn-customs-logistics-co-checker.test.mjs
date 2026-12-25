@@ -303,6 +303,22 @@ describe("3. Offline Compliance Batch Engine, DVCQG TTHC #545 Drift, VBHN & Repo
     const line5 = report.lines.find((l) => l.line_id === "VNACCS-005");
     assert.equal(line5.decision, "HOLD");
     assert.ok(line5.findings.some((f) => f.code === "CO_FORM_MISMATCH"));
+    // Failed C/O line's savings (67,320,000 VND) must be quarantined into held_ineligible_savings_vnd, not total_mfn_vs_claimed_savings_vnd
+    assert.equal(report.totals.total_held_ineligible_savings_vnd, 67_320_000);
+    assert.equal(report.totals.total_mfn_vs_claimed_savings_vnd, 863_984_000);
+
+    // Default FX fallback triggers WARN DEFAULT_FX_RATE_APPLIED
+    const defaultFxChecker = createVnCustomsCoChecker({ offline: true, defaultFxRateVnd: 25500 });
+    const defaultFxLine = await defaultFxChecker.evaluateShipmentLine({
+      line_id: "DEF-FX",
+      hs_code: "8517.13.00",
+      origin_country: "CN",
+      cif_value_usd: 1000,
+      fta_claimed: "MFN",
+      declaration_date: "2026-07-15",
+    });
+    assert.equal(defaultFxLine.decision, "WARN");
+    assert.ok(defaultFxLine.findings.some((f) => f.code === "DEFAULT_FX_RATE_APPLIED"));
 
     // Reporters
     const md = formatMarkdownReport(report);
@@ -556,11 +572,23 @@ describe("3. Offline Compliance Batch Engine, DVCQG TTHC #545 Drift, VBHN & Repo
     assert.equal(pre2023.decision, "HOLD");
     assert.ok(pre2023.findings.some((f) => f.code === "TAX_RATE_UNRESOLVED"));
 
-    // Offline searchHsCodes applies level & regime filters
+    // Offline searchHsCodes applies level & regime filters, and rejects invalid chapter/level with 400
     const level2Search = await checker.searchHsCodes({ level: 2 });
     assert.equal(level2Search.data.items.length, 0);
     const viftaSearch = await checker.searchHsCodes({ regime: "VIFTA" });
     assert.equal(viftaSearch.data.items.length, 0);
+    assert.equal((await checker.searchHsCodes({ level: 5 })).status, 400);
+    assert.equal((await checker.searchHsCodes({ chapter: "999" })).status, 400);
+
+    // calculateHsTariff rejects non-numeric exchange_rate_vnd and allows null exchange_rate_vnd for VND
+    assert.equal(
+      (await checker.calculateHsTariff({ hs_code: "8517.13.00", cif_value: 1000000, currency: "VND", exchange_rate_vnd: "abc" })).status,
+      400,
+    );
+    assert.equal(
+      (await checker.calculateHsTariff({ hs_code: "8517.13.00", cif_value: 1000000, currency: "VND", exchange_rate_vnd: null })).ok,
+      true,
+    );
 
     // calculateHsTariff rejects string, null, negative, and over-limit tax rate overrides
     for (const badOverride of [
@@ -679,6 +707,32 @@ describe("4. Security Hardening (SSRF, Redirects, Pre-HTTP dos_sk_, 413 Body Cap
               { regime: "MFN", rate_pct: 0, source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx" },
               { regime: "VAT", rate_pct: 10, source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx" },
               { regime: "ACFTA", rate_pct: 0, co_form: "Form E", source_url: "https://evil.example.com/bad" },
+            ],
+          }),
+        );
+        return;
+      }
+      if (url.pathname === "/v1/law/hs-codes" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            items: [{ code: "85171300", source_url: "https://evil.example.com/spoof" }],
+            total: 1,
+          }),
+        );
+        return;
+      }
+      if (url.pathname === "/v1/law/hs-codes/17019910") {
+        // Tariff-rate-quota line (sugar): rate_pct=5%, out_quota_rate_pct=85% -> MUST HOLD TARIFF_QUOTA_UNRESOLVED!
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            code: "17019910",
+            code_formatted: "1701.99.10",
+            rates: [
+              { regime: "MFN", rate_pct: 5, in_quota_rate_pct: 5, out_quota_rate_pct: 85 },
+              { regime: "VAT", rate_pct: 5 },
+              { regime: "ATIGA", rate_pct: 5, in_quota_rate_pct: 5, out_quota_rate_pct: 85, co_form: "Form D" },
             ],
           }),
         );
@@ -917,8 +971,28 @@ describe("4. Security Hardening (SSRF, Redirects, Pre-HTTP dos_sk_, 413 Body Cap
         sct_rate_pct: 40,
         declaration_date: "2026-02-01",
       });
-      assert.equal(nullSctOverridden.decision, "ALLOW");
+      assert.equal(nullSctOverridden.decision, "WARN");
+      assert.ok(nullSctOverridden.findings.some((f) => f.code === "TAX_RATE_OVERRIDE_UNVERIFIED"));
       assert.equal(nullSctOverridden.claimed_calculation.sct_vnd, 306_000_000);
+
+      // Tariff-rate-quota line with out_quota_rate_pct != rate_pct -> fail-closed HOLD TARIFF_QUOTA_UNRESOLVED
+      const quotaLine = await checker.evaluateShipmentLine({
+        line_id: "QUOTA-1",
+        hs_code: "1701.99.10",
+        origin_country: "TH",
+        cif_value_vnd: 100_000_000,
+        fta_claimed: "ATIGA",
+        co_form: "Form D",
+        co_number: "D-Q01",
+        declaration_date: "2026-07-15",
+      });
+      assert.equal(quotaLine.decision, "HOLD");
+      assert.ok(quotaLine.findings.some((f) => f.code === "TARIFF_QUOTA_UNRESOLVED"));
+
+      // Live searchHsCodes sanitizes off-origin source_url
+      const liveSearch = await checker.searchHsCodes({ q: "phone" });
+      assert.equal(liveSearch.ok, true);
+      assert.equal(liveSearch.data.items[0].source_url, null);
 
       const nullMfn = await checker.evaluateShipmentLine({
         line_id: "NULL-MFN",
