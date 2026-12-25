@@ -2053,5 +2053,75 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       assert.equal(audit.overall_verdict, "WARN");
       assert.equal(audit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
     }
+
+    // 35. English-scaled totals (`Invoice total: 12 million`, `12 million đồng`, `VND12 million`, `VND: 12 million`, `Amount (VND): 12 million`)
+    for (const engScaleBody of [
+      "MST: 0101234567. Invoice total: 12 million. Delivery fee 200,000 VND.",
+      "MST: 0101234567. Payment 12 million đồng. Delivery fee 200,000 VND.",
+      "MST: 0101234567. Payment VND12 million. Delivery fee 200,000 VND.",
+      "MST: 0101234567. Payment VND: 12 million. Delivery fee 200,000 VND.",
+      "MST: 0101234567. Amount (VND): 12 million. Delivery fee 200,000 VND.",
+    ]) {
+      const ext = extractEmailEntities({ subject: "Invoice", body: engScaleBody });
+      assert.equal(ext.maxInvoiceAmountVnd, 12_000_000, `Expected 12,000,000 from: ${engScaleBody}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Invoice", body: engScaleBody },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN", `Expected mandatory cashless WARN for: ${engScaleBody}`);
+      assert.equal(audit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+    }
+
+    const unlabeledEngScaleAudit = await auditEmailCompliance(
+      {
+        subject: "Invoice",
+        body: "MST: 0101234567. Invoice covers deposit of 12 million. Delivery fee 200,000 VND.",
+      },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(unlabeledEngScaleAudit.overall_verdict, "WARN");
+    assert.equal(unlabeledEngScaleAudit.unclassified_amount_warning?.amount_vnd, 12_000_000);
+
+    // 36. Signature phone number followed by address abbreviation `Đ/c` or `Đ.` must NOT be parsed as VND
+    const sigAudit = await auditEmailCompliance(
+      {
+        subject: "Liên hệ",
+        body: "Trân trọng,\nHotline: 0901234567 Đ/c: 12 Lê Lợi\nTel: 0987654321 Đ. Nguyễn Huệ",
+      },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.deepEqual(sigAudit.extracted.invoice_amounts_vnd, []);
+    assert.equal(sigAudit.overall_verdict, "ALLOW");
+
+    // 37. Missing requested FTA returns WARN and emits reminder even when ftaRates is empty
+    const missingFtaEmpty = normalizeHsTariffDetail(
+      {
+        code: "85171300",
+        code_formatted: "8517.13.00",
+        mfn_rate_pct: 15,
+        rates: [{ regime: "MFN", rate_pct: 15 }],
+      },
+      ["EVFTA"]
+    );
+    assert.equal(missingFtaEmpty.decision, "WARN");
+    assert.equal(missingFtaEmpty.requested_regime_missing, true);
+    assert.equal(missingFtaEmpty.co_reminders.length, 1);
+    assert.equal(missingFtaEmpty.co_reminders[0]?.missing, true);
+    assert.match(missingFtaEmpty.co_reminders[0]?.en || "", /No EVFTA/i);
+
+    const missingSecondFta = normalizeHsTariffDetail(
+      {
+        code: "85171300",
+        code_formatted: "8517.13.00",
+        mfn_rate_pct: 15,
+        rates: [
+          { regime: "MFN", rate_pct: 15 },
+          { regime: "EVFTA", rate_pct: 0, co_form: "REX" },
+        ],
+      },
+      ["EVFTA", "CPTPP"]
+    );
+    assert.equal(missingSecondFta.decision, "WARN");
+    assert.equal(missingSecondFta.requested_regime_missing, true);
   });
 });
