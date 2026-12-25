@@ -485,6 +485,21 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     assert.ok(englishAndFx.invoiceAmountsVnd.includes(6_500_000));
     assert.ok(!englishAndFx.invoiceAmountsVnd.includes(2_000_000));
 
+    // Regression (P1/P2): bulleted buyer fields, order-independent subject-first MST, English Buyer/Customer headings, and `đồng thời` exclusion
+    const bulletedBuyer = extractEmailEntities({
+      subject: "Hóa đơn MST 0101234567",
+      body: "Bên mua: Công ty A\n- Địa chỉ: Hà Nội\n- Mã số thuế: 0101234567\nThanh toán 3.000.000 VNĐ.",
+    });
+    assert.deepEqual(bulletedBuyer.buyerTaxCodes, ["0101234567"]);
+    assert.deepEqual(bulletedBuyer.taxCodes, []);
+
+    const englishBuyer = extractEmailEntities({
+      body: "Buyer: ABC Co\nTax code: 0101234567\nBuyer tax code: 0109999999\nMST 0309998888 đồng thời gửi hóa đơn 3.000.000 VNĐ.",
+    });
+    assert.deepEqual(englishBuyer.buyerTaxCodes, ["0101234567", "0109999999"]);
+    assert.deepEqual(englishBuyer.taxCodes, ["0309998888"]);
+    assert.deepEqual(englishBuyer.invoiceAmountsVnd, [3_000_000]);
+
     // Regression (P2): compound labeled totals with optional colon (`Tổng tiền thanh toán:`, `Tổng cộng 12.000.000`)
     const compoundTotals = extractEmailEntities({
       body: "Phí giao hàng 500.000 VNĐ. Tổng tiền thanh toán: 12.000.000. Tổng cộng 15.000.000.",
@@ -661,6 +676,25 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     );
     assert.equal(buyerNameSubfieldsLow.overall_verdict, "WARN");
     assert.deepEqual(buyerNameSubfieldsLow.extracted.tax_codes, []);
+
+    // Regression (P1): mixed foreign-currency contract (12,000 USD) + small 500k VND fee raises WARN (never ALLOW)
+    const mixedCurrencyAudit = await auditEmailCompliance(
+      {
+        subject: "Hợp đồng",
+        body: "MST: 0101234567. Giá trị hợp đồng 12,000 USD, phí chuyển khoản 500.000 VNĐ.",
+      },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(mixedCurrencyAudit.overall_verdict, "WARN");
+    assert.ok(mixedCurrencyAudit.foreign_currency_warning?.en);
+
+    // Regression (P2): future-effective decree before 2025-07-01 shows NOT EFFECTIVE (not EXPIRED) while staying HOLD
+    const futureDecree = await auditEmailCompliance(
+      { subject: "Check", body: "Nghị định 168/2025/NĐ-CP" },
+      { offline: true, asOfDate: "2025-06-30" }
+    );
+    assert.equal(futureDecree.overall_verdict, "HOLD");
+    assert.equal(futureDecree.citation_results[0].label, "NOT EFFECTIVE");
 
     // Regression (P1): `2 triệu USD` is NOT misread as 2M VND -> unknown_amount WARN
     const twoMilUsdAudit = await auditEmailCompliance(

@@ -605,6 +605,11 @@ export function renderAuditReportInto(container, report, currentLang = "vi", doc
       ? el("div", { className: "verdict-banner tone-warn", text: report.truncation_warning[currentLang] }, [], doc)
       : null;
 
+  const fxBanner =
+    report.foreign_currency_warning && report.foreign_currency_warning[currentLang]
+      ? el("div", { className: "verdict-banner tone-warn", text: report.foreign_currency_warning[currentLang] }, [], doc)
+      : null;
+
   const emptyNotice =
     sections.length === 0
       ? el(
@@ -624,6 +629,7 @@ export function renderAuditReportInto(container, report, currentLang = "vi", doc
   const children = [
     el("div", { className: `verdict-banner ${tone}`, text: verdictHeading }, [], doc),
     ...(truncationBanner ? [truncationBanner] : []),
+    ...(fxBanner ? [fxBanner] : []),
     ...sections,
     ...(emptyNotice ? [emptyNotice] : []),
   ];
