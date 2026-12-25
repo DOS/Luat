@@ -631,7 +631,8 @@ export function parseJsonSettlements(
   let batchId = null;
   let batchPlatform = defaultPlatform;
   let batchHasPayment = defaultPlatformHasPayment;
-  let batchDate = defaultSettlementDate;
+  let batchAsOfDate = defaultSettlementDate;
+  let batchSettlementDate = null;
 
   if (Array.isArray(parsed)) {
     rawOrders = parsed;
@@ -644,11 +645,13 @@ export function parseJsonSettlements(
     if (envHasPay !== undefined) {
       batchHasPayment = envHasPay;
     }
-    const envDate = cleanOptionalString(
-      parsed.as_of_date ?? parsed.settlement_date ?? parsed.payout_date
-    );
-    if (envDate) {
-      batchDate = envDate;
+    const envSettlementDate = cleanOptionalString(parsed.settlement_date ?? parsed.payout_date);
+    if (envSettlementDate) {
+      batchSettlementDate = envSettlementDate;
+    }
+    const envAsOfDate = cleanOptionalString(parsed.as_of_date);
+    if (envAsOfDate) {
+      batchAsOfDate = envAsOfDate;
     }
     rawOrders = parsed.orders ?? parsed.settlements ?? parsed.items ?? parsed.lines ?? null;
     if (!Array.isArray(rawOrders) && Object.hasOwn(parsed, "gross_revenue_vnd")) {
@@ -674,7 +677,6 @@ export function parseJsonSettlements(
     return normalizeRawOrderRecord(item, idx, {
       defaultPlatform: batchPlatform,
       defaultPlatformHasPayment: batchHasPayment,
-      defaultSettlementDate: batchDate,
     });
   });
 
@@ -682,7 +684,8 @@ export function parseJsonSettlements(
     source_format: "json",
     batch_id: batchId,
     platform: batchPlatform,
-    batch_as_of_date: batchDate,
+    batch_as_of_date: batchAsOfDate,
+    batch_settlement_date: batchSettlementDate,
     orders,
   };
 }

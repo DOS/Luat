@@ -654,7 +654,7 @@ export function verifyCitationOffline(citation, asOfDate) {
         ruleId: "citation-invalid-uri",
         category: "citation_verification",
         severity: "high",
-        line: citation.line || 1,
+        line: citation.line ?? null,
         orderId: citation.orderId || null,
         sellerId: citation.sellerId || null,
         excerpt: citation.claimText || citation.raw,
@@ -691,20 +691,25 @@ export function verifyCitationOffline(citation, asOfDate) {
       docNumber: fixture?.doc_number || citation.citedDocNumber || citation.raw,
       canonicalUri: citation.canonicalUri || fixture?.canonical_uri || null,
       title: fixture?.title || "Consolidated Text (Văn bản hợp nhất — non-operative)",
-      verdict: "vbhn_non_operative",
-      status: "VBHN_NON_OPERATIVE",
+      verdict: fixture ? "vbhn_non_operative" : "vbhn_unverified_offline",
+      status: fixture ? "VBHN_NON_OPERATIVE" : "VBHN_UNVERIFIED_OFFLINE",
       severity: "medium",
-      verified: true,
+      verified: Boolean(fixture),
       superseded: false,
       isVbhn: true,
       resolvedUrl,
-      warnings: [VBHN_WARNING.en],
+      warnings: fixture
+        ? [VBHN_WARNING.en]
+        : [
+            VBHN_WARNING.en,
+            `Consolidated text ${citation.citedDocNumber || citation.raw} is not in the offline fixture set; verify live via https://api.dos.ai/v1/law.`,
+          ],
       finding: {
         source: "citation",
         ruleId: "citation-vbhn-non-operative",
         category: "vbhn_separation",
         severity: "medium",
-        line: citation.line || 1,
+        line: citation.line ?? null,
         orderId: citation.orderId || null,
         sellerId: citation.sellerId || null,
         excerpt: citation.claimText || citation.raw,
@@ -757,7 +762,7 @@ export function verifyCitationOffline(citation, asOfDate) {
           ruleId: "citation-not-yet-effective",
           category: "citation_verification",
           severity: "medium",
-          line: citation.line || 1,
+          line: citation.line ?? null,
           orderId: citation.orderId || null,
           sellerId: citation.sellerId || null,
           excerpt: citation.claimText || citation.raw,
@@ -803,7 +808,7 @@ export function verifyCitationOffline(citation, asOfDate) {
           ruleId: "citation-expired-superseded",
           category: "citation_verification",
           severity: "high",
-          line: citation.line || 1,
+          line: citation.line ?? null,
           orderId: citation.orderId || null,
           sellerId: citation.sellerId || null,
           excerpt: citation.claimText || citation.raw,
@@ -855,7 +860,7 @@ export function verifyCitationOffline(citation, asOfDate) {
     title: null,
     verdict: "unverified_offline",
     status: "UNVERIFIED_OFFLINE",
-    severity: "low",
+    severity: "medium",
     verified: false,
     superseded: false,
     isVbhn: false,
@@ -870,8 +875,8 @@ export function verifyCitationOffline(citation, asOfDate) {
       source: "citation",
       ruleId: "citation-unverified-offline",
       category: "citation_verification",
-      severity: "low",
-      line: citation.line || 1,
+      severity: "medium",
+      line: citation.line ?? null,
       orderId: citation.orderId || null,
       sellerId: citation.sellerId || null,
       excerpt: citation.claimText || citation.raw,
@@ -1265,38 +1270,41 @@ export class DosLawEcommerceClient {
     const resolvedUrl =
       firstUri && !validateCanonicalUriSyntax(firstUri) ? buildLuatAppUriUrl(firstUri) : null;
 
-    if (isVbhn) {
+    if (verdict === "not_found" || verdict === "contradicted" || apiData.citation_exists === false) {
       return {
         ...citation,
         mode: "live",
         asOfDate: validDate,
         docNumber,
         canonicalUri: firstUri,
-        verdict: "vbhn_non_operative",
-        status: "VBHN_NON_OPERATIVE",
-        severity: "medium",
-        verified: true,
+        verdict,
+        status: verdict.toUpperCase(),
+        severity: "high",
+        verified: false,
         superseded: false,
-        isVbhn: true,
+        isVbhn,
         resolvedUrl,
-        warnings: [VBHN_WARNING.en],
+        warnings: Array.isArray(apiData.evidence_pack?.warnings) ? apiData.evidence_pack.warnings : [],
         finding: {
           source: "citation",
-          ruleId: "citation-vbhn-non-operative",
-          category: "vbhn_separation",
-          severity: "medium",
-          line: citation.line || 1,
+          ruleId: "citation-not-found",
+          category: "citation_verification",
+          severity: "high",
+          line: citation.line ?? null,
           orderId: citation.orderId || null,
           sellerId: citation.sellerId || null,
           excerpt: citation.claimText || citation.raw,
           title: {
-            en: `Non-operative consolidated text (VBHN) cited: ${docNumber}`,
-            vi: `Trích dẫn Văn bản hợp nhất (VBHN) không thay thế văn bản gốc: ${docNumber}`,
+            en: `Citation ${docNumber} returned verdict "${verdict}" from DOS Legal Core`,
+            vi: `Trích dẫn ${docNumber} có kết quả xác minh "${verdict}" từ DOS Legal Core`,
           },
-          riskSummary: { en: VBHN_WARNING.en, vi: VBHN_WARNING.vi },
+          riskSummary: {
+            en: `Citation could not be verified as supported (${verdict}) on ${validDate}.`,
+            vi: `Không thể xác nhận tính hợp lệ của trích dẫn ${docNumber} (${verdict}) vào ngày ${validDate}.`,
+          },
           remediation: {
-            en: "Cite the operative primary Law/Decree and amending acts directly.",
-            vi: "Viện dẫn trực tiếp Luật/Nghị định gốc và các văn bản sửa đổi, bổ sung.",
+            en: "Verify exact statutory document number and article on https://luat.app/.",
+            vi: "Kiểm tra lại chính xác số hiệu và điều khoản văn bản trên https://luat.app/.",
           },
           statutoryRefs: [docNumber],
         },
@@ -1326,7 +1334,7 @@ export class DosLawEcommerceClient {
           severity: "medium",
           verified: false,
           superseded: false,
-          isVbhn: false,
+          isVbhn,
           resolvedUrl,
           warnings: apiWarnings,
           finding: {
@@ -1334,7 +1342,7 @@ export class DosLawEcommerceClient {
             ruleId: "citation-not-yet-effective",
             category: "citation_verification",
             severity: "medium",
-            line: citation.line || 1,
+            line: citation.line ?? null,
             orderId: citation.orderId || null,
             sellerId: citation.sellerId || null,
             excerpt: citation.claimText || citation.raw,
@@ -1366,7 +1374,7 @@ export class DosLawEcommerceClient {
         severity: "high",
         verified: false,
         superseded: true,
-        isVbhn: false,
+        isVbhn,
         resolvedUrl,
         warnings: apiWarnings,
         finding: {
@@ -1374,7 +1382,7 @@ export class DosLawEcommerceClient {
           ruleId: "citation-expired-superseded",
           category: "citation_verification",
           severity: "high",
-          line: citation.line || 1,
+          line: citation.line ?? null,
           orderId: citation.orderId || null,
           sellerId: citation.sellerId || null,
           excerpt: citation.claimText || citation.raw,
@@ -1395,41 +1403,38 @@ export class DosLawEcommerceClient {
       };
     }
 
-    if (verdict === "not_found" || verdict === "contradicted" || apiData.citation_exists === false) {
+    if (isVbhn) {
       return {
         ...citation,
         mode: "live",
         asOfDate: validDate,
         docNumber,
         canonicalUri: firstUri,
-        verdict,
-        status: verdict.toUpperCase(),
-        severity: "high",
-        verified: false,
+        verdict: "vbhn_non_operative",
+        status: "VBHN_NON_OPERATIVE",
+        severity: "medium",
+        verified: true,
         superseded: false,
-        isVbhn: false,
+        isVbhn: true,
         resolvedUrl,
-        warnings: Array.isArray(apiData.evidence_pack?.warnings) ? apiData.evidence_pack.warnings : [],
+        warnings: [VBHN_WARNING.en],
         finding: {
           source: "citation",
-          ruleId: "citation-not-found",
-          category: "citation_verification",
-          severity: "high",
-          line: citation.line || 1,
+          ruleId: "citation-vbhn-non-operative",
+          category: "vbhn_separation",
+          severity: "medium",
+          line: citation.line ?? null,
           orderId: citation.orderId || null,
           sellerId: citation.sellerId || null,
           excerpt: citation.claimText || citation.raw,
           title: {
-            en: `Citation ${docNumber} returned verdict "${verdict}" from DOS Legal Core`,
-            vi: `Trích dẫn ${docNumber} có kết quả xác minh "${verdict}" từ DOS Legal Core`,
+            en: `Non-operative consolidated text (VBHN) cited: ${docNumber}`,
+            vi: `Trích dẫn Văn bản hợp nhất (VBHN) không thay thế văn bản gốc: ${docNumber}`,
           },
-          riskSummary: {
-            en: `Citation could not be verified as supported (${verdict}) on ${validDate}.`,
-            vi: `Không thể xác nhận tính hợp lệ của trích dẫn ${docNumber} (${verdict}) vào ngày ${validDate}.`,
-          },
+          riskSummary: { en: VBHN_WARNING.en, vi: VBHN_WARNING.vi },
           remediation: {
-            en: "Verify exact statutory document number and article on https://luat.app/.",
-            vi: "Kiểm tra lại chính xác số hiệu và điều khoản văn bản trên https://luat.app/.",
+            en: "Cite the operative primary Law/Decree and amending acts directly.",
+            vi: "Viện dẫn trực tiếp Luật/Nghị định gốc và các văn bản sửa đổi, bổ sung.",
           },
           statutoryRefs: [docNumber],
         },
@@ -1456,7 +1461,7 @@ export class DosLawEcommerceClient {
           ruleId: "citation-partially-supported",
           category: "citation_verification",
           severity: "medium",
-          line: citation.line || 1,
+          line: citation.line ?? null,
           orderId: citation.orderId || null,
           sellerId: citation.sellerId || null,
           excerpt: citation.claimText || citation.raw,
@@ -1594,7 +1599,7 @@ export class DosLawEcommerceClient {
           ruleId: "citation-expired-superseded",
           category: "citation_verification",
           severity: "high",
-          line: citation.line || 1,
+          line: citation.line ?? null,
           orderId: citation.orderId || null,
           sellerId: citation.sellerId || null,
           excerpt: citation.claimText || uri,
@@ -1635,7 +1640,7 @@ export class DosLawEcommerceClient {
           ruleId: "citation-not-yet-effective",
           category: "citation_verification",
           severity: "medium",
-          line: citation.line || 1,
+          line: citation.line ?? null,
           orderId: citation.orderId || null,
           sellerId: citation.sellerId || null,
           excerpt: citation.claimText || uri,
@@ -1650,6 +1655,47 @@ export class DosLawEcommerceClient {
           remediation: {
             en: `Cite the operative statute effective on ${validDate}.`,
             vi: `Dẫn chiếu văn bản đang có hiệu lực vào ngày ${validDate}.`,
+          },
+          statutoryRefs: [uri],
+        },
+      };
+    }
+
+    if (effStatus !== "effective" && effStatus !== "amended") {
+      return {
+        ...citation,
+        mode: "live",
+        asOfDate: validDate,
+        docNumber: citation.citedDocNumber || uri,
+        canonicalUri: uri,
+        verdict: "unverified_live",
+        status: "UNVERIFIED_LIVE",
+        severity: "high",
+        verified: false,
+        superseded: false,
+        isVbhn: false,
+        resolvedUrl,
+        warnings: Array.isArray(apiData.warnings) ? apiData.warnings : [],
+        finding: {
+          source: "citation",
+          ruleId: "citation-unverified-live",
+          category: "citation_verification",
+          severity: "high",
+          line: citation.line ?? null,
+          orderId: citation.orderId || null,
+          sellerId: citation.sellerId || null,
+          excerpt: citation.claimText || uri,
+          title: {
+            en: `Fail-closed HOLD: unexpected effectiveness_status "${effStatus}" for ${uri} on ${validDate}`,
+            vi: `Tạm dừng an toàn (HOLD): trạng thái hiệu lực không xác định "${effStatus}" đối với ${uri} tại ngày ${validDate}`,
+          },
+          riskSummary: {
+            en: "DOS Legal Core returned an out-of-contract effectiveness status; only effective and amended are allowed.",
+            vi: "Trạng thái hiệu lực trả về không nằm trong tập hợp lệ (effective/amended). Tạm dừng để xác minh thủ công.",
+          },
+          remediation: {
+            en: "Verify statutory effectiveness directly on https://luat.app/.",
+            vi: "Đối chiếu hiệu lực văn bản trực tiếp tại https://luat.app/.",
           },
           statutoryRefs: [uri],
         },
@@ -1804,7 +1850,7 @@ async function verifySingleCitation(citation, asOfDate, { offline, client }) {
         ruleId: "dos-api-verification-failed",
         category: "citation_verification",
         severity: "high",
-        line: citation.line || 1,
+        line: citation.line ?? null,
         orderId: citation.orderId || null,
         sellerId: citation.sellerId || null,
         excerpt: citation.claimText || citation.raw,
@@ -1892,17 +1938,28 @@ export async function auditSettlementBatch({
     defaultSettlementDate: null,
   });
 
-  let normalizedBatchDate = null;
+  let normalizedBatchAsOfDate = null;
   if (parsedBatch.batch_as_of_date !== null && parsedBatch.batch_as_of_date !== undefined) {
-    normalizedBatchDate = normalizeIsoDate(parsedBatch.batch_as_of_date);
-    if (!normalizedBatchDate) {
+    normalizedBatchAsOfDate = normalizeIsoDate(parsedBatch.batch_as_of_date);
+    if (!normalizedBatchAsOfDate) {
       throw new Error(
         `Invalid batch as_of_date "${String(parsedBatch.batch_as_of_date)}" (expected valid YYYY-MM-DD or DD/MM/YYYY date).`
       );
     }
   }
 
-  const batchDefaultDate = explicitAsOf || normalizedBatchDate || fallbackToday;
+  let normalizedBatchSettlementDate = null;
+  if (parsedBatch.batch_settlement_date !== null && parsedBatch.batch_settlement_date !== undefined) {
+    normalizedBatchSettlementDate = normalizeIsoDate(parsedBatch.batch_settlement_date);
+    if (!normalizedBatchSettlementDate) {
+      throw new Error(
+        `Invalid batch settlement_date "${String(parsedBatch.batch_settlement_date)}" (expected valid YYYY-MM-DD or DD/MM/YYYY date).`
+      );
+    }
+  }
+
+  const batchDefaultDate =
+    explicitAsOf || normalizedBatchAsOfDate || normalizedBatchSettlementDate || fallbackToday;
 
   const client = offline
     ? null
@@ -1933,8 +1990,9 @@ export async function auditSettlementBatch({
       allFindings.push(full);
     };
 
-    // 1. Validate settlement_date (never overwrite a row's explicit settlement_date with batch --as-of)
-    const effectiveRawDate = order.settlement_date || explicitAsOf || batchDefaultDate;
+    // 1. Validate settlement_date (never overwrite a row's or envelope's explicit settlement_date with batch --as-of)
+    const effectiveRawDate =
+      order.settlement_date || normalizedBatchSettlementDate || explicitAsOf || batchDefaultDate;
     const normalizedDate = normalizeIsoDate(effectiveRawDate);
     const effectiveDate = normalizedDate || batchDefaultDate;
     if (!normalizedDate) {
@@ -2804,9 +2862,10 @@ export async function auditSettlementBatch({
 
   let complianceImpact = null;
   if (includeImpact) {
+    const impactDateA = batchDefaultDate < "2025-06-30" ? batchDefaultDate : "2025-06-30";
     if (offline) {
       complianceImpact = buildOfflineEcommerceTaxImpact({
-        dateA: "2025-06-30",
+        dateA: impactDateA,
         dateB: batchDefaultDate,
         entityProfile: entityProfile || { entity_type: "llc", industry_code: "ecommerce_marketplace" },
       });
@@ -2814,7 +2873,7 @@ export async function auditSettlementBatch({
       try {
         complianceImpact = await client.assessComplianceImpact({
           docUri: "vn/nd/2025/117-nd-cp",
-          dateA: "2025-06-30",
+          dateA: impactDateA,
           dateB: batchDefaultDate,
           entityProfile: entityProfile || { entity_type: "llc", industry_code: "ecommerce_marketplace" },
         });
@@ -2823,7 +2882,7 @@ export async function auditSettlementBatch({
         complianceImpact = {
           mode: "live_error",
           target_uri: "vn/nd/2025/117-nd-cp",
-          date_a: "2025-06-30",
+          date_a: impactDateA,
           date_b: batchDefaultDate,
           impact_level: "unknown",
           error: msg,
@@ -2962,10 +3021,21 @@ function auditPolicyClauses(text, asOfDate) {
   }
 
   // Rule 2: Legacy 20,000,000 VND cashless VAT threshold on/after 2025-07-01 (Law 48/2024/QH15)
+  // Guard against numbers like 120,000,000 VND and skip clauses explicitly stating the new 5,000,000 VND threshold.
   if (asOfDate >= LAW_48_2024_EFFECTIVE_DATE) {
-    const legacy20mHit = findFirstLine(
-      /(?:20[.,]000[.,]000|20\s*(?:million|triệu))\s*(?:vnd|vnđ|đồng)?[^.\n]{0,80}(?:cashless|không\s+dùng\s+tiền\s+mặt|vat|gtgt)/i
-    );
+    const legacy20mRe =
+      /(?<![\d.,])(?:20[.,]000[.,]000|20\s*(?:million|triệu))\s*(?:vnd|vnđ|đồng)?[^.\n]{0,80}(?:cashless|không\s+dùng\s+tiền\s+mặt|vat|gtgt)/i;
+    const mentionsNew5mRe = /(?<![\d.,])(?:5[.,]000[.,]000|5\s*(?:million|triệu))/i;
+    let legacy20mHit = null;
+    for (let i = 0; i < lines.length && !legacy20mHit; i += 1) {
+      const clauses = normalizeCitationText(lines[i]).split(/[;]+/);
+      for (const clause of clauses) {
+        if (!legacy20mRe.test(clause)) continue;
+        if (mentionsNew5mRe.test(clause)) continue;
+        legacy20mHit = { line: i + 1, excerpt: lines[i].trim().slice(0, 240) };
+        break;
+      }
+    }
     if (legacy20mHit) {
       findings.push({
         source: "policy_clause",
@@ -3161,9 +3231,10 @@ export async function auditPolicyDocument({
 
   let complianceImpact = null;
   if (includeImpact) {
+    const impactDateA = effectiveDate < "2025-06-30" ? effectiveDate : "2025-06-30";
     if (offline) {
       complianceImpact = buildOfflineEcommerceTaxImpact({
-        dateA: "2025-06-30",
+        dateA: impactDateA,
         dateB: effectiveDate,
         entityProfile: entityProfile || { entity_type: "llc", industry_code: "ecommerce_marketplace" },
       });
@@ -3171,7 +3242,7 @@ export async function auditPolicyDocument({
       try {
         complianceImpact = await client.assessComplianceImpact({
           docUri: "vn/nd/2025/117-nd-cp",
-          dateA: "2025-06-30",
+          dateA: impactDateA,
           dateB: effectiveDate,
           entityProfile: entityProfile || { entity_type: "llc", industry_code: "ecommerce_marketplace" },
         });
@@ -3180,7 +3251,7 @@ export async function auditPolicyDocument({
         complianceImpact = {
           mode: "live_error",
           target_uri: "vn/nd/2025/117-nd-cp",
-          date_a: "2025-06-30",
+          date_a: impactDateA,
           date_b: effectiveDate,
           impact_level: "unknown",
           error: msg,

@@ -343,7 +343,55 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
     assert.ok(failClosedJson.allFindings.some((f) => f.ruleId === "citation-unrecognized"));
     assert.equal(failClosedJson.citations.totalCitations, 1);
 
-    // JSON findings omit fake physical region in SARIF and rely on logicalLocations
+    // JSON findings (including recognized expired citations) omit fake physical region in SARIF and rely on logicalLocations
+    const expiredCitJson = await auditSettlementBatch({
+      input: {
+        settlement_date: "2025-06-15",
+        orders: [
+          {
+            order_id: "ENV-PRE-1",
+            seller_type: "individual",
+            residency_status: "resident",
+            seller_cccd: "001095012345",
+            supply_category: "goods",
+            gross_revenue_vnd: 5_000_000,
+            vat_withheld_vnd: 0,
+            pit_withheld_vnd: 0,
+            cited_doc_number: "59/2010/QH12",
+          },
+        ],
+      },
+      asOfDate: "2026-07-15",
+      includeImpact: true,
+      offline: true,
+    });
+    // Envelope settlement_date (2025-06-15) must NOT be overwritten by explicit --as-of (2026-07-15)
+    assert.equal(expiredCitJson.orders[0].settlement_date, "2025-06-15");
+    assert.equal(expiredCitJson.orders[0].withholding.reason, "PRE_DECREE_117_CUTOVER");
+    const expiredJsonSarif = buildSarifReport(expiredCitJson);
+    assert.equal(expiredJsonSarif.runs[0].results[0].locations[0].physicalLocation.region, undefined);
+
+    // Pre-2025-06-30 asOfDate with includeImpact:true must clamp dateA and never throw
+    const preCutoverBatch = await auditSettlementBatch({
+      filePath: "samples/settlement-batch-compliant.json",
+      workspaceRoot: STARTER_ROOT,
+      asOfDate: "2025-06-15",
+      includeImpact: true,
+      offline: true,
+    });
+    assert.equal(preCutoverBatch.complianceImpact.date_a, "2025-06-15");
+    assert.equal(preCutoverBatch.complianceImpact.date_b, "2025-06-15");
+
+    const preCutoverPolicy = await auditPolicyDocument({
+      filePath: "samples/platform-seller-policy-compliant.md",
+      workspaceRoot: STARTER_ROOT,
+      asOfDate: "2025-06-15",
+      includeImpact: true,
+      offline: true,
+    });
+    assert.equal(preCutoverPolicy.complianceImpact.date_a, "2025-06-15");
+    assert.equal(preCutoverPolicy.complianceImpact.date_b, "2025-06-15");
+
     const jsonSarif = buildSarifReport(failClosedJson);
     assert.equal(jsonSarif.runs[0].results[0].locations[0].physicalLocation.region, undefined);
     assert.ok(jsonSarif.runs[0].results[0].locations[0].logicalLocations.some((l) => l.name === "FC-1"));
@@ -406,6 +454,7 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
         "Registered with MOIT at https://moit.gov.vn/tin-tuc/2025/abc (Decree 52/2013/NĐ-CP & 85/2021/NĐ-CP).",
         "The platform does not withhold VAT/PIT for corporate sellers; household sellers are withheld under Decree 117/2025/NĐ-CP.",
         "Sàn không khấu trừ thuế đối với doanh nghiệp đã đăng ký MST.",
+        "Cashless VAT threshold was lowered from 20,000,000 VND to 5,000,000 VND (orders up to 120,000,000 VND VAT cashless).",
         "Sellers must file their own tax return on time.",
       ].join("\n"),
       asOfDate: "2026-07-15",
@@ -416,6 +465,22 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       false,
       "Corporate-only non-withholding clauses must not trigger Decree 117 omission"
     );
+    assert.equal(
+      scopedPolicy.allFindings.some((f) => f.ruleId === "policy-law-48-2024-legacy-20m-threshold"),
+      false,
+      "Compliant 20M->5M transition wording and 120,000,000 VND must not trigger legacy 20M threshold HOLD"
+    );
+    // Offline unknown statute & unknown VBHN fail closed (WARN, verified=false)
+    const unknownOffline = verifyCitationOffline(
+      { kind: "doc_number", raw: "999/2025/NĐ-CP", citedDocNumber: "999/2025/NĐ-CP", line: 1 },
+      "2026-07-15"
+    );
+    assert.equal(unknownOffline.severity, "medium");
+    const unknownVbhn = verifyCitationOffline(
+      { kind: "doc_number", raw: "999/VBHN-BTC", citedDocNumber: "999/VBHN-BTC", line: 1, isVbhn: true },
+      "2026-07-15"
+    );
+    assert.equal(unknownVbhn.verified, false);
     assert.equal(
       scopedPolicy.allFindings.some((f) => f.ruleId === "citation-invalid-uri"),
       false,
@@ -678,6 +743,42 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
             );
             return;
           }
+          if (body.cited_doc_number === "999/VBHN-BTC") {
+            res.end(
+              JSON.stringify({
+                verdict: "not_found",
+                citation_exists: false,
+                effective_on_date: null,
+                evidence_pack: {
+                  query_as_of_date: body.as_of_date,
+                  answer_mode: "extractive",
+                  confidence: "low",
+                  evidence: [],
+                  wiki_context: [],
+                  warnings: [],
+                },
+              })
+            );
+            return;
+          }
+          if (body.cited_doc_number === "13/2008/QH12") {
+            res.end(
+              JSON.stringify({
+                verdict: "expired",
+                citation_exists: true,
+                effective_on_date: false,
+                evidence_pack: {
+                  query_as_of_date: body.as_of_date,
+                  answer_mode: "extractive",
+                  confidence: "high",
+                  evidence: [{ node_uri: "vn/vbhn/2018/01-vbhn-vpqh", doc_number: "01/VBHN-VPQH", is_consolidated: true }],
+                  wiki_context: [],
+                  warnings: [],
+                },
+              })
+            );
+            return;
+          }
           if (body.cited_doc_number === "40/2021/TT-BTC") {
             res.end(
               JSON.stringify({
@@ -719,7 +820,8 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
             JSON.stringify({
               uri: body.doc_uri_or_node_uri,
               as_of_date: body.as_of_date,
-              effectiveness_status: "effective",
+              effectiveness_status:
+                body.doc_uri_or_node_uri === "vn/nd/2025/999-nd-cp" ? "unknown" : "effective",
               valid_range: ["2025-07-01", null],
               modifying_edges: [],
               warnings: [],
@@ -817,9 +919,11 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
       assert.ok(prePolicyRes.allFindings.some((f) => f.ruleId === "dos-api-impact-failed"));
       assert.equal(prePolicyRes.complianceImpact.mode, "live_error");
 
-      // Fail-closed live citations: effective_on_date=null and confidence="insufficient_evidence" must HOLD
+      // Fail-closed live citations: effective_on_date=null, confidence="insufficient_evidence",
+      // nonexistent VBHN, expired statute with VBHN-only evidence, and out-of-contract effectiveness status must all HOLD
       const unconfRes = await auditPolicyDocument({
-        content: "Citing 91/2022/NĐ-CP and 40/2021/TT-BTC with MOIT online.gov.vn and refund policy.",
+        content:
+          "Citing 91/2022/NĐ-CP, 40/2021/TT-BTC, 999/VBHN-BTC, 13/2008/QH12, and vn/nd/2025/999-nd-cp with MOIT online.gov.vn and refund policy.",
         asOfDate: "2026-07-15",
         offline: false,
         apiKey: mockKey,
@@ -828,7 +932,15 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
       });
       assert.equal(unconfRes.decision, "HOLD");
       const unconfFindings = unconfRes.allFindings.filter((f) => f.ruleId === "citation-unverified-live");
-      assert.equal(unconfFindings.length, 2);
+      assert.equal(unconfFindings.length, 3); // 91/2022, 40/2021, and vn/nd/2025/999-nd-cp
+      assert.ok(
+        unconfRes.allFindings.some((f) => f.ruleId === "citation-not-found" && f.severity === "high"),
+        "Nonexistent VBHN must fail closed as high/not-found"
+      );
+      assert.ok(
+        unconfRes.allFindings.some((f) => f.ruleId === "citation-expired-superseded" && f.severity === "high"),
+        "Expired statute with VBHN-only evidence must remain high/expired"
+      );
 
       // Live risk fail-closed across no_adverse_record, tax_status_abnormal, status_unverified, and degraded:true
       const batchRes = await auditSettlementBatch({
@@ -1004,6 +1116,11 @@ describe("Hardened Loopback HTTP Server & CLI", () => {
     assert.ok(demo.stdout.includes("[offline_demo]"));
     assert.ok(demo.stdout.includes("Disclaimer (EN):"));
     assert.ok(demo.stdout.includes("Miễn trừ (VI):"));
+
+    // Pre-cutover CLI demo (as-of < 2025-06-30) must succeed without throwing date_a > date_b
+    const preDemo = await runCli(["--offline", "--as-of", "2025-06-15"]);
+    assert.equal(preDemo.exitCode, 0);
+    assert.ok(preDemo.stdout.includes("[offline_demo]"));
 
     const failRun = spawnSync(
       process.execPath,
