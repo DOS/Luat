@@ -197,6 +197,7 @@ describe("examples/mcp-conformance-harness repo-level contract (Issue #602)", ()
       const failReport = await runConformanceSuite({
         endpoint: broken.url,
         allowLoopback: true,
+        mode: "offline",
         asOfDate: "2026-07-01",
       });
       assert.equal(failReport.passed, false);

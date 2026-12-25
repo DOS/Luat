@@ -499,10 +499,26 @@ export function evaluateAgentGuardrail(toolName, payload) {
     }
   };
 
-  if (!payload || typeof payload !== "object") {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return {
       action: "HOLD",
       reasons: [`${toolName}: empty or non-object payload; failing closed to HOLD.`],
+      isVbhn: false,
+      warnings: [],
+    };
+  }
+
+  // Fail closed on empty objects or structured error envelopes (e.g., { code: "EXECUTION_GATE_BLOCKED" })
+  if (
+    Object.keys(payload).length === 0 ||
+    payload.isError === true ||
+    "error" in payload ||
+    (typeof payload.code === "string" &&
+      !/^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/.test(payload.code))
+  ) {
+    return {
+      action: "HOLD",
+      reasons: [`${toolName}: empty or error payload received; failing closed to HOLD.`],
       isVbhn: false,
       warnings: [],
     };
@@ -528,72 +544,109 @@ export function evaluateAgentGuardrail(toolName, payload) {
     payload.evidence_pack && typeof payload.evidence_pack === "object"
       ? payload.evidence_pack
       : payload;
-  if (evidencePack.confidence === "insufficient_evidence") {
-    escalate("HOLD");
-    reasons.push(
-      "EvidencePack confidence is insufficient_evidence; agent must abstain/HOLD instead of guessing."
-    );
-  }
-  const hasEvidencePackShape =
+  const isEvidenceTool =
+    toolName === "search_laws" ||
+    toolName === "get_article" ||
+    toolName === "get_law_as_of" ||
     "query_as_of_date" in evidencePack ||
     "answer_mode" in evidencePack ||
     "confidence" in evidencePack;
-  if (
-    hasEvidencePackShape &&
-    Array.isArray(evidencePack.evidence) &&
-    evidencePack.evidence.length === 0
-  ) {
-    escalate("HOLD");
-    reasons.push("EvidencePack evidence array is empty; failing closed to HOLD.");
+  if (isEvidenceTool) {
+    if (evidencePack.confidence === "insufficient_evidence") {
+      escalate("HOLD");
+      reasons.push(
+        "EvidencePack confidence is insufficient_evidence; agent must abstain/HOLD instead of guessing."
+      );
+    } else if (evidencePack.confidence !== "high" && evidencePack.confidence !== "medium") {
+      escalate("HOLD");
+      reasons.push(
+        `EvidencePack confidence "${String(evidencePack.confidence)}" is missing or unrecognized; failing closed to HOLD.`
+      );
+    }
+    if (!Array.isArray(evidencePack.evidence) || evidencePack.evidence.length === 0) {
+      escalate("HOLD");
+      reasons.push("EvidencePack evidence array is empty or missing; failing closed to HOLD.");
+    }
   }
 
-  // Citation verification verdict check
-  if (typeof payload.verdict === "string") {
+  // Citation verification strict fail-closed gate
+  if (toolName === "verify_citation" || "verdict" in payload) {
     if (payload.verdict === "contradicted") {
       escalate("REFUSE");
       reasons.push("Citation claim is contradicted by statutory text.");
-    } else if (
-      payload.verdict === "not_found" ||
-      payload.verdict === "expired" ||
-      payload.verdict === "partially_supported"
-    ) {
+    } else if (payload.verdict !== "supported") {
       escalate("HOLD");
-      reasons.push(`Citation verdict "${payload.verdict}" requires human review (HOLD).`);
+      reasons.push(
+        `Citation verdict "${String(payload.verdict)}" is not "supported"; requires human review (HOLD).`
+      );
+    }
+    if (payload.citation_exists !== true) {
+      escalate("HOLD");
+      reasons.push("verify_citation citation_exists is not true; failing closed to HOLD.");
+    }
+    if (payload.effective_on_date !== true) {
+      escalate("HOLD");
+      reasons.push("verify_citation effective_on_date is not true; failing closed to HOLD.");
     }
   }
 
-  // Effectiveness status check
-  if (
-    payload.effectiveness_status === "expired" ||
-    payload.effectiveness_status === "not_yet_effective"
-  ) {
-    escalate("HOLD");
-    reasons.push(`Document effectiveness_status is "${payload.effectiveness_status}" (HOLD).`);
+  // Point-in-time effectiveness strict fail-closed gate
+  if (toolName === "check_effectiveness" || "effectiveness_status" in payload) {
+    if (
+      payload.effectiveness_status !== "effective" &&
+      payload.effectiveness_status !== "amended"
+    ) {
+      escalate("HOLD");
+      reasons.push(
+        `Document effectiveness_status "${String(payload.effectiveness_status)}" is not operative; failing closed to HOLD.`
+      );
+    }
   }
 
-  // DVCQG procedure drift alert check
-  if (payload.has_drift_alert === true) {
-    escalate("HOLD");
-    reasons.push("Procedure carries legal-basis drift alert; confirm latest filing checklist on DVCQG.");
+  // DVCQG procedure drift alert gate
+  if (toolName === "get_procedure" || "has_drift_alert" in payload) {
+    if (payload.has_drift_alert !== false) {
+      escalate("HOLD");
+      reasons.push(
+        "Procedure carries legal-basis drift alert or unverified drift status; confirm latest filing checklist on DVCQG."
+      );
+    }
   }
 
-  // Business / invoice vendor risk gating
-  if (typeof payload.overall_status === "string") {
+  // Business risk strict fail-closed gate
+  if (toolName === "check_business_risk" || "overall_status" in payload) {
     if (REFUSE_OVERALL_STATUSES.has(payload.overall_status)) {
       escalate("REFUSE");
       reasons.push(`Business risk overall_status "${payload.overall_status}" triggers REFUSE.`);
-    } else if (payload.overall_status === "status_unverified") {
+    } else if (payload.overall_status !== "no_adverse_record") {
       escalate("HOLD");
-      reasons.push("Business risk overall_status is status_unverified (HOLD).");
+      reasons.push(
+        `Business risk overall_status "${String(payload.overall_status)}" is not verified clean; failing closed to HOLD.`
+      );
     }
   }
-  if (typeof payload.temporal_verdict === "string") {
+
+  // Invoice vendor risk strict fail-closed gate (including Gate 4 human-approved regime check)
+  if (toolName === "check_invoice_vendor_risk" || "temporal_verdict" in payload) {
     if (REFUSE_TEMPORAL_VERDICTS.has(payload.temporal_verdict)) {
       escalate("REFUSE");
       reasons.push(`Invoice vendor temporal_verdict "${payload.temporal_verdict}" triggers REFUSE.`);
-    } else if (HOLD_TEMPORAL_VERDICTS.has(payload.temporal_verdict)) {
+    } else if (payload.temporal_verdict !== "no_notice_recorded_verify_directly") {
       escalate("HOLD");
-      reasons.push(`Invoice vendor temporal_verdict "${payload.temporal_verdict}" triggers HOLD.`);
+      reasons.push(
+        `Invoice vendor temporal_verdict "${String(payload.temporal_verdict)}" requires review (HOLD).`
+      );
+    }
+    if (
+      "applicable_regime" in payload &&
+      (!payload.applicable_regime ||
+        typeof payload.applicable_regime !== "object" ||
+        payload.applicable_regime.gate4_approved !== true)
+    ) {
+      escalate("HOLD");
+      reasons.push(
+        "Invoice vendor applicable_regime is missing Gate 4 human approval (gate4_approved !== true); failing closed to HOLD."
+      );
     }
   }
 
@@ -811,7 +864,11 @@ export class McpStreamableHttpClient {
         parsedErr &&
         typeof parsedErr === "object" &&
         !Array.isArray(parsedErr) &&
-        "error" in parsedErr
+        parsedErr.error &&
+        typeof parsedErr.error === "object" &&
+        !Array.isArray(parsedErr.error) &&
+        typeof parsedErr.error.code === "number" &&
+        typeof parsedErr.error.message === "string"
       ) {
         return { status: res.status, contentType, sessionId: responseSessionId, rpc: parsedErr };
       }
@@ -950,15 +1007,16 @@ export async function runConformanceSuite({
   probeServerSecurityRejections,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
-  mode = allowLoopback ? "offline" : "live",
+  mode = "live",
   transportMode = "auto",
   fetchImpl = globalThis.fetch,
 } = {}) {
-  // Never invoke write tool subscribe_changes on live endpoints unless explicitly opted in
+  // Never invoke write tool subscribe_changes on live/proxied endpoints unless explicitly opted in;
+  // only --offline (mode: "offline") enables negative server write probes by default.
   const shouldProbeServerSecurity =
     probeServerSecurityRejections !== undefined
       ? Boolean(probeServerSecurityRejections)
-      : mode === "offline" || allowLoopback;
+      : mode === "offline";
   const validAsOf = validateIsoDate(asOfDate, "as_of_date");
   const normalizedEndpoint = validateMcpEndpointUrl(endpoint, {
     allowLoopback,
@@ -1089,16 +1147,44 @@ export async function runConformanceSuite({
       "parity",
       "tools/list 1:1 parity for all 22 canonical DOS Legal Core tools",
       async () => {
-        const res = await client.request("tools/list", {});
-        if (res.rpc.error) {
-          throw new Error(
-            `tools/list returned JSON-RPC error ${res.rpc.error.code}: ${res.rpc.error.message}`
-          );
+        const MAX_TOOLS_LIST_PAGES = 20;
+        const tools = [];
+        const seenCursors = new Set();
+        let cursor = undefined;
+        let pagesFetched = 0;
+
+        while (true) {
+          pagesFetched += 1;
+          if (pagesFetched > MAX_TOOLS_LIST_PAGES) {
+            throw new Error(
+              `tools/list pagination exceeded safety cap of ${MAX_TOOLS_LIST_PAGES} pages`
+            );
+          }
+          const params = cursor !== undefined ? { cursor } : {};
+          const res = await client.request("tools/list", params);
+          if (res.rpc.error) {
+            throw new Error(
+              `tools/list returned JSON-RPC error ${res.rpc.error.code}: ${res.rpc.error.message}`
+            );
+          }
+          const pageTools = res.rpc.result?.tools;
+          if (!Array.isArray(pageTools)) {
+            throw new Error("tools/list response missing result.tools array");
+          }
+          tools.push(...pageTools);
+
+          const nextCursor = res.rpc.result?.nextCursor;
+          if (typeof nextCursor === "string" && nextCursor.length > 0) {
+            if (seenCursors.has(nextCursor)) {
+              throw new Error(`tools/list pagination loop detected at cursor "${nextCursor}"`);
+            }
+            seenCursors.add(nextCursor);
+            cursor = nextCursor;
+          } else {
+            break;
+          }
         }
-        const tools = res.rpc.result?.tools;
-        if (!Array.isArray(tools)) {
-          throw new Error("tools/list response missing result.tools array");
-        }
+
         discoveredTools = tools;
 
         const expectedNames = manifest.tools.map((t) => t.name);
@@ -1205,6 +1291,8 @@ export async function runConformanceSuite({
             ? schema.properties
             : {};
           const actualRequired = Array.isArray(schema.required) ? schema.required : [];
+          const actualRequiredSet = new Set(actualRequired);
+          const expectedRequiredSet = new Set(expected.required);
 
           if (containsTenantOrgIdKey(actualProps)) {
             schemaErrors.push(
@@ -1213,11 +1301,27 @@ export async function runConformanceSuite({
           }
 
           for (const reqKey of expected.required) {
-            if (!actualRequired.includes(reqKey)) {
+            if (!actualRequiredSet.has(reqKey)) {
               schemaErrors.push(`${expected.name}: missing required field "${reqKey}"`);
             }
             if (!(reqKey in actualProps)) {
               schemaErrors.push(`${expected.name}: missing property definition for "${reqKey}"`);
+            }
+          }
+
+          for (const extraReq of actualRequired) {
+            if (!expectedRequiredSet.has(extraReq)) {
+              schemaErrors.push(
+                `${expected.name}: unexpected extra required field "${extraReq}" breaks canonical client parity`
+              );
+            }
+          }
+
+          for (const expectedProp of expected.properties) {
+            if (!(expectedProp in actualProps)) {
+              schemaErrors.push(
+                `${expected.name}: missing canonical property "${expectedProp}" from inputSchema.properties`
+              );
             }
           }
 
@@ -1289,15 +1393,7 @@ export async function runConformanceSuite({
     const rpcCode = res.rpcError?.code;
     const errText = `${res.rpcError?.message ?? ""} ${res.rawText ?? ""}`.trim();
 
-    if (
-      httpStatus === 401 ||
-      httpStatus === 402 ||
-      httpStatus === 403 ||
-      httpStatus === 429 ||
-      /\b(unauthorized|forbidden|payment required|paid tier|upgrade|insufficient[_ ]scope|rate limit|too many requests)\b/i.test(
-        errText
-      )
-    ) {
+    if (httpStatus === 401 || httpStatus === 402 || httpStatus === 403 || httpStatus === 429) {
       return {
         outcome: "skip",
         message: `Server security probe for ${label} skipped: blocked by auth/tier/rate-limit (HTTP ${httpStatus}) before parameter validation ran.`,
@@ -1315,11 +1411,24 @@ export async function runConformanceSuite({
         message: `Server returned JSON-RPC -32601 (Method not found) instead of explicit validation rejection for ${label}.`,
       };
     }
+    if (rpcCode === -32602) {
+      return {
+        outcome: "validated_rejection",
+        message: `Explicit server validation rejection verified (code=-32602, HTTP ${httpStatus})`,
+      };
+    }
+    if (
+      /\b(unauthorized|forbidden|payment required|paid tier|upgrade|insufficient[_ ]scope|rate limit|too many requests)\b/i.test(
+        errText
+      )
+    ) {
+      return {
+        outcome: "skip",
+        message: `Server security probe for ${label} skipped: blocked by auth/tier/rate-limit before parameter validation ran.`,
+      };
+    }
     const isExplicitValidation =
-      rpcCode === -32602 ||
-      httpStatus === 400 ||
-      httpStatus === 422 ||
-      fieldRegex.test(errText);
+      httpStatus === 400 || httpStatus === 422 || fieldRegex.test(errText);
     if (!isExplicitValidation) {
       return {
         outcome: "fail",
@@ -1842,7 +1951,7 @@ export async function runConformanceSuite({
           });
           const verdict = classifySecurityProbe(
             serverRes,
-            /webhook_url|https|ssrf|invalid param/i,
+            /webhook_url|ssrf|must use (?:the )?https|invalid param/i,
             "SSRF webhook_url (http://169.254.169.254/latest/meta-data/)"
           );
           if (verdict.outcome === "skip") {

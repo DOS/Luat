@@ -599,6 +599,16 @@ export async function startMockMcpServer({
             delete schema.properties.webhook_url.pattern;
           }
         }
+        if (faults.extraRequiredField && t.name === faults.extraRequiredField.tool) {
+          schema.required = [...(schema.required ?? []), faults.extraRequiredField.field];
+          schema.properties = schema.properties || {};
+          schema.properties[faults.extraRequiredField.field] = { type: "string" };
+        }
+        if (faults.dropOptionalProperty && t.name === faults.dropOptionalProperty.tool) {
+          if (schema.properties) {
+            delete schema.properties[faults.dropOptionalProperty.field];
+          }
+        }
         return {
           name: t.name,
           description: t.description,
@@ -755,6 +765,27 @@ export async function startMockMcpServer({
     }
 
     if (rpc.method === "tools/list") {
+      const allTools = buildToolsList();
+      if (faults.paginatedToolsList) {
+        const pageSize = Number(faults.paginatedToolsList) || 10;
+        const offset = rpc.params?.cursor ? Number(rpc.params.cursor) : 0;
+        const slice = allTools.slice(offset, offset + pageSize);
+        const nextOffset = offset + pageSize;
+        const result = {
+          tools: slice,
+          ...(nextOffset < allTools.length ? { nextCursor: String(nextOffset) } : {}),
+        };
+        writeRpcResponse(
+          req,
+          res,
+          responseEnvelope({
+            jsonrpc: "2.0",
+            id: rpc.id,
+            result,
+          })
+        );
+        return;
+      }
       writeRpcResponse(
         req,
         res,
@@ -762,7 +793,7 @@ export async function startMockMcpServer({
           jsonrpc: "2.0",
           id: rpc.id,
           result: {
-            tools: buildToolsList(),
+            tools: allTools,
           },
         })
       );
@@ -772,6 +803,7 @@ export async function startMockMcpServer({
     if (rpc.method === "tools/call") {
       const toolName = rpc.params?.name;
       const toolArgs = rpc.params?.arguments ?? {};
+      requestLog.push({ method: req.method, rpcMethod: "tools/call", toolName });
       if (toolName === "subscribe_changes" && faults.securityProbeHttpStatus) {
         const status = Number(faults.securityProbeHttpStatus);
         const msgByStatus = {

@@ -129,12 +129,32 @@ describe("examples/mcp-conformance-harness — negative fault-injection runs (fa
       const report = await runConformanceSuite({
         endpoint: mock.url,
         allowLoopback: true,
+        mode: "offline",
         asOfDate: "2026-07-01",
       });
       assert.equal(report.passed, false);
       const countCheck = report.checks.find((c) => c.id === "mcp.tools_list.count_and_names");
       assert.equal(countCheck.status, "fail");
       assert.match(countCheck.message, /get_procedure/);
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("follows tools/list nextCursor pagination across multiple pages", async () => {
+    const mock = await startMockMcpServer({
+      faults: { paginatedToolsList: 7 },
+    });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mock.url,
+        allowLoopback: true,
+        mode: "offline",
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(report.passed, true);
+      assert.equal(report.parity.discoveredCount, 22);
+      assert.ok(mock.requestLog.filter((r) => r.rpcMethod === "tools/list").length >= 4);
     } finally {
       await mock.close();
     }
@@ -190,6 +210,7 @@ describe("examples/mcp-conformance-harness — negative fault-injection runs (fa
       const report = await runConformanceSuite({
         endpoint: mock.url,
         allowLoopback: true,
+        mode: "offline",
         asOfDate: "2026-07-01",
       });
       assert.equal(report.passed, false);
@@ -211,6 +232,7 @@ describe("examples/mcp-conformance-harness — negative fault-injection runs (fa
       const report = await runConformanceSuite({
         endpoint: mock.url,
         allowLoopback: true,
+        mode: "offline",
         asOfDate: "2026-07-01",
       });
       assert.equal(report.passed, false);
@@ -221,6 +243,44 @@ describe("examples/mcp-conformance-harness — negative fault-injection runs (fa
       assert.match(ssrfCheck.message, /SSRF webhook_url/i);
     } finally {
       await mock.close();
+    }
+  });
+
+  it("fails closed on schema drift (extra required field or dropped optional property)", async () => {
+    const mockExtraReq = await startMockMcpServer({
+      faults: { extraRequiredField: { tool: "search_laws", field: "unexpected_required_arg" } },
+    });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mockExtraReq.url,
+        allowLoopback: true,
+        mode: "offline",
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(report.passed, false);
+      const schemaCheck = report.checks.find((c) => c.id === "mcp.tools_list.required_schemas");
+      assert.equal(schemaCheck.status, "fail");
+      assert.match(schemaCheck.message, /unexpected extra required field "unexpected_required_arg"/);
+    } finally {
+      await mockExtraReq.close();
+    }
+
+    const mockDroppedProp = await startMockMcpServer({
+      faults: { dropOptionalProperty: { tool: "search_laws", field: "as_of_date" } },
+    });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mockDroppedProp.url,
+        allowLoopback: true,
+        mode: "offline",
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(report.passed, false);
+      const schemaCheck = report.checks.find((c) => c.id === "mcp.tools_list.required_schemas");
+      assert.equal(schemaCheck.status, "fail");
+      assert.match(schemaCheck.message, /missing canonical property "as_of_date"/);
+    } finally {
+      await mockDroppedProp.close();
     }
   });
 
@@ -331,6 +391,7 @@ describe("examples/mcp-conformance-harness — negative fault-injection runs (fa
         const report = await runConformanceSuite({
           endpoint: mockAuth.url,
           allowLoopback: true,
+          mode: "offline",
           asOfDate: "2026-07-01",
         });
         const ssrfCheck = report.checks.find(
@@ -351,6 +412,7 @@ describe("examples/mcp-conformance-harness — negative fault-injection runs (fa
       const report = await runConformanceSuite({
         endpoint: mock500.url,
         allowLoopback: true,
+        mode: "offline",
         asOfDate: "2026-07-01",
       });
       assert.equal(report.passed, false);
@@ -546,6 +608,49 @@ describe("examples/mcp-conformance-harness — security, guardrails & JUnit XML 
       }).action,
       "REFUSE"
     );
+    // Strict fail-closed cases: empty object, error envelope, unverified citation/effectiveness, unapproved Gate 4
+    assert.equal(evaluateAgentGuardrail("search_laws", {}).action, "HOLD");
+    assert.equal(
+      evaluateAgentGuardrail("search_laws", { code: "EXECUTION_GATE_BLOCKED" }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("verify_citation", {
+        verdict: "supported",
+        citation_exists: false,
+        effective_on_date: true,
+      }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("verify_citation", {
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: false,
+      }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("check_invoice_vendor_risk", {
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: {
+          regime_label: "unapproved",
+          gate4_approved: false,
+          cashless_threshold_vnd: null,
+          cashless_proof_required: null,
+        },
+      }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("check_effectiveness", { effectiveness_status: "unknown_status" })
+        .action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("check_business_risk", { overall_status: "weird_status" }).action,
+      "HOLD"
+    );
     assert.equal(isConsolidatedVbhn("vn/vbhn/2023/11-vbhn-vpqh"), true);
     assert.equal(isConsolidatedVbhn("vn/nd/2025/168-nd-cp"), false);
     assert.equal(formatVietnamIsoDate(new Date("2026-12-22T20:00:00Z")), "2026-12-23");
@@ -669,6 +774,36 @@ describe("examples/mcp-conformance-harness — CLI subprocess & programmatic exe
       assert.equal(written, junitStdout);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("does NOT send subscribe_changes write calls when using --endpoint with --allow-loopback without explicit opt-in", async () => {
+    const mock = await startMockMcpServer({ transportMode: "json" });
+    try {
+      let stdoutText = "";
+      let stderrText = "";
+      const res = await runCli(
+        ["--endpoint", mock.url, "--allow-loopback", "--format", "json", "--as-of", "2026-07-01"],
+        {
+          stdout: (s) => {
+            stdoutText += s;
+          },
+          stderr: (s) => {
+            stderrText += s;
+          },
+        }
+      );
+      assert.equal(res.exitCode, 0);
+      assert.equal(stderrText, "");
+      const parsed = JSON.parse(stdoutText);
+      assert.equal(parsed.passed, true);
+      assert.equal(
+        mock.requestLog.some((r) => r.toolName === "subscribe_changes"),
+        false,
+        "Live/proxied --allow-loopback run must not invoke subscribe_changes without --probe-server-security-rejections"
+      );
+    } finally {
+      await mock.close();
     }
   });
 
