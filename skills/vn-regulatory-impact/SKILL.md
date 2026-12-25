@@ -1,6 +1,6 @@
 ---
 name: vn-regulatory-impact
-description: Perform deterministic before-vs-after Vietnamese regulatory impact assessments using DOS Legal Core MCP tools (`assess_regulatory_impact`, `compare_versions`, `get_law_as_of`, `check_obligations`, `verify_citation`, `check_effectiveness`) with `#11148` fail-closed `impact_basis` handling, strict separation of `operative_amending_acts` from consolidated `VBHN` (`consolidated_source_doc_*`) reference texts, immutable `version_id` citations, and `human_review_required: true`. Use for amendment gap analyses, compliance transition memos, and obligation delta audits.
+description: "Perform deterministic before-vs-after Vietnamese regulatory impact assessments using DOS Legal Core MCP tools (`assess_regulatory_impact`, `compare_versions`, `get_law_as_of`, `check_obligations`, `verify_citation`, `check_effectiveness`) with `#11148` fail-closed `impact_basis` handling, strict separation of `operative_amending_acts` from consolidated `VBHN` (`consolidated_source_doc_*`) reference texts, immutable `version_id` citations, and `human_review_required: true`. Use for amendment gap analyses, compliance transition memos, and obligation delta audits."
 ---
 
 # Vietnamese Regulatory Impact Assessment (`api.dos.ai/mcp/law`)

@@ -2,9 +2,9 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed around **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, and [`@dos.ai/law@0.50.0`](../sdks/typescript/README.md)) for accurate Vietnamese legal research, Vietnamese Administrative Procedures (*Thủ tục hành chính — TTHC*) lookup, Vietnam HS Code & FTA Tariff lookup, Supreme Court Precedents (*Án lệ TANDTC*) research, Official Legal Templates & Forms (*Biểu mẫu pháp lý*) verification, anti-hallucination citation checks, contract review, tax deadline verification, labor/HR checks, e-invoice vendor risk audits, regulatory impact assessments, and enterprise compliance monitoring.
+Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed around **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, and [`@dos.ai/law@0.50.0`](../sdks/typescript/README.md)) for accurate Vietnamese legal research, Vietnamese Administrative Procedures (*Thủ tục hành chính — TTHC*) lookup, Vietnam HS Code & 21-regime FTA C/O customs audits, Supreme Court Precedents (*Án lệ TANDTC*) research, Official Legal Templates & Forms (*Biểu mẫu pháp lý*) verification, anti-hallucination citation checks, contract review, tax deadline & RFC 5545 `.ics` statutory calendar planning, Labor Code `45/2019` & BHXH `41/2024/QH15` HR audits, e-invoice vendor risk audits, batch `.docx`/Cloud Drive legal folder auditing, regulatory impact assessments, and enterprise compliance monitoring.
 
-## Included Skills
+## Included Skills (16)
 
 | Skill | Directory | MCP Tools Used | Primary Workflow |
 |---|---|---|---|
@@ -20,12 +20,16 @@ Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed arou
 | **`vn-legal-templates`** | [`vn-legal-templates/SKILL.md`](./vn-legal-templates/SKILL.md) | `search_templates`, `get_template`, `check_effectiveness`, `verify_citation` | Official Vietnamese Legal Templates & Forms (*Biểu mẫu pháp lý*) discovery and verification enforcing point-in-time `effectiveness_status` + `as_of_date`, strict `https://*.gov.vn` / `vbpl.vn` / `quochoi.vn` URL checks, and statutory `legal_bases` verification via `verify_citation` + `version_id` |
 | **`vn-hs-tariff`** | [`vn-hs-tariff/SKILL.md`](./vn-hs-tariff/SKILL.md) | `search_hs_codes`, `get_hs_tariff`, `check_effectiveness`, `verify_citation` | Vietnam HS nomenclature (2/4/6/8-digit) & 21-regime FTA tariff lookup (MFN/VAT/SCT + 16 FTAs: ATIGA, EVFTA, CPTPP, RCEP, UKVFTA, ACFTA, AKFTA, etc.), C/O form reminders, `POST /hs-codes/calculate` landed-cost estimates, strict `as_of` date & Decree provenance verification |
 | **`vn-admin-procedures`** | [`vn-admin-procedures/SKILL.md`](./vn-admin-procedures/SKILL.md) | `search_procedures`, `get_procedure`, `check_effectiveness`, `verify_citation` | Vietnam Administrative Procedures (*Thủ tục hành chính — TTHC*, 7,145 DVCQG procedures) lookup with dossier checklists, fees, timelines, `https://dichvucong.gov.vn/` provenance, and deterministic point-in-time legal-basis drift alerts |
+| **`vn-customs-co-audit`** | [`vn-customs-co-audit/SKILL.md`](./vn-customs-co-audit/SKILL.md) | `search_hs_codes`, `get_hs_tariff`, `search_procedures`, `get_procedure`, `check_effectiveness`, `verify_citation` | VNACCS/VCIS CSV & Commercial Invoice JSON batch customs audit: 8-digit HS verification, 21-regime FTA C/O & origin checks, cascading Import Duty -> SCT -> VAT landed-cost deltas (`POST /hs-codes/calculate`), and DVCQG TTHC drift checks (`HOLD`/`WARN`/`ALLOW`) |
+| **`vn-hr-bhxh-41-2024`** | [`vn-hr-bhxh-41-2024/SKILL.md`](./vn-hr-bhxh-41-2024/SKILL.md) | `search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `verify_citation`, `assess_regulatory_impact`, `check_obligations`, `search_templates`, `get_template` | Labor Code `45/2019/QH14`, Decree `145/2020/NĐ-CP`, Resolution `17/2022/UBTVQH15` (probation/overtime/termination caps) & BHXH `58/2014` -> `41/2024/QH15` (`2025-07-01`) 4-cohort HR contract and onboarding batch audit |
+| **`vn-statutory-calendar`** | [`vn-statutory-calendar/SKILL.md`](./vn-statutory-calendar/SKILL.md) | `check_obligations`, `get_recent_changes`, `check_effectiveness`, `verify_citation`, `assess_regulatory_impact`, `subscribe_changes` | Vietnam Statutory Tax (Law `38/2019` -> `108/2025/QH15`, Circular `80/2021` Art. 86 holiday rollover), 90-day audited FS (`88/2015` Art. 29(3)), BHXH `41/2024` Art. 34(4), and RFC 5545 `.ics` deadline calendar planning |
+| **`vn-cloud-drive-legal-audit`** | [`vn-cloud-drive-legal-audit/SKILL.md`](./vn-cloud-drive-legal-audit/SKILL.md) | `verify_citation`, `check_effectiveness`, `get_procedure`, `search_procedures`, `get_hs_tariff`, `search_hs_codes`, `assess_regulatory_impact` | Batch `.docx`/`.md`/`.txt` legal folder & Google Drive/SharePoint citation, non-operative `VBHN`, `#545` DVCQG TTHC (`2.002043` / `1.001193` / `1.004602`) & HS tariff audit with SARIF 2.1.0 & formula-safe CSV outputs |
 
 ---
 
 ## Quick Install (`npx skills`)
 
-Install all 12 skills directly from `DOS/Luat`:
+Install all 16 skills directly from `DOS/Luat`:
 
 ```bash
 # List available skills in DOS/Luat
@@ -33,7 +37,7 @@ npx skills add DOS/Luat --list
 
 # Install all skills interactively or specify individual skills
 npx skills add DOS/Luat
-npx skills add DOS/Luat --skill vn-law-research --skill vn-citation-verify --skill vn-compliance-check --skill vn-contract-review --skill vn-tax-deadline-check --skill vn-labor-hr-check --skill vn-invoice-vendor-risk-check --skill vn-regulatory-impact --skill vn-precedent-research --skill vn-legal-templates --skill vn-hs-tariff --skill vn-admin-procedures
+npx skills add DOS/Luat --skill vn-law-research --skill vn-citation-verify --skill vn-compliance-check --skill vn-contract-review --skill vn-tax-deadline-check --skill vn-labor-hr-check --skill vn-invoice-vendor-risk-check --skill vn-regulatory-impact --skill vn-precedent-research --skill vn-legal-templates --skill vn-hs-tariff --skill vn-admin-procedures --skill vn-customs-co-audit --skill vn-hr-bhxh-41-2024 --skill vn-statutory-calendar --skill vn-cloud-drive-legal-audit
 ```
 
 ---
@@ -50,7 +54,7 @@ These skills instruct your agent to call the **22 tools** exposed by `https://ap
 
 ## Install Manually by AI Coding Client
 
-Copy the desired skill folders (`vn-law-research/`, `vn-citation-verify/`, `vn-compliance-check/`, `vn-contract-review/`, `vn-tax-deadline-check/`, `vn-labor-hr-check/`, `vn-invoice-vendor-risk-check/`, `vn-regulatory-impact/`, `vn-precedent-research/`, `vn-legal-templates/`, `vn-hs-tariff/`, `vn-admin-procedures/`) into your client's skills directory, and pair with the matching MCP config template from [`../mcp/configs/`](../mcp/configs/):
+Copy the desired skill folders (`vn-law-research/`, `vn-citation-verify/`, `vn-compliance-check/`, `vn-contract-review/`, `vn-tax-deadline-check/`, `vn-labor-hr-check/`, `vn-invoice-vendor-risk-check/`, `vn-regulatory-impact/`, `vn-precedent-research/`, `vn-legal-templates/`, `vn-hs-tariff/`, `vn-admin-procedures/`, `vn-customs-co-audit/`, `vn-hr-bhxh-41-2024/`, `vn-statutory-calendar/`, `vn-cloud-drive-legal-audit/`) into your client's skills directory, and pair with the matching MCP config template from [`../mcp/configs/`](../mcp/configs/):
 
 ### Claude Code
 - **Project scope:** `.claude/skills/<skill-name>/SKILL.md`
