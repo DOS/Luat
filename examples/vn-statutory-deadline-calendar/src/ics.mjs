@@ -225,7 +225,16 @@ export function serializeScheduleToIcs(schedule, options = {}) {
   const calendarName =
     options.calendarName ??
     `Vietnam Statutory Legal, Tax & BHXH Deadlines (${year} · ${cadence})`;
-  const calendarDesc = `${BILINGUAL_DISCLAIMER.en}\n${BILINGUAL_DISCLAIMER.vi}`;
+  const enrichment = schedule?.enrichment ?? null;
+  const calDescParts = [BILINGUAL_DISCLAIMER.en, BILINGUAL_DISCLAIMER.vi];
+  if (enrichment?.enabled) {
+    calDescParts.push(`Live Enrichment Status: ${enrichment.status ?? "unknown"}`);
+    if (Array.isArray(enrichment.warnings) && enrichment.warnings.length > 0) {
+      const preview = enrichment.warnings.slice(0, 5).join(" | ");
+      calDescParts.push(`Enrichment Warnings: ${preview}`);
+    }
+  }
+  const calendarDesc = calDescParts.join("\n");
   const defaultAlarmDays = Array.isArray(options.alarmDays) ? options.alarmDays : [7, 1];
 
   const logicalLines = [
@@ -237,6 +246,9 @@ export function serializeScheduleToIcs(schedule, options = {}) {
     `X-WR-CALNAME:${escapeIcsText(calendarName)}`,
     `X-WR-TIMEZONE:${escapeIcsText(timezone)}`,
     `X-WR-CALDESC:${escapeIcsText(calendarDesc)}`,
+    ...(enrichment?.enabled
+      ? [`X-DOS-ENRICHMENT-STATUS:${escapeIcsText(enrichment.status ?? "unknown")}`]
+      : []),
     ...buildVtimezoneBlock(timezone),
   ];
 

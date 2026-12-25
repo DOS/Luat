@@ -3,12 +3,13 @@
  * for `examples/vn-statutory-deadline-calendar`.
  *
  * Covers:
- * - Tax Administration (`vn/luat/2019/38-2019-qh14`, `vn/nd/2020/126-nd-cp`, `vn/nd/2022/91-nd-cp`,
- *   `vn/tt/2021/80-tt-btc` Art. 86 holiday/weekend rollover):
+ * - Tax Administration (`vn/luat/2019/38-2019-qh14` through `2026-06-30`; Tax Administration Law
+ *   `vn/luat/2025/108-2025-qh15` effective `2026-07-01`, `vn/nd/2020/126-nd-cp`,
+ *   `vn/nd/2022/91-nd-cp`, `vn/tt/2021/80-tt-btc` Art. 86 holiday/weekend rollover):
  *   - Monthly VAT & PIT filing (20th of following month)
  *   - Quarterly VAT & PIT filing (last day of 1st month of next quarter)
  *   - Quarterly provisional CIT payment for corporate entities (30th of 1st month of next quarter,
- *     with fiscal-Q4 80% cumulative threshold aligned to `fiscal_year_end_month`)
+ *     with Fiscal Q4 80% cumulative threshold aligned to `fiscal_year_end_month`)
  *   - Separate calendar-year Annual PIT finalization (Mar 31 for organizations/employers; Apr 30
  *     for individual self-finalization) and FYE-anchored Annual CIT finalization & audited
  *     financial statements for corporate entities
@@ -21,11 +22,11 @@
  *     working day) of the following month
  * - Major Statutory Regulatory Cutovers (`2025-06-01`, `2025-07-01`, `2026-07-01`)
  * - Automatic weekend compensatory holiday derivation (Labor Code `45/2019/QH14` Art. 111(3)) +
- *   Vietnam Lunar & official National Day schedules (`2025`–`2028`)
+ *   Vietnam Lunar & official swapped National/Reunification Day schedules (`2025`–`2028`)
  * - Optional live enrichment via DOS Legal Core (`POST /v1/law/compliance/obligations` across all
- *   12 months by default with Gate 4 `human_approved` enforcement & `POST /v1/law/recent-changes`)
- * - Outbound Slack / Microsoft Teams / generic webhook upcoming-deadline digest emitter with
- *   DNS-pinned SSRF protection
+ *   12 months by default with bounded concurrency, overall deadline & Gate 4 `human_approved`
+ *   enforcement + `POST /v1/law/recent-changes`)
+ * - Cross-year upcoming-deadline digest builder & DNS-pinned HTTPS webhook emitter
  *
  * Zero external runtime dependencies — Node.js >= 20 built-ins only.
  *
@@ -51,6 +52,7 @@ import {
 export const SUPPORTED_YEARS = Object.freeze([2025, 2026, 2027]);
 export const MIN_SUPPORTED_YEAR = 2025;
 export const MAX_SUPPORTED_YEAR = 2027;
+export const LAW_108_2025_EFFECTIVE_DATE = "2026-07-01";
 
 export const ALLOWED_CADENCES = Object.freeze(["monthly", "quarterly"]);
 export const ALLOWED_ENTITY_TYPES = Object.freeze([
@@ -69,6 +71,8 @@ export const ALLOWED_WEBHOOK_FORMATS = Object.freeze(["generic", "slack", "teams
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const PERIOD_YM_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DEFAULT_ENRICHMENT_DEADLINE_MS = 25_000;
+const ENRICHMENT_CONCURRENCY = 4;
 
 const DAY_NAMES_EN = Object.freeze([
   "Sunday",
@@ -107,9 +111,9 @@ export function getTodayVietnamIsoDate(nowMs = Date.now()) {
 }
 
 /**
- * Built-in Vietnam Lunar & official Government National Day / swapped holiday dates (2025–2028)
- * per Labor Code 45/2019/QH14 Art. 112. Fixed statutory holidays falling on Sat/Sun also receive
- * automatic compensatory days off (Art. 111(3)) in `buildVietnamHolidayMap`.
+ * Built-in Vietnam Lunar & official Government National/Reunification Day swapped holiday dates
+ * (2025–2028) per Labor Code 45/2019/QH14 Art. 112. Fixed statutory holidays falling on Sat/Sun
+ * also receive automatic compensatory days off (Art. 111(3)) in `buildVietnamHolidayMap`.
  */
 export const VIETNAM_LUNAR_AND_EXTENDED_HOLIDAYS = Object.freeze({
   2025: Object.freeze([
@@ -119,6 +123,7 @@ export const VIETNAM_LUNAR_AND_EXTENDED_HOLIDAYS = Object.freeze({
     { date: "2025-01-30", name_en: "Lunar New Year (Tet At Ty)", name_vi: "Nghỉ Tết Nguyên đán Ất Tỵ" },
     { date: "2025-01-31", name_en: "Lunar New Year (Tet At Ty)", name_vi: "Nghỉ Tết Nguyên đán Ất Tỵ" },
     { date: "2025-04-07", name_en: "Hung Kings' Commemoration Day (10/3 Lunar)", name_vi: "Giỗ Tổ Hùng Vương (10/3 ÂL)" },
+    { date: "2025-05-02", name_en: "Reunification & Labor Day Holiday (Swapped Working Day)", name_vi: "Nghỉ hoán đổi dịp lễ 30/4 - 1/5" },
     { date: "2025-09-01", name_en: "National Day Holiday (Adjacent Day)", name_vi: "Nghỉ lễ Quốc khánh (ngày liền kề)" },
   ]),
   2026: Object.freeze([
@@ -138,7 +143,8 @@ export const VIETNAM_LUNAR_AND_EXTENDED_HOLIDAYS = Object.freeze({
     { date: "2027-02-07", name_en: "Lunar New Year (Tet Dinh Mui)", name_vi: "Nghỉ Tết Nguyên đán Đinh Mùi" },
     { date: "2027-02-08", name_en: "Lunar New Year (Tet Dinh Mui)", name_vi: "Nghỉ Tết Nguyên đán Đinh Mùi" },
     { date: "2027-02-09", name_en: "Lunar New Year (Tet Dinh Mui)", name_vi: "Nghỉ Tết Nguyên đán Đinh Mùi" },
-    { date: "2027-02-10", name_en: "Lunar New Year (Compensatory)", name_vi: "Nghỉ bù Tết Nguyên đán Đinh Mùi" },
+    { date: "2027-02-10", name_en: "Lunar New Year (Compensatory Day 1)", name_vi: "Nghỉ bù Tết Nguyên đán Đinh Mùi (ngày 1)" },
+    { date: "2027-02-11", name_en: "Lunar New Year (Compensatory Day 2)", name_vi: "Nghỉ bù Tết Nguyên đán Đinh Mùi (ngày 2)" },
     { date: "2027-04-16", name_en: "Hung Kings' Commemoration Day (10/3 Lunar)", name_vi: "Giỗ Tổ Hùng Vương (10/3 ÂL)" },
     { date: "2027-09-03", name_en: "National Day Holiday (Adjacent Day)", name_vi: "Nghỉ lễ Quốc khánh (ngày liền kề)" },
   ]),
@@ -231,6 +237,21 @@ export const STATUTORY_TRANSITIONS = Object.freeze([
     alarm_days: [30, 7, 1],
   }),
   Object.freeze({
+    id: "transition-2026-07-01-law-108-2025-tax-administration",
+    date: "2026-07-01",
+    category: "regulatory_cutover",
+    categories: ["REGULATORY_CUTOVER", "TAX"],
+    title_en: "Cutover: Tax Administration Law 108/2025/QH15 Effective (Superseding 38/2019/QH14)",
+    title_vi: "Mốc hiệu lực: Luật Quản lý thuế 108/2025/QH15 (thay thế Luật 38/2019/QH14)",
+    description_en:
+      "Tax Administration Law 108/2025/QH15 takes effect on 2026-07-01, superseding Law 38/2019/QH14 (with household-business self-declaration provisions active from 2026-01-01). Verify updated tax filing, assessment, and e-tax administration citations for periods from July 2026 onward.",
+    description_vi:
+      "Luật Quản lý thuế 108/2025/QH15 chính thức có hiệu lực từ 2026-07-01, thay thế Luật 38/2019/QH14 (riêng quy định kê khai đối với hộ/cá nhân kinh doanh áp dụng từ 2026-01-01). Cập nhật căn cứ pháp lý hồ sơ khai thuế và quy trình quản lý thuế điện tử từ kỳ tháng 7/2026.",
+    legal_basis: ["vn/luat/2025/108-2025-qh15", "vn/luat/2019/38-2019-qh14"],
+    official_url: "https://thuedientu.gdt.gov.vn/",
+    alarm_days: [30, 14, 7, 1],
+  }),
+  Object.freeze({
     id: "transition-2026-07-01-decree-254-2026-einvoice-cutover",
     date: "2026-07-01",
     category: "regulatory_cutover",
@@ -296,6 +317,30 @@ export function getDayOfWeekUtc(isoDate) {
 export function isWeekendIso(isoDate) {
   const dow = getDayOfWeekUtc(isoDate);
   return dow === 0 || dow === 6;
+}
+
+/**
+ * Resolve the operative Vietnam Tax Administration Law as of `asOfDate`:
+ * - Prior to `2026-07-01`: Law `38/2019/QH14` (`vn/luat/2019/38-2019-qh14`)
+ * - On/after `2026-07-01`: Law `108/2025/QH15` (`vn/luat/2025/108-2025-qh15`, superseding `38/2019/QH14`)
+ */
+export function resolveOperativeTaxAdminLaw(asOfDate, legacyArticleAnchor = "") {
+  if (asOfDate >= LAW_108_2025_EFFECTIVE_DATE) {
+    return {
+      isNewLaw: true,
+      uri: "vn/luat/2025/108-2025-qh15",
+      label_en: "Tax Administration Law 108/2025/QH15 (superseding Law 38/2019/QH14 from 2026-07-01)",
+      label_vi: "Luật Quản lý thuế 108/2025/QH15 (thay thế Luật 38/2019/QH14 từ 2026-07-01)",
+    };
+  }
+  return {
+    isNewLaw: false,
+    uri: legacyArticleAnchor
+      ? `vn/luat/2019/38-2019-qh14#${legacyArticleAnchor}`
+      : "vn/luat/2019/38-2019-qh14",
+    label_en: "Law 38/2019/QH14",
+    label_vi: "Luật Quản lý thuế 38/2019/QH14",
+  };
 }
 
 /**
@@ -413,11 +458,10 @@ export function rolloverForwardToBusinessDay(nominalDate, holidayMap) {
 }
 
 /**
- * Resolve the last working day of a given month (used for monthly BHXH/BHYT/BHTN
- * remittance schedules when the last calendar day falls on a weekend or holiday).
+ * Roll a non-working social insurance remittance date backward to the preceding business day.
  */
-export function resolveLastWorkingDayOfMonth(year, month, holidayMap) {
-  const nominalDate = lastDayOfMonthIso(year, month);
+export function rolloverBackwardToBusinessDay(nominalDate, holidayMap) {
+  parseIsoDate(nominalDate);
   let cursor = nominalDate;
   const skipped = [];
   let steps = 0;
@@ -436,7 +480,7 @@ export function resolveLastWorkingDayOfMonth(year, month, holidayMap) {
   }
 
   if (steps >= 31) {
-    throw new Error(`Could not resolve last working day for ${year}-${String(month).padStart(2, "0")}.`);
+    throw new Error(`Could not resolve preceding business day from ${nominalDate}.`);
   }
 
   return {
@@ -448,6 +492,14 @@ export function resolveLastWorkingDayOfMonth(year, month, holidayMap) {
     skipped_days: skipped,
     rollover_legal_basis: null,
   };
+}
+
+/**
+ * Resolve the last working day of a given month (used for monthly BHXH/BHYT/BHTN
+ * remittance schedules when the last calendar day falls on a weekend or holiday).
+ */
+export function resolveLastWorkingDayOfMonth(year, month, holidayMap) {
+  return rolloverBackwardToBusinessDay(lastDayOfMonthIso(year, month), holidayMap);
 }
 
 // ---------------------------------------------------------------------------
@@ -485,18 +537,23 @@ export function normalizeEnterpriseProfile(rawProfile = {}) {
   }
 
   const defaultTaxMethod = entityType === "hkd" ? "direct" : "deduction";
-  const taxMethod = String(rawProfile.tax_method ?? defaultTaxMethod).trim().toLowerCase();
-  if (!ALLOWED_TAX_METHODS.includes(taxMethod)) {
+  const rawTaxMethod =
+    rawProfile.tax_method !== undefined &&
+    rawProfile.tax_method !== null &&
+    String(rawProfile.tax_method).trim() !== ""
+      ? String(rawProfile.tax_method).trim().toLowerCase()
+      : defaultTaxMethod;
+  if (!ALLOWED_TAX_METHODS.includes(rawTaxMethod)) {
     throw new CalendarValidationError(
-      `Invalid tax_method "${taxMethod}". Expected one of: ${ALLOWED_TAX_METHODS.join(", ")}.`,
+      `Invalid tax_method "${rawTaxMethod}". Expected one of: ${ALLOWED_TAX_METHODS.join(", ")}.`,
     );
   }
-  if (taxMethod === "presumptive" && CORPORATE_ENTITY_TYPES.has(entityType)) {
+  if (rawTaxMethod === "presumptive" && CORPORATE_ENTITY_TYPES.has(entityType)) {
     throw new CalendarValidationError(
       `tax_method "presumptive" is only applicable to household businesses (hkd), not corporate entity_type "${entityType}".`,
     );
   }
-  if (taxMethod === "presumptive" && entityType === "hkd" && year >= 2026) {
+  if (rawTaxMethod === "presumptive" && entityType === "hkd" && year >= 2026) {
     throw new CalendarValidationError(
       'tax_method "presumptive" (thuế khoán) is abolished for household businesses from 2026-01-01 under Resolution 198/2025/QH15; use "direct" for 2026+.',
     );
@@ -533,7 +590,7 @@ export function normalizeEnterpriseProfile(rawProfile = {}) {
     year,
     filing_cadence: cadence,
     entity_type: entityType,
-    tax_method: taxMethod,
+    tax_method: rawTaxMethod,
     fiscal_year_end_month: fiscalYearEndMonth,
     include_bhxh: rawProfile.include_bhxh !== false,
     include_transitions: rawProfile.include_transitions !== false,
@@ -565,6 +622,7 @@ function buildMonthlyTaxEvents(year, entityType, holidayMap) {
     const periodLabel = `${periodYear}-${String(periodMonth).padStart(2, "0")}`;
     const nominal = formatIsoDate(year, dueMonth, 20);
     const rollover = rolloverForwardToBusinessDay(nominal, holidayMap);
+    const taxLaw = resolveOperativeTaxAdminLaw(nominal, "dieu_44");
 
     events.push({
       id: `vn-tax-monthly-vat-pit-${periodLabel}-due-${year}-${String(dueMonth).padStart(2, "0")}`,
@@ -578,11 +636,11 @@ function buildMonthlyTaxEvents(year, entityType, holidayMap) {
         ? `Hộ kinh doanh kê khai & nộp thuế GTGT, TNCN tháng ${String(periodMonth).padStart(2, "0")}/${periodYear}`
         : `Kê khai & nộp thuế GTGT, TNCN tháng ${String(periodMonth).padStart(2, "0")}/${periodYear}`,
       description_en:
-        `Monthly VAT and PIT tax declaration and payment for period ${periodLabel} — due by the 20th day of the following month under Art. 44 Law 38/2019/QH14 and Decree 126/2020/ND-CP.`,
+        `Monthly VAT and PIT tax declaration and payment for period ${periodLabel} — due by the 20th day of the following month under ${taxLaw.label_en} and Decree 126/2020/ND-CP.`,
       description_vi:
-        `Hạn nộp hồ sơ khai thuế và nộp thuế GTGT, TNCN theo tháng cho kỳ ${periodLabel} — chậm nhất ngày 20 tháng tiếp theo theo Điều 44 Luật Quản lý thuế 38/2019/QH14 và Nghị định 126/2020/NĐ-CP.`,
+        `Hạn nộp hồ sơ khai thuế và nộp thuế GTGT, TNCN theo tháng cho kỳ ${periodLabel} — chậm nhất ngày 20 tháng tiếp theo theo ${taxLaw.label_vi} và Nghị định 126/2020/NĐ-CP.`,
       legal_basis: [
-        "vn/luat/2019/38-2019-qh14#dieu_44",
+        taxLaw.uri,
         "vn/nd/2020/126-nd-cp",
         ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
       ],
@@ -607,6 +665,7 @@ function buildQuarterlyVatPitEvents(year, entityType, holidayMap) {
     const periodLabel = `Q${q}/${periodYear}`;
     const nominal = lastDayOfMonthIso(year, dueMonth);
     const rollover = rolloverForwardToBusinessDay(nominal, holidayMap);
+    const taxLaw = resolveOperativeTaxAdminLaw(nominal, "dieu_44");
 
     return {
       id: `vn-tax-quarterly-vat-pit-${periodYear}-q${q}`,
@@ -620,11 +679,11 @@ function buildQuarterlyVatPitEvents(year, entityType, holidayMap) {
         ? `Hộ kinh doanh kê khai & nộp thuế GTGT, TNCN Quý ${q}/${periodYear}`
         : `Kê khai & nộp thuế GTGT, TNCN Quý ${q}/${periodYear}`,
       description_en:
-        `Quarterly VAT and PIT tax declaration and payment for ${periodLabel} — due by the last day of the first month of the following quarter under Art. 44(1)(b) Law 38/2019/QH14 and Decree 126/2020/ND-CP.`,
+        `Quarterly VAT and PIT tax declaration and payment for ${periodLabel} — due by the last day of the first month of the following quarter under ${taxLaw.label_en} and Decree 126/2020/ND-CP.`,
       description_vi:
-        `Hạn nộp hồ sơ khai thuế và nộp thuế GTGT, TNCN theo quý cho Quý ${q}/${periodYear} — chậm nhất ngày cuối cùng của tháng đầu quý tiếp theo theo Điều 44(1)(b) Luật 38/2019/QH14 và Nghị định 126/2020/NĐ-CP.`,
+        `Hạn nộp hồ sơ khai thuế và nộp thuế GTGT, TNCN theo quý cho Quý ${q}/${periodYear} — chậm nhất ngày cuối cùng của tháng đầu quý tiếp theo theo ${taxLaw.label_vi} và Nghị định 126/2020/NĐ-CP.`,
       legal_basis: [
-        "vn/luat/2019/38-2019-qh14#dieu_44",
+        taxLaw.uri,
         "vn/nd/2020/126-nd-cp",
         ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
       ],
@@ -636,7 +695,6 @@ function buildQuarterlyVatPitEvents(year, entityType, holidayMap) {
 }
 
 function buildHkdPresumptiveEvents(year, holidayMap) {
-  // Applicable for 2025 only (prior to 2026-01-01 abolition under Resolution 198/2025/QH15).
   const nominal = formatIsoDate(year, 12, 15);
   const rollover = rolloverForwardToBusinessDay(nominal, holidayMap);
   return [
@@ -664,8 +722,6 @@ function buildHkdPresumptiveEvents(year, holidayMap) {
 }
 
 function buildQuarterlyProvisionalCitEvents(year, fyeMonth, holidayMap) {
-  // Derive the 4 fiscal quarter end months from fiscal_year_end_month so the
-  // 80% cumulative annual CIT threshold lands on the enterprise's actual Fiscal Q4!
   const entries = [];
   for (let fq = 1; fq <= 4; fq += 1) {
     const qEndMonth = ((fyeMonth + fq * 3 - 1) % 12) + 1;
@@ -673,8 +729,12 @@ function buildQuarterlyProvisionalCitEvents(year, fyeMonth, holidayMap) {
     const periodYear = dueMonth === 1 ? year - 1 : year;
     const nominal = dueMonth === 2 ? lastDayOfMonthIso(year, 2) : formatIsoDate(year, dueMonth, 30);
     const rollover = rolloverForwardToBusinessDay(nominal, holidayMap);
+    const taxLaw = resolveOperativeTaxAdminLaw(nominal, "dieu_55");
     const isFiscalQ4 = fq === 4;
-    const periodLabel = fyeMonth === 12 ? `Q${fq}/${periodYear}` : `FQ${fq} (ending ${periodYear}-${String(qEndMonth).padStart(2, "0")})`;
+    const periodLabel =
+      fyeMonth === 12
+        ? `Q${fq}/${periodYear}`
+        : `FQ${fq} (ending ${periodYear}-${String(qEndMonth).padStart(2, "0")})`;
     const q4RuleNoteEn = isFiscalQ4
       ? " Cumulative 4-quarter provisional CIT payments must be at least 80% of annual CIT payable under Decree 91/2022/ND-CP."
       : "";
@@ -691,11 +751,11 @@ function buildQuarterlyProvisionalCitEvents(year, fyeMonth, holidayMap) {
       title_en: `Quarterly Provisional CIT Payment (${periodLabel})`,
       title_vi: `Tạm nộp thuế TNDN ${fyeMonth === 12 ? `Quý ${fq}/${periodYear}` : `Quý tài chính ${fq} (${periodYear}-${String(qEndMonth).padStart(2, "0")})`}`,
       description_en:
-        `Quarterly provisional Corporate Income Tax (CIT) payment for ${periodLabel} — due by the 30th day of the first month of the following quarter under Art. 55(1) Law 38/2019/QH14 and Decree 126/2020/ND-CP (amended by Decree 91/2022/ND-CP).${q4RuleNoteEn}`,
+        `Quarterly provisional Corporate Income Tax (CIT) payment for ${periodLabel} — due by the 30th day of the first month of the following quarter under ${taxLaw.label_en} and Decree 126/2020/ND-CP (amended by Decree 91/2022/ND-CP).${q4RuleNoteEn}`,
       description_vi:
-        `Hạn tạm nộp thuế TNDN kỳ ${periodLabel} — chậm nhất ngày 30 tháng đầu quý tiếp theo theo Điều 55(1) Luật 38/2019/QH14 và Nghị định 126/2020/NĐ-CP (sửa đổi bởi Nghị định 91/2022/NĐ-CP).${q4RuleNoteVi}`,
+        `Hạn tạm nộp thuế TNDN kỳ ${periodLabel} — chậm nhất ngày 30 tháng đầu quý tiếp theo theo ${taxLaw.label_vi} và Nghị định 126/2020/NĐ-CP (sửa đổi bởi Nghị định 91/2022/NĐ-CP).${q4RuleNoteVi}`,
       legal_basis: [
-        "vn/luat/2019/38-2019-qh14#dieu_55",
+        taxLaw.uri,
         "vn/nd/2020/126-nd-cp",
         "vn/nd/2022/91-nd-cp",
         ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
@@ -708,17 +768,12 @@ function buildQuarterlyProvisionalCitEvents(year, fyeMonth, holidayMap) {
   return entries;
 }
 
-/**
- * Annual PIT Finalization is ALWAYS calendar-year anchored under Art. 44(2) Law 38/2019/QH14
- * (does NOT shift with corporate `fiscal_year_end_month`):
- * - Organizations/employers: last day of 3rd month (`Y-03-31`)
- * - Individuals self-finalizing: last day of 4th month (`Y-04-30`)
- */
 function buildAnnualPitFinalizationEvent(year, entityType, holidayMap) {
   const calendarYear = year - 1;
   const isIndividual = entityType === "individual";
   const nominal = isIndividual ? formatIsoDate(year, 4, 30) : formatIsoDate(year, 3, 31);
   const rollover = rolloverForwardToBusinessDay(nominal, holidayMap);
+  const taxLaw = resolveOperativeTaxAdminLaw(nominal, "dieu_44");
 
   return {
     id: isIndividual
@@ -734,13 +789,13 @@ function buildAnnualPitFinalizationEvent(year, entityType, holidayMap) {
       ? `Cá nhân tự quyết toán thuế TNCN năm ${calendarYear}`
       : `Quyết toán thuế TNCN năm dương lịch ${calendarYear} (tổ chức trả thu nhập)`,
     description_en: isIndividual
-      ? `Annual Personal Income Tax (PIT) self-finalization return for calendar year ${calendarYear} — due by the last day of the 4th month after calendar year-end under Art. 44(2)(b) Law 38/2019/QH14.`
-      : `Annual Personal Income Tax (PIT) finalization return for calendar year ${calendarYear} — always assessed on the calendar year and due by the last day of March under Art. 44(2)(a) Law 38/2019/QH14 and Decree 126/2020/ND-CP.`,
+      ? `Annual Personal Income Tax (PIT) self-finalization return for calendar year ${calendarYear} — due by the last day of the 4th month after calendar year-end under ${taxLaw.label_en}.`
+      : `Annual Personal Income Tax (PIT) finalization return for calendar year ${calendarYear} — always assessed on the calendar year and due by the last day of March under ${taxLaw.label_en} and Decree 126/2020/ND-CP.`,
     description_vi: isIndividual
-      ? `Hạn cá nhân trực tiếp quyết toán thuế TNCN năm ${calendarYear} — chậm nhất ngày cuối cùng của tháng thứ 4 kể từ ngày kết thúc năm dương lịch theo Điều 44(2)(b) Luật 38/2019/QH14.`
-      : `Hạn tổ chức trả thu nhập nộp hồ sơ quyết toán thuế TNCN cho năm dương lịch ${calendarYear} — luôn tính theo năm dương lịch, chậm nhất ngày cuối tháng 3 theo Điều 44(2)(a) Luật 38/2019/QH14 và Nghị định 126/2020/NĐ-CP.`,
+      ? `Hạn cá nhân trực tiếp quyết toán thuế TNCN năm ${calendarYear} — chậm nhất ngày cuối cùng của tháng thứ 4 kể từ ngày kết thúc năm dương lịch theo ${taxLaw.label_vi}.`
+      : `Hạn tổ chức trả thu nhập nộp hồ sơ quyết toán thuế TNCN cho năm dương lịch ${calendarYear} — luôn tính theo năm dương lịch, chậm nhất ngày cuối tháng 3 theo ${taxLaw.label_vi} và Nghị định 126/2020/NĐ-CP.`,
     legal_basis: [
-      "vn/luat/2019/38-2019-qh14#dieu_44",
+      taxLaw.uri,
       "vn/nd/2020/126-nd-cp",
       ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
     ],
@@ -750,16 +805,13 @@ function buildAnnualPitFinalizationEvent(year, entityType, holidayMap) {
   };
 }
 
-/**
- * Corporate Annual CIT Finalization & Audited Financial Statements shift with `fiscal_year_end_month`
- * (due last day of the 3rd month after fiscal year-end).
- */
 function buildCorporateAnnualCitAndFsEvents(year, fyeMonth, holidayMap) {
   const dueMonth = ((fyeMonth + 3 - 1) % 12) + 1;
   const fyeYear = dueMonth <= 3 ? year - 1 : year;
   const fyeLabel = `FY${fyeYear} (ending ${fyeYear}-${String(fyeMonth).padStart(2, "0")})`;
   const nominal = lastDayOfMonthIso(year, dueMonth);
   const rollover = rolloverForwardToBusinessDay(nominal, holidayMap);
+  const taxLaw = resolveOperativeTaxAdminLaw(nominal, "dieu_44");
 
   return [
     {
@@ -770,11 +822,11 @@ function buildCorporateAnnualCitAndFsEvents(year, fyeMonth, holidayMap) {
       title_en: `Annual CIT Finalization Return (${fyeLabel})`,
       title_vi: `Quyết toán thuế TNDN năm (${fyeLabel})`,
       description_en:
-        `Annual Corporate Income Tax (CIT) finalization return and balance payment for ${fyeLabel} — due by the last day of the 3rd month after fiscal year-end under Art. 44(2)(a) Law 38/2019/QH14 and Decree 126/2020/ND-CP.`,
+        `Annual Corporate Income Tax (CIT) finalization return and balance payment for ${fyeLabel} — due by the last day of the 3rd month after fiscal year-end under ${taxLaw.label_en} and Decree 126/2020/ND-CP.`,
       description_vi:
-        `Hạn nộp hồ sơ quyết toán thuế TNDN và nộp số thuế còn thiếu cho ${fyeLabel} — chậm nhất ngày cuối cùng của tháng thứ 3 kể từ ngày kết thúc năm tài chính theo Điều 44(2)(a) Luật 38/2019/QH14 và Nghị định 126/2020/NĐ-CP.`,
+        `Hạn nộp hồ sơ quyết toán thuế TNDN và nộp số thuế còn thiếu cho ${fyeLabel} — chậm nhất ngày cuối cùng của tháng thứ 3 kể từ ngày kết thúc năm tài chính theo ${taxLaw.label_vi} và Nghị định 126/2020/NĐ-CP.`,
       legal_basis: [
-        "vn/luat/2019/38-2019-qh14#dieu_44",
+        taxLaw.uri,
         "vn/nd/2020/126-nd-cp",
         ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
       ],
@@ -806,21 +858,10 @@ function buildCorporateAnnualCitAndFsEvents(year, fyeMonth, holidayMap) {
   ];
 }
 
-/**
- * Monthly BHXH/BHYT/BHTN statutory contribution deadlines occurring in `year`:
- * - Periods before `2025-07` (Law 58/2014/QH13): due last working day of the SAME month (`2025-01`..`2025-06`).
- * - Periods from `2025-07` onward (Law 41/2024/QH15 Art. 34(4)): statutory deadline is the last day
- *   (last working day) of the FOLLOWING month (e.g., period `2025-07` -> due `2025-08-31` / `2025-08-29`;
- *   in 2026, due months `2026-01`..`2026-12` cover payroll periods `2025-12`..`2026-11`).
- */
 function buildBhxhMonthlyEvents(year, holidayMap) {
   const events = [];
   for (let dueMonth = 1; dueMonth <= 12; dueMonth += 1) {
     const dueMonthIso = `${year}-${String(dueMonth).padStart(2, "0")}`;
-
-    // Transition month: July 2025 has no statutory due date because June 2025 was due in
-    // June 2025 under Law 58/2014/QH13, while July 2025 is the first period under Law 41/2024/QH15
-    // Art. 34(4) (statutory due date moves to end of August 2025).
     if (year === 2025 && dueMonth === 7) {
       continue;
     }
@@ -894,7 +935,7 @@ function compareEvents(a, b) {
  * Deterministically generate the Vietnam Statutory Legal, Tax & BHXH Deadline
  * schedule for the requested year & enterprise profile (100% offline-capable).
  */
-export function generateStatutorySchedule(rawProfile = {}) {
+export function generateStatutorySchedule(rawProfile = {}, { generatedAtUtc = null } = {}) {
   const profile = normalizeEnterpriseProfile(rawProfile);
   const holidayMap = buildVietnamHolidayMap(profile.year, profile.custom_holidays);
   const isCorporate = CORPORATE_ENTITY_TYPES.has(profile.entity_type);
@@ -952,12 +993,13 @@ export function generateStatutorySchedule(rawProfile = {}) {
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
   const rolloverCount = events.filter((e) => e.rollover_applied).length;
+  const resolvedGeneratedAt = generatedAtUtc ?? `${profile.year}-01-01T00:00:00Z`;
 
   return {
     schema_version: "1.0.0",
     generator: `vn-statutory-deadline-calendar/${PACKAGE_VERSION}`,
     mode: "offline_deterministic",
-    generated_at_utc: `${profile.year}-01-01T00:00:00Z`,
+    generated_at_utc: resolvedGeneratedAt,
     profile,
     holidays_applied: holidaysApplied,
     summary: {
@@ -1020,11 +1062,22 @@ function buildObligationsRequestBody(profile, periodYm) {
   };
 }
 
+function isSocialInsuranceDomain(domain) {
+  const lower = String(domain ?? "").trim().toLowerCase();
+  return (
+    lower === "bhxh" ||
+    lower === "social-insurance" ||
+    lower === "social_insurance" ||
+    lower.includes("bhxh") ||
+    lower.includes("social-insurance")
+  );
+}
+
 /**
  * Generate a statutory schedule and optionally enrich it with live DOS Legal Core
- * calls to `POST /v1/law/compliance/obligations` (all 12 months of `year` by default,
- * Gate 4 `human_approved` enforced) and `POST /v1/law/recent-changes` (with
- * `preliminary: true` tagging).
+ * calls to `POST /v1/law/compliance/obligations` (all 12 months by default with
+ * bounded concurrency + overall deadline, Gate 4 `human_approved` enforced) and
+ * `POST /v1/law/recent-changes` (with `preliminary: true` tagging).
  */
 export async function generateEnrichedStatutorySchedule(
   rawProfile = {},
@@ -1035,10 +1088,17 @@ export async function generateEnrichedStatutorySchedule(
     allowLoopbackHttp = false,
     enrichPeriods = null,
     timeoutMs = DEFAULT_TIMEOUT_MS,
+    enrichmentDeadlineMs = DEFAULT_ENRICHMENT_DEADLINE_MS,
     fetchImpl = globalThis.fetch,
+    nowMs = () => Date.now(),
+    generatedAtUtc = null,
   } = {},
 ) {
-  const schedule = generateStatutorySchedule(rawProfile);
+  const currentNowMs = () => (typeof nowMs === "function" ? nowMs() : Number(nowMs));
+  const schedule = generateStatutorySchedule(rawProfile, {
+    generatedAtUtc:
+      generatedAtUtc ?? (offline ? null : new Date(currentNowMs()).toISOString()),
+  });
   if (offline) {
     return schedule;
   }
@@ -1083,6 +1143,78 @@ export async function generateEnrichedStatutorySchedule(
     );
   }
 
+  const deadlineAt = Date.now() + enrichmentDeadlineMs;
+  const remainingTimeout = () => Math.max(250, Math.min(timeoutMs, deadlineAt - Date.now()));
+
+  // 1. Query POST /v1/law/compliance/obligations with bounded concurrency & overall deadline
+  const obligationResults = new Array(periods.length);
+  let nextIdx = 0;
+  let deadlineExceeded = false;
+
+  const runWorker = async () => {
+    while (true) {
+      const idx = nextIdx;
+      nextIdx += 1;
+      if (idx >= periods.length) return;
+      const periodYm = periods[idx];
+      if (Date.now() >= deadlineAt) {
+        deadlineExceeded = true;
+        obligationResults[idx] = {
+          periodYm,
+          res: {
+            ok: false,
+            error: {
+              code: "ENRICHMENT_DEADLINE_EXCEEDED",
+              message: `Overall live enrichment deadline (${enrichmentDeadlineMs}ms) reached before querying ${periodYm}.`,
+            },
+          },
+        };
+        continue;
+      }
+
+      let body;
+      try {
+        body = buildObligationsRequestBody(schedule.profile, periodYm);
+      } catch (err) {
+        obligationResults[idx] = {
+          periodYm,
+          validationError: err instanceof Error ? err.message : String(err),
+        };
+        continue;
+      }
+
+      const res = await fetchJsonStrict(`${normalizedBaseUrl}/compliance/obligations`, {
+        method: "POST",
+        headers: authHeaders,
+        body,
+        timeoutMs: remainingTimeout(),
+        secretsToRedact,
+        fetchImpl,
+      });
+      obligationResults[idx] = { periodYm, res };
+    }
+  };
+
+  // Start bounded workers + recent-changes concurrently
+  const workerCount = Math.min(ENRICHMENT_CONCURRENCY, Math.max(1, periods.length));
+  const changesPromise = fetchJsonStrict(`${normalizedBaseUrl}/recent-changes`, {
+    method: "POST",
+    headers: authHeaders,
+    body: {
+      since_date: `${year}-01-01`,
+      domains: ["tax", "e-invoices", "accounting", "labor", "social-insurance", "enterprise"],
+    },
+    timeoutMs: remainingTimeout(),
+    secretsToRedact,
+    fetchImpl,
+  });
+
+  await Promise.all([
+    ...Array.from({ length: workerCount }, () => runWorker()),
+    changesPromise,
+  ]);
+  const changesRes = await changesPromise;
+
   const addedEvents = [];
   const seenIds = new Set(schedule.events.map((e) => e.id));
   let obligationsAdded = 0;
@@ -1091,25 +1223,13 @@ export async function generateEnrichedStatutorySchedule(
   let nullDueDateSkipped = 0;
   let upstreamFailures = 0;
 
-  // 1. Query POST /v1/law/compliance/obligations (fail-closed Gate 4: human_approved only)
-  for (const periodYm of periods) {
-    let body;
-    try {
-      body = buildObligationsRequestBody(schedule.profile, periodYm);
-    } catch (err) {
-      warnings.push(err instanceof Error ? err.message : String(err));
+  for (const item of obligationResults) {
+    if (!item) continue;
+    const { periodYm, res, validationError } = item;
+    if (validationError) {
+      warnings.push(validationError);
       continue;
     }
-
-    const res = await fetchJsonStrict(`${normalizedBaseUrl}/compliance/obligations`, {
-      method: "POST",
-      headers: authHeaders,
-      body,
-      timeoutMs,
-      secretsToRedact,
-      fetchImpl,
-    });
-
     if (!res.ok) {
       upstreamFailures += 1;
       warnings.push(
@@ -1172,7 +1292,10 @@ export async function generateEnrichedStatutorySchedule(
       if (seenIds.has(id)) continue;
       seenIds.add(id);
 
-      const rollover = rolloverForwardToBusinessDay(rule.due_date, holidayMap);
+      const rollover = isSocialInsuranceDomain(rule.domain)
+        ? rolloverBackwardToBusinessDay(rule.due_date, holidayMap)
+        : rolloverForwardToBusinessDay(rule.due_date, holidayMap);
+
       addedEvents.push({
         id,
         category: "dos_live_obligation",
@@ -1193,19 +1316,6 @@ export async function generateEnrichedStatutorySchedule(
       obligationsAdded += 1;
     }
   }
-
-  // 2. Query POST /v1/law/recent-changes (canonical OpenAPI v1 discovery feed)
-  const changesRes = await fetchJsonStrict(`${normalizedBaseUrl}/recent-changes`, {
-    method: "POST",
-    headers: authHeaders,
-    body: {
-      since_date: `${year}-01-01`,
-      domains: ["tax", "e-invoices", "accounting", "labor", "social-insurance", "enterprise"],
-    },
-    timeoutMs,
-    secretsToRedact,
-    fetchImpl,
-  });
 
   if (!changesRes.ok) {
     upstreamFailures += 1;
@@ -1273,7 +1383,7 @@ export async function generateEnrichedStatutorySchedule(
   schedule.summary.live_enrichment_events = addedEvents.length;
 
   let status;
-  if (upstreamFailures === 0 && uncoveredPeriods.length === 0) {
+  if (upstreamFailures === 0 && uncoveredPeriods.length === 0 && !deadlineExceeded) {
     status = "ok";
   } else if (upstreamFailures === 0 && uncoveredPeriods.length > 0) {
     status = "partial";
@@ -1295,6 +1405,106 @@ export async function generateEnrichedStatutorySchedule(
   };
 
   return schedule;
+}
+
+/**
+ * Generate and merge schedules across EVERY year covered by `[fromDate, fromDate + windowDays]`,
+ * defaulting the start year from `fromDate` (never truncating New Year-spanning windows!).
+ * Throws `CalendarValidationError` if the entire window lies outside 2025–2027, and attaches
+ * explicit warnings if part of the window extends outside 2025–2027.
+ */
+export async function generateScheduleForReminderWindow(
+  rawProfile = {},
+  {
+    fromDate,
+    windowDays = 14,
+    offline = true,
+    apiKey = "",
+    baseUrl = DEFAULT_API_BASE_URL,
+    allowLoopbackHttp = false,
+    enrichPeriods = null,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    fetchImpl = globalThis.fetch,
+    nowMs = () => Date.now(),
+  } = {},
+) {
+  const currentNowMs = typeof nowMs === "function" ? nowMs() : Number(nowMs);
+  const cleanFrom = String(fromDate ?? getTodayVietnamIsoDate(currentNowMs)).trim();
+  const startParsed = parseIsoDate(cleanFrom);
+  const days = Number(windowDays);
+  if (!Number.isInteger(days) || days < 0 || days > 366) {
+    throw new CalendarValidationError("windowDays must be an integer between 0 and 366.");
+  }
+  const endDate = addDaysIso(cleanFrom, days);
+  const endParsed = parseIsoDate(endDate);
+
+  const spannedYears = [];
+  for (let y = startParsed.year; y <= endParsed.year; y += 1) {
+    spannedYears.push(y);
+  }
+  const supportedInSpan = spannedYears.filter(
+    (y) => y >= MIN_SUPPORTED_YEAR && y <= MAX_SUPPORTED_YEAR,
+  );
+  const unsupportedInSpan = spannedYears.filter(
+    (y) => y < MIN_SUPPORTED_YEAR || y > MAX_SUPPORTED_YEAR,
+  );
+
+  if (supportedInSpan.length === 0) {
+    throw new CalendarValidationError(
+      `Reminder window ${cleanFrom}..${endDate} falls outside supported statutory calendar years (${MIN_SUPPORTED_YEAR}–${MAX_SUPPORTED_YEAR}).`,
+    );
+  }
+
+  const windowWarnings = [];
+  if (unsupportedInSpan.length > 0) {
+    windowWarnings.push(
+      `Reminder window ${cleanFrom}..${endDate} partially extends outside supported statutory calendar years (${MIN_SUPPORTED_YEAR}–${MAX_SUPPORTED_YEAR}); events in ${unsupportedInSpan.join(", ")} are not covered.`,
+    );
+  }
+
+  const schedules = [];
+  for (const y of supportedInSpan) {
+    const yearPeriods =
+      Array.isArray(enrichPeriods) && enrichPeriods.length > 0
+        ? enrichPeriods.filter((p) => p.startsWith(`${y}-`))
+        : null;
+    const sched = await generateEnrichedStatutorySchedule(
+      { ...rawProfile, year: y },
+      {
+        offline,
+        apiKey,
+        baseUrl,
+        allowLoopbackHttp,
+        enrichPeriods: yearPeriods && yearPeriods.length > 0 ? yearPeriods : enrichPeriods,
+        timeoutMs,
+        fetchImpl,
+        nowMs: currentNowMs,
+      },
+    );
+    schedules.push(sched);
+  }
+
+  const mergedById = new Map();
+  const enrichmentWarnings = [...windowWarnings];
+  for (const sched of schedules) {
+    for (const ev of sched.events) {
+      if (!mergedById.has(ev.id)) {
+        mergedById.set(ev.id, ev);
+      }
+    }
+    if (Array.isArray(sched.enrichment?.warnings)) {
+      enrichmentWarnings.push(...sched.enrichment.warnings);
+    }
+  }
+
+  const mergedEvents = Array.from(mergedById.values()).sort(compareEvents);
+  const primary = schedules[0];
+  return {
+    ...primary,
+    years_covered: supportedInSpan,
+    events: mergedEvents,
+    window_warnings: enrichmentWarnings,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1347,13 +1557,63 @@ export function formatScheduleMarkdown(schedule) {
   return lines.join("\n");
 }
 
+function buildSlackSectionBlocks(bulletLines, maxBlockChars = 2900, maxSectionBlocks = 40) {
+  if (bulletLines.length === 0) {
+    return [
+      {
+        type: "section",
+        text: { type: "mrkdwn", text: "_No statutory deadlines in this reminder window._" },
+      },
+    ];
+  }
+
+  const blocks = [];
+  let currentLines = [];
+  let currentLen = 0;
+  let renderedCount = 0;
+
+  for (let i = 0; i < bulletLines.length; i += 1) {
+    const line = bulletLines[i].slice(0, maxBlockChars);
+    const addLen = (currentLines.length > 0 ? 1 : 0) + line.length;
+    if (currentLen + addLen > maxBlockChars && currentLines.length > 0) {
+      if (blocks.length + 1 >= maxSectionBlocks) {
+        const remaining = bulletLines.length - renderedCount;
+        currentLines.push(`_...and ${remaining} more statutory deadline(s)._`);
+        blocks.push({
+          type: "section",
+          text: { type: "mrkdwn", text: currentLines.join("\n") },
+        });
+        return blocks;
+      }
+      blocks.push({
+        type: "section",
+        text: { type: "mrkdwn", text: currentLines.join("\n") },
+      });
+      currentLines = [line];
+      currentLen = line.length;
+    } else {
+      currentLines.push(line);
+      currentLen += addLen;
+    }
+    renderedCount += 1;
+  }
+
+  if (currentLines.length > 0) {
+    blocks.push({
+      type: "section",
+      text: { type: "mrkdwn", text: currentLines.join("\n") },
+    });
+  }
+  return blocks;
+}
+
 /**
  * Filter upcoming deadlines within `[fromDate, fromDate + windowDays]` and build a
  * structured digest payload suitable for Slack, Microsoft Teams, or generic webhooks.
  */
 export function buildUpcomingDigest(
   schedule,
-  { fromDate, windowDays = 14, format = "generic", nowMs = Date.now() } = {},
+  { fromDate, windowDays = 14, format = "generic", nowMs = Date.now(), warnings = [] } = {},
 ) {
   const cleanFrom = String(fromDate ?? getTodayVietnamIsoDate(nowMs)).trim();
   parseIsoDate(cleanFrom);
@@ -1373,6 +1633,13 @@ export function buildUpcomingDigest(
     (e) => e.effective_due_date >= cleanFrom && e.effective_due_date <= endDate,
   );
 
+  const combinedWarnings = Array.from(
+    new Set([
+      ...(Array.isArray(schedule.window_warnings) ? schedule.window_warnings : []),
+      ...(Array.isArray(warnings) ? warnings : []),
+    ]),
+  );
+
   const headerText = `Vietnam Statutory Deadlines (${cleanFrom} .. ${endDate}) — ${upcoming.length} upcoming event(s)`;
   const bulletLines = upcoming.map(
     (e) =>
@@ -1384,13 +1651,16 @@ export function buildUpcomingDigest(
     source: `vn-statutory-deadline-calendar/${PACKAGE_VERSION}`,
     timezone: schedule.profile.timezone,
     window: { from_date: cleanFrom, to_date: endDate, window_days: days },
+    years_covered: schedule.years_covered ?? [schedule.profile.year],
     profile: {
       year: schedule.profile.year,
       filing_cadence: schedule.profile.filing_cadence,
       entity_type: schedule.profile.entity_type,
+      tax_method: schedule.profile.tax_method,
       fiscal_year_end_month: schedule.profile.fiscal_year_end_month,
     },
     upcoming_count: upcoming.length,
+    warnings: combinedWarnings,
     events: upcoming.map((e) => ({
       id: e.id,
       category: e.category,
@@ -1414,16 +1684,7 @@ export function buildUpcomingDigest(
           type: "header",
           text: { type: "plain_text", text: headerText.slice(0, 150) },
         },
-        {
-          type: "section",
-          text: {
-            type: "mrkdwn",
-            text:
-              bulletLines.length > 0
-                ? bulletLines.join("\n").slice(0, 2900)
-                : "_No statutory deadlines in this reminder window._",
-          },
-        },
+        ...buildSlackSectionBlocks(bulletLines),
         {
           type: "context",
           elements: [

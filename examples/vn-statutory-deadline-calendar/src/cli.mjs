@@ -17,6 +17,7 @@ import {
   formatScheduleJson,
   formatScheduleMarkdown,
   generateEnrichedStatutorySchedule,
+  generateScheduleForReminderWindow,
   getTodayVietnamIsoDate,
   sendWebhookDigest,
 } from "./calendar-engine.mjs";
@@ -47,7 +48,7 @@ Options:
   --cadence <quarterly|monthly>    VAT/PIT filing cadence (default: quarterly)
   --format <ics|json|markdown>     Output format for generate (default: ics)
   --entity-type <type>             sme|hkd|llc|jsc|fdi|individual|other (default: sme)
-  --tax-method <method>            deduction|direct|presumptive (default: deduction)
+  --tax-method <method>            deduction|direct|presumptive (default: direct for hkd, deduction otherwise)
   --fye-month <1..12>              Fiscal year-end month (default: 12)
   --no-bhxh                        Exclude monthly BHXH/BHYT/BHTN contribution deadlines
   --no-transitions                 Exclude statutory regulatory cutover milestones
@@ -85,7 +86,7 @@ export function parseCliArgs(argv, env = process.env) {
     cadence: env.CALENDAR_DEFAULT_CADENCE || "quarterly",
     format: "ics",
     entityType: env.CALENDAR_ENTITY_TYPE || "sme",
-    taxMethod: "deduction",
+    taxMethod: undefined,
     fyeMonth: env.CALENDAR_FISCAL_YEAR_END_MONTH ? Number(env.CALENDAR_FISCAL_YEAR_END_MONTH) : 12,
     includeBhxh: true,
     includeTransitions: true,
@@ -236,7 +237,7 @@ export async function runCli(
     year: opts.year,
     filing_cadence: opts.cadence,
     entity_type: opts.entityType,
-    tax_method: opts.taxMethod,
+    ...(opts.taxMethod !== undefined ? { tax_method: opts.taxMethod } : {}),
     fiscal_year_end_month: opts.fyeMonth,
     include_bhxh: opts.includeBhxh,
     include_transitions: opts.includeTransitions,
@@ -255,7 +256,14 @@ export async function runCli(
       apiKey,
       baseUrl,
       enrichPeriods: opts.enrichPeriods,
+      nowMs,
     });
+
+    if (Array.isArray(schedule.enrichment?.warnings) && schedule.enrichment.warnings.length > 0) {
+      for (const w of schedule.enrichment.warnings) {
+        stderr.write(`[enrichment:${schedule.enrichment.status}] ${redactSecrets(w, secrets)}\n`);
+      }
+    }
 
     let rendered;
     if (opts.format === "ics") {
@@ -285,14 +293,23 @@ export async function runCli(
 
   if (opts.command === "remind") {
     const currentNowMs = typeof nowMs === "function" ? nowMs() : Number(nowMs);
-    const schedule = await generateEnrichedStatutorySchedule(profile, {
+    const fromDate = opts.fromDate ?? getTodayVietnamIsoDate(currentNowMs);
+    const schedule = await generateScheduleForReminderWindow(profile, {
+      fromDate,
+      windowDays: opts.windowDays,
       offline: opts.offline,
       apiKey,
       baseUrl,
       enrichPeriods: opts.enrichPeriods,
+      nowMs: currentNowMs,
     });
+    if (Array.isArray(schedule.window_warnings) && schedule.window_warnings.length > 0) {
+      for (const w of schedule.window_warnings) {
+        stderr.write(`[remind:warning] ${redactSecrets(w, secrets)}\n`);
+      }
+    }
     const digest = buildUpcomingDigest(schedule, {
-      fromDate: opts.fromDate ?? getTodayVietnamIsoDate(currentNowMs),
+      fromDate,
       windowDays: opts.windowDays,
       format: opts.webhookFormat,
       nowMs: currentNowMs,

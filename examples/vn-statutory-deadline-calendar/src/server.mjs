@@ -5,15 +5,16 @@
  * Routes:
  * - `GET /healthz` — service liveness & configuration metadata
  * - `GET /calendar.ics` — RFC 5545 iCalendar feed (`Content-Type: text/calendar; charset=utf-8`)
- * - `GET /calendar.json` — deterministic JSON schedule
+ * - `GET /calendar.json` — deterministic or live-enriched JSON schedule
  * - `GET /calendar.md` — Markdown schedule table with bilingual disclaimers
- * - `POST /v1/reminders/preview` — bounded-body upcoming-deadline digest preview
+ * - `POST /v1/reminders/preview` — bounded-body cross-year upcoming-deadline digest preview
  *
- * Security controls:
+ * Security & Resilience controls:
  * - Strict HTTP `Host` header allowlist guard (`403 FORBIDDEN_HOST`, anti-DNS-rebinding)
  * - Pre-HTTP `dos_sk_` API key leak guard across URL, headers, and body
  * - Pre-HTTP rejection of client-supplied server-bound organization fields
  * - Strict `Content-Length` pre-check + streaming body byte cap (`413 PAYLOAD_TOO_LARGE`)
+ * - Bounded TTL cache + in-flight request deduplication for live DOS Legal Core enrichment
  * - Hardened HTTP response headers & deep secret redaction on all errors
  *
  * Bind to `127.0.0.1` by default and place behind an authenticated internal TLS gateway.
@@ -27,7 +28,9 @@ import {
   buildUpcomingDigest,
   formatScheduleMarkdown,
   generateEnrichedStatutorySchedule,
+  generateScheduleForReminderWindow,
   getTodayVietnamIsoDate,
+  normalizeEnterpriseProfile,
 } from "./calendar-engine.mjs";
 import { serializeScheduleToIcs } from "./ics.mjs";
 import {
@@ -45,6 +48,8 @@ import {
 
 const POSITIVE_INT_RE = /^\d+$/;
 const MAX_CUSTOM_HOLIDAYS = 30;
+const DEFAULT_CACHE_TTL_MS = 300_000; // 5 minutes
+const MAX_CACHE_ENTRIES = 64;
 
 function closeExcessStreamAfterResponse(req, res) {
   req.on("error", () => {});
@@ -114,20 +119,27 @@ function parseBoolParam(raw, fallback) {
   const lower = String(raw).trim().toLowerCase();
   if (lower === "true" || lower === "1" || lower === "yes") return true;
   if (lower === "false" || lower === "0" || lower === "no") return false;
-  throw new Error(`Invalid boolean query parameter value "${raw}".`);
+  throw new CalendarValidationError(`Invalid boolean query parameter value "${raw}".`);
 }
 
 function buildProfileFromQuery(searchParams, defaults = {}) {
   const holidays = searchParams.getAll("holiday").filter((v) => v.trim().length > 0);
   if (holidays.length > MAX_CUSTOM_HOLIDAYS) {
-    throw new Error(`At most ${MAX_CUSTOM_HOLIDAYS} custom holiday query parameters are allowed.`);
+    throw new CalendarValidationError(
+      `At most ${MAX_CUSTOM_HOLIDAYS} custom holiday query parameters are allowed.`,
+    );
   }
 
   const yearRaw = searchParams.get("year");
   const fyeRaw = searchParams.get("fye_month") ?? searchParams.get("fiscal_year_end_month");
+  const baseDefaults = { ...defaults };
+  // Never force a corporate tax_method default onto a query-selected entity_type (e.g. ?entity_type=hkd)
+  if (searchParams.get("entity_type") !== null && searchParams.get("tax_method") === null) {
+    delete baseDefaults.tax_method;
+  }
 
   return {
-    ...defaults,
+    ...baseDefaults,
     ...(yearRaw !== null ? { year: Number(yearRaw) } : {}),
     ...(searchParams.get("cadence") !== null
       ? { filing_cadence: searchParams.get("cadence") }
@@ -153,6 +165,51 @@ function buildProfileFromQuery(searchParams, defaults = {}) {
 }
 
 /**
+ * Bounded TTL + in-flight deduplication cache for live-enriched schedules.
+ */
+export function createScheduleCache({ ttlMs = DEFAULT_CACHE_TTL_MS, maxEntries = MAX_CACHE_ENTRIES } = {}) {
+  const entries = new Map();
+  const inFlight = new Map();
+
+  return {
+    async getOrCompute(key, nowMsVal, computeFn) {
+      const existing = entries.get(key);
+      if (existing && nowMsVal < existing.expiresAt) {
+        return existing.value;
+      }
+      if (existing) {
+        entries.delete(key);
+      }
+      if (inFlight.has(key)) {
+        return inFlight.get(key);
+      }
+      const promise = Promise.resolve()
+        .then(computeFn)
+        .then((value) => {
+          inFlight.delete(key);
+          if (ttlMs > 0) {
+            if (entries.size >= maxEntries) {
+              const oldestKey = entries.keys().next().value;
+              if (oldestKey !== undefined) entries.delete(oldestKey);
+            }
+            entries.set(key, { value, expiresAt: nowMsVal + ttlMs });
+          }
+          return value;
+        })
+        .catch((err) => {
+          inFlight.delete(key);
+          throw err;
+        });
+      inFlight.set(key, promise);
+      return promise;
+    },
+    size() {
+      return entries.size;
+    },
+  };
+}
+
+/**
  * Dispatch an HTTP request against the statutory deadline calendar subscription server.
  */
 export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
@@ -167,9 +224,12 @@ export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
     fetchImpl = globalThis.fetch,
     dtstamp = undefined,
     nowMs = () => Date.now(),
+    enrichmentDeadlineMs = undefined,
+    scheduleCache = null,
   } = serverConfig;
 
   const secretsToRedact = [apiKey].filter(Boolean);
+  const currentNowMs = () => (typeof nowMs === "function" ? nowMs() : Number(nowMs));
 
   const sendJson = (status, body, extraHeaders = {}) => {
     if (res.writableEnded) return;
@@ -280,6 +340,7 @@ export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
     let profile;
     try {
       profile = buildProfileFromQuery(parsedUrl.searchParams, defaultProfile);
+      normalizeEnterpriseProfile(profile);
     } catch (err) {
       sendJson(400, {
         ok: false,
@@ -292,15 +353,25 @@ export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
       return;
     }
 
-    let schedule;
-    try {
-      schedule = await generateEnrichedStatutorySchedule(profile, {
+    const computeSchedule = () =>
+      generateEnrichedStatutorySchedule(profile, {
         offline: Boolean(offline),
         apiKey,
         baseUrl,
         allowLoopbackHttp,
         fetchImpl,
+        nowMs: currentNowMs,
+        ...(enrichmentDeadlineMs !== undefined ? { enrichmentDeadlineMs } : {}),
       });
+
+    let schedule;
+    try {
+      if (!offline && scheduleCache) {
+        const cacheKey = JSON.stringify(normalizeEnterpriseProfile(profile));
+        schedule = await scheduleCache.getOrCompute(cacheKey, currentNowMs(), computeSchedule);
+      } else {
+        schedule = await computeSchedule();
+      }
     } catch (err) {
       const isValidationErr =
         err instanceof CalendarValidationError ||
@@ -354,7 +425,7 @@ export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
     return;
   }
 
-  // Route: POST /v1/reminders/preview (bounded body, zero outbound HTTP)
+  // Route: POST /v1/reminders/preview (bounded body, cross-year window, zero outbound webhook calls)
   if (pathname === "/v1/reminders/preview") {
     if (method !== "POST") {
       sendJson(
@@ -427,22 +498,29 @@ export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
     }
 
     try {
-      const schedule = await generateEnrichedStatutorySchedule(
-        { ...defaultProfile, ...(body.profile ?? body) },
-        {
-          offline: Boolean(offline),
-          apiKey,
-          baseUrl,
-          allowLoopbackHttp,
-          fetchImpl,
-        },
-      );
-      const currentNowMs = typeof nowMs === "function" ? nowMs() : Number(nowMs);
+      const nowVal = currentNowMs();
+      const fromDate = body.from_date ?? getTodayVietnamIsoDate(nowVal);
+      const windowDays = body.window_days ?? 14;
+      const mergedProfile = { ...defaultProfile, ...(body.profile ?? body) };
+      if (mergedProfile.entity_type && !body.tax_method && !body.profile?.tax_method) {
+        delete mergedProfile.tax_method;
+      }
+
+      const schedule = await generateScheduleForReminderWindow(mergedProfile, {
+        fromDate,
+        windowDays,
+        offline: Boolean(offline),
+        apiKey,
+        baseUrl,
+        allowLoopbackHttp,
+        fetchImpl,
+        nowMs: nowVal,
+      });
       const digest = buildUpcomingDigest(schedule, {
-        fromDate: body.from_date ?? getTodayVietnamIsoDate(currentNowMs),
-        windowDays: body.window_days ?? 14,
+        fromDate,
+        windowDays,
         format: body.format ?? "generic",
-        nowMs: currentNowMs,
+        nowMs: nowVal,
       });
       sendJson(200, { ok: true, digest });
     } catch (err) {
@@ -467,12 +545,20 @@ export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
 
 /**
  * Create a hardened zero-dependency Node `http.Server` serving `.ics`, JSON, and Markdown
- * Vietnam statutory deadline feeds.
+ * Vietnam statutory deadline feeds (with built-in TTL + in-flight cache in live mode).
  */
 export function createCalendarHttpServer(serverConfig = {}) {
   const secretsToRedact = [serverConfig?.apiKey].filter(Boolean);
+  const scheduleCache =
+    serverConfig.scheduleCache ??
+    createScheduleCache({
+      ttlMs: serverConfig.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS,
+    });
+
+  const mergedConfig = { ...serverConfig, scheduleCache };
+
   return http.createServer((req, res) => {
-    void handleCalendarHttpRequest(req, res, serverConfig).catch((err) => {
+    void handleCalendarHttpRequest(req, res, mergedConfig).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(
           500,
