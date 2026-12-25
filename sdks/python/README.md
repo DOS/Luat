@@ -144,9 +144,11 @@ asyncio.run(main())
 # Full diagnostics (Python >= 3.11, env hygiene, REST OpenAPI/search, MCP 2025-03-26, optional portal)
 dos-law-check doctor --check-portal --json
 
-# Print or non-destructively write/merge a local MCP client config (never embeds a real API key)
-# Clients: claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw, windsurf, zed, cline, jetbrains, cherry-studio
+# List or print/write/merge a local MCP client config (17 clients, never embeds a real API key)
+# Clients: claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw, windsurf, zed, cline, jetbrains, cherry-studio, opencode, goose, continue, amazon-q
+dos-law-check init --list
 dos-law-check init claude-code
+dos-law-check init opencode --write opencode.json --dry-run
 dos-law-check init gemini-cli --write ~/.gemini/settings.json --force
 
 # Bridge stdio-only MCP clients to Streamable HTTP (https://api.dos.ai/mcp/law)
@@ -190,7 +192,7 @@ dos-law-check verify-webhook \
 python -m dos_law --help
 ```
 
-`init <client>` prints the template to stdout by default; `--write <path>` refuses to overwrite existing files unless `--force` is passed (merging the `dos-law` entry into existing JSON configs without clobbering other servers, and overwriting `codex-cli` TOML only with `--force`).
+`init <client>` prints the template to stdout by default (`--list` lists all 17 clients; `--format json` emits structured metadata; `--dry-run` previews changes without writing to disk); `--write <path>` refuses to overwrite existing files unless `--force` is passed (merging the `dos-law` entry into existing JSON configs without clobbering other servers, and overwriting TOML/YAML configs like `codex-cli`, `goose`, or `continue` only with `--force`).
 
 For legacy MCP clients that only support local `stdio` transport (without native Streamable HTTP), configure the built-in zero-dependency `mcp-proxy` bridge:
 

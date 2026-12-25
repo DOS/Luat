@@ -120,6 +120,10 @@ const CONFIG_ORDER = [
   "cline",
   "jetbrains",
   "cherry-studio",
+  "opencode",
+  "goose",
+  "continue",
+  "amazon-q",
 ];
 
 const CLIENT_METADATA = {
@@ -200,6 +204,30 @@ const CLIENT_METADATA = {
     targetPath: "cherry-studio-mcp.json",
     authNoteEn: "Import via Settings → MCP Servers → + Add → Import from JSON (streamableHttp).",
     authNoteVi: "Nhập qua Settings → MCP Servers → + Add → Import from JSON (streamableHttp).",
+  },
+  opencode: {
+    label: "OpenCode",
+    targetPath: "opencode.json",
+    authNoteEn: "Remote Streamable HTTP entry in opencode.json using {env:DOS_API_KEY} with oauth: false.",
+    authNoteVi: "Cấu hình Streamable HTTP từ xa trong opencode.json dùng {env:DOS_API_KEY} và oauth: false.",
+  },
+  goose: {
+    label: "Goose (Block)",
+    targetPath: "~/.config/goose/config.yaml",
+    authNoteEn: "YAML extension entry (type: streamable_http) reading ${DOS_API_KEY} from environment.",
+    authNoteVi: "Cấu hình YAML extension (type: streamable_http) đọc ${DOS_API_KEY} từ biến môi trường.",
+  },
+  continue: {
+    label: "Continue.dev",
+    targetPath: ".continue/mcpServers/dos-law.yaml",
+    authNoteEn: "YAML mcpServers block (type: streamable-http) using ${{ secrets.DOS_API_KEY }}.",
+    authNoteVi: "Khối YAML mcpServers (type: streamable-http) dùng ${{ secrets.DOS_API_KEY }}.",
+  },
+  "amazon-q": {
+    label: "Amazon Q Developer",
+    targetPath: "~/.aws/amazonq/mcp.json",
+    authNoteEn: "Amazon Q Developer CLI / IDE mcpServers HTTP config reading ${DOS_API_KEY}.",
+    authNoteVi: "Cấu hình HTTP mcpServers cho Amazon Q Developer CLI / IDE đọc ${DOS_API_KEY}.",
   },
 };
 
@@ -1828,11 +1856,11 @@ function collectPortalData(repoRoot) {
   // 2. Local MCP Configs
   const configsDir = join(repoRoot, "mcp/configs");
   const configFiles = readdirSync(configsDir).filter(
-    (name) => name.endsWith(".json") || name.endsWith(".toml")
+    (name) => name.endsWith(".json") || name.endsWith(".toml") || name.endsWith(".yaml")
   );
   const configByClient = new Map();
   for (const fileName of configFiles) {
-    const client = fileName.replace(/\.(json|toml)$/, "");
+    const client = fileName.replace(/\.(json|toml|yaml)$/, "");
     const rawContent = readFileSync(join(configsDir, fileName), "utf8");
     const meta = CLIENT_METADATA[client] ?? {
       label: client,
@@ -1843,7 +1871,11 @@ function collectPortalData(repoRoot) {
     configByClient.set(client, {
       client,
       fileName,
-      format: fileName.endsWith(".toml") ? "toml" : "json",
+      format: fileName.endsWith(".toml")
+        ? "toml"
+        : fileName.endsWith(".yaml")
+          ? "yaml"
+          : "json",
       label: meta.label,
       targetPath: meta.targetPath,
       authNoteEn: meta.authNoteEn,
@@ -2547,14 +2579,14 @@ export function verifyBuiltDocsSite({
     );
   }
 
-  // 3. Validate all 13 local configs match mcp/configs/* byte-for-byte
+  // 3. Validate all 17 local configs match mcp/configs/* byte-for-byte
   const configDir = join(repoRoot, "mcp/configs");
   const expectedConfigFiles = readdirSync(configDir)
-    .filter((f) => f.endsWith(".json") || f.endsWith(".toml"))
+    .filter((f) => f.endsWith(".json") || f.endsWith(".toml") || f.endsWith(".yaml"))
     .sort();
   assert(
-    expectedConfigFiles.length === 13,
-    `Expected 13 local config files in mcp/configs, found ${expectedConfigFiles.length}`
+    expectedConfigFiles.length === 17,
+    `Expected 17 local config files in mcp/configs, found ${expectedConfigFiles.length}`
   );
   assert(
     Array.isArray(data.localConfigs) && data.localConfigs.length === expectedConfigFiles.length,
@@ -2748,7 +2780,7 @@ export function verifyBuiltDocsSite({
     "dos-law",
     "sdks/go",
     "server.json",
-    "13 Local CLI/IDE MCP Configs",
+    "17 Local CLI/IDE MCP Configs",
     "skills/",
     "workflows/",
     "docs/",

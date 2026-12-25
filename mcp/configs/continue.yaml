@@ -1,0 +1,14 @@
+# Continue.dev MCP server configuration (.continue/mcpServers/dos-law.yaml)
+# Configure DOS_API_KEY in Continue secrets or your environment before starting Agent mode.
+
+name: DOS Law Vietnamese Legal Intelligence
+version: 0.0.1
+schema: v1
+mcpServers:
+  - name: dos-law
+    type: streamable-http
+    url: "https://api.dos.ai/mcp/law"
+    requestOptions:
+      headers:
+        Authorization: "Bearer ${{ secrets.DOS_API_KEY }}"
+        MCP-Protocol-Version: "2025-03-26"

@@ -653,12 +653,13 @@ assertInlineAdvancedSearchFilterSchemas(
   "mcp/tools.json search_laws"
 );
 
-// 5. Validate mcp/configs/*.json and codex-cli.toml
+// 5. Validate mcp/configs/*.json, codex-cli.toml, and *.yaml (17 MCP client configs)
 const configDir = join(ROOT, "mcp/configs");
 const configFiles = readdirSync(configDir)
   .filter((f) => f.endsWith(".json"))
   .sort();
 const expectedJsonConfigs = [
+  "amazon-q.json",
   "antigravity.json",
   "cherry-studio.json",
   "claude-code.json",
@@ -668,13 +669,14 @@ const expectedJsonConfigs = [
   "dosclaw.json",
   "gemini-cli.json",
   "jetbrains.json",
+  "opencode.json",
   "vscode.json",
   "windsurf.json",
   "zed.json",
 ];
 assert(
   JSON.stringify(configFiles) === JSON.stringify(expectedJsonConfigs),
-  `Expected exact 12 JSON MCP client configs (${expectedJsonConfigs.join(", ")}), found ${configFiles.join(", ")}`
+  `Expected exact 14 JSON MCP client configs (${expectedJsonConfigs.join(", ")}), found ${configFiles.join(", ")}`
 );
 const parsedConfigs = {};
 for (const file of configFiles) {
@@ -718,6 +720,25 @@ assert(
       "https://api.dos.ai/mcp/law",
   "mcp/configs/cherry-studio.json must define mcpServers['dos-law'] with type: 'streamableHttp' and url"
 );
+assert(
+  parsedConfigs["opencode.json"]?.mcp?.["dos-law"]?.type === "remote" &&
+    parsedConfigs["opencode.json"]?.mcp?.["dos-law"]?.url ===
+      "https://api.dos.ai/mcp/law" &&
+    parsedConfigs["opencode.json"]?.mcp?.["dos-law"]?.oauth === false &&
+    parsedConfigs["opencode.json"]?.mcp?.["dos-law"]?.headers?.[
+      "MCP-Protocol-Version"
+    ] === "2025-03-26",
+  "mcp/configs/opencode.json must define mcp['dos-law'] remote Streamable HTTP entry with oauth: false and MCP-Protocol-Version 2025-03-26"
+);
+assert(
+  parsedConfigs["amazon-q.json"]?.mcpServers?.["dos-law"]?.type === "http" &&
+    parsedConfigs["amazon-q.json"]?.mcpServers?.["dos-law"]?.url ===
+      "https://api.dos.ai/mcp/law" &&
+    parsedConfigs["amazon-q.json"]?.mcpServers?.["dos-law"]?.headers?.[
+      "MCP-Protocol-Version"
+    ] === "2025-03-26",
+  "mcp/configs/amazon-q.json must define mcpServers['dos-law'] with type: 'http', url, and MCP-Protocol-Version 2025-03-26"
+);
 const codexToml = readFileSync(join(ROOT, "mcp/configs/codex-cli.toml"), "utf8");
 assert(
   codexToml.includes("https://api.dos.ai/mcp/law") &&
@@ -727,6 +748,48 @@ assert(
 assert(
   !/dos_sk_[A-Za-z0-9]{16,}/.test(codexToml),
   "mcp/configs/codex-cli.toml appears to contain a real dos_sk_ API key"
+);
+const yamlConfigFiles = readdirSync(configDir)
+  .filter((f) => f.endsWith(".yaml"))
+  .sort();
+const expectedYamlConfigs = ["continue.yaml", "goose.yaml"];
+assert(
+  JSON.stringify(yamlConfigFiles) === JSON.stringify(expectedYamlConfigs),
+  `Expected exact 2 YAML MCP client configs (${expectedYamlConfigs.join(", ")}), found ${yamlConfigFiles.join(", ")}`
+);
+const parsedYamlConfigs = {};
+for (const file of yamlConfigFiles) {
+  const rel = join("mcp/configs", file);
+  const raw = readFileSync(join(ROOT, rel), "utf8");
+  parsedYamlConfigs[file] = parseSimpleYaml(raw);
+  assert(
+    raw.includes("https://api.dos.ai/mcp/law"),
+    `${rel} must target https://api.dos.ai/mcp/law`
+  );
+  assert(
+    !/dos_sk_[A-Za-z0-9]{16,}/.test(raw),
+    `${rel} appears to contain a real dos_sk_ API key`
+  );
+}
+assert(
+  parsedYamlConfigs["goose.yaml"]?.extensions?.["dos-law"]?.type ===
+    "streamable_http" &&
+    parsedYamlConfigs["goose.yaml"]?.extensions?.["dos-law"]?.uri ===
+      "https://api.dos.ai/mcp/law" &&
+    parsedYamlConfigs["goose.yaml"]?.extensions?.["dos-law"]?.headers?.[
+      "MCP-Protocol-Version"
+    ] === "2025-03-26",
+  "mcp/configs/goose.yaml must define extensions['dos-law'] with type: streamable_http, uri, and MCP-Protocol-Version 2025-03-26"
+);
+const continueServer = Array.isArray(parsedYamlConfigs["continue.yaml"]?.mcpServers)
+  ? parsedYamlConfigs["continue.yaml"].mcpServers.find((s) => s?.name === "dos-law")
+  : null;
+assert(
+  continueServer?.type === "streamable-http" &&
+    continueServer?.url === "https://api.dos.ai/mcp/law" &&
+    continueServer?.requestOptions?.headers?.["MCP-Protocol-Version"] ===
+      "2025-03-26",
+  "mcp/configs/continue.yaml must define mcpServers entry 'dos-law' with type: streamable-http, url, and requestOptions.headers.MCP-Protocol-Version 2025-03-26"
 );
 
 // 5b. Validate connectors/chatgpt/openapi-custom-gpt.json
@@ -1950,5 +2013,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All canonical specs, benchmark schema, 22-tool MCP manifest, 13 MCP client configs, 37-route OpenAPI v1, 12 Agent Skills, and Closed-Core boundary checks PASSED."
+  "All canonical specs, benchmark schema, 22-tool MCP manifest, 17 MCP client configs, 37-route OpenAPI v1, 12 Agent Skills, and Closed-Core boundary checks PASSED."
 );

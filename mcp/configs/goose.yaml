@@ -1,0 +1,13 @@
+# Block Goose MCP extension configuration (~/.config/goose/config.yaml)
+# Export DOS_API_KEY="dos_sk_..." in your shell before running Goose.
+
+extensions:
+  dos-law:
+    name: "dos-law"
+    type: streamable_http
+    uri: "https://api.dos.ai/mcp/law"
+    enabled: true
+    timeout: 300
+    headers:
+      Authorization: "Bearer ${DOS_API_KEY}"
+      MCP-Protocol-Version: "2025-03-26"
