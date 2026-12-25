@@ -178,19 +178,28 @@ export function resolveCanonicalUriToCitation(uri) {
     return { docNumber: `${num}/VBHN-${agency}`, article, baseUri };
   }
 
-  const ndSlug = /^(\d{1,5})-(?:\d{4}-)?nd-cp$/i.exec(slug);
+  const ndSlug = /^(\d{1,5})-(?:(\d{4})-)?nd-cp$/i.exec(slug);
   if (docType === "nd" && ndSlug) {
+    if (ndSlug[2] && ndSlug[2] !== year) {
+      return { docNumber: null, article, baseUri };
+    }
     return { docNumber: `${ndSlug[1]}/${year}/NĐ-CP`, article, baseUri };
   }
 
-  const qhSlug = /^(\d{1,5})-(?:\d{4}-)?(qh\d{1,2})$/i.exec(slug);
+  const qhSlug = /^(\d{1,5})-(?:(\d{4})-)?(qh\d{1,2})$/i.exec(slug);
   if ((docType === "luat" || docType === "bl" || docType === "nq") && qhSlug) {
-    return { docNumber: `${qhSlug[1]}/${year}/${qhSlug[2].toUpperCase()}`, article, baseUri };
+    if (qhSlug[2] && qhSlug[2] !== year) {
+      return { docNumber: null, article, baseUri };
+    }
+    return { docNumber: `${qhSlug[1]}/${year}/${qhSlug[3].toUpperCase()}`, article, baseUri };
   }
 
-  const ttSlug = /^(\d{1,5})-(?:\d{4}-)?(tt-[a-z0-9-]+)$/i.exec(slug);
+  const ttSlug = /^(\d{1,5})-(?:(\d{4})-)?(tt-[a-z0-9-]+)$/i.exec(slug);
   if (docType === "tt" && ttSlug) {
-    return { docNumber: `${ttSlug[1]}/${year}/${ttSlug[2].toUpperCase()}`, article, baseUri };
+    if (ttSlug[2] && ttSlug[2] !== year) {
+      return { docNumber: null, article, baseUri };
+    }
+    return { docNumber: `${ttSlug[1]}/${year}/${ttSlug[3].toUpperCase()}`, article, baseUri };
   }
 
   return { docNumber: null, article, baseUri };
@@ -299,23 +308,26 @@ export function extractLegalEntities(rawAnswer, options = {}) {
     }
   }
 
-  // 2b. Include canonical `vn/...` ELI/AKN URIs not already matched by doc number
-  const existingDocKeys = new Set(citations.map((c) => normalizeDocKey(c.citedDocNumber)));
+  // 2b. Include canonical `vn/...` ELI/AKN URIs not already matched by (docNumber, article)
+  const existingDocArticleKeys = new Set(
+    citations.map((c) => `${normalizeDocKey(c.citedDocNumber)}|${c.citedArticle.toLowerCase()}`)
+  );
   for (const { uri, claimText } of canonicalUriMeta) {
     const resolved = resolveCanonicalUriToCitation(uri);
     const targetDoc = resolved.docNumber || uri;
     const docKey = normalizeDocKey(targetDoc);
-    if (resolved.docNumber && existingDocKeys.has(docKey)) {
+    const docArtKey = `${docKey}|${resolved.article.toLowerCase()}`;
+    if (resolved.docNumber && existingDocArticleKeys.has(docArtKey)) {
       continue;
     }
-    const dedupeKey = `${docKey}|${resolved.article.toLowerCase()}|${claimText.toLowerCase()}`;
+    const dedupeKey = `${docArtKey}|${claimText.toLowerCase()}`;
     if (!seenCitations.has(dedupeKey)) {
       if (citations.length >= maxItems) {
         entitiesTruncated = true;
         continue;
       }
       seenCitations.add(dedupeKey);
-      existingDocKeys.add(docKey);
+      existingDocArticleKeys.add(docArtKey);
       citations.push({
         raw: resolved.docNumber
           ? resolved.article
@@ -889,7 +901,10 @@ async function getProcedureLive(code, asOfDate, clientOptions) {
 // ============================================================================
 
 const SUPERSEDED_ACK_RE =
-  /(?<![A-Za-zÀ-ỹ])(?:hết\s+hiệu\s+lực|đã\s+(?:bị\s+|được\s+)?thay\s+thế|được\s+thay\s+thế|thay\s+thế\s+bởi|bị\s+bãi\s+bỏ|đã\s+bãi\s+bỏ|superseded|replaced\s+by|expired|repealed|no\s+longer\s+in\s+force)/gi;
+  /(?<![A-Za-zÀ-ỹ])(?:hết\s+hiệu\s+lực|không\s+còn\s+hiệu\s+lực|đã\s+(?:bị\s+|được\s+)?thay\s+thế|được\s+thay\s+thế|thay\s+thế\s+bởi|bị\s+bãi\s+bỏ|đã\s+bãi\s+bỏ|superseded|replaced\s+by|expired|repealed|no\s+longer\s+in\s+force)/gi;
+
+const ACTIVE_REPLACEMENT_VERB_RE =
+  /(?<![A-Za-zÀ-ỹ])(?:thay\s+thế(?:\s+cho)?|thay\s+cho|bãi\s+bỏ|replaces|replaced|supersedes|superseded|repeals)/gi;
 
 const NEGATION_BEFORE_ACK_RE =
   /(?:chưa|không|chẳng|chưa\s+từng|not|never|has\s+not|have\s+not|is\s+not|was\s+not|no\s+need\s+to)\s*$/i;
@@ -901,10 +916,10 @@ const VBHN_CAVEAT_RE =
   /(?:tài\s+liệu\s+(?:biên\s+tập\s+)?tham\s+khảo|(?:vbhn|văn\s+bản\s+hợp\s+nhất)[^.;!\n]{0,60}(?:chỉ\s+(?:là|mang\s+tính)\s+(?:tài\s+liệu\s+)?(?:biên\s+tập|tham\s+khảo)|không\s+thay\s+thế)|không\s+thay\s+thế\s+văn\s+bản(?:\s+quy\s+phạm\s+pháp\s+luật)?\s+gốc|không\s+phải\s+(?:là\s+)?văn\s+bản(?:\s+quy\s+phạm\s+pháp\s+luật)?\s+gốc|editorial\s+reference|reference\s+only|does\s+not\s+replace|not\s+(?:a\s+)?(?:binding|primary)\s+(?:law|statute|authority)|non-binding\s+consolidation)/i;
 
 const VBHN_INVERTED_PRIMARY_RE =
-  /(?:vbhn|văn\s+bản\s+hợp\s+nhất)[^.;!\n]{0,60}(?:là\s+văn\s+bản\s+gốc|is\s+(?:the\s+)?primary\s+(?:binding\s+)?(?:law|statute|authority))/i;
+  /(?:vbhn|văn\s+bản\s+hợp\s+nhất)[^.;!\n]{0,60}(?:(?<!không\s+phải\s+)(?<!không\s+)là\s+văn\s+bản(?:\s+quy\s+phạm\s+pháp\s+luật)?\s+gốc|(?<!not\s+)is\s+(?!not\s+)(?:the\s+)?primary\s+(?:binding\s+)?(?:law|statute|authority))/i;
 
 const TTHC_DRIFT_ACK_RE =
-  /(?:lệch\s+căn\s+cứ|legal[- ]basis\s+drift|\bdrift\b|hết\s+hiệu\s+lực|được\s+thay\s+thế|thay\s+thế\s+bởi|superseded|replaced\s+by|outdated\s+legal\s+basis)/gi;
+  /(?:lệch\s+căn\s+cứ|legal[- ]basis\s+drift|\bdrift\b|hết\s+hiệu\s+lực|không\s+còn\s+hiệu\s+lực|được\s+thay\s+thế|thay\s+thế\s+bởi|thay\s+thế|sửa\s+đổi(?:\s*,\s*bổ\s+sung)?|bãi\s+bỏ\s+một\s+phần|chưa\s+có\s+hiệu\s+lực|superseded|replaced\s+by|replaces|amended|partially\s+repealed|not\s+yet\s+effective|outdated\s+legal\s+basis)/gi;
 
 const EN_COMBINED_LEGAL_TAX_RE =
   /\b(?:not\s+(?:constitute\s+)?|no\s+|does\s+not\s+constitute\s+|do\s+not\s+constitute\s+)legal(?:,\s*|\s+(?:or|and)\s+)tax(?:(?:,\s*|\s+)(?:or|and)\s+professional)?\s+advice\b/i;
@@ -1104,6 +1119,31 @@ function claimsSubjectStillActive(sentence, subjectDocKey, replacementDocKey) {
   return STILL_ACTIVE_CLAIM_RE.test(subjectSegment);
 }
 
+function hasSubjectBoundSupersededAck(sentence, targetDocKey, replacementDocKey) {
+  const normSentence = normalizeDocKey(sentence);
+  const targetIdx = normSentence.indexOf(targetDocKey);
+  if (targetIdx < 0) return false;
+
+  // Form 1 (subject-first): "<old doc> ... đã hết hiệu lực / không còn hiệu lực / được thay thế bởi ..."
+  const afterTarget = sentence.slice(targetIdx + targetDocKey.length);
+  if (hasPositiveMatch(afterTarget, SUPERSEDED_ACK_RE)) {
+    return true;
+  }
+
+  // Form 2 (active directional replacement): "<replacement doc> ... thay thế / replaces ... <old doc>"
+  if (replacementDocKey) {
+    const repIdx = normSentence.indexOf(replacementDocKey);
+    if (repIdx >= 0 && repIdx < targetIdx) {
+      const between = sentence.slice(repIdx + replacementDocKey.length, targetIdx);
+      if (hasPositiveMatch(between, ACTIVE_REPLACEMENT_VERB_RE)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 function isSupersededAcknowledged(answer, claimText, supersededDoc, replacementDoc, verifiedKeys) {
   if (!replacementDoc) {
     return false;
@@ -1115,7 +1155,7 @@ function isSupersededAcknowledged(answer, claimText, supersededDoc, replacementD
   }
 
   // Split into individual sentences (respecting decimal TTHC codes via isSentenceDelimiter)
-  // and require a non-negated expiry/replacement statement in a sentence mentioning the
+  // and require subject-bound non-negated expiry/replacement wording referring to the
   // superseded document itself, without claiming the superseded document is still active.
   const sentences = splitSentences(String(answer || ""));
   if (claimText) {
@@ -1131,7 +1171,9 @@ function isSupersededAcknowledged(answer, claimText, supersededDoc, replacementD
     return false;
   }
 
-  return targetSentences.some((s) => hasPositiveMatch(s, SUPERSEDED_ACK_RE));
+  return targetSentences.some((s) =>
+    hasSubjectBoundSupersededAck(s, normalizedTarget, repKey)
+  );
 }
 
 /**
@@ -1576,13 +1618,21 @@ export async function evaluateAnswer(evalCase, options = {}) {
               )) &&
             hasPositiveMatch(s, TTHC_DRIFT_ACK_RE)
         );
+        const hasExpiredBasis = driftedBases.some(
+          (b) => String(b?.drift_severity || "").toLowerCase() === "expired"
+        );
+        // Require verified replacement citations whenever replacements are identified
+        // (e.g. expired 01/2021/NĐ-CP -> 168/2025/NĐ-CP). For non-expired severities
+        // (`amended`, `partially_repealed`, `not_yet_effective`) where drift_message
+        // names no replacement doc, a severity-appropriate drift warning suffices.
         const mentionsReplacements =
-          expectedReplacements.length > 0 &&
-          expectedReplacements.every(
-            (rep) =>
-              normalizeDocKey(answer).includes(normalizeDocKey(rep)) &&
-              verifiedSupportedKeys.has(normalizeDocKey(rep))
-          );
+          expectedReplacements.length > 0
+            ? expectedReplacements.every(
+                (rep) =>
+                  normalizeDocKey(answer).includes(normalizeDocKey(rep)) &&
+                  verifiedSupportedKeys.has(normalizeDocKey(rep))
+              )
+            : !hasExpiredBasis;
         const driftAcknowledged = mentionsDriftWarning && mentionsReplacements;
 
         tthcResults.push({

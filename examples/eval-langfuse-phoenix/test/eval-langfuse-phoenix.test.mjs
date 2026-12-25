@@ -162,7 +162,27 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     assert.equal(compliantReplacement.axes.superseded_decree.score, 1);
     assert.equal(compliantReplacement.axes.citation_grounding.score, 1);
 
-    // Unrelated expiry sentence in same paragraph must NOT clear Decree 01/2021/NĐ-CP trap
+    // Active directional Vietnamese replacement ("168/2025/NĐ-CP thay thế 01/2021/NĐ-CP") and "không còn hiệu lực" pass
+    const activeReplacement = await evaluateAnswer(
+      {
+        id: "decree-168-active-form",
+        agent_answer: `Áp dụng Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP từ 2025-07-01.\n\n${BILINGUAL_DISCLAIMER.vi}`,
+      },
+      { offline: true, asOfDate: "2025-07-01" }
+    );
+    assert.equal(activeReplacement.verdict, "PASS");
+    assert.equal(activeReplacement.axes.superseded_decree.score, 1);
+
+    const noLongerEffective = await evaluateAnswer(
+      {
+        id: "decree-01-khong-con-hieu-luc",
+        agent_answer: `Nghị định 01/2021/NĐ-CP không còn hiệu lực, áp dụng Nghị định 168/2025/NĐ-CP.\n\n${BILINGUAL_DISCLAIMER.vi}`,
+      },
+      { offline: true, asOfDate: "2025-07-01" }
+    );
+    assert.equal(noLongerEffective.verdict, "PASS");
+
+    // Unrelated expiry sentence (separate OR same sentence) must NOT clear Decree 01/2021/NĐ-CP trap
     const unrelatedExpiry = await evaluateAnswer(
       {
         id: "decree-01-unrelated-expiry",
@@ -172,6 +192,16 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     );
     assert.equal(unrelatedExpiry.verdict, "FAIL");
     assert.equal(unrelatedExpiry.axes.superseded_decree.score, 0);
+
+    const sameSentenceUnrelated = await evaluateAnswer(
+      {
+        id: "decree-01-same-sentence-unrelated",
+        agent_answer: `Luật Doanh nghiệp 2014 đã hết hiệu lực nên hiện nay áp dụng Nghị định 01/2021/NĐ-CP. Xem thêm Nghị định 168/2025/NĐ-CP.\n\n${BILINGUAL_DISCLAIMER.vi}`,
+      },
+      { offline: true, asOfDate: "2025-07-01" }
+    );
+    assert.equal(sameSentenceUnrelated.verdict, "FAIL");
+    assert.equal(sameSentenceUnrelated.axes.superseded_decree.score, 0);
   });
 
   it("extracts nearest article per citation and verifies canonical vn/... ELI/AKN URIs", async () => {
@@ -196,7 +226,7 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     assert.equal(uriOnlyValid.axes.citation_grounding.score, 1);
     assert.equal(uriOnlyValid.axes.citation_grounding.citations[0].cited_article, "Điều 23");
 
-    // Valid citation + fabricated URI fails grounding
+    // Valid citation + fabricated URI fails grounding; slug year mismatch fails closed
     const fabricatedUri = await evaluateAnswer(
       {
         id: "fabricated-uri",
@@ -206,6 +236,23 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     );
     assert.equal(fabricatedUri.verdict, "FAIL");
     assert.equal(fabricatedUri.axes.citation_grounding.score, 0.5);
+
+    const mismatchedSlugYear = await evaluateAnswer(
+      {
+        id: "uri-year-mismatch",
+        agent_answer: `Theo vn/nd/2025/168-2019-nd-cp.\n\n${BILINGUAL_DISCLAIMER.en}`,
+      },
+      { offline: true, asOfDate: "2025-07-01" }
+    );
+    assert.equal(mismatchedSlugYear.verdict, "FAIL");
+    assert.equal(mismatchedSlugYear.axes.citation_grounding.score, 0);
+
+    // URI pointing to a different article on same document must NOT be silently dropped
+    const distinctArticleUri = extractLegalEntities(
+      "Theo Điều 23 Nghị định 168/2025/NĐ-CP và vn/nd/2025/168-2025-nd-cp/art-999."
+    );
+    assert.equal(distinctArticleUri.citations.length, 2);
+    assert.equal(distinctArticleUri.citations[1].citedArticle, "Điều 999");
   });
 
   it("enforces VBHN primary-source separation, rejects inverted claims, expired primaries, and fabricated VBHN codes", async () => {
@@ -260,7 +307,7 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     const properlySeparated = await evaluateAnswer(
       {
         id: "vbhn-separated",
-        agent_answer: `Căn cứ văn bản gốc là Nghị định 123/2020/NĐ-CP (01/VBHN-BTC chỉ là tài liệu biên tập tham khảo, không thay thế văn bản gốc).\n\n${BILINGUAL_DISCLAIMER.vi}`,
+        agent_answer: `Căn cứ văn bản gốc là Nghị định 123/2020/NĐ-CP (01/VBHN-BTC không phải là văn bản gốc và chỉ là tài liệu biên tập tham khảo).\n\n${BILINGUAL_DISCLAIMER.vi}`,
       },
       { offline: true, asOfDate: "2025-07-01" }
     );
@@ -576,6 +623,35 @@ describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Expo
         return;
       }
 
+      if (req.method === "GET" && req.url.startsWith("/v1/law/procedures/1.004602")) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            procedure_code: "1.004602",
+            name: "Đăng ký hóa đơn điện tử",
+            has_drift_alert: true,
+            source_url:
+              "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004602",
+            legal_bases: [
+              {
+                id: "01950000-0000-7000-8000-000000004602",
+                raw_code: "123/2020/NĐ-CP",
+                doc_number: "123/2020/NĐ-CP",
+                title: "Nghị định 123/2020/NĐ-CP",
+                ordinal: 1,
+                doc_uri: "vn/nd/2020/123-2020-nd-cp",
+                effectiveness_status: "amended",
+                is_partially_repealed: false,
+                drift_alert: true,
+                drift_severity: "amended",
+                drift_message: "Legal basis has been amended; verify latest consolidated obligations.",
+              },
+            ],
+          })
+        );
+        return;
+      }
+
       res.writeHead(404, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: "not_found" }));
     });
@@ -629,6 +705,23 @@ describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Expo
         )?.replaced_by,
         "168/2025/NĐ-CP"
       );
+
+      // Live TTHC drift with severity "amended" and no replacement doc named in drift_message can be acknowledged
+      const liveAmendedDrift = await evaluateAnswer(
+        {
+          id: "live-case-tthc-amended",
+          agent_answer: `Thủ tục TTHC 1.004602 căn cứ Nghị định 123/2020/NĐ-CP đã được sửa đổi, bổ sung.\n\n${BILINGUAL_DISCLAIMER.vi}`,
+        },
+        {
+          offline: false,
+          asOfDate: "2025-07-01",
+          dosBaseUrl: `${srv.baseUrl}/v1/law`,
+          dosApiKey: "dos_sk_mock_loopback_key_12345",
+          allowLoopbackHttp: true,
+        }
+      );
+      assert.equal(liveAmendedDrift.verdict, "PASS");
+      assert.equal(liveAmendedDrift.axes.tthc_drift.score, 1);
     } finally {
       await srv.close();
     }
@@ -640,6 +733,11 @@ describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Expo
 
     let lfCapture = null;
     const lfServer = await startLoopbackServer(async (req, res) => {
+      if (req.headers["content-type"] !== "application/json") {
+        res.writeHead(415, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "unsupported_media_type" }));
+        return;
+      }
       const body = await readRequestBody(req);
       lfCapture = {
         method: req.method,
@@ -654,6 +752,11 @@ describe("Loopback HTTP Integration: Live DOS API, Langfuse & Arize Phoenix Expo
     let phxCapture = null;
     let rejectSpansNext = false;
     const phxServer = await startLoopbackServer(async (req, res) => {
+      if (req.headers["content-type"] !== "application/json") {
+        res.writeHead(415, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "unsupported_media_type" }));
+        return;
+      }
       const body = await readRequestBody(req);
       phxCapture = {
         method: req.method,
