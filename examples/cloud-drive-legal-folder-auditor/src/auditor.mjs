@@ -545,8 +545,28 @@ export function extractLegalEntities(input) {
   const seenProcedures = new Set();
   const seenHs = new Set();
 
+function trimTrailingPunctuationLinear(str) {
+  let end = str.length;
+  while (end > 0) {
+    const ch = str.charCodeAt(end - 1);
+    // '.', ',', ';', ':'
+    if (ch === 46 || ch === 44 || ch === 59 || ch === 58) {
+      end -= 1;
+    } else {
+      break;
+    }
+  }
+  return end === str.length ? str : str.slice(0, end);
+}
+
+function stripLeadingBulletLinear(str) {
+  const m = /^(?:[-*•]+[^\S\r\n]*|\d+[.)][^\S\r\n]+)/.exec(str);
+  return m ? str.slice(m[0].length) : str;
+}
+
   let activeTthcSection = false;
   let activeHsSection = false;
+  let activeTthcTableCol = -1;
   let activeHsTableCol = -1;
 
   for (let i = 0; i < lines.length; i += 1) {
@@ -554,8 +574,9 @@ export function extractLegalEntities(input) {
     const rawLine = normalizeLineForLegalMatch(lines[i]);
     const trimmedLine = rawLine.trim();
     if (!trimmedLine) {
-      // Blank lines terminate Markdown tables so a following unrelated table never inherits HS columns
+      // Blank lines terminate tables cleanly so unrelated following tables never inherit columns
       activeHsTableCol = -1;
+      activeTthcTableCol = -1;
       continue;
     }
 
@@ -567,8 +588,9 @@ export function extractLegalEntities(input) {
     const hsLine = rawLine.replace(/[*_`]/g, " ");
     const hasHsLabelOnLine = HS_EXPLICIT_LABEL_RE.test(hsLine);
 
+    let mdCells = null;
     if (isMdTableRow) {
-      const mdCells = trimmedLine
+      mdCells = trimmedLine
         .replace(/^\||\|$/g, "")
         .split("|")
         .map((c) => c.replace(/[*_`]/g, "").trim());
@@ -581,22 +603,30 @@ export function extractLegalEntities(input) {
             .replace(/^\||\|$/g, "")
             .split("|")
             .every((c) => /^:?-{2,}:?$/.test(c.trim()));
+
         const hsColIdx = mdCells.findIndex((c) => HS_EXPLICIT_LABEL_RE.test(c));
         if (hsColIdx !== -1 && mdCells.every((c) => !HS_WHOLE_CELL_CODE_RE.test(c))) {
           activeHsTableCol = hsColIdx;
         } else if (nextIsSeparator) {
-          // New table header row without an HS column resets any previous table's HS column
           activeHsTableCol = -1;
+        }
+
+        const tthcColIdx = mdCells.findIndex((c) => TTHC_CONTEXT_LINE_RE.test(c));
+        if (tthcColIdx !== -1 && mdCells.every((c) => !/^[123]\.\d{6}/.test(c))) {
+          activeTthcTableCol = tthcColIdx;
+        } else if (nextIsSeparator) {
+          activeTthcTableCol = -1;
         }
       }
     } else {
       activeHsTableCol = -1;
+      activeTthcTableCol = -1;
     }
 
-    const strippedBulletLine = trimmedLine
-      .replace(/^(?:[-*•]+\s*|\d+[.)]\s+)/, "")
-      .replace(/[.,;:]+$/, "")
-      .trim();
+    const strippedBulletLine =
+      trimmedLine.length <= 96
+        ? trimTrailingPunctuationLinear(stripLeadingBulletLinear(trimmedLine)).trim()
+        : "";
     const isShortCell = trimmedLine.length <= 48 && !/[.!?]\s+\S/.test(trimmedLine);
 
     if (hasTthcContextOnLine) {
@@ -612,7 +642,12 @@ export function extractLegalEntities(input) {
 
     if (hasHsLabelOnLine) {
       activeHsSection = true;
-    } else if (!isMdTableRow && !isBulletLine && !isShortCell && !HS_WHOLE_CELL_CODE_RE.test(strippedBulletLine)) {
+    } else if (
+      !isMdTableRow &&
+      !isBulletLine &&
+      !isShortCell &&
+      !HS_WHOLE_CELL_CODE_RE.test(strippedBulletLine)
+    ) {
       activeHsSection = false;
     }
 
@@ -689,7 +724,13 @@ export function extractLegalEntities(input) {
       if (!isValidTthcProcedureCode(code)) continue;
       const baseCode = code.replace(/^([123]\.\d{6})\.[A-Z]\d{2,3}$/, "$1");
       const isStandaloneCell = strippedBulletLine === rawCode;
-      const inCarriedContext = activeTthcSection && (isStandaloneCell || isBulletLine || isMdTableRow);
+      const inTthcTableCol =
+        isMdTableRow &&
+        activeTthcTableCol >= 0 &&
+        mdCells !== null &&
+        (mdCells[activeTthcTableCol] || "") === rawCode;
+      const inCarriedContext =
+        inTthcTableCol || (activeTthcSection && (isStandaloneCell || isBulletLine || isMdTableRow));
       if (
         !hasTthcContextOnLine &&
         !inCarriedContext &&
@@ -771,12 +812,8 @@ export function extractLegalEntities(input) {
       }
     }
 
-    // 4b. HS codes inside Markdown table columns (under `| Mã HS | ... |`) or DOCX standalone 8-digit table cells
-    if (isMdTableRow && activeHsTableCol >= 0) {
-      const mdCells = trimmedLine
-        .replace(/^\||\|$/g, "")
-        .split("|")
-        .map((c) => c.replace(/[*_`]/g, "").trim());
+    // 4b. HS codes inside Markdown/DOCX table columns (under `| Mã HS | ... |`) or carried 8-digit non-date cells
+    if (isMdTableRow && activeHsTableCol >= 0 && mdCells !== null) {
       const cellVal = mdCells[activeHsTableCol] || "";
       const cellMatch = HS_WHOLE_CELL_CODE_RE.exec(cellVal);
       if (cellMatch) {
@@ -798,14 +835,18 @@ export function extractLegalEntities(input) {
           }
         }
       }
-    } else if (activeHsSection && !isMdTableRow) {
+    } else if (activeHsSection && !isMdTableRow && strippedBulletLine) {
       const cleanCell = strippedBulletLine.replace(/[*_`]/g, "").trim();
       const cellMatch = HS_WHOLE_CELL_CODE_RE.exec(cleanCell);
       if (cellMatch) {
         const rawTok = cellMatch[1];
         const digits = normalizeHsCodeInput(rawTok);
-        // Require 8 digits in carried DOCX cells so 6-digit quantity cells (e.g. `150000`) are never misread
-        if (digits && digits.length === 8) {
+        // Require 8 digits and reject plausible compact calendar dates (1990..2050) in uncolumned carried cells
+        if (
+          digits &&
+          digits.length === 8 &&
+          !(!rawTok.includes(".") && looksLikeCompactCalendarDate(digits))
+        ) {
           const key = `${digits}@${lineNum}`;
           if (!seenHs.has(key)) {
             seenHs.add(key);

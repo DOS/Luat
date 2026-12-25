@@ -349,9 +349,13 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
     }
 
     const failed = shouldFailOnSeverity(report.allFindings, opts.failOnSeverity);
-    const hasApiError = report.files.some((f) => f.status === "api_error");
+    const hasIncompleteOrError =
+      report.files.some((f) => f.status === "api_error" || f.status === "extraction_error") ||
+      report.summary.skippedUnreadable > 0 ||
+      report.summary.skippedOversized > 0 ||
+      report.summary.skippedSymlinks > 0;
     return {
-      exitCode: failed ? 2 : hasApiError ? 1 : 0,
+      exitCode: failed ? 2 : hasIncompleteOrError ? 1 : 0,
       stdout: opts.outPath ? "" : rendered,
       stderr: "",
       report,

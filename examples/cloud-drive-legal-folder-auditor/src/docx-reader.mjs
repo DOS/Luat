@@ -251,9 +251,17 @@ export function extractParagraphsFromDocumentXml(xml) {
   const pStack = [];
   let inText = false;
   let textStart = -1;
+  let tableDepth = 0;
+  let currentRowCells = null;
+  let currentCellBuf = null;
 
   const pushParagraphText = (rawText) => {
     const cleaned = rawText.replace(/\r/g, "");
+    if (currentCellBuf !== null) {
+      const cellText = cleaned.replace(/\n+/g, " ").replace(/\|/g, "/").trim();
+      if (cellText) currentCellBuf.push(cellText);
+      return;
+    }
     if (cleaned.includes("\n")) {
       for (const sub of cleaned.split("\n")) {
         paragraphs.push(sub);
@@ -264,7 +272,7 @@ export function extractParagraphsFromDocumentXml(xml) {
   };
 
   const tagRe = new RegExp(
-    `<(\\/?)${tagPrefix}(p|t|tab|br|cr|noBreakHyphen)(?=[\\s/>])([^<>]*)>`,
+    `<(\\/?)${tagPrefix}(p|t|tab|br|cr|noBreakHyphen|tbl|tr|tc)(?=[\\s/>])([^<>]*)>`,
     "g"
   );
   let m;
@@ -285,7 +293,32 @@ export function extractParagraphsFromDocumentXml(xml) {
       continue;
     }
 
-    if (tagName === "p") {
+    if (tagName === "tbl") {
+      if (!isClosing && !isSelfClosing) {
+        tableDepth += 1;
+      } else if (isClosing && tableDepth > 0) {
+        tableDepth -= 1;
+        if (tableDepth === 0) {
+          paragraphs.push(""); // Terminate table boundary cleanly
+        }
+      }
+    } else if (tagName === "tr") {
+      if (!isClosing && !isSelfClosing && tableDepth === 1) {
+        currentRowCells = [];
+      } else if (isClosing && tableDepth === 1 && currentRowCells !== null) {
+        if (currentRowCells.some((c) => c.length > 0)) {
+          paragraphs.push(`| ${currentRowCells.join(" | ")} |`);
+        }
+        currentRowCells = null;
+      }
+    } else if (tagName === "tc") {
+      if (!isClosing && !isSelfClosing && tableDepth === 1 && currentRowCells !== null) {
+        currentCellBuf = [];
+      } else if (isClosing && tableDepth === 1 && currentRowCells !== null && currentCellBuf !== null) {
+        currentRowCells.push(currentCellBuf.join(" ").trim());
+        currentCellBuf = null;
+      }
+    } else if (tagName === "p") {
       if (isSelfClosing) {
         paragraphs.push("");
       } else if (!isClosing) {
