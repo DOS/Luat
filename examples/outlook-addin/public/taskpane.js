@@ -76,6 +76,11 @@ export const TRANSLATIONS = Object.freeze({
     invoiceAmountHint: "Để trống để tự tách từ email",
     readOutlookBtn: "Đọc email Outlook",
     auditSubmitBtn: "Quét & Kiểm tra Tuân thủ",
+    sessionHeading: "Xác thực phiên BFF nội bộ",
+    sessionDesc:
+      "Máy chủ BFF yêu cầu mã phiên ngắn hạn để cấp cookie phiên HttpOnly. Không bao giờ nhập khóa API dos_sk_ tại đây.",
+    sessionTokenLabel: "Mã phiên BFF (không phải dos_sk_) *",
+    sessionSubmitBtn: "Kích hoạt phiên HttpOnly",
     footerNote:
       "Kiến trúc BFF không khóa API phía trình duyệt (Pre-HTTP dos_sk_ guard) · Quyền ReadItem · Nguồn: https://api.dos.ai/v1/law · https://dichvucong.gov.vn/ · https://luat.app/",
   },
@@ -101,6 +106,11 @@ export const TRANSLATIONS = Object.freeze({
     invoiceAmountHint: "Leave empty to auto-extract from email",
     readOutlookBtn: "Read Outlook Email",
     auditSubmitBtn: "Audit Email Compliance",
+    sessionHeading: "Enterprise BFF Session Sign-In",
+    sessionDesc:
+      "Your BFF requires a short-lived session token to issue an HttpOnly session cookie. Never enter a dos_sk_ API key here.",
+    sessionTokenLabel: "BFF Session Token (not dos_sk_) *",
+    sessionSubmitBtn: "Start HttpOnly Session",
     footerNote:
       "Zero browser API keys (Pre-HTTP dos_sk_ guard) · ReadItem permission · Sources: https://api.dos.ai/v1/law · https://dichvucong.gov.vn/ · https://luat.app/",
   },
@@ -158,12 +168,20 @@ export function assertNoClientDosApiKey(value, seen = new WeakSet()) {
 
 /**
  * Sanitizes email metadata and plain-text body before posting to the BFF.
+ * Records `client_truncated: true` if any input field exceeded its limit before slicing.
  */
 export function sanitizeEmailPayload({ subject = "", sender = "", body = "" } = {}) {
+  const cleanedSubject = String(subject || "").replace(ASCII_CONTROL_RE, "");
+  const cleanedSender = String(sender || "").replace(ASCII_CONTROL_RE, "");
+  const cleanedBody = String(body || "").replace(ASCII_CONTROL_RE, "");
+  const clientTruncated =
+    cleanedSubject.length > 1000 || cleanedSender.length > 500 || cleanedBody.length > 30000;
+
   const clean = {
-    subject: String(subject || "").replace(ASCII_CONTROL_RE, "").slice(0, 1000).trim(),
-    sender: String(sender || "").replace(ASCII_CONTROL_RE, "").slice(0, 500).trim(),
-    body: String(body || "").replace(ASCII_CONTROL_RE, "").slice(0, 30000).trim(),
+    subject: cleanedSubject.slice(0, 1000).trim(),
+    sender: cleanedSender.slice(0, 500).trim(),
+    body: cleanedBody.slice(0, 30000).trim(),
+    ...(clientTruncated ? { client_truncated: true } : {}),
   };
   assertNoClientDosApiKey(clean);
   return clean;
@@ -264,8 +282,24 @@ export function readActiveOutlookItem(officeGlobal = globalThis.Office) {
   });
 }
 
-function el(tag, { className = "", text = "", attrs = {} } = {}, children = []) {
-  const node = document.createElement(tag);
+/**
+ * Registers an Outlook `ItemChanged` listener for pinned taskpanes (`SupportsPinning`).
+ * Returns `true` if registered, `false` outside Outlook.
+ */
+export function registerItemChangedHandler(onItemChanged, officeGlobal = globalThis.Office) {
+  const mailbox = officeGlobal?.context?.mailbox;
+  const eventType = officeGlobal?.EventType?.ItemChanged;
+  if (!mailbox || typeof mailbox.addHandlerAsync !== "function" || !eventType) {
+    return false;
+  }
+  mailbox.addHandlerAsync(eventType, () => {
+    onItemChanged();
+  });
+  return true;
+}
+
+function el(tag, { className = "", text = "", attrs = {} } = {}, children = [], doc = globalThis.document) {
+  const node = doc.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined && text !== null && text !== "") {
     node.textContent = String(text);
@@ -281,31 +315,250 @@ function el(tag, { className = "", text = "", attrs = {} } = {}, children = []) 
   return node;
 }
 
-function createOfficialLink(href, label) {
+function createOfficialLink(href, label, doc = globalThis.document) {
   const safe = sanitizeUiExternalHref(href);
   if (!safe) return null;
-  return el("a", {
-    className: "official-link",
-    text: label,
-    attrs: {
-      href: safe,
-      target: "_blank",
-      rel: "noopener noreferrer",
+  return el(
+    "a",
+    {
+      className: "official-link",
+      text: label,
+      attrs: {
+        href: safe,
+        target: "_blank",
+        rel: "noopener noreferrer",
+      },
     },
-  });
+    [],
+    doc
+  );
 }
 
-function createBadge(decision) {
-  return el("span", {
-    className: `badge ${classifyVerdictTone(decision)}`,
-    text: decision,
-  });
+function createBadge(decision, doc = globalThis.document) {
+  return el(
+    "span",
+    {
+      className: `badge ${classifyVerdictTone(decision)}`,
+      text: decision,
+    },
+    [],
+    doc
+  );
 }
 
 function formatVnd(amount, lang = "vi") {
   if (typeof amount !== "number" || !Number.isFinite(amount)) return "N/A";
   const formatted = amount.toLocaleString(lang === "vi" ? "vi-VN" : "en-US");
   return `${formatted} ${lang === "vi" ? "VNĐ" : "VND"}`;
+}
+
+/**
+ * Pure DOM renderer for an audit report — guarantees zero `null` children passed to `replaceChildren`.
+ */
+export function renderAuditReportInto(container, report, currentLang = "vi", doc = globalThis.document) {
+  const tone = classifyVerdictTone(report.overall_verdict);
+  const verdictHeading =
+    currentLang === "vi"
+      ? `Kết luận tổng thể: ${report.overall_verdict} (Ngày đối chiếu: ${report.as_of_date})`
+      : `Overall Verdict: ${report.overall_verdict} (As of: ${report.as_of_date})`;
+
+  function renderSection(title, items) {
+    if (!items || items.length === 0) return null;
+    return el(
+      "section",
+      { className: "result-section" },
+      [
+        el("h3", { className: "result-section-title", text: title }, [], doc),
+        el("ul", { className: "finding-list" }, items, doc),
+      ],
+      doc
+    );
+  }
+
+  const citationNodes = (report.citation_results || []).map((c) => {
+    const detailParts = [`${c.citedDocNumber} — ${c.label}`];
+    if (c.replaced_by) detailParts.push(`-> ${c.replaced_by}`);
+    if (c.vbhn_warning) detailParts.push(c.vbhn_warning);
+    if (Array.isArray(c.warnings) && c.warnings.length > 0 && !c.vbhn_warning) {
+      detailParts.push(c.warnings[0]);
+    }
+    const link = createOfficialLink(c.luat_url, "Luat.app", doc);
+    return el(
+      "li",
+      { className: "finding-item" },
+      [
+        createBadge(c.decision, doc),
+        el("span", { text: detailParts.join(" · ") }, [], doc),
+        link ? el("div", { className: "result-links" }, [link], doc) : null,
+      ],
+      doc
+    );
+  });
+
+  const uriNodes = (report.uri_results || []).map((u) => {
+    const detail = `${u.uri} — ${u.effectiveness_status}${u.replaced_by ? ` (${u.replaced_by})` : ""}${u.vbhn_warning ? ` · ${u.vbhn_warning}` : ""}`;
+    const link = createOfficialLink(u.luat_url, "Luat.app", doc);
+    return el(
+      "li",
+      { className: "finding-item" },
+      [
+        createBadge(u.decision, doc),
+        el("span", { text: detail }, [], doc),
+        link ? el("div", { className: "result-links" }, [link], doc) : null,
+      ],
+      doc
+    );
+  });
+
+  const procNodes = (report.procedure_results || []).map((p) => {
+    const driftSummary =
+      Array.isArray(p.drift_alerts) && p.drift_alerts.length > 0
+        ? p.drift_alerts.map((a) => `${a.doc_number}: ${a.drift_message}`).join("; ")
+        : currentLang === "vi"
+          ? "Không phát hiện trôi căn cứ pháp lý"
+          : "No legal-basis drift detected";
+    const link = createOfficialLink(
+      p.source_url,
+      currentLang === "vi" ? "Mở Cổng DVCQG" : "Open DVCQG Portal",
+      doc
+    );
+    return el(
+      "li",
+      { className: "finding-item" },
+      [
+        createBadge(p.decision, doc),
+        el("span", { text: `TTHC ${p.procedure_code} (${p.name || "N/A"}) — ${driftSummary}` }, [], doc),
+        link ? el("div", { className: "result-links" }, [link], doc) : null,
+      ],
+      doc
+    );
+  });
+
+  const hsNodes = (report.hs_results || []).map((h) => {
+    const ftaNote = h.co_reminder ? h.co_reminder[currentLang] : `MFN: ${h.mfn_rate_pct ?? "N/A"}%`;
+    const links = [
+      createOfficialLink(h.luat_url, "Luat.app", doc),
+      createOfficialLink(h.source_url, currentLang === "vi" ? "Nguồn VBQPPL" : "Statutory Source", doc),
+    ].filter(Boolean);
+    return el(
+      "li",
+      { className: "finding-item" },
+      [
+        createBadge(h.decision, doc),
+        el(
+          "span",
+          {
+            text: `HS ${h.code_formatted || h.code} (${currentLang === "vi" ? h.description_vi : h.description_en || h.description_vi}) — ${ftaNote}`,
+          },
+          [],
+          doc
+        ),
+        links.length > 0 ? el("div", { className: "result-links" }, links, doc) : null,
+      ],
+      doc
+    );
+  });
+
+  const supplierNodes = (report.supplier_results || []).map((s) => {
+    const links = [
+      createOfficialLink(s.official_deep_links?.gdt_taxpayer_lookup, "GDT MST", doc),
+      createOfficialLink(s.official_deep_links?.gdt_invoice_risk_lookup, "GDT E-Invoice", doc),
+    ].filter(Boolean);
+    return el(
+      "li",
+      { className: "finding-item" },
+      [
+        createBadge(s.decision, doc),
+        el(
+          "span",
+          {
+            text: `MST ${s.tax_code}${s.official_name ? ` (${s.official_name})` : ""} — ${currentLang === "vi" ? s.reason_vi : s.reason_en}`,
+          },
+          [],
+          doc
+        ),
+        links.length > 0 ? el("div", { className: "result-links" }, links, doc) : null,
+      ],
+      doc
+    );
+  });
+
+  const invoiceNodes = (report.invoice_results || []).map((inv) => {
+    const gate = inv.cashless_gate || {};
+    const mstLabel = inv.tax_code ? `MST ${inv.tax_code}` : currentLang === "vi" ? "Thiếu MST" : "Missing MST";
+    const detail = [
+      mstLabel,
+      currentLang === "vi" ? inv.reason_vi : inv.reason_en,
+      `${currentLang === "vi" ? "Ngưỡng không tiền mặt" : "Cashless Threshold"}: ${formatVnd(gate.threshold_vnd, currentLang)} (${gate.cashless_proof_required || "N/A"})`,
+    ].join(" · ");
+    return el(
+      "li",
+      { className: "finding-item" },
+      [createBadge(inv.decision, doc), el("span", { text: detail }, [], doc)],
+      doc
+    );
+  });
+
+  const sections = [
+    renderSection(
+      currentLang === "vi" ? "1. Trích dẫn văn bản & Cảnh báo VBHN" : "1. Statutory Citations & VBHN Warnings",
+      citationNodes
+    ),
+    renderSection(
+      currentLang === "vi" ? "2. Canonical ELI/AKN URIs" : "2. Canonical ELI/AKN URIs",
+      uriNodes
+    ),
+    renderSection(
+      currentLang === "vi" ? "3. Thủ tục hành chính DVCQG (TTHC)" : "3. DVCQG Administrative Procedures (TTHC)",
+      procNodes
+    ),
+    renderSection(
+      currentLang === "vi" ? "4. Mã HS & Biểu thuế FTA" : "4. HS Codes & FTA Tariffs",
+      hsNodes
+    ),
+    renderSection(
+      currentLang === "vi" ? "5. Rủi ro MST Nhà cung cấp" : "5. Supplier MST Risk Screening",
+      supplierNodes
+    ),
+    renderSection(
+      currentLang === "vi"
+        ? "6. Hóa đơn điện tử & Ngưỡng 5.000.000 VNĐ (Luật 48/2024/QH15)"
+        : "6. E-Invoice & 5,000,000 VND Cashless Gate (Law 48/2024/QH15)",
+      invoiceNodes
+    ),
+  ].filter(Boolean);
+
+  const truncationBanner =
+    report.truncation_warning && report.truncation_warning[currentLang]
+      ? el("div", { className: "verdict-banner tone-warn", text: report.truncation_warning[currentLang] }, [], doc)
+      : null;
+
+  const emptyNotice =
+    sections.length === 0
+      ? el(
+          "p",
+          {
+            className: "field-hint",
+            text:
+              currentLang === "vi"
+                ? "Không phát hiện số hiệu văn bản, Canonical URI, mã TTHC, mã HS hoặc MST nào trong email này."
+                : "No Vietnamese statutes, Canonical URIs, DVCQG TTHC codes, HS codes, or supplier MSTs were detected in this email.",
+          },
+          [],
+          doc
+        )
+      : null;
+
+  const children = [
+    el("div", { className: `verdict-banner ${tone}`, text: verdictHeading }, [], doc),
+    ...(truncationBanner ? [truncationBanner] : []),
+    ...sections,
+    ...(emptyNotice ? [emptyNotice] : []),
+  ];
+
+  container.replaceChildren(...children);
+  container.hidden = false;
+  return children;
 }
 
 function waitForOfficeReady(timeoutMs = 1500) {
@@ -340,10 +593,15 @@ function waitForOfficeReady(timeoutMs = 1500) {
 function initTaskpaneUi() {
   let currentLang = "vi";
   let inOutlookHost = false;
+  let activeGeneration = 0;
 
   const langToggleBtn = document.getElementById("lang-toggle");
   const modeBadge = document.getElementById("host-mode-badge");
   const contextPill = document.getElementById("outlook-context-pill");
+  const sessionPanel = document.getElementById("session-panel");
+  const sessionForm = document.getElementById("session-form");
+  const sessionTokenInput = document.getElementById("session-token-input");
+  const sessionSubmitBtn = document.getElementById("session-submit-btn");
   const sampleBox = document.getElementById("sample-switcher-box");
   const sampleSelect = document.getElementById("sample-select");
   const loadSampleBtn = document.getElementById("load-sample-btn");
@@ -376,6 +634,13 @@ function initTaskpaneUi() {
     errorAnnouncer.hidden = true;
   }
 
+  function resetAuditState() {
+    activeGeneration += 1;
+    invoiceAmountInput.value = "";
+    auditResult.replaceChildren();
+    auditResult.hidden = true;
+  }
+
   function applyLanguage(lang) {
     currentLang = lang === "en" ? "en" : "vi";
     document.documentElement.lang = currentLang;
@@ -397,6 +662,7 @@ function initTaskpaneUi() {
 
   function loadSelectedSample() {
     clearError();
+    resetAuditState();
     const key = sampleSelect.value;
     const sample = SAMPLE_EMAILS[key] || SAMPLE_EMAILS.hold_superseded_vendor;
     subjectInput.value = sample.subject;
@@ -410,8 +676,11 @@ function initTaskpaneUi() {
 
   async function populateFromOutlook() {
     clearError();
+    resetAuditState();
+    const loadGen = activeGeneration;
     try {
       const active = await readActiveOutlookItem();
+      if (loadGen !== activeGeneration) return;
       if (!active) {
         showError(
           currentLang === "vi"
@@ -427,154 +696,10 @@ function initTaskpaneUi() {
         currentLang === "vi" ? "Đã đọc email Outlook (ReadItem)." : "Active Outlook email loaded (ReadItem)."
       );
     } catch (err) {
-      showError(err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  function renderSection(title, items) {
-    if (!items || items.length === 0) return null;
-    return el("section", { className: "result-section" }, [
-      el("h3", { className: "result-section-title", text: title }),
-      el("ul", { className: "finding-list" }, items),
-    ]);
-  }
-
-  function renderAuditReport(report) {
-    const tone = classifyVerdictTone(report.overall_verdict);
-    const verdictHeading =
-      currentLang === "vi"
-        ? `Kết luận tổng thể: ${report.overall_verdict} (Ngày đối chiếu: ${report.as_of_date})`
-        : `Overall Verdict: ${report.overall_verdict} (As of: ${report.as_of_date})`;
-
-    const citationNodes = (report.citation_results || []).map((c) => {
-      const detailParts = [`${c.citedDocNumber} — ${c.label}`];
-      if (c.replaced_by) detailParts.push(`-> ${c.replaced_by}`);
-      if (c.vbhn_warning) detailParts.push(c.vbhn_warning);
-      if (Array.isArray(c.warnings) && c.warnings.length > 0 && !c.vbhn_warning) {
-        detailParts.push(c.warnings[0]);
+      if (loadGen === activeGeneration) {
+        showError(err instanceof Error ? err.message : String(err));
       }
-      const link = createOfficialLink(c.luat_url, "Luat.app");
-      return el("li", { className: "finding-item" }, [
-        createBadge(c.decision),
-        el("span", { text: detailParts.join(" · ") }),
-        link ? el("div", { className: "result-links" }, [link]) : null,
-      ]);
-    });
-
-    const uriNodes = (report.uri_results || []).map((u) => {
-      const detail = `${u.uri} — ${u.effectiveness_status}${u.replaced_by ? ` (${u.replaced_by})` : ""}${u.vbhn_warning ? ` · ${u.vbhn_warning}` : ""}`;
-      const link = createOfficialLink(u.luat_url, "Luat.app");
-      return el("li", { className: "finding-item" }, [
-        createBadge(u.decision),
-        el("span", { text: detail }),
-        link ? el("div", { className: "result-links" }, [link]) : null,
-      ]);
-    });
-
-    const procNodes = (report.procedure_results || []).map((p) => {
-      const driftSummary =
-        Array.isArray(p.drift_alerts) && p.drift_alerts.length > 0
-          ? p.drift_alerts.map((a) => `${a.doc_number}: ${a.drift_message}`).join("; ")
-          : currentLang === "vi"
-            ? "Không phát hiện trôi căn cứ pháp lý"
-            : "No legal-basis drift detected";
-      const link = createOfficialLink(
-        p.source_url,
-        currentLang === "vi" ? "Mở Cổng DVCQG" : "Open DVCQG Portal"
-      );
-      return el("li", { className: "finding-item" }, [
-        createBadge(p.decision),
-        el("span", { text: `TTHC ${p.procedure_code} (${p.name || "N/A"}) — ${driftSummary}` }),
-        link ? el("div", { className: "result-links" }, [link]) : null,
-      ]);
-    });
-
-    const hsNodes = (report.hs_results || []).map((h) => {
-      const ftaNote = h.co_reminder ? h.co_reminder[currentLang] : `MFN: ${h.mfn_rate_pct ?? "N/A"}%`;
-      const links = [
-        createOfficialLink(h.luat_url, "Luat.app"),
-        createOfficialLink(h.source_url, currentLang === "vi" ? "Nguồn VBQPPL" : "Statutory Source"),
-      ].filter(Boolean);
-      return el("li", { className: "finding-item" }, [
-        createBadge(h.decision),
-        el("span", {
-          text: `HS ${h.code_formatted || h.code} (${currentLang === "vi" ? h.description_vi : h.description_en || h.description_vi}) — ${ftaNote}`,
-        }),
-        links.length > 0 ? el("div", { className: "result-links" }, links) : null,
-      ]);
-    });
-
-    const supplierNodes = (report.supplier_results || []).map((s) => {
-      const links = [
-        createOfficialLink(s.official_deep_links?.gdt_taxpayer_lookup, "GDT MST"),
-        createOfficialLink(s.official_deep_links?.gdt_invoice_risk_lookup, "GDT E-Invoice"),
-      ].filter(Boolean);
-      return el("li", { className: "finding-item" }, [
-        createBadge(s.decision),
-        el("span", {
-          text: `MST ${s.tax_code}${s.official_name ? ` (${s.official_name})` : ""} — ${currentLang === "vi" ? s.reason_vi : s.reason_en}`,
-        }),
-        links.length > 0 ? el("div", { className: "result-links" }, links) : null,
-      ]);
-    });
-
-    const invoiceNodes = (report.invoice_results || []).map((inv) => {
-      const gate = inv.cashless_gate || {};
-      const detail = [
-        `MST ${inv.tax_code}`,
-        currentLang === "vi" ? inv.reason_vi : inv.reason_en,
-        `${currentLang === "vi" ? "Ngưỡng không tiền mặt" : "Cashless Threshold"}: ${formatVnd(gate.threshold_vnd, currentLang)} (${gate.cashless_proof_required || "N/A"})`,
-      ].join(" · ");
-      return el("li", { className: "finding-item" }, [
-        createBadge(inv.decision),
-        el("span", { text: detail }),
-      ]);
-    });
-
-    const sections = [
-      renderSection(
-        currentLang === "vi" ? "1. Trích dẫn văn bản & Cảnh báo VBHN" : "1. Statutory Citations & VBHN Warnings",
-        citationNodes
-      ),
-      renderSection(
-        currentLang === "vi" ? "2. Canonical ELI/AKN URIs" : "2. Canonical ELI/AKN URIs",
-        uriNodes
-      ),
-      renderSection(
-        currentLang === "vi" ? "3. Thủ tục hành chính DVCQG (TTHC)" : "3. DVCQG Administrative Procedures (TTHC)",
-        procNodes
-      ),
-      renderSection(
-        currentLang === "vi" ? "4. Mã HS & Biểu thuế FTA" : "4. HS Codes & FTA Tariffs",
-        hsNodes
-      ),
-      renderSection(
-        currentLang === "vi" ? "5. Rủi ro MST Nhà cung cấp" : "5. Supplier MST Risk Screening",
-        supplierNodes
-      ),
-      renderSection(
-        currentLang === "vi" ? "6. Hóa đơn điện tử & Ngưỡng 5.000.000 VNĐ (Luật 48/2024/QH15)" : "6. E-Invoice & 5,000,000 VND Cashless Gate (Law 48/2024/QH15)",
-        invoiceNodes
-      ),
-    ].filter(Boolean);
-
-    const emptyNotice =
-      sections.length === 0
-        ? el("p", {
-            className: "field-hint",
-            text:
-              currentLang === "vi"
-                ? "Không phát hiện số hiệu văn bản, Canonical URI, mã TTHC, mã HS hoặc MST nào trong email này."
-                : "No Vietnamese statutes, Canonical URIs, DVCQG TTHC codes, HS codes, or supplier MSTs were detected in this email.",
-          })
-        : null;
-
-    auditResult.replaceChildren(
-      el("div", { className: `verdict-banner ${tone}`, text: verdictHeading }),
-      ...sections,
-      emptyNotice
-    );
-    auditResult.hidden = false;
+    }
   }
 
   langToggleBtn.addEventListener("click", () => {
@@ -584,6 +709,37 @@ function initTaskpaneUi() {
   loadSampleBtn.addEventListener("click", loadSelectedSample);
   readOutlookBtn.addEventListener("click", populateFromOutlook);
 
+  if (sessionForm) {
+    sessionForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      clearError();
+      sessionSubmitBtn.disabled = true;
+      try {
+        const token = sessionTokenInput.value.trim();
+        assertNoClientDosApiKey(token);
+        const resp = await fetch("/api/outlook/session", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json; charset=utf-8", Accept: "application/json" },
+          body: JSON.stringify({ session_token: token }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data?.ok) {
+          throw new Error(data?.message || `Session sign-in failed (HTTP ${resp.status})`);
+        }
+        sessionTokenInput.value = "";
+        sessionPanel.hidden = true;
+        announceStatus(
+          currentLang === "vi" ? "Đã kích hoạt phiên BFF HttpOnly." : "BFF HttpOnly session active."
+        );
+      } catch (err) {
+        showError(err instanceof Error ? err.message : String(err));
+      } finally {
+        sessionSubmitBtn.disabled = false;
+      }
+    });
+  }
+
   auditForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     clearError();
@@ -591,6 +747,7 @@ function initTaskpaneUi() {
     bodyInput.removeAttribute("aria-invalid");
     invoiceAmountInput.removeAttribute("aria-invalid");
 
+    const submitGen = activeGeneration;
     auditSubmitBtn.disabled = true;
     try {
       const sanitized = sanitizeEmailPayload({
@@ -629,6 +786,7 @@ function initTaskpaneUi() {
 
       const response = await fetch("/api/outlook/audit-email", {
         method: "POST",
+        credentials: "same-origin",
         headers: {
           "Content-Type": "application/json; charset=utf-8",
           Accept: "application/json",
@@ -636,32 +794,46 @@ function initTaskpaneUi() {
         body: JSON.stringify(payload),
       });
 
+      if (submitGen !== activeGeneration) {
+        return;
+      }
+
       const data = await response.json();
+      if (response.status === 401 && sessionPanel) {
+        sessionPanel.hidden = false;
+      }
       if (!response.ok || !data?.ok) {
         throw new Error(data?.message || `BFF returned HTTP ${response.status}`);
       }
 
-      renderAuditReport(data);
+      renderAuditReportInto(auditResult, data, currentLang);
       announceStatus(
         currentLang === "vi"
           ? `Đã hoàn tất kiểm tra email — Kết luận: ${data.overall_verdict}.`
           : `Email compliance audit completed — Verdict: ${data.overall_verdict}.`
       );
     } catch (err) {
-      showError(err instanceof Error ? err.message : String(err));
+      if (submitGen === activeGeneration) {
+        showError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
-      auditSubmitBtn.disabled = false;
+      if (submitGen === activeGeneration) {
+        auditSubmitBtn.disabled = false;
+      }
     }
   });
 
   // Boot sequence
   applyLanguage("vi");
 
-  fetch("/api/healthz", { headers: { Accept: "application/json" } })
+  fetch("/api/healthz", { credentials: "same-origin", headers: { Accept: "application/json" } })
     .then((r) => r.json())
     .then((health) => {
       if (health?.default_as_of_date) {
         asOfInput.value = health.default_as_of_date;
+      }
+      if (sessionPanel) {
+        sessionPanel.hidden = !(health?.session_required && !health?.session_authenticated);
       }
       modeBadge.textContent =
         health?.mode === "offline" ? "BFF · Offline Fixtures" : "BFF · Live DOS API";
@@ -676,6 +848,9 @@ function initTaskpaneUi() {
     applyLanguage(currentLang);
     if (inOutlookHost) {
       sampleBox.hidden = true;
+      registerItemChangedHandler(() => {
+        populateFromOutlook();
+      });
       populateFromOutlook();
     } else {
       sampleBox.hidden = false;

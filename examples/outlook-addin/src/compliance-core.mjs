@@ -172,9 +172,9 @@ export function extractEmailEntities(email, options = {}) {
     taxCodes.push(valid);
   };
 
-  // 1a. Labeled MST / CCCD (10-digit, 10-3 branch, or 12-digit CCCD HKD)
+  // 1a. Labeled MST / CCCD (10-digit, 10-3 branch, or 12-digit CCCD HKD), including parenthetical forms like `Mã số thuế (MST): 0101234567`
   const labeledMstRe =
-    /(?:^|[\s([,;:|])(?:MST|M[ãa][ \t]{1,4}s[ốo][ \t]{1,4}thu[ếe]|CCCD|Tax(?:[ \t]{1,4}(?:ID|Code|No\.?))|VAT(?:[ \t]{1,4}(?:ID|No\.?))|TIN)(?:[ \t]{1,4}(?:bên[ \t]{1,4}(?:bán|mua)|NCC|nhà[ \t]{1,4}cung[ \t]{1,4}cấp|DN|doanh[ \t]{1,4}nghiệp|HKD))?[ \t]{0,8}(?:[:#-][ \t]{0,8})?(\d{12}|\d{10}(?:-\d{3})?)(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:MST|M[ãa][ \t]{1,4}s[ốo][ \t]{1,4}thu[ếe]|CCCD|Tax(?:[ \t]{1,4}(?:ID|Code|No\.?))|VAT(?:[ \t]{1,4}(?:ID|No\.?))|TIN)(?:[ \t]{1,4}(?:bên[ \t]{1,4}(?:bán|mua)|NCC|nhà[ \t]{1,4}cung[ \t]{1,4}cấp|DN|doanh[ \t]{1,4}nghiệp|HKD))?(?:[ \t]{0,4}\([^)\n]{1,32}\))?[ \t]{0,8}(?:[:#-][ \t]{0,8})?(\d{12}|\d{10}(?:-\d{3})?)(?!\d)/gi;
   let m;
   while ((m = labeledMstRe.exec(combined)) !== null) {
     pushTaxCode(m[1]);
@@ -208,16 +208,19 @@ export function extractEmailEntities(email, options = {}) {
   const docNumRe =
     /(?:^|[^\d])(\d{1,5}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,36}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2}|L-CTN)|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![A-Za-z0-9ĐđÀ-ỹ-])/gi;
   const leadingArticleRe =
-    /(?:Điểm[ \t]{1,4}[a-zđ][ \t]{1,4})?(?:Khoản[ \t]{1,4}\d{1,3}[a-z]?[ \t]{1,4})?Điều[ \t]{1,4}\d{1,4}[a-z]?/i;
+    /(?:Điểm[ \t]{1,4}[a-zđ][ \t]{1,4})?(?:Khoản[ \t]{1,4}\d{1,3}[a-z]?[ \t]{1,4})?Điều[ \t]{1,4}\d{1,4}[a-z]?/gi;
 
+  let prevDocEnd = 0;
   while ((m = docNumRe.exec(combined)) !== null) {
     const citedDocNumber = m[1];
     const fullMatch = m[0];
     const leadingOffset = fullMatch.length - citedDocNumber.length;
     const docStart = m.index + leadingOffset;
     const docEnd = docStart + citedDocNumber.length;
-    const beforeWindow = combined.slice(Math.max(0, docStart - 90), docStart);
+    // Start window strictly after the previous citation so earlier articles never bleed into later statutes
+    const beforeWindow = combined.slice(Math.max(prevDocEnd, docStart - 90), docStart);
     const afterWindow = combined.slice(docEnd, Math.min(combined.length, docEnd + 50));
+    prevDocEnd = docEnd;
 
     let citedArticle = "";
     const lastSentenceBreak = Math.max(
@@ -227,9 +230,9 @@ export function extractEmailEntities(email, options = {}) {
     );
     const localBefore =
       lastSentenceBreak >= 0 ? beforeWindow.slice(lastSentenceBreak + 1) : beforeWindow;
-    const leadMatch = localBefore.match(leadingArticleRe);
-    if (leadMatch) {
-      citedArticle = leadMatch[0].trim();
+    const leadMatches = localBefore.match(leadingArticleRe);
+    if (leadMatches && leadMatches.length > 0) {
+      citedArticle = leadMatches[leadMatches.length - 1].trim();
     } else {
       const trailMatch = afterWindow.match(
         /^[ \t]{0,4}(?:,|tại|\()?[ \t]{0,4}((?:Điểm[ \t]{1,4}[a-zđ][ \t]{1,4})?(?:Khoản[ \t]{1,4}\d{1,3}[a-z]?[ \t]{1,4})?Điều[ \t]{1,4}\d{1,4}[a-z]?)(?=\s|[).,;:\n!?]|$)/i
@@ -315,7 +318,7 @@ export function extractEmailEntities(email, options = {}) {
     }
   }
 
-  // 7. VND Invoice Amounts (e.g., `6.500.000 VNĐ`, `5,000,000 VND`, `6,5 triệu VNĐ`)
+  // 7. VND Invoice Amounts (`6.500.000 VNĐ`, `6.500.000đ`, `VND 6,500,000`, `6,5tr`, `1,2 tỷ`)
   const invoiceAmountsVnd = [];
   const seenAmounts = new Set();
   const pushAmount = (val) => {
@@ -327,17 +330,39 @@ export function extractEmailEntities(email, options = {}) {
     invoiceAmountsVnd.push(val);
   };
 
-  const fullVndRe = /(?:^|[^\d])(\d{1,3}(?:[.,]\d{3})+|\d{5,15})[ \t]{0,4}(?:VNĐ|VND|đồng|₫)(?![A-Za-z0-9À-ỹ])/gi;
+  // 7a. Suffix currency (`6.500.000 VNĐ`, `5,000,000 VND`, `6.500.000đ`, `12.000.000 đồng`, `6.500.000₫`)
+  const fullVndRe =
+    /(?:^|[^\d])(\d{1,3}(?:[.,]\d{3})+|\d{5,15})[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ)(?![A-Za-z0-9À-ỹĐđ])/gi;
   while ((m = fullVndRe.exec(combined)) !== null) {
     const parsed = parseVndAmountNumber(m[1]);
     if (parsed !== null) pushAmount(parsed);
   }
 
-  const millionVndRe = /(?:^|[^\d])(\d{1,5}(?:[.,]\d{1,2})?)[ \t]{1,4}(?:triệu|tr)[ \t]{0,4}(?:VNĐ|VND|đồng|₫)?(?![A-Za-z0-9À-ỹ])/gi;
+  // 7b. Prefix currency (`VND 6,500,000`, `VNĐ: 6.500.000`)
+  const prefixVndRe =
+    /(?:^|[\s([,;:|])(?:VNĐ|VND)[ \t]{0,4}(?:[:][ \t]{0,4})?(\d{1,3}(?:[.,]\d{3})+|\d{5,15})(?!\d)/gi;
+  while ((m = prefixVndRe.exec(combined)) !== null) {
+    const parsed = parseVndAmountNumber(m[1]);
+    if (parsed !== null) pushAmount(parsed);
+  }
+
+  // 7c. Million shorthand (`6,5tr`, `6.5 triệu`, `6,5 triệu VNĐ`, `12tr đồng`)
+  const millionVndRe =
+    /(?:^|[^\d])(\d{1,5}(?:[.,]\d{1,2})?)[ \t]{0,4}(?:triệu|tr)(?:[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ))?(?![A-Za-z0-9À-ỹĐđ])/gi;
   while ((m = millionVndRe.exec(combined)) !== null) {
     const normalizedFloat = Number(m[1].replace(",", "."));
     if (Number.isFinite(normalizedFloat) && normalizedFloat > 0) {
       pushAmount(Math.round(normalizedFloat * 1_000_000));
+    }
+  }
+
+  // 7d. Billion shorthand (`1,2 tỷ`, `1.5 tỉ VNĐ`, `2tỷ đồng`)
+  const billionVndRe =
+    /(?:^|[^\d])(\d{1,4}(?:[.,]\d{1,3})?)[ \t]{0,4}(?:tỷ|tỉ)(?:[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ))?(?![A-Za-z0-9À-ỹĐđ])/gi;
+  while ((m = billionVndRe.exec(combined)) !== null) {
+    const normalizedFloat = Number(m[1].replace(",", "."));
+    if (Number.isFinite(normalizedFloat) && normalizedFloat > 0) {
+      pushAmount(Math.round(normalizedFloat * 1_000_000_000));
     }
   }
 
@@ -1793,16 +1818,16 @@ export async function auditEmailCompliance(emailInput, options = {}) {
   ];
 
   const extracted = extractEmailEntities(emailInput);
+  const inputTruncated = Boolean(extracted.truncated || options.inputTruncated === true);
+  const entitiesTruncated = Boolean(extracted.entitiesTruncated);
   const effectiveAmountVnd =
     typeof options.invoiceAmountVnd === "number"
       ? options.invoiceAmountVnd
       : extracted.maxInvoiceAmountVnd ?? undefined;
   const effectiveSameDayVnd =
-    typeof options.sameDayTotalVnd === "number"
-      ? options.sameDayTotalVnd
-      : effectiveAmountVnd;
+    typeof options.sameDayTotalVnd === "number" ? options.sameDayTotalVnd : undefined;
 
-  let overallVerdict = "ALLOW";
+  let overallVerdict = inputTruncated || entitiesTruncated ? "WARN" : "ALLOW";
   const callErrors = [];
 
   // 1. Audit statutory citations
@@ -2047,6 +2072,71 @@ export async function auditEmailCompliance(emailInput, options = {}) {
     }
   }
 
+  // 5b. Fail-closed cashless gate when an invoice amount or explicit invoiceDate is present but NO Supplier MST was found
+  if (extracted.taxCodes.length === 0 && (effectiveAmountVnd !== undefined || options.invoiceDate)) {
+    const isLaw48Effective = invoiceDate >= LAW_48_2024_EFFECTIVE_DATE;
+    const outOfModernWindow = invoiceDate < MODERN_EINVOICE_START_DATE;
+    const thresholdVnd = outOfModernWindow
+      ? null
+      : isLaw48Effective
+        ? LAW_48_2024_CASHLESS_THRESHOLD_VND
+        : PRE_2025_CASHLESS_THRESHOLD_VND;
+    const effectiveCheckAmount = Math.max(
+      typeof effectiveAmountVnd === "number" ? effectiveAmountVnd : -1,
+      typeof effectiveSameDayVnd === "number" ? effectiveSameDayVnd : -1
+    );
+    const meetsThreshold =
+      !outOfModernWindow && thresholdVnd !== null && effectiveCheckAmount >= thresholdVnd;
+    const missingDecision = outOfModernWindow || meetsThreshold ? "HOLD" : "WARN";
+    overallVerdict = maxVerdict(overallVerdict, missingDecision);
+
+    invoiceResults.push({
+      tax_code: null,
+      invoice_date: invoiceDate,
+      decision: missingDecision,
+      gate_action: missingDecision === "HOLD" ? "HOLD" : "VERIFY_SUPPLIER_MST_AND_GDT",
+      degraded: false,
+      automated_tax_advice_blocked: outOfModernWindow,
+      temporal_verdict: "supplier_mst_missing",
+      reason_en: meetsThreshold
+        ? `Invoice amount (>= ${thresholdVnd.toLocaleString("en-US")} VND) triggers mandatory cashless payment proof under ${isLaw48Effective ? "Law 48/2024/QH15" : "prior VAT Law"}, but NO valid Supplier MST/CCCD was found in the email — hold payment and verify supplier MST on GDT portals.`
+        : outOfModernWindow
+          ? "OUT_OF_MODERN_EINVOICE_WINDOW (< 2022-07-01) and no Supplier MST was detected — manual verification required."
+          : "Invoice amount/date detected without a valid Supplier MST/CCCD — verify supplier tax code directly on GDT portals.",
+      reason_vi: meetsThreshold
+        ? `Giá trị hóa đơn (>= ${thresholdVnd.toLocaleString("vi-VN")} VNĐ) bắt buộc chứng từ không dùng tiền mặt theo ${isLaw48Effective ? "Luật 48/2024/QH15" : "Luật Thuế GTGT trước 01/07/2025"}, nhưng KHÔNG tìm thấy MST/CCCD nhà cung cấp trong email — tạm giữ thanh toán (HOLD) và xác minh MST trên cổng Tổng cục Thuế.`
+        : outOfModernWindow
+          ? "OUT_OF_MODERN_EINVOICE_WINDOW (trước 01/07/2022) và thiếu MST nhà cung cấp — cần kiểm tra thủ công."
+          : "Phát hiện thông tin hóa đơn nhưng thiếu MST/CCCD nhà cung cấp — cần đối chiếu MST trực tiếp trên cổng Tổng cục Thuế.",
+      cashless_gate: {
+        law_reference: isLaw48Effective ? "Law 48/2024/QH15" : "Prior VAT Law (< 2025-07-01)",
+        effective_date: isLaw48Effective ? LAW_48_2024_EFFECTIVE_DATE : MODERN_EINVOICE_START_DATE,
+        threshold_vnd: thresholdVnd,
+        cashless_proof_required: meetsThreshold
+          ? "mandatory"
+          : effectiveCheckAmount >= 0
+            ? typeof effectiveSameDayVnd === "number"
+              ? "recommended"
+              : "conditional_on_same_day_total"
+            : "unknown_amount",
+        invoice_amount_vnd: effectiveAmountVnd ?? null,
+        same_day_total_vnd: effectiveSameDayVnd ?? null,
+      },
+      official_deep_links: { ...BASE_DEEP_LINKS },
+      statutory_citations: [],
+      explanatory_dossier_checklist: [],
+      warnings: ["SUPPLIER_MST_MISSING: No 10-digit MST, 10-3 branch MST, or 12-digit CCCD HKD detected in email."],
+    });
+  }
+
+  const truncationWarning =
+    inputTruncated || entitiesTruncated
+      ? {
+          en: "Incomplete scan warning: Email text exceeded 30,000 characters or contained more than 20 entities per category. Remaining items were not scanned — review the full email manually.",
+          vi: "Cảnh báo quét chưa đầy đủ: Nội dung email vượt quá 30.000 ký tự hoặc có hơn 20 thực thể trong một nhóm. Các mục vượt giới hạn chưa được kiểm tra — cần rà soát thủ công toàn bộ email.",
+        }
+      : null;
+
   return redactSecrets(
     {
       ok: true,
@@ -2054,6 +2144,7 @@ export async function auditEmailCompliance(emailInput, options = {}) {
       as_of_date: asOfDate,
       invoice_date: invoiceDate,
       overall_verdict: overallVerdict,
+      truncation_warning: truncationWarning,
       extracted: {
         tax_codes: extracted.taxCodes,
         canonical_uris: extracted.canonicalUris,
@@ -2062,8 +2153,8 @@ export async function auditEmailCompliance(emailInput, options = {}) {
         hs_codes: extracted.hsCodes,
         fta_regimes: extracted.ftaRegimes,
         invoice_amounts_vnd: extracted.invoiceAmountsVnd,
-        truncated: extracted.truncated,
-        entities_truncated: extracted.entitiesTruncated,
+        truncated: inputTruncated,
+        entities_truncated: entitiesTruncated,
       },
       citation_results: citationResults,
       uri_results: uriResults,

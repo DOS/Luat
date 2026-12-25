@@ -44,6 +44,8 @@ import {
   DISCLAIMERS,
   parseOptionalVndInput,
   readActiveOutlookItem,
+  registerItemChangedHandler,
+  renderAuditReportInto,
   SAMPLE_EMAILS,
   sanitizeEmailPayload,
   sanitizeUiExternalHref,
@@ -75,8 +77,14 @@ describe("examples/outlook-addin — Manifest XML & Zero-innerHTML / Safari Hygi
     assert.match(xml, /<Action xsi:type="ShowTaskpane">/);
     assert.match(xml, /<AppDomain>https:\/\/localhost:3443<\/AppDomain>/);
     assert.match(xml, /<AppDomain>https:\/\/outlook-bff\.example\.com<\/AppDomain>/);
-    assert.match(xml, /Not legal advice/i);
-    assert.match(xml, /không phải tư vấn pháp lý/i);
+    assert.match(xml, /Not legal or tax advice/i);
+    assert.match(xml, /Không phải tư vấn pháp lý hoặc thuế/i);
+
+    // Office Add-in XML schema enforces <= 250 chars on Description DefaultValue and Override Value
+    const descMatch = xml.match(/<Description DefaultValue="([^"]+)">[\s\S]*?<Override Locale="vi-VN" Value="([^"]+)"\/>/);
+    assert.ok(descMatch, "manifest.xml must include EN & VI Description");
+    assert.ok(descMatch[1].length <= 250, `EN Description exceeds 250 chars (${descMatch[1].length})`);
+    assert.ok(descMatch[2].length <= 250, `VI Description exceeds 250 chars (${descMatch[2].length})`);
   });
 
   it("enforces zero innerHTML/XSS sinks and zero regex lookbehinds across UI and core", () => {
@@ -189,6 +197,57 @@ describe("examples/outlook-addin — Security Controls & Pre-HTTP Guards", () =>
     assert.equal(item.subject, "Hợp đồng theo 59/2020/QH14");
     assert.equal(item.sender, "Legal Team <legal@partner.example>");
     assert.equal(item.body, "MST: 0101234567 — 6.500.000 VNĐ");
+
+    // Verify ItemChanged registration for pinned taskpanes (SupportsPinning)
+    let itemChangedCalls = 0;
+    let capturedCb = null;
+    const pinnedOffice = {
+      EventType: { ItemChanged: "ItemChanged" },
+      context: {
+        mailbox: {
+          addHandlerAsync(evType, cb) {
+            assert.equal(evType, "ItemChanged");
+            capturedCb = cb;
+          },
+        },
+      },
+    };
+    assert.equal(registerItemChangedHandler(() => { itemChangedCalls += 1; }, pinnedOffice), true);
+    capturedCb();
+    assert.equal(itemChangedCalls, 1);
+
+    // Verify pure DOM renderAuditReportInto never passes null to replaceChildren
+    const fakeDoc = {
+      createElement(tag) {
+        return {
+          tag,
+          className: "",
+          textContent: "",
+          attrs: {},
+          children: [],
+          setAttribute(k, v) { this.attrs[k] = v; },
+          appendChild(child) { this.children.push(child); },
+        };
+      },
+    };
+    let replacedArgs = [];
+    const fakeContainer = {
+      hidden: true,
+      replaceChildren(...args) { replacedArgs = args; },
+    };
+    const sampleReport = await auditEmailCompliance(SAMPLE_EMAILS.hold_superseded_vendor, {
+      offline: true,
+      asOfDate: "2025-07-01",
+    });
+    renderAuditReportInto(fakeContainer, sampleReport, "vi", fakeDoc);
+    assert.equal(fakeContainer.hidden, false);
+    assert.ok(replacedArgs.length >= 2);
+    assert.ok(replacedArgs.every((node) => node !== null && node !== undefined), "replaceChildren must never receive null");
+
+    // Client-side truncation flag set before slicing
+    const oversizedPayload = sanitizeEmailPayload({ subject: "Big", body: "X".repeat(31000) });
+    assert.equal(oversizedPayload.body.length, 30000);
+    assert.equal(oversizedPayload.client_truncated, true);
   });
 });
 
@@ -214,6 +273,31 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     assert.deepEqual(extracted.hsCodes, [{ code: "85171300", formatted: "8517.13.00" }]);
     assert.deepEqual(extracted.ftaRegimes, ["EVFTA"]);
     assert.equal(extracted.maxInvoiceAmountVnd, 6_500_000);
+
+    // Regression: common Vietnamese VND formats & parenthetical MST label
+    const vnFormats = extractEmailEntities({
+      subject: "Mã số thuế (MST): 0101234567",
+      body: "Tổng tiền: 6.500.000đ, đặt cọc VND 5,000,000, phí 6,5tr và hạn mức 1,2 tỷ.",
+    });
+    assert.deepEqual(vnFormats.taxCodes, ["0101234567"]);
+    assert.ok(vnFormats.invoiceAmountsVnd.includes(6_500_000));
+    assert.ok(vnFormats.invoiceAmountsVnd.includes(5_000_000));
+    assert.ok(vnFormats.invoiceAmountsVnd.includes(1_200_000_000));
+
+    // Regression: multi-citation article binding (never bleed previous statute's article)
+    const multi1 = extractEmailEntities({
+      body: "Căn cứ Điều 10 Luật Doanh nghiệp 59/2020/QH14 và Luật Thuế GTGT 48/2024/QH15.",
+    });
+    assert.equal(multi1.citations[0].citedDocNumber, "59/2020/QH14");
+    assert.equal(multi1.citations[0].citedArticle, "Điều 10");
+    assert.equal(multi1.citations[1].citedDocNumber, "48/2024/QH15");
+    assert.equal(multi1.citations[1].citedArticle, "");
+
+    const multi2 = extractEmailEntities({
+      body: "Theo Điều 5 Luật 59/2020/QH14 và Điều 10 Luật 48/2024/QH15.",
+    });
+    assert.equal(multi2.citations[0].citedArticle, "Điều 5");
+    assert.equal(multi2.citations[1].citedArticle, "Điều 10");
   });
 
   it("enforces #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP temporal boundary (2025-07-01)", async () => {
@@ -262,6 +346,28 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     });
     assert.equal(allowReport.overall_verdict, "ALLOW");
     assert.equal(allowReport.invoice_results[0].decision, "ALLOW");
+    assert.equal(
+      allowReport.invoice_results[0].cashless_gate.cashless_proof_required,
+      "conditional_on_same_day_total"
+    );
+
+    // Regression: invoice >= 5,000,000 VND with NO recognized Supplier MST must NOT return ALLOW
+    const missingMstReport = await auditEmailCompliance(
+      { subject: "Đề nghị thanh toán", body: "Vui lòng thanh toán hóa đơn 12.000.000đ theo Luật 59/2020/QH14." },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(missingMstReport.overall_verdict, "HOLD");
+    assert.equal(missingMstReport.invoice_results[0].tax_code, null);
+    assert.equal(missingMstReport.invoice_results[0].decision, "HOLD");
+
+    // Regression: truncated body (> 30,000 chars) or > 20 entities raises verdict to at least WARN
+    const truncatedReport = await auditEmailCompliance(
+      { subject: "Long", body: `${"A".repeat(30500)} Luật 59/2020/QH14` },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(truncatedReport.overall_verdict, "WARN");
+    assert.equal(truncatedReport.extracted.truncated, true);
+    assert.ok(truncatedReport.truncation_warning?.en);
 
     // Fail-closed guards: out-of-window (< 2022-07-01) and unapproved Gate 4 rule
     const legacyGate = evaluateInvoiceCashlessGate(
@@ -362,7 +468,7 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       assert.equal(keyInBody.status, 400);
       assert.equal((await keyInBody.json()).code, "CLIENT_API_KEY_FORBIDDEN");
 
-      // 4. Payload size cap (413)
+      // 4. Payload size cap (413) — Content-Length AND Transfer-Encoding: chunked
       const oversized = await fetch(`${baseUrl}/api/outlook/audit-email`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -370,6 +476,36 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       });
       assert.equal(oversized.status, 413);
       assert.equal((await oversized.json()).code, "PAYLOAD_TOO_LARGE");
+
+      // Chunked upload without Content-Length cleanly returns 413 (no ECONNRESET)
+      const chunkedStatus = await new Promise((resolveStatus, rejectStatus) => {
+        const parsed = new URL(`${baseUrl}/api/outlook/audit-email`);
+        const req = http.request(
+          {
+            hostname: parsed.hostname,
+            port: parsed.port,
+            path: parsed.pathname,
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Transfer-Encoding": "chunked" },
+          },
+          (res) => {
+            let body = "";
+            res.on("data", (d) => { body += d; });
+            res.on("end", () => resolveStatus({ status: res.statusCode, json: JSON.parse(body) }));
+          }
+        );
+        req.on("error", rejectStatus);
+        req.write('{"subject":"Chunked","body":"');
+        req.write("B".repeat(5000));
+        req.end('"}');
+      });
+      assert.equal(chunkedStatus.status, 413);
+      assert.equal(chunkedStatus.json.code, "PAYLOAD_TOO_LARGE");
+
+      // Served PNG icon asset from manifest.xml
+      const iconResp = await fetch(`${baseUrl}/icons/icon-32.png`);
+      assert.equal(iconResp.status, 200);
+      assert.equal(iconResp.headers.get("content-type"), "image/png");
 
       // 5. Audit email endpoint (HOLD, WARN, ALLOW)
       const auditResp = await fetch(`${baseUrl}/api/outlook/audit-email`, {
@@ -480,7 +616,28 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       const unauth = await fetch(`${bffUrl}/api/outlook/procedures/1.001193`);
       assert.equal(unauth.status, 401);
 
-      // Valid session token -> 200 and server attaches DOS_API_KEY
+      // HttpOnly cookie session exchange (`POST /api/outlook/session`) -> authenticated access -> logout
+      const sessResp = await fetch(`${bffUrl}/api/outlook/session`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_token: "session_outlook_valid_token" }),
+      });
+      assert.equal(sessResp.status, 200);
+      const setCookie = sessResp.headers.get("set-cookie") || "";
+      assert.ok(setCookie.includes("dos_bff_session="), "Expected HttpOnly session cookie");
+      assert.ok(setCookie.includes("HttpOnly"));
+      const cookiePair = setCookie.split(";")[0];
+
+      const cookieAuthResp = await fetch(`${bffUrl}/api/outlook/procedures/1.001193`, {
+        headers: { Cookie: cookiePair },
+      });
+      assert.equal(cookieAuthResp.status, 200);
+
+      const logoutResp = await fetch(`${bffUrl}/api/outlook/logout`, { method: "POST" });
+      assert.equal(logoutResp.status, 200);
+      assert.ok((logoutResp.headers.get("clear-site-data") || "").includes("cookies"));
+
+      // Valid Bearer session token -> 200 and server attaches DOS_API_KEY
       const okResp = await fetch(`${bffUrl}/api/outlook/procedures/1.001193`, {
         headers: { Authorization: "Bearer session_outlook_valid_token" },
       });

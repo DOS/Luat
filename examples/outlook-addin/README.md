@@ -49,8 +49,9 @@ Open `http://127.0.0.1:3443/taskpane.html` in any browser to test the taskpane w
 ```bash
 cd examples/outlook-addin
 cp .env.example .env
-# Edit .env and set your server-side DOS_API_KEY (never in public/ or manifest.xml)
-DOS_API_KEY="dos_sk_..." npm start
+# Edit .env (loaded automatically on startup without overriding exported shell vars)
+# Set your server-side DOS_API_KEY (never in public/ or manifest.xml)
+npm start
 ```
 
 ### 3. Run Unit & Loopback E2E Tests

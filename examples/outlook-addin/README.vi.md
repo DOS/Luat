@@ -36,8 +36,9 @@ Mở `http://127.0.0.1:3443/taskpane.html` trên trình duyệt để trải ngh
 ```bash
 cd examples/outlook-addin
 cp .env.example .env
+# Chỉnh sửa .env (BFF tự động nạp .env khi khởi chạy mà không ghi đè biến shell)
 # Cấu hình DOS_API_KEY trên máy chủ BFF (không bao giờ đưa vào public/ hoặc manifest.xml)
-DOS_API_KEY="dos_sk_..." npm start
+npm start
 ```
 
 ### 3. Chạy bộ kiểm thử tự động

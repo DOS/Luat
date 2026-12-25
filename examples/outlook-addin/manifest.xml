@@ -12,11 +12,11 @@
   <DisplayName DefaultValue="Luat.app — Outlook Legal &amp; MST Compliance">
     <Override Locale="vi-VN" Value="Luat.app — Kiểm tra Pháp lý &amp; MST Email"/>
   </DisplayName>
-  <Description DefaultValue="Scan Outlook emails for Vietnamese legal citations, superseded decrees (01/2021/NĐ-CP -> 168/2025/NĐ-CP), VBHN warnings, DVCQG TTHC codes, HS/FTA tariffs, and Supplier MST + Law 48/2024/QH15 5,000,000 VND cashless invoice risk. Not legal advice, not tax advice, and not professional advice.">
-    <Override Locale="vi-VN" Value="Quét email Outlook để kiểm tra trích dẫn pháp luật Việt Nam, nghị định hết hiệu lực (01/2021/NĐ-CP -> 168/2025/NĐ-CP), cảnh báo VBHN, mã TTHC DVCQG, thuế HS/FTA và rủi ro MST + hóa đơn không dùng tiền mặt 5.000.000 VNĐ theo Luật 48/2024/QH15. Không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn."/>
+  <Description DefaultValue="Audit Outlook emails for Vietnamese statutes, superseded decrees (01/2021 -&gt; 168/2025), VBHN, DVCQG TTHC, HS/FTA, and MST + 5M VND cashless invoice risk. Not legal or tax advice.">
+    <Override Locale="vi-VN" Value="Quét email Outlook kiểm tra văn bản Việt Nam, NĐ 01/2021 -&gt; 168/2025, VBHN, TTHC DVCQG, HS/FTA và rủi ro MST + hóa đơn 5 triệu VNĐ. Không phải tư vấn pháp lý hoặc thuế."/>
   </Description>
-  <IconUrl DefaultValue="https://luat.app/icons/outlook-addin-64.png"/>
-  <HighResolutionIconUrl DefaultValue="https://luat.app/icons/outlook-addin-128.png"/>
+  <IconUrl DefaultValue="https://localhost:3443/icons/icon-64.png"/>
+  <HighResolutionIconUrl DefaultValue="https://localhost:3443/icons/icon-128.png"/>
   <SupportUrl DefaultValue="https://luat.app/docs"/>
   <!--
     Replace https://localhost:3443 with your pinned enterprise HTTPS BFF origin
@@ -88,9 +88,9 @@
       </Hosts>
       <Resources>
         <bt:Images>
-          <bt:Image id="Icon.16x16" DefaultValue="https://luat.app/icons/outlook-addin-16.png"/>
-          <bt:Image id="Icon.32x32" DefaultValue="https://luat.app/icons/outlook-addin-32.png"/>
-          <bt:Image id="Icon.80x80" DefaultValue="https://luat.app/icons/outlook-addin-80.png"/>
+          <bt:Image id="Icon.16x16" DefaultValue="https://localhost:3443/icons/icon-16.png"/>
+          <bt:Image id="Icon.32x32" DefaultValue="https://localhost:3443/icons/icon-32.png"/>
+          <bt:Image id="Icon.80x80" DefaultValue="https://localhost:3443/icons/icon-80.png"/>
         </bt:Images>
         <bt:Urls>
           <bt:Url id="Taskpane.Url" DefaultValue="https://localhost:3443/taskpane.html"/>

@@ -66,6 +66,11 @@ const REQUIRED_FILES = [
   "public/taskpane.html",
   "public/taskpane.css",
   "public/taskpane.js",
+  "public/icons/icon-16.png",
+  "public/icons/icon-32.png",
+  "public/icons/icon-64.png",
+  "public/icons/icon-80.png",
+  "public/icons/icon-128.png",
   "test/outlook-addin.test.mjs",
 ];
 
@@ -111,6 +116,7 @@ describe("examples/outlook-addin repo-level contract (Issue #614)", () => {
 
   it("enforces zero retired hosts, zero tenant_org_id, zero obsolete TTHC codes, zero real secrets, and zero XSS/lookbehind sinks", () => {
     for (const fullPath of collectFiles(STARTER_DIR)) {
+      if (fullPath.endsWith(".png")) continue;
       const rel = relative(REPO_ROOT, fullPath).replace(/\\/g, "/");
       const content = readFileSync(fullPath, "utf8");
       assert.equal(RETIRED_HOST_RE.test(content), false, `Retired host found in ${rel}`);

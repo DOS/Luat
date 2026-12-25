@@ -17,7 +17,7 @@
  */
 
 import crypto from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { dirname, join, resolve } from "node:path";
@@ -39,12 +39,14 @@ import {
   DEFAULT_MAX_RESPONSE_BYTES,
   DEFAULT_TIMEOUT_MS,
   formatVietnamIsoDate,
+  MAX_EMAIL_BODY_CHARS,
   MAX_REQUEST_BODY_BYTES,
+  MAX_SENDER_CHARS,
+  MAX_SUBJECT_CHARS,
   normalizeAllowedOrigins,
   normalizeHsCode,
   PACKAGE_VERSION,
   redactSecrets,
-  sanitizePlainText,
   validateDosLawBaseUrl,
   validateHsRegime,
   validateInvoiceType,
@@ -60,6 +62,7 @@ const STARTER_ROOT = resolve(__dirname, "..");
 const PUBLIC_DIR = join(STARTER_ROOT, "public");
 
 const POSITIVE_INT_RE = /^\d+$/;
+const SESSION_COOKIE_NAME = "dos_bff_session";
 
 const STATIC_ASSETS = Object.freeze({
   "/": { file: join(PUBLIC_DIR, "taskpane.html"), contentType: "text/html; charset=utf-8" },
@@ -67,7 +70,54 @@ const STATIC_ASSETS = Object.freeze({
   "/taskpane.html": { file: join(PUBLIC_DIR, "taskpane.html"), contentType: "text/html; charset=utf-8" },
   "/taskpane.css": { file: join(PUBLIC_DIR, "taskpane.css"), contentType: "text/css; charset=utf-8" },
   "/taskpane.js": { file: join(PUBLIC_DIR, "taskpane.js"), contentType: "text/javascript; charset=utf-8" },
+  "/icons/icon-16.png": { file: join(PUBLIC_DIR, "icons", "icon-16.png"), contentType: "image/png" },
+  "/icons/icon-32.png": { file: join(PUBLIC_DIR, "icons", "icon-32.png"), contentType: "image/png" },
+  "/icons/icon-64.png": { file: join(PUBLIC_DIR, "icons", "icon-64.png"), contentType: "image/png" },
+  "/icons/icon-80.png": { file: join(PUBLIC_DIR, "icons", "icon-80.png"), contentType: "image/png" },
+  "/icons/icon-128.png": { file: join(PUBLIC_DIR, "icons", "icon-128.png"), contentType: "image/png" },
 });
+
+function parseCookieValue(cookieHeader, targetName) {
+  if (typeof cookieHeader !== "string" || !cookieHeader) return "";
+  for (const part of cookieHeader.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) continue;
+    const name = part.slice(0, eq).trim();
+    if (name === targetName) {
+      try {
+        return decodeURIComponent(part.slice(eq + 1).trim());
+      } catch {
+        return "";
+      }
+    }
+  }
+  return "";
+}
+
+/**
+ * Loads key=value pairs from `.env` if present without overriding explicit process.env values.
+ */
+export function loadLocalEnvFile(envPath = join(STARTER_ROOT, ".env")) {
+  if (!existsSync(envPath)) return false;
+  const raw = readFileSync(envPath, "utf8");
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const eq = line.indexOf("=");
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    if (!/^[A-Z0-9_]+$/.test(key) || Object.hasOwn(process.env, key)) continue;
+    let val = line.slice(eq + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1);
+    }
+    process.env[key] = val;
+  }
+  return true;
+}
 
 function timingSafeEqualUtf8(a, b) {
   const bufA = Buffer.from(String(a), "utf8");
@@ -116,60 +166,78 @@ async function readJsonBodyBounded(req, maxBytes) {
     }
   }
 
-  const chunks = [];
-  let total = 0;
-  try {
-    for await (const chunk of req) {
+  return new Promise((resolveBody) => {
+    const chunks = [];
+    let total = 0;
+    let settled = false;
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      resolveBody(result);
+    };
+
+    req.on("data", (chunk) => {
+      if (settled) return;
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       total += buf.byteLength;
       if (total > maxBytes) {
-        return {
+        // Pause instead of destroying socket so HTTP 413 flushes cleanly on chunked uploads
+        req.pause();
+        finish({
           ok: false,
           status: 413,
           code: "PAYLOAD_TOO_LARGE",
           message: `Request body exceeds ${maxBytes} byte limit.`,
-        };
+        });
+        return;
       }
       chunks.push(buf);
-    }
-  } catch {
-    return {
-      ok: false,
-      status: 400,
-      code: "BODY_STREAM_ERROR",
-      message: "Failed to read request body.",
-    };
-  }
+    });
 
-  const rawText = Buffer.concat(chunks).toString("utf8").trim();
-  if (!rawText) {
-    return {
-      ok: false,
-      status: 400,
-      code: "EMPTY_JSON_BODY",
-      message: "Request JSON body is required.",
-    };
-  }
-
-  try {
-    const parsed = JSON.parse(rawText);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return {
+    req.on("error", () => {
+      finish({
         ok: false,
         status: 400,
-        code: "INVALID_JSON_OBJECT",
-        message: "Request body must be a JSON object.",
-      };
-    }
-    return { ok: true, body: parsed };
-  } catch {
-    return {
-      ok: false,
-      status: 400,
-      code: "INVALID_JSON",
-      message: "Malformed JSON request body.",
-    };
-  }
+        code: "BODY_STREAM_ERROR",
+        message: "Failed to read request body.",
+      });
+    });
+
+    req.on("end", () => {
+      if (settled) return;
+      const rawText = Buffer.concat(chunks).toString("utf8").trim();
+      if (!rawText) {
+        finish({
+          ok: false,
+          status: 400,
+          code: "EMPTY_JSON_BODY",
+          message: "Request JSON body is required.",
+        });
+        return;
+      }
+      try {
+        const parsed = JSON.parse(rawText);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          finish({
+            ok: false,
+            status: 400,
+            code: "INVALID_JSON_OBJECT",
+            message: "Request body must be a JSON object.",
+          });
+          return;
+        }
+        finish({ ok: true, body: parsed });
+      } catch {
+        finish({
+          ok: false,
+          status: 400,
+          code: "INVALID_JSON",
+          message: "Malformed JSON request body.",
+        });
+      }
+    });
+  });
 }
 
 /**
@@ -235,6 +303,7 @@ export function createBffRequestHandler({
     if (typeof origin === "string" && allowedOriginSet.has(origin)) {
       return {
         "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Credentials": "true",
         Vary: "Origin",
         "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
         "Access-Control-Allow-Headers": "Content-Type, Authorization",
@@ -273,28 +342,45 @@ export function createBffRequestHandler({
     return false;
   }
 
-  function verifyOptionalSession(req, res, corsHeaders) {
+  function isSessionAuthenticated(req) {
     if (!cleanSessionToken) return true;
     const authHeader = String(req.headers.authorization || "").trim();
     const match = authHeader.match(/^Bearer\s+(.+)$/i);
-    const token = match ? match[1].trim() : "";
-    if (!token || !timingSafeEqualUtf8(token, cleanSessionToken)) {
-      sendJson(
-        res,
-        401,
-        {
-          ok: false,
-          degraded: true,
-          code: "UNAUTHORIZED_SESSION",
-          message: "Valid BFF Bearer session token is required.",
-          disclaimer: BILINGUAL_DISCLAIMER,
-        },
-        corsHeaders,
-        allSecretsToRedact
-      );
-      return false;
+    const bearerToken = match ? match[1].trim() : "";
+    if (bearerToken && timingSafeEqualUtf8(bearerToken, cleanSessionToken)) {
+      return true;
     }
-    return true;
+    const cookieToken = parseCookieValue(req.headers.cookie, SESSION_COOKIE_NAME);
+    return Boolean(cookieToken && timingSafeEqualUtf8(cookieToken, cleanSessionToken));
+  }
+
+  function verifyOptionalSession(req, res, corsHeaders) {
+    if (isSessionAuthenticated(req)) return true;
+    sendJson(
+      res,
+      401,
+      {
+        ok: false,
+        degraded: true,
+        code: "UNAUTHORIZED_SESSION",
+        message:
+          "Valid BFF session (HttpOnly cookie via POST /api/outlook/session or Authorization: Bearer token) is required.",
+        disclaimer: BILINGUAL_DISCLAIMER,
+      },
+      corsHeaders,
+      allSecretsToRedact
+    );
+    return false;
+  }
+
+  function buildSessionCookieHeader(req, tokenValue, { clear = false } = {}) {
+    const isHttps =
+      Boolean(req.socket?.encrypted) ||
+      String(req.headers["x-forwarded-proto"] || "").toLowerCase() === "https";
+    const sameSite = isHttps ? "None; Secure" : "Lax";
+    const maxAge = clear ? "Max-Age=0" : "Max-Age=28800";
+    const encoded = clear ? "" : encodeURIComponent(tokenValue);
+    return `${SESSION_COOKIE_NAME}=${encoded}; Path=/api/outlook; HttpOnly; SameSite=${sameSite}; ${maxAge}`;
   }
 
   function handleUpstreamError(res, err, corsHeaders) {
@@ -444,6 +530,8 @@ export function createBffRequestHandler({
           mode: offline ? "offline" : "live",
           timezone: VIETNAM_TIMEZONE,
           default_as_of_date: defaultAsOfDate,
+          session_required: Boolean(cleanSessionToken),
+          session_authenticated: isSessionAuthenticated(req),
           disclaimer: BILINGUAL_DISCLAIMER,
         },
         corsHeaders,
@@ -464,6 +552,94 @@ export function createBffRequestHandler({
           disclaimer: BILINGUAL_DISCLAIMER,
         },
         corsHeaders,
+        allSecretsToRedact
+      );
+      return;
+    }
+
+    // Session cookie exchange (`POST /api/outlook/session`) & logout (`POST /api/outlook/logout`)
+    if (pathname === "/api/outlook/session") {
+      if (method !== "POST") {
+        sendJson(
+          res,
+          405,
+          { ok: false, code: "METHOD_NOT_ALLOWED", message: "Use POST JSON for /api/outlook/session." },
+          { Allow: "POST, OPTIONS", ...corsHeaders },
+          allSecretsToRedact
+        );
+        return;
+      }
+      if (!cleanSessionToken) {
+        sendJson(
+          res,
+          200,
+          { ok: true, session_required: false, authenticated: true, disclaimer: BILINGUAL_DISCLAIMER },
+          corsHeaders,
+          allSecretsToRedact
+        );
+        return;
+      }
+      const parsedBody = await readJsonBodyBounded(req, Math.min(maxBodyBytes, 4096));
+      if (!parsedBody.ok) {
+        if (parsedBody.status === 413) closeExcessRequestBodyAfterResponse(req, res);
+        sendJson(
+          res,
+          parsedBody.status,
+          { ok: false, code: parsedBody.code, message: parsedBody.message, disclaimer: BILINGUAL_DISCLAIMER },
+          corsHeaders,
+          allSecretsToRedact
+        );
+        return;
+      }
+      if (rejectClientDosKeyIfPresent(req, res, corsHeaders, parsedBody.body)) {
+        return;
+      }
+      const candidate = typeof parsedBody.body.session_token === "string" ? parsedBody.body.session_token.trim() : "";
+      if (!candidate || !timingSafeEqualUtf8(candidate, cleanSessionToken)) {
+        sendJson(
+          res,
+          401,
+          {
+            ok: false,
+            code: "UNAUTHORIZED_SESSION",
+            message: "Invalid BFF session token.",
+            disclaimer: BILINGUAL_DISCLAIMER,
+          },
+          corsHeaders,
+          allSecretsToRedact
+        );
+        return;
+      }
+      sendJson(
+        res,
+        200,
+        { ok: true, session_required: true, authenticated: true, disclaimer: BILINGUAL_DISCLAIMER },
+        { "Set-Cookie": buildSessionCookieHeader(req, cleanSessionToken), ...corsHeaders },
+        allSecretsToRedact
+      );
+      return;
+    }
+
+    if (pathname === "/api/outlook/logout") {
+      if (method !== "POST") {
+        sendJson(
+          res,
+          405,
+          { ok: false, code: "METHOD_NOT_ALLOWED", message: "Use POST for /api/outlook/logout." },
+          { Allow: "POST, OPTIONS", ...corsHeaders },
+          allSecretsToRedact
+        );
+        return;
+      }
+      sendJson(
+        res,
+        200,
+        { ok: true, authenticated: false, disclaimer: BILINGUAL_DISCLAIMER },
+        {
+          "Set-Cookie": buildSessionCookieHeader(req, "", { clear: true }),
+          "Clear-Site-Data": '"cookies", "storage", "cache"',
+          ...corsHeaders,
+        },
         allSecretsToRedact
       );
       return;
@@ -552,11 +728,16 @@ export function createBffRequestHandler({
         return;
       }
 
-      const subject = sanitizePlainText(parsedBody.body.subject || "", 1000);
-      const sender = sanitizePlainText(parsedBody.body.sender || "", 500);
-      const body = sanitizePlainText(parsedBody.body.body || "", 30000);
+      const rawSubject = typeof parsedBody.body.subject === "string" ? parsedBody.body.subject : "";
+      const rawSender = typeof parsedBody.body.sender === "string" ? parsedBody.body.sender : "";
+      const rawBody = typeof parsedBody.body.body === "string" ? parsedBody.body.body : "";
+      const inputTruncated =
+        parsedBody.body.client_truncated === true ||
+        rawSubject.length > MAX_SUBJECT_CHARS ||
+        rawSender.length > MAX_SENDER_CHARS ||
+        rawBody.length > MAX_EMAIL_BODY_CHARS;
 
-      if (!subject.trim() && !body.trim()) {
+      if (!rawSubject.trim() && !rawBody.trim()) {
         sendJson(
           res,
           400,
@@ -574,7 +755,7 @@ export function createBffRequestHandler({
 
       try {
         const report = await auditEmailCompliance(
-          { subject, sender, body },
+          { subject: rawSubject, sender: rawSender, body: rawBody },
           {
             offline,
             client: liveClient,
@@ -583,6 +764,7 @@ export function createBffRequestHandler({
             invoiceAmountVnd,
             sameDayTotalVnd,
             invoiceType,
+            inputTruncated,
             lang: parsedBody.body.lang === "en" ? "en" : "vi",
             now,
             secretsToRedact: allSecretsToRedact,
@@ -903,6 +1085,7 @@ const isMainModule =
   process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isMainModule) {
+  loadLocalEnvFile();
   const args = process.argv.slice(2);
   const offline = args.includes("--offline") || process.env.BFF_OFFLINE === "true";
   const host = process.env.BFF_HOST || "127.0.0.1";
