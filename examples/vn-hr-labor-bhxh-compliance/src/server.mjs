@@ -72,14 +72,63 @@ async function readBoundedRawBody(req, maxBytes = MAX_HTTP_BODY_BYTES) {
   let total = 0;
   let oversized = false;
   try {
-    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      total += buf.byteLength;
-      if (total > maxBytes) {
-        oversized = true;
-        break;
+    if (typeof req.iterator === "function") {
+      for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        total += buf.byteLength;
+        if (total > maxBytes) {
+          oversized = true;
+          break;
+        }
+        chunks.push(buf);
       }
-      chunks.push(buf);
+    } else if (typeof req.on === "function") {
+      await new Promise((resolveRead, rejectRead) => {
+        const cleanup = () => {
+          req.off?.("data", onData);
+          req.off?.("end", onEnd);
+          req.off?.("error", onError);
+          req.off?.("aborted", onAborted);
+        };
+        const onData = (chunk) => {
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          total += buf.byteLength;
+          if (total > maxBytes) {
+            oversized = true;
+            cleanup();
+            req.pause?.();
+            resolveRead();
+            return;
+          }
+          chunks.push(buf);
+        };
+        const onEnd = () => {
+          cleanup();
+          resolveRead();
+        };
+        const onError = (err) => {
+          cleanup();
+          rejectRead(err);
+        };
+        const onAborted = () => {
+          cleanup();
+          rejectRead(new Error("Request aborted"));
+        };
+        req.on("data", onData);
+        req.on("end", onEnd);
+        req.on("error", onError);
+        req.on("aborted", onAborted);
+      });
+    } else {
+      for await (const chunk of req) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        total += buf.byteLength;
+        if (total > maxBytes) {
+          oversized = true;
+          break;
+        }
+        chunks.push(buf);
+      }
     }
   } catch {
     return {

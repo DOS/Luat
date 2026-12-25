@@ -595,6 +595,8 @@ export function createCalendarHttpServer(serverConfig = {}) {
             ),
           ),
         );
+      } else {
+        req.destroy();
       }
     });
   });

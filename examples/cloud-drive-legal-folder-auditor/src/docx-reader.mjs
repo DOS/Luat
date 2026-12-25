@@ -340,7 +340,7 @@ export function extractParagraphsFromDocumentXml(xml) {
       }
     } else if (tagName === "gridSpan") {
       if (!isClosing && tableDepth === 1 && currentCellBuf !== null) {
-        const valMatch = /val\s*=\s*["'](\d{1,2})["']/i.exec(rawAttrs);
+        const valMatch = /\bval\s*=\s*["'](\d{1,2})["']/i.exec(rawAttrs);
         if (valMatch) {
           const parsedSpan = Number(valMatch[1]);
           if (Number.isInteger(parsedSpan) && parsedSpan >= 1 && parsedSpan <= 32) {

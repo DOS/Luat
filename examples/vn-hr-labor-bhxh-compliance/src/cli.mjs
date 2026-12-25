@@ -24,6 +24,7 @@ import {
   auditHrTarget,
   auditOnboardingBatch,
   DEFAULT_BHXH_REFERENCE_LEVEL_VND,
+  MAX_SALARY_VND,
   SEVERITY_RANK,
 } from "./auditor.mjs";
 import {
@@ -94,6 +95,17 @@ export function parseCliArgs(argv, env = process.env) {
     }
     return val;
   };
+  const parsePositiveReferenceLevel = (val, flag) => {
+    const trimmed = requireNonEmpty(val, flag).trim();
+    if (!/^\d+$/.test(trimmed)) {
+      throw new Error(`Invalid ${flag} "${val}" (expected a positive integer 1..${MAX_SALARY_VND})`);
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isSafeInteger(parsed) || parsed <= 0 || parsed > MAX_SALARY_VND) {
+      throw new Error(`Invalid ${flag} "${val}" (expected a positive integer 1..${MAX_SALARY_VND})`);
+    }
+    return parsed;
+  };
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -127,11 +139,12 @@ export function parseCliArgs(argv, env = process.env) {
     } else if (arg.startsWith("--as-of=")) {
       opts.asOfDate = requireNonEmpty(arg.slice("--as-of=".length), "--as-of");
     } else if (arg === "--reference-level") {
-      opts.referenceLevelVnd = Number(requireNonEmpty(nextValue(i, arg), arg));
+      opts.referenceLevelVnd = parsePositiveReferenceLevel(nextValue(i, arg), arg);
       i += 1;
     } else if (arg.startsWith("--reference-level=")) {
-      opts.referenceLevelVnd = Number(
-        requireNonEmpty(arg.slice("--reference-level=".length), "--reference-level")
+      opts.referenceLevelVnd = parsePositiveReferenceLevel(
+        arg.slice("--reference-level=".length),
+        "--reference-level"
       );
     } else if (arg === "--fail-on-severity") {
       opts.failOnSeverity = requireNonEmpty(nextValue(i, arg), arg).toLowerCase();
@@ -184,6 +197,15 @@ export function parseCliArgs(argv, env = process.env) {
   if (!VALID_FAIL_SEVERITIES.has(opts.failOnSeverity)) {
     throw new Error(
       `Invalid --fail-on-severity "${opts.failOnSeverity}" (expected critical|high|medium|low|none)`
+    );
+  }
+  if (
+    !Number.isSafeInteger(opts.referenceLevelVnd) ||
+    opts.referenceLevelVnd <= 0 ||
+    opts.referenceLevelVnd > MAX_SALARY_VND
+  ) {
+    throw new Error(
+      `Invalid --reference-level "${opts.referenceLevelVnd}" (expected a positive integer 1..${MAX_SALARY_VND})`
     );
   }
   if (!Number.isInteger(opts.port) || opts.port < 0 || opts.port > 65535) {

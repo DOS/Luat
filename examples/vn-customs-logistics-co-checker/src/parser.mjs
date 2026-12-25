@@ -253,7 +253,7 @@ function normalizeRawLineRecord(rawObj, index, defaults = {}) {
   for (const [rawKey, rawVal] of Object.entries(rawObj ?? {})) {
     const key = normalizeHeaderName(rawKey);
     if (!key) continue;
-    if (Object.prototype.hasOwnProperty.call(mapped, key)) {
+    if (Object.hasOwn(mapped, key)) {
       throw new Error(
         `Duplicate canonical field "${key}" on shipment line ${index + 1} (conflicting key "${rawKey}").`,
       );
