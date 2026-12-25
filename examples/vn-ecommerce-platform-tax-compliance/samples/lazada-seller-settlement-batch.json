@@ -1,0 +1,54 @@
+{
+  "batch_id": "LAZADA-VN-2026-07-BATCH-01",
+  "platform": "Lazada",
+  "platform_has_payment": true,
+  "as_of_date": "2026-07-15",
+  "orders": [
+    {
+      "order_id": "LZD-2026-101",
+      "seller_id": "HKD-LZD-01",
+      "seller_name": "HKD Phụ Kiện Thời Trang Sài Gòn",
+      "seller_type": "household_business",
+      "residency_status": "resident",
+      "seller_cccd": "079091008899",
+      "supply_category": "goods",
+      "gross_revenue_vnd": 15000000,
+      "vat_withheld_vnd": 150000,
+      "pit_withheld_vnd": 75000,
+      "settlement_date": "2026-07-15",
+      "payment_method": "platform_escrow",
+      "hkd_tax_method": "presumptive",
+      "annual_revenue_vnd": 1200000000,
+      "einvoice_issued": false
+    },
+    {
+      "order_id": "LZD-2026-102",
+      "seller_id": "IND-NR-LZD-02",
+      "seller_name": "Cross-Border Express Fulfillment",
+      "seller_type": "individual",
+      "residency_status": "non_resident",
+      "seller_passport_or_foreign_id": "SG88442211",
+      "supply_category": "transport_or_attached_services",
+      "gross_revenue_vnd": 10000000,
+      "vat_withheld_vnd": 300000,
+      "pit_withheld_vnd": 200000,
+      "settlement_date": "2026-07-15",
+      "payment_method": "platform_escrow",
+      "einvoice_issued": false
+    },
+    {
+      "order_id": "LZD-2025-PRE-103",
+      "seller_id": "IND-VN-LZD-03",
+      "seller_name": "Trần Thị Hoa (Pre-Cutover)",
+      "seller_type": "individual",
+      "residency_status": "resident",
+      "seller_cccd": "001089005544",
+      "supply_category": "goods",
+      "gross_revenue_vnd": 12000000,
+      "vat_withheld_vnd": 0,
+      "pit_withheld_vnd": 0,
+      "settlement_date": "2025-06-15",
+      "payment_method": "platform_escrow"
+    }
+  ]
+}

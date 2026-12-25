@@ -1,0 +1,8 @@
+order_id,platform,platform_has_payment,seller_id,seller_name,seller_type,residency_status,seller_tax_id,seller_cccd,seller_passport_or_foreign_id,supply_category,gross_revenue_vnd,vat_withheld_vnd,pit_withheld_vnd,settlement_date,payment_method,einvoice_issued
+SHP-2026-001,Shopee,true,HKD-HN-001,"HKD Gia Dụng An Khang",household_business,resident,,001095012345,,goods,10000000,100000,50000,2026-07-15,platform_escrow,true
+TTS-2026-002,TikTok Shop,true,IND-NR-002,"Creator Studio SG (Non-Resident)",individual,non_resident,,,P99887766,services,20000000,1000000,400000,2026-07-15,platform_escrow,false
+SHP-2026-003,Shopee,true,HKD-HCM-003,"HKD Giao Nhận Minh Phát",household_business,resident,,,,transport_or_attached_services,5000000,150000,75000,2026-07-15,platform_escrow,true
+TTS-2026-004,TikTok Shop,true,CORP-VN-004,"Công ty CP Thiết Bị Số Mẫu",corporate,,0101234565,,,goods,8000000,0,0,2026-07-15,bank_transfer,true
+SHP-2026-005,Shopee,true,CORP-RSK-005,"Công ty TNHH Rủi Ro Mẫu",corporate,,0309999997,,,goods,6000000,0,0,2026-07-15,cod_cash,false
+CLS-2026-006,RaoVatVN,false,IND-VN-006,"Nguyễn Văn Bình",individual,resident,,079092004321,,goods,3000000,0,0,2026-07-15,bank_transfer,false
+SHP-2026-007,Shopee,true,CORP-BAD-007,"Công ty TNHH Sai MST Mẫu",corporate,,0101234569,,,goods,4000000,40000,20000,2026-07-15,bank_transfer,true
