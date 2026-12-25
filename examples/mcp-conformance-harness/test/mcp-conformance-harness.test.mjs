@@ -575,6 +575,98 @@ describe("examples/mcp-conformance-harness — negative fault-injection runs (fa
         "as_of_date"
       ).some((e) => /maxLength/.test(e))
     );
+
+    // 4. Regression (#628): canonicalization max-depth overflow inside combinators and unhandled
+    //    keywords MUST fail closed with a concrete parity error (never compare "__MAX_DEPTH__" === "__MAX_DEPTH__")
+    const buildNestedProps = (levels, leaf) => {
+      let node = leaf;
+      for (let i = 0; i < levels; i += 1) {
+        node = { type: "object", properties: { next: node } };
+      }
+      return node;
+    };
+    const combinatorOverflowErrors = compareJsonSchemas(
+      { allOf: [buildNestedProps(33, { type: "string" })] },
+      { allOf: [buildNestedProps(33, { type: "number" })] },
+      "deep_tool"
+    );
+    assert.ok(
+      combinatorOverflowErrors.some((e) => /exceeds maximum comparison depth/.test(e)),
+      `Expected max-depth overflow error for combinator, got: ${JSON.stringify(combinatorOverflowErrors)}`
+    );
+
+    const unhandledKwOverflowErrors = compareJsonSchemas(
+      buildNestedProps(32, { type: "object", x_custom_rule: { type: "string" } }),
+      buildNestedProps(32, { type: "object", x_custom_rule: { type: "number" } }),
+      "deep_kw_tool"
+    );
+    assert.ok(
+      unhandledKwOverflowErrors.some((e) => /exceeds maximum comparison depth/.test(e)),
+      `Expected max-depth overflow error for unhandled keyword at max depth, got: ${JSON.stringify(unhandledKwOverflowErrors)}`
+    );
+
+    // 5. Regression (#628): `definitions` and `$defs` are normalized as named schema maps —
+    //    changing only annotations (description/title) passes, while changing type/maximum fails parity
+    for (const defKey of ["definitions", "$defs"]) {
+      assert.deepEqual(
+        compareJsonSchemas(
+          {
+            type: "object",
+            properties: { q: { $ref: `#/${defKey}/Query` } },
+            [defKey]: {
+              Query: { type: "integer", maximum: 100, description: "Original docs", title: "Query" },
+            },
+          },
+          {
+            type: "object",
+            properties: { q: { $ref: `#/${defKey}/Query` } },
+            [defKey]: {
+              Query: { type: "integer", maximum: 100, description: "Updated docs", title: "SearchQuery" },
+            },
+          },
+          `tool_${defKey}`
+        ),
+        []
+      );
+
+      const typeDrift = compareJsonSchemas(
+        { [defKey]: { Query: { type: "string", description: "Original" } } },
+        { [defKey]: { Query: { type: "integer", description: "Original" } } },
+        `tool_${defKey}`
+      );
+      assert.ok(
+        typeDrift.some((e) => e.includes(`${defKey}.Query: type mismatch`)),
+        `Expected ${defKey}.Query type mismatch, got: ${JSON.stringify(typeDrift)}`
+      );
+
+      const maxDrift = compareJsonSchemas(
+        { [defKey]: { Query: { type: "integer", maximum: 100 } } },
+        { [defKey]: { Query: { type: "integer", maximum: 50 } } },
+        `tool_${defKey}`
+      );
+      assert.ok(
+        maxDrift.some((e) => e.includes(`${defKey}.Query.maximum: constraint mismatch`)),
+        `Expected ${defKey}.Query.maximum mismatch, got: ${JSON.stringify(maxDrift)}`
+      );
+
+      // Inside combinators (canonicalizeValidationSchema path), annotation-only changes also pass
+      // while constraint drift fails
+      assert.deepEqual(
+        compareJsonSchemas(
+          { anyOf: [{ [defKey]: { Query: { type: "integer", maximum: 100, description: "v1" } } }] },
+          { anyOf: [{ [defKey]: { Query: { type: "integer", maximum: 100, description: "v2" } } }] },
+          `combo_${defKey}`
+        ),
+        []
+      );
+      assert.ok(
+        compareJsonSchemas(
+          { anyOf: [{ [defKey]: { Query: { type: "integer", maximum: 100 } } }] },
+          { anyOf: [{ [defKey]: { Query: { type: "integer", maximum: 20 } } }] },
+          `combo_${defKey}`
+        ).some((e) => e.includes(`${defKey}.Query.maximum: constraint mismatch`))
+      );
+    }
   });
 
   it("fails closed when target server hallucinates on fabricated citation or gets #545 Decree 01/2021 wrong", async () => {

@@ -455,7 +455,7 @@ workflow:
 
             def has_active_adverse_signal(signals) -> bool:
                 return isinstance(signals, list) and any(
-                    isinstance(s, dict) and s.get("is_active") is not False and is_adverse_notice(s)
+                    (not isinstance(s, dict)) or (s.get("is_active") is not False and is_adverse_notice(s))
                     for s in signals
                 )
 
@@ -511,8 +511,16 @@ workflow:
                     or biz_ep.get("degraded") is not False
                     or biz.get("degraded") is True
                 )
-                has_triggering = has_adverse_triggering(inv.get("triggering_notices"))
-                has_active_signals = has_active_adverse_signal(inv_summary.get("confirmed_signals")) or has_active_adverse_signal(biz.get("confirmed_signals"))
+                raw_triggering = inv.get("triggering_notices")
+                raw_inv_signals = inv_summary.get("confirmed_signals")
+                raw_biz_signals = biz.get("confirmed_signals")
+                missing_or_malformed_collections = not (
+                    isinstance(raw_triggering, list)
+                    and isinstance(raw_inv_signals, list)
+                    and isinstance(raw_biz_signals, list)
+                )
+                has_triggering = has_adverse_triggering(raw_triggering)
+                has_active_signals = has_active_adverse_signal(raw_inv_signals) or has_active_adverse_signal(raw_biz_signals)
                 has_upcoming = (
                     (isinstance(inv_summary.get("upcoming_notices"), list) and len(inv_summary["upcoming_notices"]) > 0)
                     or (isinstance(biz.get("upcoming_notices"), list) and len(biz["upcoming_notices"]) > 0)
@@ -532,13 +540,14 @@ workflow:
                     verdict not in ALLOWED_NON_HOLD_VERDICTS
                     or not gate4_approved
                     or is_degraded
+                    or missing_or_malformed_collections
                     or has_triggering
                     or ((not is_pre_notice) and has_active_signals)
                     or inv_overall not in allowed_statuses
                     or biz_overall not in allowed_statuses
                 ):
                     return fail_hold(
-                        f"fail_closed:{verdict}:{inv_overall}:{biz_overall}:gate4={gate4_approved}:degraded={is_degraded}:notices={has_triggering}:signals={has_active_signals}"
+                        f"fail_closed:{verdict}:{inv_overall}:{biz_overall}:gate4={gate4_approved}:degraded={is_degraded}:collections_invalid={missing_or_malformed_collections}:notices={has_triggering}:signals={has_active_signals}"
                     )
 
                 cashless_review_needed = (not cashless_proof_provided) and (
