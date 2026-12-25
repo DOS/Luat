@@ -68,6 +68,7 @@ function escapeMdCell(raw) {
 function escapeMdInline(raw) {
   return String(raw ?? "")
     .replace(/[\r\n]+/g, " ")
+    .replace(/\\/g, "\\\\")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")

@@ -40,6 +40,7 @@ import {
   TOOL_NAME,
   redactSecrets,
   resolveSafeWorkspacePath,
+  validateIsoDate,
 } from "./security.mjs";
 import { createHealthcareComplianceServer } from "./server.mjs";
 
@@ -291,9 +292,13 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
         allowLoopbackHttp: opts.allowLoopbackHttp,
         webhookSecret,
       });
+      const resolvedServerDefaultDate = opts.asOfDate ?? opts.fallbackAsOfDate;
+      if (resolvedServerDefaultDate) {
+        validateIsoDate(resolvedServerDefaultDate, "as_of_date");
+      }
       const server = createHealthcareComplianceServer(auditor, {
         requireWebhookSignature: Boolean(webhookSecret),
-        defaultAsOfDate: opts.asOfDate ?? opts.fallbackAsOfDate,
+        defaultAsOfDate: resolvedServerDefaultDate,
       });
       await new Promise((resolveListen, rejectListen) => {
         server.once("error", rejectListen);

@@ -128,7 +128,7 @@ const UNICODE_BOUNDARY_END = "(?![\\p{L}\\p{M}\\p{N}_])";
 const VN_CURATIVE_MODIFIER =
   "(?:(?:các|được|hiệu\\s+quả|mọi|nhiều|lành|nhanh|ngay|bách|hết|dứt|sạch|tăng)\\s+){0,2}";
 const VN_CURATIVE_TARGETS =
-  "(?:bệnh(?!\\s+viện)|khỏi|dứt\\s+điểm|triệt\\s+để|tận\\s+gốc|ung\\s+thư|tiểu\\s+đường|đái\\s+tháo\\s+đường|(?:cao\\s+|tăng\\s+)?huyết\\s+áp|viêm|đau|thoái\\s+hóa|loét|mụn|nám|dị\\s+ứng|mất\\s+ngủ|gout|gút|sỏi\\s+thận|sỏi\\s+mật|gan|thận|dạ\\s+dày|xương\\s+khớp|tim\\s+mạch|trĩ|hen|xoang)";
+  "(?:bệnh(?!\\s+viện)|khỏi|dứt\\s+điểm|triệt\\s+để|tận\\s+gốc|ung\\s+thư|tiểu\\s+đường|đái\\s+tháo\\s+đường|(?:cao\\s+|tăng\\s+)?huyết\\s+áp|viêm|đau|thoái\\s+hóa|loét|mụn|nám|dị\\s+ứng|mất\\s+ngủ|gout|gút|sỏi\\s+thận|sỏi\\s+mật|gan|thận|dạ\\s+dày|xương\\s+khớp|tim\\s+mạch|trĩ|hen|xoang|ho|cảm\\s+cúm|covid[- ]?19)";
 
 function buildUnicodeBoundaryRegex(patternBody) {
   return new RegExp(`${UNICODE_BOUNDARY_START}${patternBody}${UNICODE_BOUNDARY_END}`, "giu");
@@ -153,7 +153,7 @@ export const PROHIBITED_CURATIVE_CLAIM_PATTERNS = Object.freeze([
     id: "vn-tri-khoi",
     label: "trị khỏi / trị dứt điểm / trị ung thư / trị bệnh / chữa trị ...",
     regex: buildUnicodeBoundaryRegex(
-      `(?<!(?:quản|giá|chính)\\s+)(?:chữa\\s+)?trị\\s+${VN_CURATIVE_MODIFIER}${VN_CURATIVE_TARGETS}`,
+      `(?<!(?:quản|giá|chính|điều)\\s+)(?:chữa\\s+)?trị\\s+${VN_CURATIVE_MODIFIER}${VN_CURATIVE_TARGETS}`,
     ),
     basis: ["15/2018/NĐ-CP", "16/2012/QH13", "06/2011/TT-BYT"],
   }),
@@ -177,7 +177,7 @@ export const PROHIBITED_CURATIVE_CLAIM_PATTERNS = Object.freeze([
     id: "en-curative-claims",
     label: "cures disease(s) / treats cancer(s) / replaces medicine(s) / miracle cure(s)",
     regex: buildUnicodeBoundaryRegex(
-      "(?:cures?\\s+(?:diseases?|cancers?|diabetes|illness(?:es)?|hypertension)|treats?\\s+(?:cancers?|diseases?|diabetes|illness(?:es)?|hypertension)|replaces?\\s+(?:medicines?|prescription\\s+drugs?)|miracle\\s+cures?|clinical\\s+cures?)",
+      "(?:cures?\\s+(?:(?:all|any|many)\\s+)?(?:diseases?|cancers?|diabetes|illness(?:es)?|hypertension|arthritis|covid[- ]?19)|treats?\\s+(?:(?:all|any|many)\\s+)?(?:cancers?|diseases?|diabetes|illness(?:es)?|hypertension|arthritis|covid[- ]?19)|replaces?\\s+(?:medicines?|prescription\\s+drugs?)|miracle\\s+cures?|clinical\\s+cures?)",
     ),
     basis: ["15/2018/NĐ-CP", "16/2012/QH13", "06/2011/TT-BYT"],
   }),
@@ -407,7 +407,7 @@ function stripMarkupPreservingLines(nfcText, { collapseInline = false } = {}) {
 }
 
 const PATIENT_CONSULT_CAUTION_RE =
-  /(?:người|bệnh\s+nhân)\s+đang\s+(?:được\s+)?(?:điều\s+trị|chữa\s+trị)[^.\n]{0,80}(?:cần\s+hỏi|hỏi|tham\s+khảo)\s+ý\s+kiến\s+bác\s+s[ĩỹ]/giu;
+  /(?:người|bệnh\s+nhân)\s+đang\s+(?:được\s+)?(?:điều\s+trị|chữa\s+trị)(?:\s+(?:bệnh(?:\s+(?:tiểu\s+đường|đái\s+tháo\s+đường|ung\s+thư|(?:cao\s+|tăng\s+)?huyết\s+áp|gan|thận|tim\s+mạch))?|tiểu\s+đường|đái\s+tháo\s+đường|(?:cao\s+|tăng\s+)?huyết\s+áp))?\s*(?:,|nên|phải)?\s*(?:cần\s+)?(?:hỏi|tham\s+khảo)\s+ý\s+kiến\s+bác\s+s[ĩỹ]/giu;
 
 const PATIENT_SAFETY_CAUTION_RE =
   /(?:người|bệnh\s+nhân)\s+đang\s+(?:được\s+)?(?:điều\s+trị|chữa\s+trị)(?!\s+(?:bệnh\s+)?(?:dứt\s+điểm|khỏi|tận\s+gốc|triệt\s+để|ung\s+thư|tiểu\s+đường|đái\s+tháo\s+đường|(?:cao\s+|tăng\s+)?huyết\s+áp))(?:\s+bệnh)?/giu;
@@ -3532,7 +3532,7 @@ function inferCategoryFromDocument(rawText) {
   if (/mỹ\s+phẩm|cosmetic|06\/2011\/tt-byt|phiếu\s+công\s+bố\s+sản\s+phẩm\s+mỹ\s+phẩm/i.test(lower)) {
     return "cosmetics";
   }
-  if (/trang\s+thiết\s+bị\s+y\s+tế|medical\s+device|98\/2021\/nđ-cp|07\/2023\/nđ-cp/i.test(lower)) {
+  if (/(?:trang\s+)?thiết\s+bị\s+y\s+tế|medical\s+device|98\/2021\/nđ-cp|07\/2023\/nđ-cp/i.test(lower)) {
     return "medical_device";
   }
   if (

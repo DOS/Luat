@@ -243,6 +243,9 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
       ["Sản phẩm điều trị đái tháo đường tuýp 2.", "vn-dieu-tri"],
       ["Sản phẩm được bác sỹ khuyên dùng và dược sỹ khuyên dùng.", "vn-bac-si-khuyen-dung"],
       ["Viên uống chữa&#8203; bệnh và ch&#173;ữa bệnh dạ dày.", "vn-chua-benh"],
+      ["Người đang điều trị bằng sản phẩm này sẽ trị khỏi ung thư, tham khảo ý kiến bác sĩ.", "vn-tri-khoi"],
+      ["Sản phẩm điều trị COVID-19 và chữa ho, điều trị cảm cúm.", "vn-dieu-tri"],
+      ["This formula cures all diseases and treats arthritis.", "en-curative-claims"],
       ["Viên uống điều trị viêm khớp hiệu quả.", "vn-dieu-tri"],
       ["Kem bôi chữa viêm da dị ứng nhanh chóng.", "vn-chua-benh"],
       ["Viên uống chữa\nbệnh đau đầu mãn tính.", "vn-chua-benh"],
@@ -891,6 +894,29 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
     // CSV export must render has_advertising: null as empty cell (not "false")
     const csvOmittedAd = formatCsvReport(omittedAdStatus);
     assert.ok(csvOmittedAd.includes("SUP-OMIT-AD,Vitamin D3 Daily,health_supplement,,WARN,4567/2025/ĐKSP,product_registration,,,"));
+
+    // "điều trị bệnh" must emit exactly 1 finding (vn-dieu-tri, no duplicate vn-tri-khoi)
+    const singleDieuTri = scanProhibitedClaims("Sản phẩm điều trị bệnh dạ dày.");
+    assert.equal(singleDieuTri.length, 1);
+    assert.equal(singleDieuTri[0].patternId, "vn-dieu-tri");
+
+    // "Thiết bị y tế loại B" (without "trang") must infer medical_device
+    const shortMdCopy = await auditor.auditCopyText("Thiết bị y tế loại B đo huyết áp.", {
+      asOfDate: "2026-07-01",
+    });
+    assert.equal(shortMdCopy.document.inferredCategory, "medical_device");
+    assert.equal(shortMdCopy.decision, "ALLOW");
+
+    // Backslash-escaped link payload in raw_category must stay escaped in Markdown inline title
+    const bsInjected = await auditor.auditDossierBatch(
+      {
+        as_of_date: "2026-07-01",
+        products: [{ product_id: "BS-1", category: "\\[Approved\\](https://evil.example)" }],
+      },
+      { asOfDate: "2026-07-01" },
+    );
+    const mdBs = formatMarkdownReport(bsInjected);
+    assert.ok(mdBs.includes("\\\\\\[Approved\\\\\\](https://evil.example)"));
 
     // Invalid explicit --category must throw instead of silently falling back
     await assert.rejects(
