@@ -25,6 +25,7 @@ import {
   createVnCustomsCoChecker,
   neutralizeCsvFormula,
   normalizeHsCode,
+  normalizeIsoDate,
   parseCsvRows,
   parseShipmentFeed,
   redactSecrets,
@@ -77,12 +78,20 @@ describe("1. VNACCS / Commercial Invoice CSV & JSON Parser + Formula Injection D
     assert.equal(({}).polluted, undefined);
   });
 
-  it("rejects malformed CSV with unclosed quotes, mismatched column counts (e.g. unquoted commas in money), or missing hs_code header", () => {
+  it("rejects malformed CSV with unclosed quotes, mismatched column counts, duplicate canonical headers/keys, or missing hs_code header", () => {
     assert.throws(() => parseCsvRows('a,b\n"unclosed,123'), /unclosed quoted field/i);
     assert.throws(() => parseShipmentFeed("line_id,description\n1,test", { format: "csv" }), /hs_code/i);
     assert.throws(
       () => parseShipmentFeed("hs_code,cif_value_vnd\n85171300,500,000,000\n", { format: "csv" }),
       /Malformed CSV at row 2: expected 2 columns but found 4/i,
+    );
+    assert.throws(
+      () => parseShipmentFeed("hs_code,fta_claimed,regime\n85171300,EVFTA,\n", { format: "csv" }),
+      /duplicate canonical column "fta_claimed"/i,
+    );
+    assert.throws(
+      () => parseShipmentFeed([{ hs_code: "85171300", fta_claimed: "EVFTA", regime: "MFN" }]),
+      /Duplicate canonical field "fta_claimed"/i,
     );
   });
 
@@ -251,9 +260,12 @@ describe("2. 21-Regime FTA, C/O Form Validation & Cascading Duty/SCT/VAT Math", 
     assert.equal(atiga.total_tax_vnd, 413_100_000);
     assert.equal(mfn.total_tax_vnd - atiga.total_tax_vnd, 753_984_000);
 
-    // VAT Law 48/2024/QH15 cutover on 2025-07-01
+    // VAT Law 48/2024/QH15 cutover on 2025-07-01 (including UTC timestamp timezone conversion to Asia/Ho_Chi_Minh)
     assert.equal(resolveVatStatutoryRegime("2025-07-01").vat_law, "48/2024/QH15");
     assert.equal(resolveVatStatutoryRegime("2025-07-01").is_law_48_2024, true);
+    assert.equal(normalizeIsoDate("2025-06-30T18:00:00Z"), "2025-07-01");
+    assert.equal(resolveVatStatutoryRegime("2025-06-30T18:00:00Z").vat_law, "48/2024/QH15");
+    assert.equal(normalizeIsoDate("2025-06-30T25:99:00Z"), null);
     assert.equal(resolveVatStatutoryRegime("2025-06-30").vat_law, "13/2008/QH12");
     assert.equal(resolveVatStatutoryRegime("2025-06-30").is_law_48_2024, false);
   });
@@ -352,6 +364,33 @@ describe("3. Offline Compliance Batch Engine, DVCQG TTHC #545 Drift, VBHN & Repo
     });
     assert.equal(vbhnLine.decision, "WARN");
     assert.ok(vbhnLine.findings.some((f) => f.code === "VBHN_NON_OPERATIVE_REFERENCE"));
+
+    // Offline not_yet_effective & not_found must return exact finding codes (not CITED_STATUTE_EXPIRED)
+    const futureLawLine = await checker.evaluateShipmentLine({
+      line_id: "FUT-1",
+      hs_code: "8517.13.00",
+      origin_country: "CN",
+      cif_value_vnd: 10_000_000,
+      fta_claimed: "MFN",
+      declaration_date: "2025-01-01",
+      cited_doc_number: "48/2024/QH15",
+    });
+    assert.equal(futureLawLine.decision, "HOLD");
+    assert.ok(futureLawLine.findings.some((f) => f.code === "CITED_STATUTE_NOT_YET_EFFECTIVE"));
+    assert.ok(!futureLawLine.findings.some((f) => f.code === "CITED_STATUTE_EXPIRED"));
+
+    const unknownDocLine = await checker.evaluateShipmentLine({
+      line_id: "UNK-1",
+      hs_code: "8517.13.00",
+      origin_country: "CN",
+      cif_value_vnd: 10_000_000,
+      fta_claimed: "MFN",
+      declaration_date: "2026-07-15",
+      cited_doc_number: "999/2026/UNKNOWN",
+    });
+    assert.equal(unknownDocLine.decision, "HOLD");
+    assert.ok(unknownDocLine.findings.some((f) => f.code === "CITED_STATUTE_UNVERIFIED"));
+    assert.ok(!unknownDocLine.findings.some((f) => f.code === "CITED_STATUTE_EXPIRED"));
   });
 
   it("fails closed (HOLD) on invalid HS code, missing FX rate, unknown HS code, or unavailable FTA rate", async () => {
@@ -418,7 +457,7 @@ describe("3. Offline Compliance Batch Engine, DVCQG TTHC #545 Drift, VBHN & Repo
     assert.equal(conflictingCif.decision, "HOLD");
     assert.ok(conflictingCif.findings.some((f) => f.code === "CIF_CURRENCY_MISMATCH"));
 
-    // Missing origin_country on MFN line must NOT claim FTA eligibility or inflate savings
+    // Missing origin_country on MFN line must WARN (MISSING_ORIGIN_COUNTRY) and must NOT claim FTA eligibility
     const noOriginMfn = await checker.evaluateShipmentLine({
       line_id: "NO-ORIG-MFN",
       hs_code: "0901.21.10",
@@ -427,9 +466,52 @@ describe("3. Offline Compliance Batch Engine, DVCQG TTHC #545 Drift, VBHN & Repo
       fta_claimed: "MFN",
       declaration_date: "2026-07-15",
     });
-    assert.equal(noOriginMfn.decision, "ALLOW");
+    assert.equal(noOriginMfn.decision, "WARN");
+    assert.ok(noOriginMfn.findings.some((f) => f.code === "MISSING_ORIGIN_COUNTRY"));
     assert.equal(noOriginMfn.best_eligible_fta, null);
     assert.equal(noOriginMfn.additional_potential_savings_vnd, 0);
+
+    // Offline valid_range filtering: 2020 declaration predates 2023 Decree 26/2023/NĐ-CP -> fail-closed HOLD
+    const pre2023 = await checker.evaluateShipmentLine({
+      line_id: "PRE-2023",
+      hs_code: "8517.13.00",
+      origin_country: "CN",
+      cif_value_vnd: 10_000_000,
+      fta_claimed: "MFN",
+      declaration_date: "2020-01-01",
+    });
+    assert.equal(pre2023.decision, "HOLD");
+    assert.ok(pre2023.findings.some((f) => f.code === "TAX_RATE_UNRESOLVED"));
+
+    // Offline searchHsCodes applies level & regime filters
+    const level2Search = await checker.searchHsCodes({ level: 2 });
+    assert.equal(level2Search.data.items.length, 0);
+    const viftaSearch = await checker.searchHsCodes({ regime: "VIFTA" });
+    assert.equal(viftaSearch.data.items.length, 0);
+
+    // calculateHsTariff rejects string, null, negative, and over-limit tax rate overrides
+    for (const badOverride of [
+      { sct_rate_pct: "abc" },
+      { sct_rate_pct: null },
+      { sct_rate_pct: -50 },
+      { sct_rate_pct: 501 },
+      { vat_rate_pct: "10" },
+      { vat_rate_pct: null },
+      { vat_rate_pct: -1 },
+      { vat_rate_pct: 101 },
+    ]) {
+      const badCalc = await checker.calculateHsTariff({
+        hs_code: "8703.23.63",
+        cif_value: 765_000_000,
+        currency: "VND",
+        regime: "ATIGA",
+        as_of: "2026-07-15",
+        ...badOverride,
+      });
+      assert.equal(badCalc.ok, false);
+      assert.equal(badCalc.status, 400);
+      assert.equal(badCalc.error.code, "INVALID_TAX_RATE_OVERRIDE");
+    }
   });
 });
 
@@ -485,13 +567,15 @@ describe("4. Security Hardening (SSRF, Redirects, Pre-HTTP dos_sk_, 413 Body Cap
       redactSecrets("Err: dos_sk_mock_987654321 and custom_secret_value_999", ["custom_secret_value_999"]),
       "Err: [REDACTED_DOS_KEY] and [REDACTED]",
     );
-    // Ordinary English descriptions containing "Basic" must NOT be corrupted while Basic auth headers ARE redacted
+    // Ordinary English descriptions containing "Basic" must NOT be corrupted while Basic auth headers/tokens ARE redacted
     assert.equal(redactSecrets("Basic cotton shirts, 100% organic"), "Basic cotton shirts, 100% organic");
+    assert.equal(redactSecrets("Basic Refractories, Magnesia Bricks"), "Basic Refractories, Magnesia Bricks");
     assert.equal(redactSecrets("Authorization: Basic dXNlcjpwYXNz"), "Authorization: Basic [REDACTED]");
-    assert.equal(redactSecrets("Basic dXNlcjpwYXNzMTIz"), "Basic [REDACTED]");
+    assert.equal(redactSecrets("Basic dXNlcjpwYXNz"), "Basic [REDACTED]");
     assert.equal(normalizeHsCode("8703.23.63"), "87032363");
     assert.equal(normalizeHsCode("8703.23.6"), null);
     assert.throws(() => assertStrongSecret("replace_with_32_byte_secret"));
+    assert.throws(() => assertStrongSecret("short_20_byte_sec123"));
   });
 
   it("enforces live loopback DOS API integration, redirect blocking, 5xx fail-closed HOLD, and off-origin URL sanitization", async () => {
@@ -972,7 +1056,10 @@ describe("5. Local HTTP Server (Routes, 413 Cap, Pre-HTTP dos_sk_, HMAC Webhook)
       });
       assert.equal(unauth.status, 401);
 
-      const sig = signWebhookPayload(secret, ts, payload);
+      const sig = signWebhookPayload(secret, ts, payload, {
+        method: "POST",
+        path: "/v1/customs/check",
+      });
       const authed = await fetch(`${local.baseUrl}/v1/customs/check`, {
         method: "POST",
         headers: {
@@ -985,7 +1072,7 @@ describe("5. Local HTTP Server (Routes, 413 Cap, Pre-HTTP dos_sk_, HMAC Webhook)
       assert.equal(authed.status, 200);
       assert.equal((await authed.json()).decision, "ALLOW");
 
-      // Citation POST & GET proxy routes must ALSO enforce HMAC when requireWebhookSignature is true
+      // Citation POST & GET proxy routes must ALSO enforce method+path-bound HMAC when requireWebhookSignature is true
       const unauthCit = await fetch(`${local.baseUrl}/v1/customs/citations/verify`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -996,14 +1083,26 @@ describe("5. Local HTTP Server (Routes, 413 Cap, Pre-HTTP dos_sk_, HMAC Webhook)
       const unauthGet = await fetch(`${local.baseUrl}/v1/customs/hs-codes?q=coffee`);
       assert.equal(unauthGet.status, 401);
 
-      const emptySig = signWebhookPayload(secret, ts, "");
+      const getSig = signWebhookPayload(secret, ts, "", {
+        method: "GET",
+        path: "/v1/customs/hs-codes?q=coffee",
+      });
       const authedGet = await fetch(`${local.baseUrl}/v1/customs/hs-codes?q=coffee`, {
         headers: {
           "X-Customs-Timestamp": String(ts),
-          "X-Customs-Signature": emptySig,
+          "X-Customs-Signature": getSig,
         },
       });
       assert.equal(authedGet.status, 200);
+
+      // Replaying that GET signature on a different path/query must be rejected (401)
+      const replayedOtherRoute = await fetch(`${local.baseUrl}/v1/customs/procedures/2.002043`, {
+        headers: {
+          "X-Customs-Timestamp": String(ts),
+          "X-Customs-Signature": getSig,
+        },
+      });
+      assert.equal(replayedOtherRoute.status, 401);
     } finally {
       await local.close();
     }

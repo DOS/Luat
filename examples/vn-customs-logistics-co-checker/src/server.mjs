@@ -184,6 +184,8 @@ export async function handleCheckerHttpRequest(
       secret: checker.webhookSecret,
       rawBody: rawBodyBuf,
       headers: req.headers,
+      method,
+      path: `${pathname}${parsedUrl.search}`,
       nowMs: currentNowMs,
     });
     if (!sigCheck.ok) {

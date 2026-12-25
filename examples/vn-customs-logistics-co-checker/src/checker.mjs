@@ -126,8 +126,8 @@ export const FTA_CO_RULES = Object.freeze({
     canonical_co_form: "Form VK",
     accepted_co_patterns: [/^FORM\s*(?:VK|KV)$/i, /^CO\s*FORM\s*(?:VK|KV)$/i, /^VK$/i, /^KV$/i, /^VKFTA$/i],
     partner_countries: makePartnerSet(["KR"]),
-    decree_number: "120/2022/NĐ-CP",
-    decree_uri: "vn/nd/2022/120-nd-cp",
+    decree_number: null,
+    decree_uri: null,
   }),
   AJCEP: Object.freeze({
     regime: "AJCEP",
@@ -136,8 +136,8 @@ export const FTA_CO_RULES = Object.freeze({
     canonical_co_form: "Form AJ",
     accepted_co_patterns: [/^FORM\s*AJ$/i, /^CO\s*FORM\s*AJ$/i, /^AJ$/i, /^AJCEP$/i],
     partner_countries: makePartnerSet(["JP", ...ASEAN_COUNTRIES]),
-    decree_number: "121/2022/NĐ-CP",
-    decree_uri: "vn/nd/2022/121-nd-cp",
+    decree_number: null,
+    decree_uri: null,
   }),
   VJEPA: Object.freeze({
     regime: "VJEPA",
@@ -146,8 +146,8 @@ export const FTA_CO_RULES = Object.freeze({
     canonical_co_form: "Form VJ",
     accepted_co_patterns: [/^FORM\s*(?:VJ|JV)$/i, /^CO\s*FORM\s*(?:VJ|JV)$/i, /^VJ$/i, /^JV$/i, /^VJEPA$/i],
     partner_countries: makePartnerSet(["JP"]),
-    decree_number: "122/2022/NĐ-CP",
-    decree_uri: "vn/nd/2022/122-nd-cp",
+    decree_number: null,
+    decree_uri: null,
   }),
   AANZFTA: Object.freeze({
     regime: "AANZFTA",
@@ -156,8 +156,8 @@ export const FTA_CO_RULES = Object.freeze({
     canonical_co_form: "Form AANZ",
     accepted_co_patterns: [/^FORM\s*AANZ$/i, /^CO\s*FORM\s*AANZ$/i, /^AANZ$/i, /^AANZFTA$/i],
     partner_countries: makePartnerSet(["AU", "NZ", ...ASEAN_COUNTRIES]),
-    decree_number: "123/2022/NĐ-CP",
-    decree_uri: "vn/nd/2022/123-nd-cp",
+    decree_number: null,
+    decree_uri: null,
   }),
   AIFTA: Object.freeze({
     regime: "AIFTA",
@@ -166,8 +166,8 @@ export const FTA_CO_RULES = Object.freeze({
     canonical_co_form: "Form AI",
     accepted_co_patterns: [/^FORM\s*AI$/i, /^CO\s*FORM\s*AI$/i, /^AI$/i, /^AIFTA$/i],
     partner_countries: makePartnerSet(["IN", ...ASEAN_COUNTRIES]),
-    decree_number: "124/2022/NĐ-CP",
-    decree_uri: "vn/nd/2022/124-nd-cp",
+    decree_number: null,
+    decree_uri: null,
   }),
   VCFTA: Object.freeze({
     regime: "VCFTA",
@@ -176,8 +176,8 @@ export const FTA_CO_RULES = Object.freeze({
     canonical_co_form: "Form VC",
     accepted_co_patterns: [/^FORM\s*VC$/i, /^CO\s*FORM\s*VC$/i, /^VC$/i, /^VCFTA$/i],
     partner_countries: makePartnerSet(["CL"]),
-    decree_number: "112/2022/NĐ-CP",
-    decree_uri: "vn/nd/2022/112-nd-cp",
+    decree_number: null,
+    decree_uri: null,
   }),
   VN_EAEU: Object.freeze({
     regime: "VN_EAEU",
@@ -186,8 +186,8 @@ export const FTA_CO_RULES = Object.freeze({
     canonical_co_form: "Form EAV",
     accepted_co_patterns: [/^FORM\s*EAV$/i, /^CO\s*FORM\s*EAV$/i, /^EAV$/i, /^VN[-_ ]?EAEU$/i],
     partner_countries: makePartnerSet(["RU", "BY", "KZ", "AM", "KG"]),
-    decree_number: "125/2022/NĐ-CP",
-    decree_uri: "vn/nd/2022/125-nd-cp",
+    decree_number: null,
+    decree_uri: null,
   }),
   CPTPP: Object.freeze({
     regime: "CPTPP",
@@ -482,9 +482,9 @@ function makeRate(hsCode, regime, ratePct, coForm, sourceDocUri, sourceUrl, note
 }
 
 const VBPL_26_2023 = "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=160852";
-const VBPL_48_2024 = "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=170000";
+const VBPL_48_2024 = null;
 const VBPL_SCT = "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=12811";
-const VBPL_FTA = "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=158600";
+const VBPL_FTA = null;
 
 export const OFFLINE_HS_CODES = Object.freeze({
   "85171300": Object.freeze({
@@ -512,6 +512,7 @@ export const OFFLINE_HS_CODES = Object.freeze({
     rates: [
       makeRate("85171300", "MFN", 0, null, "vn/nd/2023/26-nd-cp", VBPL_26_2023, "0% MFN under Decree 26/2023/NĐ-CP.", "2023-07-15", null),
       makeRate("85171300", "NORMAL", 0, null, "vn/nd/2023/26-nd-cp", VBPL_26_2023, "0% Ordinary import duty.", "2023-07-15", null),
+      makeRate("85171300", "VAT", 10, null, "vn/luat/2008/13-2008-qh12", null, "Standard 10% VAT under Law 13/2008/QH12 (pre-2025-07-01).", "2009-01-01", "2025-06-30"),
       makeRate("85171300", "VAT", 10, null, "vn/luat/2024/48-2024-qh15", VBPL_48_2024, "Standard 10% VAT under Law 48/2024/QH15.", "2025-07-01", null),
       makeRate("85171300", "SCT", 0, null, "vn/luat/2008/27-2008-qh12", VBPL_SCT, "Not subject to SCT.", "2009-04-01", null),
       makeRate("85171300", "ATIGA", 0, "Form D", "vn/nd/2022/126-nd-cp", VBPL_FTA, "0% ATIGA with Form D."),
@@ -548,6 +549,7 @@ export const OFFLINE_HS_CODES = Object.freeze({
     rates: [
       makeRate("09012110", "MFN", 15, null, "vn/nd/2023/26-nd-cp", VBPL_26_2023, "15% MFN under Decree 26/2023/NĐ-CP.", "2023-07-15", null),
       makeRate("09012110", "NORMAL", 22.5, null, "vn/nd/2023/26-nd-cp", VBPL_26_2023, "22.5% Ordinary tariff (150% of MFN).", "2023-07-15", null),
+      makeRate("09012110", "VAT", 10, null, "vn/luat/2008/13-2008-qh12", null, "Standard 10% VAT under Law 13/2008/QH12 (pre-2025-07-01).", "2009-01-01", "2025-06-30"),
       makeRate("09012110", "VAT", 10, null, "vn/luat/2024/48-2024-qh15", VBPL_48_2024, "Standard 10% VAT (check temporary 8% reduction if active).", "2025-07-01", null),
       makeRate("09012110", "SCT", 0, null, "vn/luat/2008/27-2008-qh12", VBPL_SCT, "Not subject to SCT.", "2009-04-01", null),
       makeRate("09012110", "ATIGA", 0, "Form D", "vn/nd/2022/126-nd-cp", VBPL_FTA, "0% ATIGA with ASEAN Form D."),
@@ -583,6 +585,7 @@ export const OFFLINE_HS_CODES = Object.freeze({
     rates: [
       makeRate("33049930", "MFN", 20, null, "vn/nd/2023/26-nd-cp", VBPL_26_2023, "20% MFN under Decree 26/2023/NĐ-CP.", "2023-07-15", null),
       makeRate("33049930", "NORMAL", 30, null, "vn/nd/2023/26-nd-cp", VBPL_26_2023, "30% Ordinary tariff.", "2023-07-15", null),
+      makeRate("33049930", "VAT", 10, null, "vn/luat/2008/13-2008-qh12", null, "Standard 10% VAT under Law 13/2008/QH12 (pre-2025-07-01).", "2009-01-01", "2025-06-30"),
       makeRate("33049930", "VAT", 10, null, "vn/luat/2024/48-2024-qh15", VBPL_48_2024, "Standard 10% VAT under Law 48/2024/QH15.", "2025-07-01", null),
       makeRate("33049930", "SCT", 0, null, "vn/luat/2008/27-2008-qh12", VBPL_SCT, "Not subject to SCT.", "2009-04-01", null),
       makeRate("33049930", "ATIGA", 0, "Form D", "vn/nd/2022/126-nd-cp", VBPL_FTA, "0% ATIGA with Form D."),
@@ -623,6 +626,7 @@ export const OFFLINE_HS_CODES = Object.freeze({
       makeRate("87032363", "MFN", 64, null, "vn/nd/2023/26-nd-cp", VBPL_26_2023, "64% MFN under Decree 26/2023/NĐ-CP.", "2023-07-15", null),
       makeRate("87032363", "NORMAL", 96, null, "vn/nd/2023/26-nd-cp", VBPL_26_2023, "96% Ordinary import tariff.", "2023-07-15", null),
       makeRate("87032363", "SCT", 40, null, "vn/luat/2008/27-2008-qh12", VBPL_SCT, "40% Special Consumption Tax (1,500cc–2,000cc passenger cars).", "2018-01-01", null),
+      makeRate("87032363", "VAT", 10, null, "vn/luat/2008/13-2008-qh12", null, "10% VAT calculated on CIF + Import Duty + SCT (pre-2025-07-01).", "2009-01-01", "2025-06-30"),
       makeRate("87032363", "VAT", 10, null, "vn/luat/2024/48-2024-qh15", VBPL_48_2024, "10% VAT calculated on CIF + Import Duty + SCT.", "2025-07-01", null),
       makeRate("87032363", "ATIGA", 0, "Form D", "vn/nd/2022/126-nd-cp", VBPL_FTA, "0% ATIGA with ASEAN Form D (subject to RVC >= 40%)."),
       makeRate("87032363", "EVFTA", 35.4, "EUR.1 / REX", "vn/nd/2022/116-nd-cp", VBPL_FTA, "35.4% phased EVFTA tariff with EUR.1 / REX."),
@@ -655,6 +659,7 @@ export const OFFLINE_HS_CODES = Object.freeze({
       "Verify energy efficiency labeling and lithium-battery transport safety compliance.",
     rates: [
       makeRate("84713020", "MFN", 0, null, "vn/nd/2023/26-nd-cp", VBPL_26_2023, "0% MFN under ITA / Decree 26/2023/NĐ-CP.", "2023-07-15", null),
+      makeRate("84713020", "VAT", 10, null, "vn/luat/2008/13-2008-qh12", null, "Standard 10% VAT (pre-2025-07-01).", "2009-01-01", "2025-06-30"),
       makeRate("84713020", "VAT", 10, null, "vn/luat/2024/48-2024-qh15", VBPL_48_2024, "Standard 10% VAT.", "2025-07-01", null),
       makeRate("84713020", "SCT", 0, null, "vn/luat/2008/27-2008-qh12", VBPL_SCT, "Not subject to SCT.", "2009-04-01", null),
       makeRate("84713020", "EVFTA", 0, "EUR.1 / REX", "vn/nd/2022/116-nd-cp", VBPL_FTA, "0% EVFTA."),
@@ -1070,9 +1075,21 @@ export class VnCustomsCoChecker {
     if (this.offline) {
       const needle = (query.q ?? "").trim().toLowerCase();
       const chapter = query.chapter ? query.chapter.trim() : null;
+      const levelFilter = [2, 4, 6, 8].includes(Number(query.level)) ? Number(query.level) : null;
+      const regimeFilter = query.regime ? normalizeHsRegime(query.regime) : null;
+      const isDateInRange = (range, d) => {
+        if (!Array.isArray(range) || range.length < 2 || !d) return true;
+        const [start, end] = range;
+        if (start && d < start) return false;
+        if (end && d > end) return false;
+        return true;
+      };
       const items = Object.values(OFFLINE_HS_CODES)
         .filter((entry) => {
           if (chapter && entry.chapter !== chapter) return false;
+          if (levelFilter !== null && entry.level !== levelFilter) return false;
+          const activeRates = entry.rates.filter((r) => isDateInRange(r.valid_range, asOf));
+          if (regimeFilter && !activeRates.some((r) => r.regime === regimeFilter)) return false;
           if (!needle) return true;
           return (
             entry.code.includes(needle.replace(/[.\s]/g, "")) ||
@@ -1175,11 +1192,21 @@ export class VnCustomsCoChecker {
           data: null,
         };
       }
+      const inRange = (range) => {
+        if (!Array.isArray(range) || range.length < 2 || !resolvedAsOf) return true;
+        const [start, end] = range;
+        if (start && resolvedAsOf < start) return false;
+        if (end && resolvedAsOf > end) return false;
+        return true;
+      };
+      const dateActiveRates = inRange(fixture.valid_range)
+        ? fixture.rates.filter((r) => inRange(r.valid_range))
+        : [];
       const filteredRates = normalizedRegime
-        ? fixture.rates.filter((r) => r.regime === normalizedRegime)
-        : fixture.rates;
+        ? dateActiveRates.filter((r) => r.regime === normalizedRegime)
+        : dateActiveRates;
       const bestPref =
-        fixture.rates
+        dateActiveRates
           .filter((r) => isPreferentialFtaRegime(r.regime))
           .sort((a, b) => a.rate_pct - b.rate_pct)[0] ?? null;
       return {
@@ -1273,6 +1300,48 @@ export class VnCustomsCoChecker {
       };
     }
 
+    let sctRateOverride;
+    if (request?.sct_rate_pct !== undefined) {
+      if (
+        typeof request.sct_rate_pct !== "number" ||
+        !Number.isFinite(request.sct_rate_pct) ||
+        request.sct_rate_pct < 0 ||
+        request.sct_rate_pct > 500
+      ) {
+        return {
+          ok: false,
+          status: 400,
+          error: {
+            code: "INVALID_TAX_RATE_OVERRIDE",
+            message: "sct_rate_pct must be a finite number between 0 and 500.",
+          },
+          data: null,
+        };
+      }
+      sctRateOverride = request.sct_rate_pct;
+    }
+
+    let vatRateOverride;
+    if (request?.vat_rate_pct !== undefined) {
+      if (
+        typeof request.vat_rate_pct !== "number" ||
+        !Number.isFinite(request.vat_rate_pct) ||
+        request.vat_rate_pct < 0 ||
+        request.vat_rate_pct > 100
+      ) {
+        return {
+          ok: false,
+          status: 400,
+          error: {
+            code: "INVALID_TAX_RATE_OVERRIDE",
+            message: "vat_rate_pct must be a finite number between 0 and 100.",
+          },
+          data: null,
+        };
+      }
+      vatRateOverride = request.vat_rate_pct;
+    }
+
     const payload = {
       hs_code: code,
       cif_value: cifValue,
@@ -1280,8 +1349,8 @@ export class VnCustomsCoChecker {
       ...(fxRate !== undefined ? { exchange_rate_vnd: fxRate } : {}),
       regime,
       as_of: asOf,
-      ...(request?.sct_rate_pct !== undefined ? { sct_rate_pct: Number(request.sct_rate_pct) } : {}),
-      ...(request?.vat_rate_pct !== undefined ? { vat_rate_pct: Number(request.vat_rate_pct) } : {}),
+      ...(sctRateOverride !== undefined ? { sct_rate_pct: sctRateOverride } : {}),
+      ...(vatRateOverride !== undefined ? { vat_rate_pct: vatRateOverride } : {}),
     };
 
     if (this.offline) {
@@ -1293,18 +1362,26 @@ export class VnCustomsCoChecker {
         return {
           ok: false,
           status: 404,
-          error: { code: "CLAIMED_FTA_RATE_UNAVAILABLE", message: `No ${regime} rate available for HS ${code}.` },
+          error: { code: "CLAIMED_FTA_RATE_UNAVAILABLE", message: `No ${regime} rate available for HS ${code} on ${asOf}.` },
           data: null,
         };
       }
       const vatEntry = findRateByRegime(rates, "VAT");
       const sctEntry = findRateByRegime(rates, "SCT");
+      if (vatRateOverride === undefined && !vatEntry) {
+        return {
+          ok: false,
+          status: 422,
+          error: { code: "TAX_RATE_UNRESOLVED", message: `No active VAT rate available for HS ${code} on ${asOf}.` },
+          data: null,
+        };
+      }
       const cifVnd = currency === "USD" ? Math.round(cifValue * fxRate) : Math.round(cifValue);
       const breakdown = computeLandedDutyBreakdown({
         cifValueVnd: cifVnd,
         importDutyRatePct: dutyEntry.rate_pct,
-        sctRatePct: request?.sct_rate_pct !== undefined ? Number(request.sct_rate_pct) : (sctEntry?.rate_pct ?? 0),
-        vatRatePct: request?.vat_rate_pct !== undefined ? Number(request.vat_rate_pct) : (vatEntry?.rate_pct ?? 10),
+        sctRatePct: sctRateOverride !== undefined ? sctRateOverride : (sctEntry?.rate_pct ?? 0),
+        vatRatePct: vatRateOverride !== undefined ? vatRateOverride : vatEntry.rate_pct,
       });
       return {
         ok: true,
@@ -1556,6 +1633,13 @@ export class VnCustomsCoChecker {
         "INVALID_ORIGIN_COUNTRY",
         `Invalid origin_country "${String(line.origin_country)}". Expected ISO 3166-1 alpha-2 country code (e.g. TH, DE, CN, KR, JP).`,
         `Mã nước xuất xứ "${String(line.origin_country)}" không hợp lệ. Yêu cầu mã ISO 2 ký tự (VD: TH, DE, CN, KR, JP).`,
+      );
+    } else if (!originCountry && ftaRegime && !isPreferentialFtaRegime(ftaRegime)) {
+      addFinding(
+        "WARN",
+        "MISSING_ORIGIN_COUNTRY",
+        `WARN — origin_country is blank on ${ftaRegime} line; declare ISO origin country for customs statistical filing and FTA savings comparison.`,
+        `CẢNH BÁO (WARN) — Thiếu mã nước xuất xứ (origin_country) trên dòng khai báo ${ftaRegime}; cần bổ sung để hoàn thiện tờ khai hải quan và đối chiếu ưu đãi FTA.`,
       );
     }
 
@@ -1895,12 +1979,20 @@ export class VnCustomsCoChecker {
           citRes.data.effective_on_date === false ||
           (verdict !== "supported" && verdict !== "partially_supported")
         ) {
-          const code =
-            verdict === "expired" || citRes.data.effective_on_date === false
-              ? "CITED_STATUTE_EXPIRED"
-              : verdict === "not_yet_effective"
-                ? "CITED_STATUTE_NOT_YET_EFFECTIVE"
-                : "CITED_STATUTE_UNVERIFIED";
+          let code;
+          if (
+            citRes.data.citation_exists !== true ||
+            verdict === "not_found" ||
+            verdict === "contradicted"
+          ) {
+            code = "CITED_STATUTE_UNVERIFIED";
+          } else if (verdict === "not_yet_effective") {
+            code = "CITED_STATUTE_NOT_YET_EFFECTIVE";
+          } else if (verdict === "expired" || citRes.data.effective_on_date === false) {
+            code = "CITED_STATUTE_EXPIRED";
+          } else {
+            code = "CITED_STATUTE_UNVERIFIED";
+          }
           addFinding(
             "HOLD",
             code,

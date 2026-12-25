@@ -244,6 +244,11 @@ function normalizeRawLineRecord(rawObj, index, defaults = {}) {
   for (const [rawKey, rawVal] of Object.entries(rawObj ?? {})) {
     const key = normalizeHeaderName(rawKey);
     if (!key) continue;
+    if (Object.prototype.hasOwnProperty.call(mapped, key)) {
+      throw new Error(
+        `Duplicate canonical field "${key}" on shipment line ${index + 1} (conflicting key "${rawKey}").`,
+      );
+    }
     mapped[key] = rawVal;
   }
 
@@ -287,6 +292,14 @@ export function parseCsvShipments(
   }
 
   const headers = rows[0].map((h) => normalizeHeaderName(h));
+  const seenHeaders = new Set();
+  for (const h of headers) {
+    if (!h) continue;
+    if (seenHeaders.has(h)) {
+      throw new Error(`Malformed CSV header: duplicate canonical column "${h}".`);
+    }
+    seenHeaders.add(h);
+  }
   if (!headers.includes("hs_code")) {
     throw new Error('CSV header row is missing required "hs_code" column.');
   }

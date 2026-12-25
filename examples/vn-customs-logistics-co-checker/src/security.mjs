@@ -26,7 +26,7 @@ export const DEFAULT_TIMEOUT_MS = 10_000;
 export const DEFAULT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MiB
 export const MAX_HTTP_BODY_BYTES = 128 * 1024; // 128 KiB
 export const MAX_URL_LENGTH = 2048;
-export const MIN_SECRET_LENGTH = 16;
+export const MIN_SECRET_LENGTH = 32;
 export const MAX_BATCH_LINES = 200;
 export const DEFAULT_REPLAY_TOLERANCE_SECONDS = 300;
 
@@ -298,8 +298,8 @@ export function assertStrongSecret(secret, label = "Signing secret") {
     throw new Error(`${label} is required and must be a string.`);
   }
   const trimmed = secret.trim();
-  if (trimmed.length < MIN_SECRET_LENGTH) {
-    throw new Error(`${label} must be at least ${MIN_SECRET_LENGTH} characters.`);
+  if (Buffer.byteLength(trimmed, "utf8") < MIN_SECRET_LENGTH) {
+    throw new Error(`${label} must be at least ${MIN_SECRET_LENGTH} bytes.`);
   }
   if (trimmed.startsWith("<") && trimmed.endsWith(">")) {
     throw new Error(`${label} must not be a placeholder value.`);
@@ -409,7 +409,18 @@ export function redactSecrets(input, extraSecrets = [], memo = new WeakMap(), an
     out = out
       .replace(/\bBearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
       .replace(/(Authorization\s*[:=]\s*)Basic\s+[A-Za-z0-9+/=._-]+/gi, "$1Basic [REDACTED]")
-      .replace(/\bBasic\s+(?:[A-Za-z0-9+/]{12,}={0,2}|[A-Za-z0-9+/]{8,}==?)\b/g, "Basic [REDACTED]")
+      .replace(/\bBasic\s+([A-Za-z0-9+/]{8,}={0,2})\b/g, (match, b64) => {
+        if (b64.length % 4 !== 0) return match;
+        try {
+          const decoded = Buffer.from(b64, "base64").toString("utf8");
+          if (/^[\x20-\x7E]+:[\x20-\x7E]+$/.test(decoded)) {
+            return "Basic [REDACTED]";
+          }
+        } catch {
+          // Not valid base64 credential
+        }
+        return match;
+      })
       .replace(/\bdos_(?:sk|pk|whsec)_[A-Za-z0-9_.-]{4,}\b/gi, "[REDACTED_DOS_KEY]")
       .replace(/\bv1=[0-9a-fA-F]{32,}\b/g, "v1=[REDACTED_SIG]")
       .replace(/\bsha256=[0-9a-fA-F]{32,}\b/gi, "sha256=[REDACTED_SIG]")
@@ -879,11 +890,20 @@ export async function fetchJsonStrict(
 // Constant-time HMAC-SHA256 webhook helper (optional inbound webhook auth)
 // ---------------------------------------------------------------------------
 
-export function signWebhookPayload(secret, timestampSeconds, rawBody) {
+export function signWebhookPayload(
+  secret,
+  timestampSeconds,
+  rawBody,
+  { method = undefined, path = undefined } = {},
+) {
   const strongSecret = assertStrongSecret(secret, "Webhook secret");
   const ts = String(timestampSeconds);
   const bodyBuf = toRawBodyBuffer(rawBody);
-  const payload = Buffer.concat([Buffer.from(`${ts}.`, "utf8"), bodyBuf]);
+  const prefix =
+    method && path
+      ? `${ts}.${String(method).toUpperCase()}.${String(path)}.`
+      : `${ts}.`;
+  const payload = Buffer.concat([Buffer.from(prefix, "utf8"), bodyBuf]);
   const digest = crypto.createHmac("sha256", strongSecret).update(payload).digest("hex");
   return `v1=${digest}`;
 }
@@ -892,6 +912,8 @@ export function verifyWebhookSignature({
   secret,
   rawBody,
   headers,
+  method = undefined,
+  path = undefined,
   signatureHeader = "x-customs-signature",
   timestampHeader = "x-customs-timestamp",
   nowMs = Date.now(),
@@ -971,7 +993,7 @@ export function verifyWebhookSignature({
     };
   }
 
-  const expected = signWebhookPayload(strongSecret, tsSec, rawBody);
+  const expected = signWebhookPayload(strongSecret, tsSec, rawBody, { method, path });
   const bufA = Buffer.from(sigHdr.value, "utf8");
   const bufB = Buffer.from(expected, "utf8");
   if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
@@ -1041,7 +1063,16 @@ export function normalizeIsoDate(rawDate) {
     const y = Number(m[1]);
     const mo = Number(m[2]);
     const d = Number(m[3]);
-    if (!isRealCalendarDate(y, mo, d)) return null;
+    const hh = Number(m[4]);
+    const mm = Number(m[5]);
+    const ss = m[6] !== undefined ? Number(m[6]) : 0;
+    const tz = m[7];
+    if (!isRealCalendarDate(y, mo, d) || hh > 23 || mm > 59 || ss > 59) return null;
+    if (tz) {
+      const parsedMs = Date.parse(trimmed);
+      if (Number.isNaN(parsedMs)) return null;
+      return formatVietnamIsoDate(new Date(parsedMs));
+    }
     return `${m[1]}-${m[2]}-${m[3]}`;
   }
 

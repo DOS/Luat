@@ -146,7 +146,8 @@ async function main() {
   }
 
   const rawContent = readFileSync(inputPath, "utf8");
-  const nowMs = offline ? Date.parse("2026-07-15T09:00:00+07:00") : Date.now();
+  const isBundledDemo = !opts.input && offline;
+  const nowMs = isBundledDemo ? Date.parse("2026-07-15T09:00:00+07:00") : Date.now();
   const report = await checker.checkBatch(rawContent, {
     verifyStatutoryCitations: opts.verifyCitations,
     nowMs,
