@@ -43,6 +43,15 @@ cd ../python
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
+## 4-Gate Real-World QA Workflow
+
+For DOS ecosystem releases and UI or integration changes, automated CI checks are paired with four real-world QA gates (owner decision 2026-12-25) without weakening security or boundary checks:
+
+- **Gate 1 (Real-Browser Dogfooding):** After a `beta` deploy and before declaring any Production release green or complete, verify core live user journeys in a real browser using a dedicated test account (credentials kept outside the public repository): login/logout without redirect loops, a live AI/API round-trip, OAuth/external provider flows, and layout sanity with screenshot evidence.
+- **Gate 2 (Live Preflight Healthcheck):** Run a read-only live preflight check before and after deploy against real `.env` settings and live external integrations (not mocks), verifying deploy tokens, gateway/auth handshakes, OAuth provider consistency, and callback/post-logout URLs without printing secrets.
+- **Gate 3 (Visual UX Gate for UI PRs):** Before accepting any customer-facing UI PR, inspect rendered Desktop (`1440px`) and Mobile (`375px`) screenshots for spacing, hierarchy, truncation, and natural copy (no blind CSS-diff-only acceptance).
+- **Gate 4 (De-duplicated Static Diff Reviews):** Reserve full dual static review (local `codex review` + fresh-context reviewer + independent security review) for high-risk/protected paths, promotions, and production/security/billing/release specs or runbooks; normal non-protected PRs use one focused fresh-context review + Visual UX check (if UI) + CI/bots.
+
 ## Licensing
 
 By contributing to `DOS/Luat`, you agree that your contributions will be licensed under the [Apache License, Version 2.0](./LICENSE).
