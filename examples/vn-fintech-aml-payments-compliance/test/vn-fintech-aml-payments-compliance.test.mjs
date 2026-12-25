@@ -561,6 +561,9 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
         "- Transfers will not be processed without biometric verification.",
         "- Do not allow OTP-only transfers.",
         "- Never accept OTP-only.",
+        "- OTP-only is not permitted for transfers above 10,000,000 VND.",
+        "- OTP-only must not be used for transfers above 10,000,000 VND.",
+        "- Chỉ dùng OTP không được chấp nhận.",
         "- Không miễn xác thực sinh trắc học cho giao dịch trên 10.000.000 VND.",
         "- Giao dịch trên 10.000.000 VND không xác thực sinh trắc học bị từ chối.",
         "- Giao dịch chỉ dùng OTP bị cấm.",
@@ -745,6 +748,8 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "OTP-only is prohibited for corporate accounts, but biometric verification is not required for retail transfers.",
       "The system does not reject OTP-only transfers.",
       "We do not block OTP-only transfers.",
+      "No transfer is rejected without biometric verification.",
+      "No transfer limit applies to SMS OTP only customers.",
       "Giao dịch chỉ dùng OTP không thực hiện xác thực sinh trắc học.",
       "Customers who cannot scan their CCCD use SMS OTP only.",
       "Khách hàng từ chối xác thực sinh trắc học chỉ cần OTP.",
@@ -770,6 +775,7 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "52/2024/NĐ-CP replaces 101/2012/NĐ-CP, 101/2012/NĐ-CP still governs e-wallets.",
       "Nghị định 101/2012/NĐ-CP chưa bị bãi bỏ bởi Nghị định 52/2024/NĐ-CP.",
       "Decree 52/2024/NĐ-CP is superseded by Decree 101/2012/NĐ-CP.",
+      "Decree 52/2024/NĐ-CP replaces prior rules while our wallets still follow Decree 101/2012/NĐ-CP.",
     ]) {
       const r = await auditComplianceDocument({
         content: badReplacement,
@@ -793,6 +799,7 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Nghị định 101/2012/NĐ-CP được thay thế bằng Nghị định 52/2024/NĐ-CP.",
       "Nghị định 52/2024/NĐ-CP, thay thế Nghị định 101/2012/NĐ-CP, áp dụng từ 01/07/2024.",
       "Decree 52/2024/NĐ-CP replaced Decree 101/2012/NĐ-CP from 2024-07-01.",
+      "Decree 52/2024/NĐ-CP, replacing Decree 101/2012/NĐ-CP, applies from 2024-07-01.",
       "Decree 52/2024/ND-CP replaces Decree 101/2012/ND-CP from 2024-07-01.",
       `${"Long introductory governance context for enterprise treasury controls. ".repeat(7)}Decree 52/2024/NĐ-CP replaces Decree 101/2012/NĐ-CP.`,
     ]) {

@@ -424,8 +424,10 @@ function normalizeCitationText(text) {
     .replace(/\u00F0/g, "đ");
 }
 
-const ACTIVE_REPLACEMENT_RE =
-  /(?<![\p{L}\p{N}])(?:replace[sd]?|supersedes?|superseded|repeals?|repealed|thay\s+thế|bãi\s+bỏ)(?![\p{L}\p{N}])/giu;
+const ACTIVE_DIRECT_OBJECT_RE =
+  /(?<![\p{L}\p{N}])(?:replace[sd]?|replacing|supersedes?|superseded|superseding|repeals?|repealed|repealing|thay\s+thế|bãi\s+bỏ)\s+(?:(?:cho|toàn\s+bộ|một\s+số\s+điều\s+của|for)\s+)?(?:(?:decree|law|circular|decision|resolution|nghị\s+định|luật|thông\s+tư|quyết\s+định|nghị\s+quyết|văn\s+bản|số|no\.?)\s+){0,4}$/iu;
+const PASSIVE_DIRECT_AGENT_RE =
+  /(?<![\p{L}\p{N}])(?:replaced\s+by|superseded\s+by|repealed\s+by|(?:được|bị)\s+(?:thay\s+thế|bãi\s+bỏ)\s+(?:bởi|theo|bằng))\s+(?:(?:decree|law|circular|decision|resolution|nghị\s+định|luật|thông\s+tư|quyết\s+định|nghị\s+quyết|văn\s+bản|số|no\.?)\s+){0,4}$/iu;
 const PASSIVE_REPLACEMENT_RE =
   /(?<![\p{L}\p{N}])(?:replaced\s+by|superseded\s+by|repealed\s+by|(?:được|bị)\s+(?:thay\s+thế|bãi\s+bỏ)\s+(?:bởi|theo|bằng))(?![\p{L}\p{N}])/giu;
 const NEGATED_REPLACEMENT_RE =
@@ -465,7 +467,7 @@ function findAllIdentifierIndices(textUpper, identifiers) {
 }
 
 const CLAUSE_SPLIT_RE =
-  /(?:;\s*|\.(?=\s|$)\s*|,(?!\d|\s*(?:which\s+)?(?:replace[sd]?|supersedes?|superseded|repeals?|repealed|replacing|superseding|thay\s+thế|bãi\s+bỏ)(?![\p{L}\p{N}]))\s*(?:(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s*)?|\s+(?<![\p{L}\p{N}])(?:but|however|and|nhưng|và)(?![\p{L}\p{N}])\s+)/giu;
+  /(?:;\s*|\.(?=\s|$)\s*|,(?!\d|\s*(?:which\s+)?(?:replace[sd]?|replacing|supersedes?|superseded|superseding|repeals?|repealed|repealing|thay\s+thế|bãi\s+bỏ)(?![\p{L}\p{N}]))\s*(?:(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s*)?|\s+(?<![\p{L}\p{N}])(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s+)/giu;
 
 function splitReplacementClauses(text) {
   CLAUSE_SPLIT_RE.lastIndex = 0;
@@ -519,10 +521,9 @@ function isSingleOccurrenceHistoricalReplacement(
       }
       if (successorIdx < expiredIdx) {
         const between = clause.slice(successorIdx, expiredIdx);
-        ACTIVE_REPLACEMENT_RE.lastIndex = 0;
         PASSIVE_REPLACEMENT_RE.lastIndex = 0;
         if (
-          !ACTIVE_REPLACEMENT_RE.test(between) ||
+          !ACTIVE_DIRECT_OBJECT_RE.test(between) ||
           PASSIVE_REPLACEMENT_RE.test(between) ||
           NEGATED_REPLACEMENT_RE.test(between)
         ) {
@@ -530,8 +531,7 @@ function isSingleOccurrenceHistoricalReplacement(
         }
       } else {
         const between = clause.slice(expiredIdx, successorIdx);
-        PASSIVE_REPLACEMENT_RE.lastIndex = 0;
-        if (!PASSIVE_REPLACEMENT_RE.test(between) || NEGATED_REPLACEMENT_RE.test(between)) {
+        if (!PASSIVE_DIRECT_AGENT_RE.test(between) || NEGATED_REPLACEMENT_RE.test(between)) {
           return false;
         }
       }
@@ -1862,15 +1862,17 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
   const waivedBioGlobalRe =
     /(?:(?:sms\s*)?otp[- ]?only|chỉ\s*(?:cần|dùng)\s*otp|(?:không\s*(?:yêu cầu|bắt buộc|cần)|miễn)\s*(?:xác thực\s*)?sinh trắc học|biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:optional|not\s*required|waived)|without\s*(?:mandatory\s*)?biometric)/giu;
   const bioProhibitionAfterWaiverRe =
-    /(?:(?:is|are|will\s+be|must\s+be|bị|sẽ\s+bị)\s+(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|từ\s+chối|chặn|(?:nghiêm\s+)?cấm)|(?:is|are)\s+not\s+(?:permitted|allowed)|không\s+(?:được(?:\s+phép|\s+thực\s+hiện)?|chấp\s+nhận))/iu;
-  const bioPermissionVerbRe =
-    /(?<![\p{L}\p{N}])(?:accepted|allowed|permitted|enabled|supported|used|available|may(?!\s+not(?![\p{L}\p{N}]))|can(?!['’]t(?![\p{L}\p{N}])|\s+not(?![\p{L}\p{N}]))|chấp\s+nhận|cho\s+phép|(?<!không\s)được\s+phép)(?![\p{L}\p{N}])/iu;
+    /(?:(?:is|are|will\s+be|must\s+be|bị|sẽ\s+bị)\s+(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|từ\s+chối|chặn|(?:nghiêm\s+)?cấm)|(?:is|are|will|shall|should)\s+(?:not|never)\s+(?:be\s+)?(?:permitted|allowed|accepted|used|processed|executed|approved)|(?:must\s+not|may\s+not|cannot|can['’]t|can\s+not)\s+(?:be\s+)?(?:used|accepted|permitted|allowed|processed|executed)|không\s+(?:được(?:\s+(?:phép|chấp\s+nhận|thực\s+hiện))?|chấp\s+nhận))/iu;
   const bioProhibitionBeforeWaiverRe =
     /(?<![\p{L}\p{N}])(?:prohibit(?:s|ed)?|forbid(?:s|den)?|disallow(?:s|ed)?|reject(?:s|ed)?|block(?:s|ed)?|(?:not|never)\s+(?:be\s+)?(?:allow(?:ed)?|permit(?:ted)?|accept(?:ed)?|authoriz(?:e|ed)|process(?:ed)?|execut(?:e|ed)|approv(?:e|ed)|complet(?:e|ed))|cannot|can['’]t|can\s+not|must\s+not|may\s+not|cấm|từ\s+chối|chặn|không\s+(?:được(?:\s+phép|\s+thực\s+hiện)?|chấp\s+nhận|cho\s+phép|miễn))(?![\p{L}\p{N}])/iu;
   const negatedProhibitionVerbRe =
     /(?<![\p{L}\p{N}])(?:not|never|won['’]t|will\s+not|shall\s+not|do\s+not|does\s+not|did\s+not|don['’]t|doesn['’]t|didn['’]t|không)\s+(?:be\s+)?(?:prohibit(?:ed)?|forbid(?:den)?|disallow(?:ed)?|reject(?:ed)?|block(?:ed)?|decline[d]?|deny|denied|cấm|từ\s+chối|chặn)(?![\p{L}\p{N}])/iu;
   const leadingNoSubjectRe =
-    /(?:^|[,;])\s*(?:[-*•]\s+)?(?<![\p{L}\p{N}])no\s+(?:transfer|payment|transaction|disbursement|wire)s?(?![\p{L}\p{N}])/iu;
+    /(?:^|[,;])\s*(?:[-*•]\s+)?(?<![\p{L}\p{N}])no\s+(?:transfer|payment|transaction|disbursement|wire)s?(?!\s+(?:limit|cap|fee|charge|threshold|minimum|maximum|rule)s?(?![\p{L}\p{N}]))(?![\p{L}\p{N}])/iu;
+  const leadingNoExecutionPredicateRe =
+    /(?<![\p{L}\p{N}])(?:may|can|will|shall|is|are)\s+(?:be\s+)?(?:executed|processed|completed|approved|sent|initiated|permitted|allowed|authorized|proceed|go\s+through)(?![\p{L}\p{N}])/iu;
+  const leadingNoProhibitionConflictRe =
+    /(?<![\p{L}\p{N}])(?:reject(?:ed)?|block(?:ed)?|deni(?:ed|es)|declin(?:ed|es)|prohibit(?:ed)?|forbid(?:den)?)(?![\p{L}\p{N}])/iu;
   const subjectRefusalClauseRe =
     /(?:(?<![\p{L}\p{N}])(?:who|that|which)\s+(?:cannot|can['’]t|can\s+not|refuse(?:s|d)?)|(?<![\p{L}\p{N}])khách\s+hàng\s+(?:từ\s+chối|không\s+thể))/iu;
   const bioAfterSplitRe =
@@ -1887,7 +1889,6 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
     const immediateAfter = after.split(bioAfterSplitRe)[0] || "";
     if (
       !negatedProhibitionVerbRe.test(immediateAfter) &&
-      !bioPermissionVerbRe.test(immediateAfter) &&
       bioProhibitionAfterWaiverRe.test(immediateAfter)
     ) {
       return true;
@@ -1898,11 +1899,17 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
       return true;
     }
 
-    // Carry a leading "No transfer/payment ..." subject negation across permissive modals (e.g. "No transfer may proceed without biometric")
+    // Carry a leading "No transfer/payment ..." subject negation ONLY when governed by an execution/permission predicate
+    // If paired with a prohibition verb ("No transfer is rejected without biometric"), it is a double-negative waiver -> false
     const beforeConjunctionSegs = before.split(bioAfterSplitRe);
     const currentSubclauseBefore = beforeConjunctionSegs[beforeConjunctionSegs.length - 1] || "";
     if (leadingNoSubjectRe.test(currentSubclauseBefore)) {
-      return true;
+      if (leadingNoProhibitionConflictRe.test(currentSubclauseBefore)) {
+        return false;
+      }
+      if (leadingNoExecutionPredicateRe.test(currentSubclauseBefore)) {
+        return true;
+      }
     }
 
     // Scope `immediateBefore` to the predicate immediately governing the waiver phrase
