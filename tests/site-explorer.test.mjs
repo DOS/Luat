@@ -4176,4 +4176,530 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       rmSync(tempOut, { recursive: true, force: true });
     }
   });
+
+  it("renders Interactive DVCQG TTHC & #545 Legal Basis Drift Explorer (#tthc-drift-explorer) with 4 presets, 2025-07-01 & 2026-07-01 boundaries, custom DVCQG validation, dichvucong.gov.vn deep-link sanitization, MCP/REST/CLI/Webhook schema parity, zero innerHTML/lookbehinds & EN/VI disclaimer", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-tthc-drift-"));
+    try {
+      buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      const css = readFileSync(join(REPO_ROOT, "site/styles.css"), "utf8");
+
+      // Strict hygiene: zero innerHTML/outerHTML/document.write, zero lookbehinds, zero network, zero CDN
+      assert.equal(
+        /\b(?:innerHTML|outerHTML)\b|document\.write\b/.test(appJs),
+        false,
+        "site/app.js must never use innerHTML/outerHTML/document.write"
+      );
+      assert.equal(
+        /\(\?<[=!]/.test(appJs),
+        false,
+        "site/app.js must contain zero regex lookbehinds (Safari <16.4 safe)"
+      );
+      assert.equal(
+        /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\b|navigator\.sendBeacon\b/.test(appJs),
+        false,
+        "site/app.js must remain 100% zero-network"
+      );
+      assert.equal(/https?:\/\//i.test(css), false, "site/styles.css must contain zero external CDNs");
+
+      const { document, portal } = bootPortalInVm(html, appJs);
+
+      // Required DOM elements & accessible controls exist
+      for (const id of [
+        "tthc-drift-explorer",
+        "tthc-drift-heading",
+        "tthc-drift-disclaimer",
+        "tthc-drift-form",
+        "tthc-drift-code-input",
+        "tthc-drift-as-of-input",
+        "tthc-drift-level-select",
+        "tthc-drift-env-select",
+        "tthc-drift-bases-input",
+        "tthc-drift-status-announcer",
+        "tthc-drift-summary-output",
+        "tthc-drift-bases-output",
+        "tthc-drift-snippet-tabs",
+        "tthc-drift-snippets-output",
+        "tthc-drift-tab-rest",
+        "tthc-drift-tab-mcp",
+        "tthc-drift-tab-cli",
+        "tthc-drift-tab-webhook",
+      ]) {
+        assert.ok(document.getElementById(id), `Missing tthc drift explorer element #${id}`);
+      }
+
+      // 4 presets exist (canonically aligned with CLI/n8n/actions TTHC fixtures)
+      assert.deepEqual(Object.keys(portal.TTHC_DRIFT_PRESETS), [
+        "enterprise_2002043",
+        "birth_1001193",
+        "travel_1004602",
+        "custom_audit",
+      ]);
+
+      // Strict DVCQG code validation (^\d+\.\d{6}(?:\.[A-Z0-9]{2,12})?$) & dichvucong.gov.vn deep-link sanitization
+      for (const okCode of ["2.002043", "2.002043.H26", "1.001193", "1.004602", "1.000123"]) {
+        const res = portal.validateDvcqgProcedureCode(okCode);
+        assert.equal(res.valid, true, `Expected valid DVCQG code ${okCode}`);
+        const link = portal.buildSanitizedDvcqgDeepLink(okCode);
+        assert.equal(
+          link,
+          `https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=${encodeURIComponent(okCode)}`
+        );
+      }
+      for (const badCode of [
+        "",
+        "   ",
+        "1.001",
+        "2.002043.h26",
+        "../etc/passwd",
+        "2.002043\n",
+        "2.002043\"><img src=x onerror=alert(1)>",
+        "javascript:alert(1)",
+      ]) {
+        assert.equal(
+          portal.validateDvcqgProcedureCode(badCode).valid,
+          false,
+          `Expected invalid DVCQG code: ${badCode}`
+        );
+        assert.equal(portal.buildSanitizedDvcqgDeepLink(badCode), null);
+      }
+
+      // Preset 1 (2.002043 / 2.002043.H26 Enterprise Establishment): 2025-06-30 -> ACTIVE / ALLOW vs 2025-07-01 -> DRIFT / HOLD (#545)
+      const p1Before = portal.evaluateTthcDrift({
+        presetId: "enterprise_2002043",
+        procedureCode: "2.002043",
+        asOfDate: "2025-06-30",
+        level: "province",
+        manualBasesText: "",
+      });
+      assert.equal(p1Before.valid, true);
+      assert.equal(p1Before.gate, "ALLOW");
+      assert.equal(p1Before.hasDriftAlert, false);
+      assert.deepEqual({ ...p1Before.severityCounts }, {
+        expired: 0,
+        partially_repealed: 0,
+        amended: 0,
+        active: 3,
+        not_yet_effective: 0,
+      });
+
+      const p1OnCutover = portal.evaluateTthcDrift({
+        presetId: "enterprise_2002043",
+        procedureCode: "2.002043",
+        asOfDate: "2025-07-01",
+        level: "province",
+        manualBasesText: "",
+      });
+      assert.equal(p1OnCutover.valid, true);
+      assert.equal(p1OnCutover.gate, "HOLD");
+      assert.equal(p1OnCutover.hasDriftAlert, true);
+      assert.deepEqual({ ...p1OnCutover.severityCounts }, {
+        expired: 1,
+        partially_repealed: 1,
+        amended: 1,
+        active: 1,
+        not_yet_effective: 0,
+      });
+      const decree01Basis = p1OnCutover.legalBases.find((b) => b.docNumber === "01/2021/NĐ-CP");
+      assert.ok(decree01Basis);
+      assert.equal(decree01Basis.status, "expired");
+      assert.equal(decree01Basis.supersededBy, "168/2025/NĐ-CP");
+      assert.equal(decree01Basis.driftRef, "#545");
+
+      // Provincial code alias 2.002043.H26 maps to Enterprise Establishment preset cleanly
+      const p1Provincial = portal.evaluateTthcDrift({
+        presetId: "enterprise_2002043",
+        procedureCode: "2.002043.H26",
+        asOfDate: "2025-07-01",
+        level: "province",
+        manualBasesText: "",
+      });
+      assert.equal(p1Provincial.valid, true);
+      assert.equal(p1Provincial.gate, "HOLD");
+      assert.equal(p1Provincial.severityCounts.expired, 1);
+
+      // Preset 2 (1.001193 Birth Registration MOJ): Law 60/2014/QH13 & Decree 123/2015/NĐ-CP -> ACTIVE / ALLOW
+      const p2Birth = portal.evaluateTthcDrift({
+        presetId: "birth_1001193",
+        procedureCode: "1.001193",
+        asOfDate: "2026-03-15",
+        level: "ward",
+        manualBasesText: "",
+      });
+      assert.equal(p2Birth.valid, true);
+      assert.equal(p2Birth.gate, "ALLOW");
+      assert.equal(p2Birth.hasDriftAlert, false);
+      assert.equal(p2Birth.severityCounts.active, 2);
+      assert.ok(p2Birth.legalBases.some((b) => b.docNumber === "60/2014/QH13"));
+      assert.ok(p2Birth.legalBases.some((b) => b.docNumber === "123/2015/NĐ-CP"));
+
+      // Preset 3 (1.004602 International Travel License): Law 09/2017/QH14 & Decree 168/2017/NĐ-CP (amended 2021-10-28 by 94/2021/NĐ-CP)
+      const p3BeforeAmend = portal.evaluateTthcDrift({
+        presetId: "travel_1004602",
+        procedureCode: "1.004602",
+        asOfDate: "2021-10-27",
+        level: "ministry",
+        manualBasesText: "",
+      });
+      assert.equal(p3BeforeAmend.valid, true);
+      assert.equal(p3BeforeAmend.gate, "ALLOW");
+      assert.equal(p3BeforeAmend.severityCounts.active, 2);
+
+      const p3Travel = portal.evaluateTthcDrift({
+        presetId: "travel_1004602",
+        procedureCode: "1.004602",
+        asOfDate: "2026-03-15",
+        level: "ministry",
+        manualBasesText: "",
+      });
+      assert.equal(p3Travel.valid, true);
+      assert.equal(p3Travel.gate, "WARN");
+      assert.equal(p3Travel.severityCounts.active, 1);
+      assert.equal(p3Travel.severityCounts.amended, 1);
+      assert.ok(p3Travel.legalBases.some((b) => b.docNumber === "09/2017/QH14"));
+      assert.ok(p3Travel.legalBases.some((b) => b.docNumber === "168/2017/NĐ-CP" && b.amendedBy === "94/2021/NĐ-CP"));
+
+      // Preset 4 (custom_audit): Law 48/2024 + Decree 123/2020 -> 70/2025 (2025-06-01) -> 254/2026 (2026-07-01) + VBHN warning
+      const einvManualList = "48/2024/QH15\n123/2020/NĐ-CP\n70/2025/NĐ-CP\n254/2026/NĐ-CP\n05/VBHN-BKHĐT";
+      const p4Jun30_2025 = portal.evaluateTthcDrift({
+        presetId: "custom_audit",
+        procedureCode: "1.000123",
+        asOfDate: "2025-06-30",
+        level: "",
+        manualBasesText: einvManualList,
+      });
+      assert.equal(p4Jun30_2025.valid, true);
+      assert.equal(p4Jun30_2025.gate, "WARN");
+      assert.equal(p4Jun30_2025.hasVbhnWarning, true);
+      assert.equal(p4Jun30_2025.severityCounts.amended, 1);
+      assert.equal(p4Jun30_2025.severityCounts.not_yet_effective, 2);
+
+      const p4Jun30_2026 = portal.evaluateTthcDrift({
+        presetId: "custom_audit",
+        procedureCode: "1.000123",
+        asOfDate: "2026-06-30",
+        level: "",
+        manualBasesText: einvManualList,
+      });
+      assert.equal(p4Jun30_2026.valid, true);
+      assert.equal(p4Jun30_2026.gate, "WARN");
+      assert.equal(p4Jun30_2026.severityCounts.expired, 0);
+      assert.equal(p4Jun30_2026.severityCounts.amended, 1);
+      assert.equal(p4Jun30_2026.severityCounts.not_yet_effective, 1);
+
+      const p4Jul01_2026 = portal.evaluateTthcDrift({
+        presetId: "custom_audit",
+        procedureCode: "1.000123",
+        asOfDate: "2026-07-01",
+        level: "",
+        manualBasesText: einvManualList,
+      });
+      assert.equal(p4Jul01_2026.valid, true);
+      assert.equal(p4Jul01_2026.gate, "HOLD");
+      assert.equal(p4Jul01_2026.severityCounts.expired, 2);
+      assert.ok(
+        p4Jul01_2026.legalBases.some(
+          (b) => b.docNumber === "123/2020/NĐ-CP" && b.status === "expired" && b.supersededBy === "254/2026/NĐ-CP"
+        )
+      );
+      assert.ok(
+        p4Jul01_2026.legalBases.some(
+          (b) => b.docNumber === "70/2025/NĐ-CP" && b.status === "expired" && b.supersededBy === "254/2026/NĐ-CP"
+        )
+      );
+
+      const p4CleanActive = portal.evaluateTthcDrift({
+        presetId: "custom_audit",
+        procedureCode: "1.000123",
+        asOfDate: "2026-03-15",
+        level: "",
+        manualBasesText: "168/2025/NĐ-CP, vn/luat/2025/76-2025-qh15",
+      });
+      assert.equal(p4CleanActive.valid, true);
+      assert.equal(p4CleanActive.gate, "ALLOW");
+      assert.equal(p4CleanActive.severityCounts.active, 2);
+
+      const p4EmptyOptional = portal.evaluateTthcDrift({
+        presetId: "custom_audit",
+        procedureCode: "1.000123",
+        asOfDate: "2026-03-15",
+        level: "",
+        manualBasesText: "",
+      });
+      assert.equal(p4EmptyOptional.valid, true);
+      assert.equal(p4EmptyOptional.gate, "WARN");
+      assert.equal(p4EmptyOptional.liveAuditRecommended, true);
+      assert.equal(
+        p4EmptyOptional.dvcqgUrl,
+        "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123"
+      );
+      assert.equal(portal.buildTthcDriftSnippets(p4EmptyOptional).valid, true);
+
+      // Regression: 25 duplicate lines of 168/2025/NĐ-CP + line 26 expired 01/2021/NĐ-CP MUST NOT silently truncate behind ALLOW!
+      const dup25PlusExpired26 = `${Array(25).fill("168/2025/NĐ-CP").join("\n")}\n01/2021/NĐ-CP`;
+      const dup26Res = portal.evaluateTthcDrift({
+        presetId: "custom_audit",
+        procedureCode: "1.000123",
+        asOfDate: "2026-03-15",
+        level: "",
+        manualBasesText: dup25PlusExpired26,
+      });
+      assert.equal(dup26Res.valid, true);
+      assert.equal(dup26Res.truncated, false);
+      assert.equal(dup26Res.gate, "HOLD");
+      assert.equal(dup26Res.severityCounts.active, 1);
+      assert.equal(dup26Res.severityCounts.expired, 1);
+
+      // Regression: >25 distinct manual legal bases fail closed with HOLD + TOO_MANY_LEGAL_BASES
+      const distinct26 = `${Array.from({ length: 25 }, (_, i) => `${i + 1}/2024/TT-BTC`).join("\n")}\n01/2021/NĐ-CP`;
+      const distinct26Res = portal.evaluateTthcDrift({
+        presetId: "custom_audit",
+        procedureCode: "1.000123",
+        asOfDate: "2026-03-15",
+        level: "",
+        manualBasesText: distinct26,
+      });
+      assert.equal(distinct26Res.valid, false);
+      assert.equal(distinct26Res.truncated, true);
+      assert.equal(distinct26Res.gate, "HOLD");
+      assert.ok(distinct26Res.errors.includes("TOO_MANY_LEGAL_BASES"));
+      assert.equal(portal.buildTthcDriftSnippets(distinct26Res).valid, false);
+
+      // Regression: >200 raw tokens fail closed immediately with HOLD + TOO_MANY_LEGAL_BASES
+      const raw201Res = portal.evaluateTthcDrift({
+        presetId: "custom_audit",
+        procedureCode: "1.000123",
+        asOfDate: "2026-03-15",
+        level: "",
+        manualBasesText: Array(201).fill("168/2025/NĐ-CP").join("\n"),
+      });
+      assert.equal(raw201Res.valid, false);
+      assert.equal(raw201Res.truncated, true);
+      assert.equal(raw201Res.gate, "HOLD");
+      assert.ok(raw201Res.errors.includes("TOO_MANY_LEGAL_BASES"));
+
+      // Fail-closed on invalid date or invalid level
+      const badDateAndLevel = portal.evaluateTthcDrift({
+        presetId: "enterprise_2002043",
+        procedureCode: "2.002043",
+        asOfDate: "2025-02-30",
+        level: "district",
+        manualBasesText: "",
+      });
+      assert.equal(badDateAndLevel.valid, false);
+      assert.equal(badDateAndLevel.gate, "HOLD");
+      assert.ok(badDateAndLevel.errors.includes("INVALID_AS_OF_DATE"));
+      assert.ok(badDateAndLevel.errors.includes("INVALID_LEVEL"));
+      assert.equal(badDateAndLevel.dvcqgUrl, null);
+      assert.equal(portal.buildTthcDriftSnippets(badDateAndLevel).valid, false);
+
+      // DOM interaction across all 4 presets + official DVCQG deep-link rel="noopener noreferrer"
+      const summaryOut = document.getElementById("tthc-drift-summary-output");
+      const basesOut = document.getElementById("tthc-drift-bases-output");
+      const snippetsOut = document.getElementById("tthc-drift-snippets-output");
+
+      document.querySelector('.tthc-drift-preset-btn[data-tthc-drift-preset="enterprise_2002043"]').click();
+      assert.ok(summaryOut.textContent.includes("HOLD"));
+      assert.ok(basesOut.textContent.includes("168/2025/NĐ-CP"));
+      assert.ok(basesOut.textContent.includes("partially_repealed"));
+      const dvcqgLink = document.getElementById("tthc-drift-dvcqg-link");
+      assert.ok(dvcqgLink);
+      assert.equal(
+        dvcqgLink.getAttribute("href"),
+        "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043"
+      );
+      assert.equal(dvcqgLink.getAttribute("rel"), "noopener noreferrer");
+
+      // Change as_of_date in DOM to 2025-06-30 -> flips to ACTIVE / ALLOW
+      const asOfInput = document.getElementById("tthc-drift-as-of-input");
+      asOfInput.value = "2025-06-30";
+      asOfInput.dispatchEvent({ type: "input", target: asOfInput });
+      assert.ok(summaryOut.textContent.includes("ACTIVE / ALLOW"));
+
+      document.querySelector('.tthc-drift-preset-btn[data-tthc-drift-preset="birth_1001193"]').click();
+      assert.ok(summaryOut.textContent.includes("ACTIVE / ALLOW"));
+      assert.ok(basesOut.textContent.includes("60/2014/QH13"));
+
+      document.querySelector('.tthc-drift-preset-btn[data-tthc-drift-preset="travel_1004602"]').click();
+      assert.ok(summaryOut.textContent.includes("WARN"));
+      assert.ok(basesOut.textContent.includes("09/2017/QH14"));
+      assert.ok(basesOut.textContent.includes("168/2017/NĐ-CP"));
+
+      document.querySelector('.tthc-drift-preset-btn[data-tthc-drift-preset="custom_audit"]').click();
+      assert.ok(summaryOut.textContent.includes("1.000123"));
+      assert.ok(summaryOut.textContent.includes("VBHN"));
+      assert.ok(basesOut.textContent.includes("not_yet_effective"));
+
+      // Strict MCP schema parity against mcp/tools.json (get_procedure & search_procedures, additionalProperties: false)
+      const mcpManifest = JSON.parse(readFileSync(join(REPO_ROOT, "mcp/tools.json"), "utf8"));
+      const toolsList = mcpManifest.tools || mcpManifest;
+      const getProcTool = toolsList.find((t) => t.name === "get_procedure");
+      const searchProcTool = toolsList.find((t) => t.name === "search_procedures");
+      assert.ok(getProcTool, "mcp/tools.json must define get_procedure");
+      assert.ok(searchProcTool, "mcp/tools.json must define search_procedures");
+
+      const prodSnips = portal.buildTthcDriftSnippets(p1OnCutover, { env: "prod" });
+      assert.equal(prodSnips.valid, true);
+      assert.ok(prodSnips.snippets.rest.includes("https://api.dos.ai/v1/law/procedures/2.002043?as_of_date=2025-07-01"));
+      assert.ok(prodSnips.snippets.rest.includes("https://api.dos.ai/v1/law/procedures?q="));
+      assert.ok(prodSnips.snippets.mcp.includes("MCP-Protocol-Version: 2025-03-26"));
+      assert.ok(prodSnips.snippets.cli.includes("dos-law-check procedures detail '2.002043'"));
+      assert.ok(prodSnips.snippets.cli.includes("dos-law-check procedures search"));
+
+      const mcpDataMatches = [...prodSnips.snippets.mcp.matchAll(/--data-raw '((?:[^']|'\\'')*)'/g)];
+      assert.equal(mcpDataMatches.length, 2, "MCP snippet must include both get_procedure and search_procedures calls");
+
+      const detailRpc = JSON.parse(mcpDataMatches[0][1].replace(/'\\''/g, "'"));
+      assert.equal(detailRpc.jsonrpc, "2.0");
+      assert.equal(detailRpc.method, "tools/call");
+      assert.equal(detailRpc.params.name, "get_procedure");
+      const detailAllowed = new Set(Object.keys(getProcTool.inputSchema.properties));
+      for (const reqKey of getProcTool.inputSchema.required) {
+        assert.ok(reqKey in detailRpc.params.arguments, `Missing required get_procedure arg ${reqKey}`);
+      }
+      for (const k of Object.keys(detailRpc.params.arguments)) {
+        assert.ok(detailAllowed.has(k), `Disallowed extra get_procedure arg ${k}`);
+      }
+      assert.match(
+        detailRpc.params.arguments.code_or_slug,
+        new RegExp(getProcTool.inputSchema.properties.code_or_slug.pattern)
+      );
+
+      const searchRpc = JSON.parse(mcpDataMatches[1][1].replace(/'\\''/g, "'"));
+      assert.equal(searchRpc.jsonrpc, "2.0");
+      assert.equal(searchRpc.method, "tools/call");
+      assert.equal(searchRpc.params.name, "search_procedures");
+      const searchAllowed = new Set(Object.keys(searchProcTool.inputSchema.properties));
+      for (const k of Object.keys(searchRpc.params.arguments)) {
+        assert.ok(searchAllowed.has(k), `Disallowed extra search_procedures arg ${k}`);
+      }
+      assert.ok(searchProcTool.inputSchema.properties.level.enum.includes(searchRpc.params.arguments.level));
+      assert.equal(typeof searchRpc.params.arguments.full_process, "boolean");
+
+      // Parse Make / n8n Webhook JSON payload (top-level keys match workflows/make & workflows/n8n directly)
+      const webhookObj = JSON.parse(prodSnips.snippets.webhook);
+      assert.equal(webhookObj.code_or_slug, "2.002043");
+      assert.equal(webhookObj.procedure_code, "2.002043");
+      assert.equal(webhookObj.as_of_date, "2025-07-01");
+      assert.equal(webhookObj.request.code_or_slug, "2.002043");
+      assert.equal(webhookObj.request.as_of_date, "2025-07-01");
+      assert.equal(webhookObj.audit_summary.gate, "HOLD");
+      assert.equal(webhookObj.audit_summary.has_drift_alert, true);
+      assert.equal(webhookObj.audit_summary.human_review_required, true);
+      assert.equal(
+        webhookObj.audit_summary.dvcqg_source_url,
+        "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043"
+      );
+      assert.ok(webhookObj.disclaimer.en.includes("not legal advice"));
+      assert.ok(webhookObj.disclaimer.vi.includes("không phải tư vấn pháp lý"));
+
+      // Regression: editing procedureCode on Preset 1 must NOT inherit Preset 1's basisSpecs
+      const editedCodeRes = portal.evaluateTthcDrift({
+        presetId: "enterprise_2002043",
+        procedureCode: "1.000123",
+        asOfDate: "2026-03-15",
+        level: "province",
+        manualBasesText: "",
+      });
+      assert.equal(editedCodeRes.valid, true);
+      assert.equal(editedCodeRes.legalBases.length, 0);
+      assert.equal(editedCodeRes.hasDriftAlert, false);
+      assert.equal(editedCodeRes.liveAuditRecommended, true);
+      assert.equal(editedCodeRes.gate, "WARN");
+
+      // Regression: zero bitemporal future-law leakage in superseded_by before expiry cutover
+      const p4Jun30Snips = JSON.parse(portal.buildTthcDriftSnippets(p4Jun30_2026, { env: "prod" }).snippets.webhook);
+      const dec123DriftBefore = p4Jun30Snips.audit_summary.drifted_legal_bases.find(
+        (item) => item.doc_number === "123/2020/NĐ-CP"
+      );
+      assert.ok(dec123DriftBefore);
+      assert.equal(dec123DriftBefore.status, "amended");
+      assert.equal(dec123DriftBefore.superseded_by, null);
+
+      const p4Jun30_2025Snips = JSON.parse(portal.buildTthcDriftSnippets(p4Jun30_2025, { env: "prod" }).snippets.webhook);
+      const vbhnBefore = p4Jun30_2025Snips.audit_summary.drifted_legal_bases.find(
+        (item) => item.doc_number === "05/VBHN-BKHĐT"
+      );
+      assert.ok(vbhnBefore);
+      assert.equal(vbhnBefore.superseded_by, null);
+
+      // Regression: short Canonical URI aliases (vn/nd/2025/168-nd-cp) & secret redaction in manual input
+      const shortAliasRes = portal.evaluateTthcDrift({
+        presetId: "custom_audit",
+        procedureCode: "1.000123",
+        asOfDate: "2026-03-15",
+        level: "",
+        manualBasesText: "vn/nd/2025/168-nd-cp",
+      });
+      assert.equal(shortAliasRes.valid, true);
+      assert.equal(shortAliasRes.gate, "ALLOW");
+      assert.equal(shortAliasRes.severityCounts.active, 1);
+
+      const unverifiedAndSecretRes = portal.evaluateTthcDrift({
+        presetId: "custom_audit",
+        procedureCode: "1.000123",
+        asOfDate: "2026-03-15",
+        level: "",
+        manualBasesText: "99/2024/TT-BTC\ndos_sk_live_secret_token_123456789012345",
+      });
+      assert.equal(unverifiedAndSecretRes.valid, true);
+      assert.equal(unverifiedAndSecretRes.gate, "WARN");
+      assert.equal(unverifiedAndSecretRes.hasDriftAlert, false);
+      assert.equal(unverifiedAndSecretRes.driftedBases.length, 0);
+      assert.equal(unverifiedAndSecretRes.unverifiedBases.length, 2);
+      const unverifiedWebhook = portal.buildTthcDriftSnippets(unverifiedAndSecretRes, { env: "prod" }).snippets.webhook;
+      assert.equal(/dos_sk_[A-Za-z0-9_]{12,}/.test(unverifiedWebhook), false);
+      const unverifiedWebhookObj = JSON.parse(unverifiedWebhook);
+      assert.equal(unverifiedWebhookObj.audit_summary.drifted_legal_bases.length, 0);
+      assert.equal(unverifiedWebhookObj.audit_summary.unverified_legal_bases.length, 2);
+
+      // Click all 4 snippet tabs + Beta gateway switch + zero secret leaks
+      document.querySelector('.tthc-drift-preset-btn[data-tthc-drift-preset="enterprise_2002043"]').click();
+      for (const [tabKey, expectedSub] of [
+        ["rest", "https://api.dos.ai/v1/law/procedures/2.002043"],
+        ["mcp", '"name":"get_procedure"'],
+        ["cli", "dos-law-check procedures detail"],
+        ["webhook", '"workflow_template": "tthc-procedure-drift-alert"'],
+      ]) {
+        document.getElementById(`tthc-drift-tab-${tabKey}`).click();
+        assert.equal(
+          document.getElementById(`tthc-drift-tab-${tabKey}`).getAttribute("aria-selected"),
+          "true"
+        );
+        assert.ok(snippetsOut.textContent.includes(expectedSub));
+        assert.equal(/dos_sk_[A-Za-z0-9]{20,}/.test(snippetsOut.textContent), false);
+      }
+
+      const envSelect = document.getElementById("tthc-drift-env-select");
+      envSelect.value = "beta";
+      envSelect.dispatchEvent({ type: "change", target: envSelect });
+      document.getElementById("tthc-drift-tab-rest").click();
+      assert.ok(snippetsOut.textContent.includes("https://beta-api.dos.ai/v1/law/procedures/2.002043"));
+
+      // Invalid DVCQG code (XSS payload) fails closed with aria-invalid="true" and blocks deep-link & snippets
+      const codeInput = document.getElementById("tthc-drift-code-input");
+      codeInput.value = "2.002043'; rm -rf /; <script>alert(1)</script>";
+      codeInput.dispatchEvent({ type: "input", target: codeInput });
+      assert.equal(codeInput.getAttribute("aria-invalid"), "true");
+      assert.ok(summaryOut.textContent.includes("INVALID_DVCQG_CODE"));
+      assert.equal(document.getElementById("tthc-drift-dvcqg-link"), null);
+      assert.equal(snippetsOut.textContent.includes("curl -sS"), false);
+
+      // Restore preset and verify EN/VI mandatory non-legal & non-tax advice disclaimers
+      document.querySelector('.tthc-drift-preset-btn[data-tthc-drift-preset="enterprise_2002043"]').click();
+      const disclaimerEl = document.getElementById("tthc-drift-disclaimer");
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));
+      assert.ok(disclaimerEl.textContent.includes("không thay thế tư vấn chuyên môn"));
+
+      portal.setLanguage("en", false);
+      assert.ok(disclaimerEl.textContent.includes("not legal advice"));
+      assert.ok(disclaimerEl.textContent.includes("not tax advice"));
+      assert.ok(disclaimerEl.textContent.includes("not professional advice"));
+      assert.ok(summaryOut.textContent.includes("DRIFT / HOLD"));
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
 });

@@ -1111,6 +1111,89 @@
       einvAnnounceResult: (decision, mst, decree) =>
         `Đã đánh giá rủi ro hóa đơn MST ${mst}: quyết định ${decision}, văn bản điều chỉnh ${decree}.`,
       einvAnnounceError: (codes) => `Kiểm tra hóa đơn điện tử thất bại (${codes}) — cổng HOLD.`,
+      tthcDriftTitle:
+        "Trình Khám phá Thủ tục Hành chính DVCQG (TTHC) & Độ trễ Căn cứ Pháp lý #545 (#tthc-drift-explorer)",
+      tthcDriftDesc:
+        "Kiểm toán độ trễ căn cứ pháp lý của Thủ tục hành chính (TTHC) từ Cổng Dịch vụ công Quốc gia hoàn toàn offline (0 kết nối mạng): chọn ngày đối chiếu as_of_date để phát hiện căn cứ hết hiệu lực (expired, như bẫy #545 NĐ 01/2021/NĐ-CP → 168/2025/NĐ-CP từ 2025-07-01 hay NĐ 123/2020 / 70/2025 → 254/2026 từ 2026-07-01), bãi bỏ một phần (partially_repealed), sửa đổi (amended), chưa có hiệu lực (not_yet_effective), cảnh báo VBHN, liên kết sâu chuẩn hóa tới dichvucong.gov.vn và sinh đoạn mã POSIX shell-escaped cho REST, MCP, CLI và Webhook JSON Make / n8n.",
+      tthcDriftDisclaimerTitle: "Miễn trừ trách nhiệm pháp lý & thuế:",
+      tthcDriftDisclaimerBody:
+        "Lưu ý: Trình khám phá độ trễ căn cứ TTHC offline này chỉ phục vụ mô phỏng kỹ thuật và tích hợp tự động hóa — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn kiểm chứng thành phần hồ sơ, lệ phí và hiệu lực văn bản căn cứ trực tiếp qua api.dos.ai (GET /v1/law/procedures/{code}, MCP get_procedure) và Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/) trước khi nộp hồ sơ hành chính hoặc kê khai thuế.",
+      tthcDriftPresetsLabel: "4 kịch bản kiểm toán độ trễ căn cứ TTHC DVCQG mẫu:",
+      tthcDriftPresetsAria: "Chọn kịch bản khám phá độ trễ TTHC",
+      tthcDriftPresetEnterprise: "1. 2.002043 · Thành lập doanh nghiệp (#545 HOLD)",
+      tthcDriftPresetBirth: "2. 1.001193 · Đăng ký khai sinh (MOJ ALLOW)",
+      tthcDriftPresetTravel: "3. 1.004602 · Lữ hành quốc tế (WARN)",
+      tthcDriftPresetCustom: "4. Mã DVCQG & căn cứ tùy chỉnh (HĐĐT / VBHN)",
+      tthcDriftCodeLabel: "Mã Thủ tục hành chính DVCQG (N.NNNNNN hoặc N.NNNNNN.H26)",
+      tthcDriftCodePlaceholder: "2.002043 hoặc 2.002043.H26",
+      tthcDriftCodeHint: "Khớp mẫu chính thức ^\\d+\\.\\d{6}(?:\\.[A-Z0-9]{2,12})?$ (ví dụ 2.002043, 2.002043.H26, 1.001193, 1.004602).",
+      tthcDriftAsOfLabel: "Ngày đối chiếu hiệu lực (as_of_date, YYYY-MM-DD)",
+      tthcDriftAsOfHint: "Mốc thử nhanh: 2025-06-30 vs 2025-07-01 (#545 NĐ 168), 2026-06-30 vs 2026-07-01 (NĐ 254).",
+      tthcDriftLevelLabel: "Cấp thực hiện (bộ lọc level cho tìm kiếm TTHC)",
+      tthcDriftLevelAll: "all · Tất cả cấp thực hiện",
+      tthcDriftLevelMinistry: "ministry · Cấp Bộ",
+      tthcDriftLevelProvince: "province · Cấp Tỉnh / TP",
+      tthcDriftLevelWard: "ward · Cấp Xã / Phường",
+      tthcDriftEnvLabel: "Môi trường Gateway cho đoạn mã tích hợp",
+      tthcDriftEnvProd: "Production (api.dos.ai)",
+      tthcDriftEnvBeta: "Beta (beta-api.dos.ai)",
+      tthcDriftBasesLabel:
+        "Danh sách căn cứ pháp lý kiểm toán tùy chọn (mỗi dòng hoặc ngăn cách dấu phẩy — dùng cho Kịch bản 4 hoặc ghi đè)",
+      tthcDriftBasesPlaceholder:
+        "01/2021/NĐ-CP, 59/2020/QH14, 254/2026/NĐ-CP hoặc vn/nd/2021/01-2021-nd-cp",
+      tthcDriftBasesHint:
+        "Để trống khi dùng Kịch bản 1–3 để sử dụng bộ căn cứ DVCQG định sẵn; nhập số hiệu văn bản hoặc Canonical URI để kiểm toán thủ công.",
+      tthcDriftSummaryHeading:
+        "1. Cổng Quyết định (ALLOW / WARN / HOLD), Phân rã Mức độ Độ trễ & Liên kết DVCQG",
+      tthcDriftBasesHeading:
+        "2. Kiểm toán Chi tiết Từng Căn cứ Pháp lý (Canonical URIs & Cảnh báo Thay thế #545)",
+      tthcDriftSnippetsHeading:
+        "3. Đoạn mã Tích hợp Sẵn sàng Sao chép (REST, MCP, CLI & Make / n8n Webhook JSON)",
+      tthcDriftSnippetTabsAria: "Chọn định dạng đoạn mã kiểm toán độ trễ TTHC",
+      tthcDriftTabRest: "REST (GET /v1/law/procedures)",
+      tthcDriftTabMcp: "MCP (get_procedure / search_procedures)",
+      tthcDriftTabCli: "CLI (dos-law-check procedures)",
+      tthcDriftTabWebhook: "Make / n8n Webhook JSON",
+      tthcDriftGateLabel: "Cổng kiểm toán độ trễ căn cứ TTHC",
+      tthcDriftGateAllowTitle: "ACTIVE / ALLOW · Toàn bộ căn cứ pháp lý đang có hiệu lực tại ngày đối chiếu",
+      tthcDriftGateWarnTitle: "DRIFT / WARN · Có căn cứ sửa đổi, bãi bỏ một phần, chưa hiệu lực, VBHN hoặc cần kiểm chứng trực tiếp",
+      tthcDriftGateHoldTitle: "DRIFT / HOLD · CHẶN TỰ ĐỘNG (Fail-Closed) — Phát hiện căn cứ pháp lý đã HẾT HIỆU LỰC / BỊ THAY THẾ",
+      tthcDriftErrTitle: "Tham số mã TTHC hoặc ngày đối chiếu không hợp lệ — đã chặn sinh liên kết & payload (HOLD)",
+      tthcDriftErrCodeMissing: "MISSING_DVCQG_CODE: Bắt buộc nhập mã TTHC DVCQG dạng N.NNNNNN hoặc N.NNNNNN.H26 (ví dụ 2.002043).",
+      tthcDriftErrCodeSyntax:
+        "INVALID_DVCQG_CODE: Mã TTHC DVCQG phải khớp chặt định dạng ^\\d+\\.\\d{6}(?:\\.[A-Z0-9]{2,12})?$ (ví dụ 2.002043, 2.002043.H26, 1.001193, 1.004602) và không chứa ký tự điều khiển / path traversal.",
+      tthcDriftErrDate:
+        "INVALID_AS_OF_DATE: Ngày đối chiếu as_of_date phải là ngày lịch ISO hợp lệ YYYY-MM-DD (ví dụ 2025-07-01).",
+      tthcDriftErrLevel:
+        "INVALID_LEVEL: Cấp thực hiện chỉ chấp nhận giá trị rỗng (tất cả), ministry, province hoặc ward.",
+      tthcDriftErrTooManyBases: (count, max) =>
+        `TOO_MANY_LEGAL_BASES: Danh sách căn cứ thủ công vượt ngưỡng an toàn (${count} > ${max} mục) — chặn tự động (fail-closed HOLD) để không bỏ sót căn cứ đã hết hiệu lực. Vui lòng chia nhỏ danh sách hoặc kiểm toán trực tiếp qua api.dos.ai.`,
+      tthcDriftSnippetsBlocked:
+        "Nhập mã TTHC DVCQG hợp lệ (^\\d+\\.\\d{6}(?:\\.[A-Z0-9]{2,12})?$), ngày as_of_date YYYY-MM-DD và tối đa 25 căn cứ phân biệt để mở liên kết dichvucong.gov.vn và sinh đoạn mã REST / MCP / CLI / Webhook.",
+      tthcDriftSevExpired: "expired · Hết hiệu lực",
+      tthcDriftSevPartiallyRepealed: "partially_repealed · Bãi bỏ 1 phần",
+      tthcDriftSevAmended: "amended · Đã sửa đổi",
+      tthcDriftSevActive: "active · Còn hiệu lực",
+      tthcDriftSevNotYetEffective: "not_yet_effective · Chưa hiệu lực",
+      tthcDriftSevUnverified: "unverified · Chưa có trong mẫu offline",
+      tthcDriftVbhnTitle: "Cảnh báo VBHN (Văn bản hợp nhất chỉ để tham khảo):",
+      tthcDriftVbhnBody:
+        "Thủ tục hoặc danh sách căn cứ có dẫn chiếu Văn bản hợp nhất (VBHN). VBHN chỉ mang tính tham khảo kỹ thuật — luôn kiểm tra văn bản gốc đang có hiệu lực (ví dụ Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP từ 2025-07-01) và không trích dẫn độc lập VBHN làm căn cứ pháp lý.",
+      tthcDriftDeepLinkLabel: "Liên kết sâu chính thức Cổng DVCQG (đã xác thực HTTPS dichvucong.gov.vn):",
+      tthcDriftDeepLinkBtn: "Mở chi tiết TTHC trên dichvucong.gov.vn ↗",
+      tthcDriftNoLocalBasesNote:
+        "Chưa nhập danh sách căn cứ pháp lý thủ công — mã DVCQG đã hợp lệ và sẵn sàng gọi trực tiếp GET /v1/law/procedures/{code} hoặc MCP get_procedure để kiểm toán toàn bộ căn cứ trực tuyến.",
+      tthcDriftSupersededByLabel: (doc) => `Đã bị thay thế bởi: ${doc}`,
+      tthcDriftAmendedByLabel: (doc) => `Được sửa đổi bởi: ${doc}`,
+      tthcDriftSnippetNoteProd:
+        "Đích Production (api.dos.ai) · Tham số khớp chặt OpenAPI v1 & mcp/tools.json (additionalProperties: false), đã POSIX single-quote escaped và chỉ dùng $DOS_API_KEY.",
+      tthcDriftSnippetNoteBeta:
+        "Đích Beta (beta-api.dos.ai) · Tham số khớp chặt OpenAPI v1 & mcp/tools.json (additionalProperties: false), đã POSIX single-quote escaped và chỉ dùng $DOS_API_KEY.",
+      tthcDriftSnippetNoteWebhook:
+        "Payload JSON có cấu trúc tương thích trực tiếp với workflows/make/tthc-procedure-drift-alert.blueprint.json và workflows/n8n/mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json.",
+      tthcDriftAnnounceResult: (code, gate, drifted) =>
+        `Đã kiểm toán TTHC ${code}: cổng ${gate}, phát hiện ${drifted} căn cứ có độ trễ hiệu lực.`,
+      tthcDriftAnnounceError: (codes) => `Kiểm toán TTHC thất bại (${codes}) — cổng HOLD.`,
     },
     en: {
       docTitle: `DOS/Luat — Vietnamese Legal Intelligence & MCP ${MCP_VER} Developer Portal`,
@@ -2198,6 +2281,89 @@
       einvAnnounceResult: (decision, mst, decree) =>
         `E-invoice vendor risk updated for MST ${mst}: gate ${decision}, governing decree ${decree}.`,
       einvAnnounceError: (codes) => `E-invoice risk validation failed (${codes}) — gate HOLD.`,
+      tthcDriftTitle:
+        "Interactive DVCQG Administrative Procedures (TTHC) & #545 Legal Basis Drift Explorer (#tthc-drift-explorer)",
+      tthcDriftDesc:
+        "100% client-side, zero-network Vietnam Administrative Procedures (TTHC) legal-basis drift auditor: evaluate any as_of_date to flag expired legal bases (such as the #545 Decree 01/2021/ND-CP → 168/2025/ND-CP transition on 2025-07-01 or Decree 123/2020 & 70/2025 → 254/2026 on 2026-07-01), partially_repealed circulars, amended laws, not_yet_effective instruments, VBHN reference-only warnings, sanitized official dichvucong.gov.vn deep-links, and POSIX shell-escaped REST, MCP, CLI, and Make / n8n Webhook JSON snippets.",
+      tthcDriftDisclaimerTitle: "Legal & Tax Disclaimer:",
+      tthcDriftDisclaimerBody:
+        "Note: This offline TTHC legal-basis drift explorer is strictly for technical simulation and workflow automation testing — not legal advice, not tax advice, and not professional advice. Always verify live dossier checklists, statutory fees, and operative legal bases via api.dos.ai (GET /v1/law/procedures/{code}, MCP get_procedure) and Vietnam's National Public Service Portal (https://dichvucong.gov.vn/) before administrative or tax filing.",
+      tthcDriftPresetsLabel: "4 realistic DVCQG TTHC legal-basis drift presets:",
+      tthcDriftPresetsAria: "Select a DVCQG TTHC legal-basis drift preset",
+      tthcDriftPresetEnterprise: "1. 2.002043 · Enterprise Establishment (#545 HOLD)",
+      tthcDriftPresetBirth: "2. 1.001193 · Birth Registration (MOJ ALLOW)",
+      tthcDriftPresetTravel: "3. 1.004602 · International Travel License (WARN)",
+      tthcDriftPresetCustom: "4. Custom DVCQG Code & Manual Audit (E-Invoice / VBHN)",
+      tthcDriftCodeLabel: "DVCQG Procedure Code (N.NNNNNN or N.NNNNNN.H26)",
+      tthcDriftCodePlaceholder: "2.002043 or 2.002043.H26",
+      tthcDriftCodeHint: "Matches strict DVCQG code pattern ^\\d+\\.\\d{6}(?:\\.[A-Z0-9]{2,12})?$ (e.g., 2.002043, 2.002043.H26, 1.001193, 1.004602).",
+      tthcDriftAsOfLabel: "Point-in-Time Evaluation Date (as_of_date, YYYY-MM-DD)",
+      tthcDriftAsOfHint: "Quick cutovers: 2025-06-30 vs 2025-07-01 (#545 Decree 168), 2026-06-30 vs 2026-07-01 (Decree 254).",
+      tthcDriftLevelLabel: "Implementation Level (level filter for TTHC search)",
+      tthcDriftLevelAll: "all · All implementation levels",
+      tthcDriftLevelMinistry: "ministry · Ministry level",
+      tthcDriftLevelProvince: "province · Provincial / Municipal level",
+      tthcDriftLevelWard: "ward · Ward / Commune level",
+      tthcDriftEnvLabel: "Target Gateway Environment for Snippets",
+      tthcDriftEnvProd: "Production (api.dos.ai)",
+      tthcDriftEnvBeta: "Beta (beta-api.dos.ai)",
+      tthcDriftBasesLabel:
+        "Optional Manual Legal-Basis Citations (newline or comma separated — used by Preset 4 or to override)",
+      tthcDriftBasesPlaceholder:
+        "01/2021/ND-CP, 59/2020/QH14, 254/2026/ND-CP or vn/nd/2021/01-2021-nd-cp",
+      tthcDriftBasesHint:
+        "Leave empty on Presets 1–3 to audit the preset DVCQG legal bases; enter document numbers or Canonical URIs to run a custom audit.",
+      tthcDriftSummaryHeading:
+        "1. Deterministic Gate (ALLOW / WARN / HOLD), Drift Severity Breakdown & DVCQG Deep-Link",
+      tthcDriftBasesHeading:
+        "2. Legal-Basis Audit Details (Canonical URIs & #545 Supersession Alerts)",
+      tthcDriftSnippetsHeading:
+        "3. Copyable Integration Snippets (REST, MCP, CLI & Make / n8n Webhook JSON)",
+      tthcDriftSnippetTabsAria: "Choose TTHC legal-basis drift integration snippet format",
+      tthcDriftTabRest: "REST (GET /v1/law/procedures)",
+      tthcDriftTabMcp: "MCP (get_procedure / search_procedures)",
+      tthcDriftTabCli: "CLI (dos-law-check procedures)",
+      tthcDriftTabWebhook: "Make / n8n Webhook JSON",
+      tthcDriftGateLabel: "Deterministic TTHC Legal-Basis Drift Gate",
+      tthcDriftGateAllowTitle: "ACTIVE / ALLOW · All cited legal bases are effective on as_of_date",
+      tthcDriftGateWarnTitle: "DRIFT / WARN · Amended, partially repealed, not-yet-effective, VBHN, or unverified basis requires review",
+      tthcDriftGateHoldTitle: "DRIFT / HOLD · BLOCK AUTOMATION (Fail-Closed) — Expired / Superseded Legal Basis Detected",
+      tthcDriftErrTitle: "Invalid DVCQG procedure code or as_of_date — deep-link & snippets blocked (fail-closed HOLD)",
+      tthcDriftErrCodeMissing: "MISSING_DVCQG_CODE: Enter a DVCQG procedure code in N.NNNNNN or N.NNNNNN.H26 format (e.g., 2.002043).",
+      tthcDriftErrCodeSyntax:
+        "INVALID_DVCQG_CODE: DVCQG procedure code must strictly match ^\\d+\\.\\d{6}(?:\\.[A-Z0-9]{2,12})?$ (e.g., 2.002043, 2.002043.H26, 1.001193, 1.004602) with zero control characters or path traversal.",
+      tthcDriftErrDate:
+        "INVALID_AS_OF_DATE: as_of_date must be a valid ISO calendar date (YYYY-MM-DD, e.g., 2025-07-01).",
+      tthcDriftErrLevel:
+        "INVALID_LEVEL: Implementation level must be empty (all), ministry, province, or ward.",
+      tthcDriftErrTooManyBases: (count, max) =>
+        `TOO_MANY_LEGAL_BASES: Manual legal-basis list exceeds safe offline bound (${count} > ${max} items) — fail-closed HOLD enforced so expired citations cannot be silently truncated behind ALLOW. Split the list or audit live via api.dos.ai.`,
+      tthcDriftSnippetsBlocked:
+        "Provide a valid DVCQG procedure code (^\\d+\\.\\d{6}(?:\\.[A-Z0-9]{2,12})?$), ISO as_of_date (YYYY-MM-DD), and at most 25 distinct legal bases to generate the dichvucong.gov.vn deep-link and REST / MCP / CLI / Webhook snippets.",
+      tthcDriftSevExpired: "expired · Expired",
+      tthcDriftSevPartiallyRepealed: "partially_repealed · Partial Repeal",
+      tthcDriftSevAmended: "amended · Amended",
+      tthcDriftSevActive: "active · Active",
+      tthcDriftSevNotYetEffective: "not_yet_effective · Not Yet Effective",
+      tthcDriftSevUnverified: "unverified · Offline Unverified",
+      tthcDriftVbhnTitle: "VBHN Warning (Consolidated Text Is Reference-Only):",
+      tthcDriftVbhnBody:
+        "This procedure or audit list references a Consolidated Text (VBHN). VBHN documents are reference-only — always verify the operative primary Decree/Law (e.g., Decree 168/2025/ND-CP superseding Decree 01/2021/ND-CP from 2025-07-01) and never cite VBHN alone as operative statutory authority.",
+      tthcDriftDeepLinkLabel: "Official Sanitized DVCQG Deep-Link (HTTPS dichvucong.gov.vn only):",
+      tthcDriftDeepLinkBtn: "Open TTHC Detail on dichvucong.gov.vn ↗",
+      tthcDriftNoLocalBasesNote:
+        "No manual legal bases entered — the DVCQG procedure code passed validation and is ready for a live GET /v1/law/procedures/{code} or MCP get_procedure audit.",
+      tthcDriftSupersededByLabel: (doc) => `Superseded by: ${doc}`,
+      tthcDriftAmendedByLabel: (doc) => `Amended by: ${doc}`,
+      tthcDriftSnippetNoteProd:
+        "Production target (api.dos.ai) · Strictly matches OpenAPI v1 & mcp/tools.json (additionalProperties: false), POSIX single-quote escaped, using $DOS_API_KEY.",
+      tthcDriftSnippetNoteBeta:
+        "Beta target (beta-api.dos.ai) · Strictly matches OpenAPI v1 & mcp/tools.json (additionalProperties: false), POSIX single-quote escaped, using $DOS_API_KEY.",
+      tthcDriftSnippetNoteWebhook:
+        "Structured webhook JSON payload aligned with workflows/make/tthc-procedure-drift-alert.blueprint.json and workflows/n8n/mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json.",
+      tthcDriftAnnounceResult: (code, gate, drifted) =>
+        `TTHC ${code} drift audit updated: gate ${gate}, ${drifted} drifted legal basis item(s).`,
+      tthcDriftAnnounceError: (codes) => `TTHC drift validation failed (${codes}) — gate HOLD.`,
     },
   };
 
@@ -2252,6 +2418,10 @@
     einvEnv: "prod",
     einvSnippetTab: "rest",
     einvDirty: false,
+    tthcDriftPreset: "enterprise_2002043",
+    tthcDriftEnv: "prod",
+    tthcDriftSnippetTab: "rest",
+    tthcDriftDirty: false,
   };
 
   function t(key, ...args) {
@@ -12670,6 +12840,1378 @@
     }
   }
 
+  // --- Interactive Playground 1l: Interactive DVCQG TTHC & #545 Legal Basis Drift Explorer (#tthc-drift-explorer) ---
+  const TTHC_DRIFT_CODE_RE = /^\d+\.\d{6}(?:\.[A-Z0-9]{2,12})?$/;
+  const TTHC_DRIFT_MAX_MANUAL_BASES = 25;
+  const TTHC_DRIFT_MAX_RAW_TOKENS = 200;
+  const TTHC_DRIFT_SNIPPET_TABS = Object.freeze(["rest", "mcp", "cli", "webhook"]);
+  const TTHC_DRIFT_SEVERITIES = Object.freeze([
+    "expired",
+    "partially_repealed",
+    "amended",
+    "active",
+    "not_yet_effective",
+  ]);
+  const TTHC_DRIFT_LEVELS = Object.freeze(["", "ministry", "province", "ward"]);
+  const TTHC_DRIFT_DVCQG_DETAIL_BASE =
+    "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html";
+
+  const TTHC_DRIFT_LEGAL_BASIS_CATALOG = Object.freeze([
+    Object.freeze({
+      id: "59-2020-qh14",
+      docNumber: "59/2020/QH14",
+      uri: "vn/luat/2020/59-2020-qh14",
+      effectiveFrom: "2021-01-01",
+      amendedFrom: "2025-07-01",
+      amendedBy: "76/2025/QH15",
+      amendedByUri: "vn/luat/2025/76-2025-qh15",
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Luật Doanh nghiệp 59/2020/QH14",
+      titleEn: "Law on Enterprises 59/2020/QH14",
+      noteVi: "Hiệu lực từ 01/01/2021; được sửa đổi, bổ sung bởi Luật 76/2025/QH15 kể từ 01/07/2025.",
+      noteEn: "Effective 2021-01-01; amended by Law 76/2025/QH15 effective 2025-07-01.",
+    }),
+    Object.freeze({
+      id: "76-2025-qh15",
+      docNumber: "76/2025/QH15",
+      uri: "vn/luat/2025/76-2025-qh15",
+      effectiveFrom: "2025-07-01",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Luật 76/2025/QH15 sửa đổi, bổ sung Luật Doanh nghiệp",
+      titleEn: "Law 76/2025/QH15 amending the Law on Enterprises",
+      noteVi: "Hiệu lực từ 01/07/2025 — bổ sung quy định chủ sở hữu hưởng lợi và thủ tục đăng ký doanh nghiệp.",
+      noteEn: "Effective 2025-07-01 — introduces beneficial ownership and updated enterprise registration rules.",
+    }),
+    Object.freeze({
+      id: "01-2021-nd-cp",
+      docNumber: "01/2021/NĐ-CP",
+      uri: "vn/nd/2021/01-2021-nd-cp",
+      effectiveFrom: "2021-01-04",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: "2025-07-01",
+      supersededBy: "168/2025/NĐ-CP",
+      supersededByUri: "vn/nd/2025/168-2025-nd-cp",
+      isVbhn: false,
+      driftRef: "#545",
+      titleVi: "Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp",
+      titleEn: "Decree 01/2021/ND-CP on Enterprise Registration",
+      noteVi: "Bẫy #545: Hết hiệu lực toàn bộ từ 01/07/2025, được thay thế bởi Nghị định 168/2025/NĐ-CP.",
+      noteEn: "#545 Drift Alert: Fully expired on 2025-07-01 and superseded by Decree 168/2025/ND-CP.",
+    }),
+    Object.freeze({
+      id: "168-2025-nd-cp",
+      docNumber: "168/2025/NĐ-CP",
+      uri: "vn/nd/2025/168-2025-nd-cp",
+      effectiveFrom: "2025-07-01",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Nghị định 168/2025/NĐ-CP về đăng ký doanh nghiệp",
+      titleEn: "Decree 168/2025/ND-CP on Enterprise Registration",
+      noteVi: "Hiệu lực từ 01/07/2025 — thay thế hoàn toàn Nghị định 01/2021/NĐ-CP (#545).",
+      noteEn: "Effective 2025-07-01 — primary operative decree superseding Decree 01/2021/ND-CP (#545).",
+    }),
+    Object.freeze({
+      id: "01-2021-tt-bkhdt",
+      docNumber: "01/2021/TT-BKHĐT",
+      uri: "vn/tt/2021/01-2021-tt-bkhdt",
+      effectiveFrom: "2021-05-01",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: "2025-07-01",
+      expiredFrom: null,
+      supersededBy: "68/2025/TT-BTC",
+      supersededByUri: "vn/tt/2025/68-2025-tt-btc",
+      isVbhn: false,
+      titleVi: "Thông tư 01/2021/TT-BKHĐT hướng dẫn về đăng ký doanh nghiệp",
+      titleEn: "Circular 01/2021/TT-BKHDT guiding Enterprise Registration",
+      noteVi: "Bãi bỏ một phần từ 01/07/2025 khi biểu mẫu đăng ký doanh nghiệp mới (Thông tư 68/2025/TT-BTC) có hiệu lực.",
+      noteEn: "Partially repealed from 2025-07-01 as updated enterprise registration forms (Circular 68/2025/TT-BTC) took effect.",
+    }),
+    Object.freeze({
+      id: "68-2025-tt-btc",
+      docNumber: "68/2025/TT-BTC",
+      uri: "vn/tt/2025/68-2025-tt-btc",
+      effectiveFrom: "2025-07-01",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Thông tư 68/2025/TT-BTC ban hành biểu mẫu đăng ký doanh nghiệp",
+      titleEn: "Circular 68/2025/TT-BTC on Enterprise Registration Forms",
+      noteVi: "Hiệu lực từ 01/07/2025 — thay thế các biểu mẫu đăng ký doanh nghiệp, chi nhánh, VPĐD.",
+      noteEn: "Effective 2025-07-01 — governs updated enterprise, branch, and rep-office registration forms.",
+    }),
+    Object.freeze({
+      id: "05-vbhn-bkhdt",
+      docNumber: "05/VBHN-BKHĐT",
+      uri: "vn/vbhn/2023/05-vbhn-bkhdt",
+      effectiveFrom: "2023-06-01",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededFrom: "2025-07-01",
+      supersededBy: "168/2025/NĐ-CP",
+      supersededByUri: "vn/nd/2025/168-2025-nd-cp",
+      isVbhn: true,
+      titleVi: "Văn bản hợp nhất 05/VBHN-BKHĐT (Chỉ mang tính tham khảo)",
+      titleEn: "Consolidated Text 05/VBHN-BKHDT (Reference-Only)",
+      noteVi: "Cảnh báo VBHN: Không phải văn bản quy phạm gốc — đối chiếu Nghị định 168/2025/NĐ-CP để xác định quy định hiện hành.",
+      noteEn: "VBHN Warning: Reference-only consolidated text — verify operative primary Decree 168/2025/ND-CP.",
+    }),
+    Object.freeze({
+      id: "48-2024-qh15",
+      docNumber: "48/2024/QH15",
+      uri: "vn/luat/2024/48-2024-qh15",
+      effectiveFrom: "2025-07-01",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Luật Thuế giá trị gia tăng 48/2024/QH15",
+      titleEn: "Law on Value-Added Tax 48/2024/QH15",
+      noteVi: "Hiệu lực từ 01/07/2025 — quy định ngưỡng thanh toán không dùng tiền mặt 5.000.000 VND và nghĩa vụ thuế GTGT.",
+      noteEn: "Effective 2025-07-01 — mandates 5,000,000 VND cashless payment threshold and VAT compliance.",
+    }),
+    Object.freeze({
+      id: "123-2020-nd-cp",
+      docNumber: "123/2020/NĐ-CP",
+      uri: "vn/nd/2020/123-nd-cp",
+      effectiveFrom: "2022-07-01",
+      amendedFrom: "2025-06-01",
+      amendedBy: "70/2025/NĐ-CP",
+      amendedByUri: "vn/nd/2025/70-nd-cp",
+      partiallyRepealedFrom: null,
+      expiredFrom: "2026-07-01",
+      supersededBy: "254/2026/NĐ-CP",
+      supersededByUri: "vn/nd/2026/254-nd-cp",
+      isVbhn: false,
+      titleVi: "Nghị định 123/2020/NĐ-CP về hóa đơn, chứng từ",
+      titleEn: "Decree 123/2020/ND-CP on E-Invoices & Vouchers",
+      noteVi: "Sửa đổi bởi NĐ 70/2025/NĐ-CP từ 01/06/2025; hết hiệu lực và bị thay thế bởi NĐ 254/2026/NĐ-CP từ 01/07/2026.",
+      noteEn: "Amended by Decree 70/2025/ND-CP on 2025-06-01; expired and superseded by Decree 254/2026/ND-CP on 2026-07-01.",
+    }),
+    Object.freeze({
+      id: "70-2025-nd-cp",
+      docNumber: "70/2025/NĐ-CP",
+      uri: "vn/nd/2025/70-nd-cp",
+      effectiveFrom: "2025-06-01",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: "2026-07-01",
+      supersededBy: "254/2026/NĐ-CP",
+      supersededByUri: "vn/nd/2026/254-nd-cp",
+      isVbhn: false,
+      titleVi: "Nghị định 70/2025/NĐ-CP sửa đổi Nghị định 123/2020/NĐ-CP",
+      titleEn: "Decree 70/2025/ND-CP amending Decree 123/2020/ND-CP",
+      noteVi: "Hiệu lực từ 01/06/2025 đến 30/06/2026; bị thay thế bởi NĐ 254/2026/NĐ-CP từ 01/07/2026.",
+      noteEn: "Effective 2025-06-01 through 2026-06-30; superseded by Decree 254/2026/ND-CP on 2026-07-01.",
+    }),
+    Object.freeze({
+      id: "254-2026-nd-cp",
+      docNumber: "254/2026/NĐ-CP",
+      uri: "vn/nd/2026/254-nd-cp",
+      effectiveFrom: "2026-07-01",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Nghị định 254/2026/NĐ-CP về hóa đơn, chứng từ",
+      titleEn: "Decree 254/2026/ND-CP on E-Invoices & Vouchers",
+      noteVi: "Hiệu lực từ 01/07/2026 — thay thế toàn bộ NĐ 123/2020/NĐ-CP và NĐ 70/2025/NĐ-CP.",
+      noteEn: "Effective 2026-07-01 — supersedes Decree 123/2020/ND-CP and Decree 70/2025/ND-CP.",
+    }),
+    Object.freeze({
+      id: "13-2023-nd-cp",
+      docNumber: "13/2023/NĐ-CP",
+      uri: "vn/nd/2023/13-2023-nd-cp",
+      effectiveFrom: "2023-07-01",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: "2026-01-01",
+      supersededBy: "91/2025/QH15 + 356/2025/NĐ-CP",
+      supersededByUri: "vn/luat/2025/91-2025-qh15",
+      isVbhn: false,
+      titleVi: "Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân",
+      titleEn: "Decree 13/2023/ND-CP on Personal Data Protection",
+      noteVi: "Hết hiệu lực từ 01/01/2026 khi Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và NĐ 356/2025/NĐ-CP có hiệu lực.",
+      noteEn: "Expired on 2026-01-01 when Personal Data Protection Law 91/2025/QH15 & Decree 356/2025/ND-CP took effect.",
+    }),
+    Object.freeze({
+      id: "91-2025-qh15",
+      docNumber: "91/2025/QH15",
+      uri: "vn/luat/2025/91-2025-qh15",
+      effectiveFrom: "2026-01-01",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15",
+      titleEn: "Law on Personal Data Protection 91/2025/QH15",
+      noteVi: "Hiệu lực từ 01/01/2026.",
+      noteEn: "Effective 2026-01-01.",
+    }),
+    Object.freeze({
+      id: "60-2014-qh13",
+      docNumber: "60/2014/QH13",
+      uri: "vn/luat/2014/60-2014-qh13",
+      effectiveFrom: "2016-01-01",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Luật Hộ tịch 60/2014/QH13",
+      titleEn: "Law on Civil Status 60/2014/QH13",
+      noteVi: "Hiệu lực từ 01/01/2016 — văn bản gốc điều chỉnh đăng ký khai sinh và hộ tịch.",
+      noteEn: "Effective 2016-01-01 — primary statute governing birth registration and civil status.",
+    }),
+    Object.freeze({
+      id: "123-2015-nd-cp",
+      docNumber: "123/2015/NĐ-CP",
+      uri: "vn/nd/2015/123-2015-nd-cp",
+      effectiveFrom: "2016-01-01",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Nghị định 123/2015/NĐ-CP quy định chi tiết Luật Hộ tịch",
+      titleEn: "Decree 123/2015/ND-CP detailing the Law on Civil Status",
+      noteVi: "Hiệu lực từ 01/01/2016 — hướng dẫn thi hành thủ tục đăng ký khai sinh tại UBND cấp xã.",
+      noteEn: "Effective 2016-01-01 — implementing decree for civil-status and birth registration filings.",
+    }),
+    Object.freeze({
+      id: "09-2017-qh14",
+      docNumber: "09/2017/QH14",
+      uri: "vn/luat/2017/09-2017-qh14",
+      effectiveFrom: "2018-01-01",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Luật Du lịch 09/2017/QH14",
+      titleEn: "Law on Tourism 09/2017/QH14",
+      noteVi: "Hiệu lực từ 01/01/2018 — khung pháp lý cấp giấy phép kinh doanh dịch vụ lữ hành quốc tế.",
+      noteEn: "Effective 2018-01-01 — primary statute for international travel business licensing.",
+    }),
+    Object.freeze({
+      id: "168-2017-nd-cp",
+      docNumber: "168/2017/NĐ-CP",
+      uri: "vn/nd/2017/168-2017-nd-cp",
+      effectiveFrom: "2018-01-01",
+      amendedFrom: "2021-10-28",
+      amendedBy: "94/2021/NĐ-CP",
+      amendedByUri: "vn/nd/2021/94-2021-nd-cp",
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Nghị định 168/2017/NĐ-CP quy định chi tiết Luật Du lịch",
+      titleEn: "Decree 168/2017/ND-CP detailing the Law on Tourism",
+      noteVi: "Hiệu lực từ 01/01/2018; được sửa đổi mức ký quỹ lữ hành bởi Nghị định 94/2021/NĐ-CP (từ 28/10/2021).",
+      noteEn: "Effective 2018-01-01; amended regarding travel escrow deposits by Decree 94/2021/ND-CP (from 2021-10-28).",
+    }),
+    Object.freeze({
+      id: "94-2021-nd-cp",
+      docNumber: "94/2021/NĐ-CP",
+      uri: "vn/nd/2021/94-2021-nd-cp",
+      effectiveFrom: "2021-10-28",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Nghị định 94/2021/NĐ-CP sửa đổi Nghị định 168/2017/NĐ-CP",
+      titleEn: "Decree 94/2021/ND-CP amending Decree 168/2017/ND-CP",
+      noteVi: "Hiệu lực từ 28/10/2021 — điều chỉnh mức ký quỹ kinh doanh dịch vụ lữ hành.",
+      noteEn: "Effective 2021-10-28 — amends escrow deposit requirements for travel business licenses.",
+    }),
+    Object.freeze({
+      id: "356-2025-nd-cp",
+      docNumber: "356/2025/NĐ-CP",
+      uri: "vn/nd/2025/356-2025-nd-cp",
+      effectiveFrom: "2026-01-01",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Nghị định 356/2025/NĐ-CP hướng dẫn Luật Bảo vệ dữ liệu cá nhân",
+      titleEn: "Decree 356/2025/ND-CP detailing the Personal Data Protection Law",
+      noteVi: "Hiệu lực từ 01/01/2026.",
+      noteEn: "Effective 2026-01-01.",
+    }),
+  ]);
+
+  const TTHC_DRIFT_BASIS_BY_ID = new Map(
+    TTHC_DRIFT_LEGAL_BASIS_CATALOG.map((item) => [item.id, item])
+  );
+  const TTHC_DRIFT_BASIS_LOOKUP = new Map();
+  for (const basis of TTHC_DRIFT_LEGAL_BASIS_CATALOG) {
+    TTHC_DRIFT_BASIS_LOOKUP.set(normalizeDocNumber(basis.docNumber), basis);
+    TTHC_DRIFT_BASIS_LOOKUP.set(basis.uri.toLowerCase(), basis);
+    TTHC_DRIFT_BASIS_LOOKUP.set(basis.id, basis);
+    const shortUri = basis.uri.toLowerCase().replace(/^vn\/([a-z]+)\/(\d{4})\/([a-z0-9]+)-\2-/, "vn/$1/$2/$3-");
+    if (shortUri !== basis.uri.toLowerCase()) {
+      TTHC_DRIFT_BASIS_LOOKUP.set(shortUri, basis);
+    }
+  }
+
+  const TTHC_DRIFT_PRESETS = Object.freeze({
+    enterprise_2002043: Object.freeze({
+      id: "enterprise_2002043",
+      procedureCode: "2.002043",
+      procedureCodeAliases: Object.freeze(["2.002043.H26"]),
+      asOfDate: "2026-03-15",
+      level: "province",
+      agencyCode: "G12",
+      fullProcess: true,
+      searchQuery: "đăng ký thành lập doanh nghiệp",
+      nameVi: "Đăng ký thành lập doanh nghiệp (Công ty cổ phần / TNHH)",
+      nameEn: "Enterprise Establishment Registration (JSC / LLC)",
+      agencyVi: "Bộ Tài chính (trước đây Bộ KH&ĐT) · Sở Tài chính / Phòng Đăng ký kinh doanh",
+      agencyEn: "Ministry of Finance (formerly MPI) · Provincial Business Registration Office",
+      basisSpecs: Object.freeze([
+        Object.freeze({ basisId: "59-2020-qh14", citedFrom: null }),
+        Object.freeze({ basisId: "76-2025-qh15", citedFrom: "2025-07-01" }),
+        Object.freeze({ basisId: "01-2021-nd-cp", citedFrom: null }),
+        Object.freeze({ basisId: "01-2021-tt-bkhdt", citedFrom: null }),
+      ]),
+      manualBasesText: "",
+    }),
+    birth_1001193: Object.freeze({
+      id: "birth_1001193",
+      procedureCode: "1.001193",
+      procedureCodeAliases: Object.freeze([]),
+      asOfDate: "2026-03-15",
+      level: "ward",
+      agencyCode: "G18",
+      fullProcess: false,
+      searchQuery: "đăng ký khai sinh",
+      nameVi: "Đăng ký khai sinh",
+      nameEn: "Birth Registration (Civil Status)",
+      agencyVi: "Bộ Tư pháp (MOJ) · Ủy ban nhân dân cấp xã",
+      agencyEn: "Ministry of Justice (MOJ) · Ward / Commune People's Committee",
+      basisSpecs: Object.freeze([
+        Object.freeze({ basisId: "60-2014-qh13", citedFrom: null }),
+        Object.freeze({ basisId: "123-2015-nd-cp", citedFrom: null }),
+      ]),
+      manualBasesText: "",
+    }),
+    travel_1004602: Object.freeze({
+      id: "travel_1004602",
+      procedureCode: "1.004602",
+      procedureCodeAliases: Object.freeze([]),
+      asOfDate: "2026-03-15",
+      level: "ministry",
+      agencyCode: "G16",
+      fullProcess: true,
+      searchQuery: "kinh doanh dịch vụ lữ hành quốc tế",
+      nameVi: "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế",
+      nameEn: "International Travel Business License Issuance",
+      agencyVi: "Bộ Văn hóa, Thể thao và Du lịch · Cục Du lịch Quốc gia Việt Nam",
+      agencyEn: "Ministry of Culture, Sports and Tourism · Vietnam National Authority of Tourism",
+      basisSpecs: Object.freeze([
+        Object.freeze({ basisId: "09-2017-qh14", citedFrom: null }),
+        Object.freeze({ basisId: "168-2017-nd-cp", citedFrom: null }),
+      ]),
+      manualBasesText: "",
+    }),
+    custom_audit: Object.freeze({
+      id: "custom_audit",
+      procedureCode: "1.000123",
+      procedureCodeAliases: Object.freeze([]),
+      asOfDate: "2026-03-15",
+      level: "",
+      agencyCode: "",
+      fullProcess: false,
+      searchQuery: "1.000123",
+      nameVi: "Kiểm toán Mã TTHC DVCQG & Căn cứ Pháp lý Tùy chỉnh (HĐĐT / VBHN)",
+      nameEn: "Custom DVCQG Procedure Code & Manual Legal-Basis Audit (E-Invoice / VBHN)",
+      agencyVi: "Tra cứu thủ công theo mã DVCQG chính thức",
+      agencyEn: "Manual audit by canonical DVCQG code",
+      basisSpecs: Object.freeze([]),
+      manualBasesText: "48/2024/QH15\n123/2020/NĐ-CP\n70/2025/NĐ-CP\n254/2026/NĐ-CP\n05/VBHN-BKHĐT",
+    }),
+  });
+
+  function tthcPresetMatchesCode(preset, normalizedCode) {
+    if (!preset || !normalizedCode) return false;
+    if (normalizedCode === preset.procedureCode) return true;
+    return Array.isArray(preset.procedureCodeAliases) && preset.procedureCodeAliases.includes(normalizedCode);
+  }
+
+  function validateDvcqgProcedureCode(raw) {
+    if (typeof raw !== "string") {
+      return { valid: false, normalized: "", errorCode: "MISSING_DVCQG_CODE" };
+    }
+    if (ASCII_CONTROL_RE.test(raw)) {
+      return { valid: false, normalized: "", errorCode: "INVALID_DVCQG_CODE" };
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return { valid: false, normalized: "", errorCode: "MISSING_DVCQG_CODE" };
+    }
+    if (!TTHC_DRIFT_CODE_RE.test(trimmed)) {
+      return { valid: false, normalized: trimmed, errorCode: "INVALID_DVCQG_CODE" };
+    }
+    return { valid: true, normalized: trimmed, errorCode: null };
+  }
+
+  function buildSanitizedDvcqgDeepLink(rawCode) {
+    const check = validateDvcqgProcedureCode(rawCode);
+    if (!check.valid) return null;
+    const candidate = `${TTHC_DRIFT_DVCQG_DETAIL_BASE}?ma_thu_tuc=${encodeURIComponent(check.normalized)}`;
+    const urlCheck = inspectDvcqgSourceUrl(candidate);
+    if (!urlCheck.valid) return null;
+    if (!urlCheck.canonicalUrl.startsWith(`${TTHC_DRIFT_DVCQG_DETAIL_BASE}?ma_thu_tuc=`)) {
+      return null;
+    }
+    return urlCheck.canonicalUrl;
+  }
+
+  function evaluateTthcLegalBasisStatus(basis, asOfDate) {
+    if (!basis) {
+      return {
+        status: "unverified",
+        driftAlert: true,
+        driftSeverity: null,
+        isVbhn: false,
+      };
+    }
+    if (basis.expiredFrom && asOfDate >= basis.expiredFrom) {
+      return {
+        status: "expired",
+        driftAlert: true,
+        driftSeverity: "expired",
+        isVbhn: Boolean(basis.isVbhn),
+      };
+    }
+    if (basis.partiallyRepealedFrom && asOfDate >= basis.partiallyRepealedFrom) {
+      return {
+        status: "partially_repealed",
+        driftAlert: true,
+        driftSeverity: "partially_repealed",
+        isVbhn: Boolean(basis.isVbhn),
+      };
+    }
+    if (basis.effectiveFrom && asOfDate < basis.effectiveFrom) {
+      return {
+        status: "not_yet_effective",
+        driftAlert: true,
+        driftSeverity: "not_yet_effective",
+        isVbhn: Boolean(basis.isVbhn),
+      };
+    }
+    if (basis.amendedFrom && asOfDate >= basis.amendedFrom) {
+      return {
+        status: "amended",
+        driftAlert: true,
+        driftSeverity: "amended",
+        isVbhn: Boolean(basis.isVbhn),
+      };
+    }
+    return {
+      status: "active",
+      driftAlert: false,
+      driftSeverity: null,
+      isVbhn: Boolean(basis.isVbhn),
+    };
+  }
+
+  function parseManualTthcLegalBases(rawText) {
+    const trimmed = String(rawText ?? "").trim();
+    if (!trimmed) {
+      return {
+        entries: [],
+        truncated: false,
+        errorCode: null,
+        rawTokenCount: 0,
+        distinctCount: 0,
+        maxAllowed: TTHC_DRIFT_MAX_MANUAL_BASES,
+      };
+    }
+    const tokens = trimmed
+      .split(/[\r\n,;]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const rawTokenCount = tokens.length;
+    if (rawTokenCount > TTHC_DRIFT_MAX_RAW_TOKENS) {
+      return {
+        entries: [],
+        truncated: true,
+        errorCode: "TOO_MANY_LEGAL_BASES",
+        rawTokenCount,
+        distinctCount: rawTokenCount,
+        maxAllowed: TTHC_DRIFT_MAX_RAW_TOKENS,
+      };
+    }
+    const seen = new Set();
+    const parsed = [];
+    for (const rawItem of tokens) {
+      const token = sanitizeSecretLikeText(rawItem);
+      const lower = token.toLowerCase();
+      const normKey = normalizeDocNumber(token);
+      const matched =
+        TTHC_DRIFT_BASIS_LOOKUP.get(lower) ||
+        TTHC_DRIFT_BASIS_LOOKUP.get(normKey) ||
+        null;
+      const dedupeKey = matched ? matched.id : `raw:${lower}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      if (matched) {
+        parsed.push({ matched, rawToken: token });
+      } else {
+        parsed.push({
+          matched: null,
+          rawToken: token,
+          isVbhn: /\bvbhn\b|hop-nhat|hợp nhất/i.test(token),
+        });
+      }
+    }
+    const truncated = parsed.length > TTHC_DRIFT_MAX_MANUAL_BASES;
+    return {
+      entries: truncated ? parsed.slice(0, TTHC_DRIFT_MAX_MANUAL_BASES) : parsed,
+      truncated,
+      errorCode: truncated ? "TOO_MANY_LEGAL_BASES" : null,
+      rawTokenCount,
+      distinctCount: parsed.length,
+      maxAllowed: TTHC_DRIFT_MAX_MANUAL_BASES,
+    };
+  }
+
+  function evaluateTthcDrift(input) {
+    const presetKey =
+      input?.presetId && TTHC_DRIFT_PRESETS[input.presetId] ? input.presetId : null;
+    const preset = presetKey ? TTHC_DRIFT_PRESETS[presetKey] : null;
+    const codeCheck = validateDvcqgProcedureCode(input?.procedureCode);
+    const asOfRaw = String(input?.asOfDate ?? "").trim();
+    const dateCheck = validateIsoDate(asOfRaw, true);
+    const levelRaw = input?.level === undefined || input?.level === null ? "" : String(input.level).trim();
+    const levelValid = TTHC_DRIFT_LEVELS.includes(levelRaw);
+    const manualBasesRaw = typeof input?.manualBasesText === "string" ? input.manualBasesText : "";
+    const manualParse = parseManualTthcLegalBases(manualBasesRaw);
+
+    const errors = [];
+    if (!codeCheck.valid) errors.push(codeCheck.errorCode);
+    if (!dateCheck.valid) errors.push("INVALID_AS_OF_DATE");
+    if (!levelValid) errors.push("INVALID_LEVEL");
+    if (manualParse.truncated) errors.push("TOO_MANY_LEGAL_BASES");
+
+    const emptyCounts = {
+      expired: 0,
+      partially_repealed: 0,
+      amended: 0,
+      active: 0,
+      not_yet_effective: 0,
+    };
+
+    if (errors.length > 0) {
+      return {
+        valid: false,
+        errors,
+        truncated: manualParse.truncated,
+        manualDistinctCount: manualParse.distinctCount,
+        manualMaxAllowed: manualParse.maxAllowed,
+        gate: "HOLD",
+        hasDriftAlert: true,
+        hasVbhnWarning: false,
+        liveAuditRecommended: false,
+        presetId: presetKey,
+        procedureCode: codeCheck.normalized,
+        asOfDate: asOfRaw,
+        level: levelValid ? levelRaw : "",
+        agencyCode: preset && tthcPresetMatchesCode(preset, codeCheck.normalized) ? preset.agencyCode : "",
+        fullProcess: preset && tthcPresetMatchesCode(preset, codeCheck.normalized) ? preset.fullProcess : false,
+        searchQuery: codeCheck.normalized || "",
+        procedureNameVi: preset && tthcPresetMatchesCode(preset, codeCheck.normalized) ? preset.nameVi : "",
+        procedureNameEn: preset && tthcPresetMatchesCode(preset, codeCheck.normalized) ? preset.nameEn : "",
+        agencyVi: preset && tthcPresetMatchesCode(preset, codeCheck.normalized) ? preset.agencyVi : "",
+        agencyEn: preset && tthcPresetMatchesCode(preset, codeCheck.normalized) ? preset.agencyEn : "",
+        dvcqgUrl: null,
+        severityCounts: emptyCounts,
+        unverifiedCount: 0,
+        legalBases: [],
+        driftedBases: [],
+        unverifiedBases: [],
+      };
+    }
+
+    const dvcqgUrl = buildSanitizedDvcqgDeepLink(codeCheck.normalized);
+    const manualEntries = manualParse.entries;
+    const useManual = manualEntries.length > 0 || presetKey === "custom_audit";
+    const matchesPreset = tthcPresetMatchesCode(preset, codeCheck.normalized);
+
+    const evaluatedBases = [];
+    if (useManual) {
+      for (const entry of manualEntries) {
+        if (entry.matched) {
+          const st = evaluateTthcLegalBasisStatus(entry.matched, asOfRaw);
+          evaluatedBases.push({
+            id: entry.matched.id,
+            docNumber: entry.matched.docNumber,
+            uri: entry.matched.uri,
+            effectiveFrom: entry.matched.effectiveFrom,
+            expiredFrom: entry.matched.expiredFrom,
+            amendedFrom: entry.matched.amendedFrom,
+            partiallyRepealedFrom: entry.matched.partiallyRepealedFrom,
+            supersededFrom: entry.matched.supersededFrom || null,
+            amendedBy: entry.matched.amendedBy,
+            supersededBy: entry.matched.supersededBy,
+            supersededByUri: entry.matched.supersededByUri,
+            driftRef: entry.matched.driftRef || null,
+            titleVi: entry.matched.titleVi,
+            titleEn: entry.matched.titleEn,
+            noteVi: entry.matched.noteVi,
+            noteEn: entry.matched.noteEn,
+            status: st.status,
+            driftAlert: st.driftAlert,
+            driftSeverity: st.driftSeverity,
+            isVbhn: st.isVbhn,
+          });
+        } else {
+          evaluatedBases.push({
+            id: `custom-${evaluatedBases.length + 1}`,
+            docNumber: entry.rawToken,
+            uri: null,
+            effectiveFrom: null,
+            expiredFrom: null,
+            amendedFrom: null,
+            partiallyRepealedFrom: null,
+            supersededFrom: null,
+            amendedBy: null,
+            supersededBy: null,
+            supersededByUri: null,
+            driftRef: null,
+            titleVi: `Căn cứ nhập thủ công: ${entry.rawToken}`,
+            titleEn: `Manual legal basis: ${entry.rawToken}`,
+            noteVi: "Chưa nằm trong bộ mẫu offline — chạy GET /v1/law/procedures/{code} hoặc POST /v1/law/effectiveness trên api.dos.ai để xác thực trực tuyến.",
+            noteEn: "Not in the offline sample catalog — run GET /v1/law/procedures/{code} or POST /v1/law/effectiveness on api.dos.ai for live verification.",
+            status: "unverified",
+            driftAlert: false,
+            driftSeverity: null,
+            isVbhn: Boolean(entry.isVbhn),
+          });
+        }
+      }
+    } else if (matchesPreset) {
+      for (const spec of preset.basisSpecs) {
+        if (spec.citedFrom && asOfRaw < spec.citedFrom) {
+          continue;
+        }
+        const basis = TTHC_DRIFT_BASIS_BY_ID.get(spec.basisId);
+        if (!basis) continue;
+        const st = evaluateTthcLegalBasisStatus(basis, asOfRaw);
+        evaluatedBases.push({
+          id: basis.id,
+          docNumber: basis.docNumber,
+          uri: basis.uri,
+          effectiveFrom: basis.effectiveFrom,
+          expiredFrom: basis.expiredFrom,
+          amendedFrom: basis.amendedFrom,
+          partiallyRepealedFrom: basis.partiallyRepealedFrom,
+          supersededFrom: basis.supersededFrom || null,
+          amendedBy: basis.amendedBy,
+          supersededBy: basis.supersededBy,
+          supersededByUri: basis.supersededByUri,
+          driftRef: basis.driftRef || null,
+          titleVi: basis.titleVi,
+          titleEn: basis.titleEn,
+          noteVi: basis.noteVi,
+          noteEn: basis.noteEn,
+          status: st.status,
+          driftAlert: st.driftAlert,
+          driftSeverity: st.driftSeverity,
+          isVbhn: st.isVbhn,
+        });
+      }
+    }
+
+    const severityCounts = { ...emptyCounts };
+    let unverifiedCount = 0;
+    let hasVbhnWarning = false;
+    for (const item of evaluatedBases) {
+      if (item.isVbhn) hasVbhnWarning = true;
+      if (item.status === "unverified") {
+        unverifiedCount += 1;
+      } else if (Object.prototype.hasOwnProperty.call(severityCounts, item.status)) {
+        severityCounts[item.status] += 1;
+      }
+    }
+
+    const driftedBases = evaluatedBases.filter(
+      (item) => (item.driftAlert && item.status !== "unverified") || item.isVbhn
+    );
+    const unverifiedBases = evaluatedBases.filter((item) => item.status === "unverified");
+    const liveAuditRecommended = evaluatedBases.length === 0 || unverifiedCount > 0;
+    const hasDriftAlert =
+      severityCounts.expired > 0 ||
+      severityCounts.partially_repealed > 0 ||
+      severityCounts.amended > 0 ||
+      severityCounts.not_yet_effective > 0 ||
+      hasVbhnWarning;
+
+    let gate = "ALLOW";
+    if (severityCounts.expired > 0) {
+      gate = "HOLD";
+    } else if (
+      severityCounts.partially_repealed > 0 ||
+      severityCounts.amended > 0 ||
+      severityCounts.not_yet_effective > 0 ||
+      hasVbhnWarning ||
+      liveAuditRecommended
+    ) {
+      gate = "WARN";
+    }
+
+    const searchQuery = matchesPreset ? preset.searchQuery : codeCheck.normalized;
+
+    return {
+      valid: true,
+      errors: [],
+      truncated: false,
+      manualDistinctCount: manualParse.distinctCount,
+      manualMaxAllowed: manualParse.maxAllowed,
+      gate,
+      hasDriftAlert,
+      hasVbhnWarning,
+      liveAuditRecommended,
+      presetId: presetKey,
+      procedureCode: codeCheck.normalized,
+      asOfDate: asOfRaw,
+      level: levelRaw,
+      agencyCode: matchesPreset ? preset.agencyCode : "",
+      fullProcess: matchesPreset ? preset.fullProcess : false,
+      searchQuery,
+      procedureNameVi: matchesPreset
+        ? preset.nameVi
+        : `Thủ tục hành chính DVCQG ${codeCheck.normalized}`,
+      procedureNameEn: matchesPreset
+        ? preset.nameEn
+        : `DVCQG Administrative Procedure ${codeCheck.normalized}`,
+      agencyVi: matchesPreset
+        ? preset.agencyVi
+        : "Cổng Dịch vụ công Quốc gia (dichvucong.gov.vn)",
+      agencyEn: matchesPreset
+        ? preset.agencyEn
+        : "Vietnam National Public Service Portal (dichvucong.gov.vn)",
+      dvcqgUrl,
+      severityCounts,
+      unverifiedCount,
+      legalBases: evaluatedBases,
+      driftedBases,
+      unverifiedBases,
+    };
+  }
+
+  function buildTthcDriftSnippets(evalRes, opts = {}) {
+    if (!evalRes || !evalRes.valid) {
+      return {
+        valid: false,
+        baseUrl: "",
+        mcpUrl: "",
+        snippets: { rest: "", mcp: "", cli: "", webhook: "" },
+      };
+    }
+
+    const env = opts.env === "beta" ? "beta" : "prod";
+    const baseUrl = env === "beta" ? "https://beta-api.dos.ai/v1/law" : "https://api.dos.ai/v1/law";
+    const mcpUrl = env === "beta" ? "https://beta-api.dos.ai/mcp/law" : "https://api.dos.ai/mcp/law";
+    const q = (val) => `'${escapeShellSingleQuote(String(val))}'`;
+
+    const code = evalRes.procedureCode;
+    const asOfDate = evalRes.asOfDate;
+    const detailUrl = `${baseUrl}/procedures/${encodeURIComponent(code)}?as_of_date=${encodeURIComponent(asOfDate)}`;
+
+    const searchParams = new URLSearchParams();
+    searchParams.set("q", evalRes.searchQuery || code);
+    if (evalRes.level) searchParams.set("level", evalRes.level);
+    if (evalRes.agencyCode) searchParams.set("agency_code", evalRes.agencyCode);
+    if (evalRes.fullProcess) searchParams.set("full_process", "true");
+    searchParams.set("page", "1");
+    searchParams.set("page_size", "20");
+    const searchUrl = `${baseUrl}/procedures?${searchParams.toString()}`;
+
+    const restSnippet = [
+      `# 1. REST v1 Procedure Detail & Point-in-Time Legal-Basis Drift: GET ${baseUrl}/procedures/{codeOrSlug}`,
+      `curl -sS ${q(detailUrl)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+      `  -H 'Accept: application/json'`,
+      "",
+      `# 2. REST v1 Procedure Search: GET ${baseUrl}/procedures`,
+      `curl -sS ${q(searchUrl)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+      `  -H 'Accept: application/json'`,
+    ].join("\n");
+
+    const getProcedureArgs = {
+      code_or_slug: code,
+      as_of_date: asOfDate,
+    };
+    const searchProceduresArgs = {
+      q: evalRes.searchQuery || code,
+      page: 1,
+      page_size: 20,
+    };
+    if (evalRes.level) searchProceduresArgs.level = evalRes.level;
+    if (evalRes.agencyCode) searchProceduresArgs.agency_code = evalRes.agencyCode;
+    if (evalRes.fullProcess) searchProceduresArgs.full_process = true;
+
+    const mcpDetailPayload = {
+      jsonrpc: "2.0",
+      id: "tthc-drift-detail-1",
+      method: "tools/call",
+      params: {
+        name: "get_procedure",
+        arguments: getProcedureArgs,
+      },
+    };
+    const mcpSearchPayload = {
+      jsonrpc: "2.0",
+      id: "tthc-drift-search-1",
+      method: "tools/call",
+      params: {
+        name: "search_procedures",
+        arguments: searchProceduresArgs,
+      },
+    };
+
+    const mcpSnippet = [
+      `# 1. Streamable HTTP MCP 2025-03-26: get_procedure (${mcpUrl})`,
+      `curl -sS -X POST ${q(mcpUrl)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  -H 'Accept: application/json, text/event-stream' \\`,
+      `  -H 'MCP-Protocol-Version: 2025-03-26' \\`,
+      `  --data-raw ${q(JSON.stringify(mcpDetailPayload))}`,
+      "",
+      `# 2. Streamable HTTP MCP 2025-03-26: search_procedures (${mcpUrl})`,
+      `curl -sS -X POST ${q(mcpUrl)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  -H 'Accept: application/json, text/event-stream' \\`,
+      `  -H 'MCP-Protocol-Version: 2025-03-26' \\`,
+      `  --data-raw ${q(JSON.stringify(mcpSearchPayload))}`,
+    ].join("\n");
+
+    const cliSearchParts = [
+      `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check procedures search ${q(evalRes.searchQuery || code)}`,
+    ];
+    if (evalRes.level) cliSearchParts.push(`--level ${q(evalRes.level)}`);
+    if (evalRes.agencyCode) cliSearchParts.push(`--agency-code ${q(evalRes.agencyCode)}`);
+    if (evalRes.fullProcess) cliSearchParts.push("--full-process");
+    cliSearchParts.push(`--page 1 --page-size 20 --base-url ${q(baseUrl)} --json`);
+
+    const cliSnippet = [
+      `# 1. Offline DVCQG code validation (zero network)`,
+      `npx --package @dos.ai/law dos-law-check procedures --validate-code ${q(code)} --json`,
+      "",
+      `# 2. Live procedure detail & legal-basis drift audit`,
+      `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check procedures detail ${q(code)} \\`,
+      `  --as-of ${q(asOfDate)} \\`,
+      `  --base-url ${q(baseUrl)} \\`,
+      `  --json`,
+      "",
+      `# 3. Live DVCQG procedure search`,
+      cliSearchParts.join(" "),
+    ].join("\n");
+
+    const resolveActiveSupersededBy = (item) => {
+      if (!item.supersededBy) return null;
+      if (item.status === "expired" || item.status === "partially_repealed") {
+        return item.supersededBy;
+      }
+      if (item.isVbhn && item.supersededFrom && asOfDate >= item.supersededFrom) {
+        return item.supersededBy;
+      }
+      return null;
+    };
+
+    const webhookRequestFields = {
+      code_or_slug: code,
+      procedure_code: code,
+      as_of_date: asOfDate,
+      q: evalRes.searchQuery || code,
+      ...(evalRes.level ? { level: evalRes.level } : {}),
+      ...(evalRes.agencyCode ? { agency_code: evalRes.agencyCode } : {}),
+      ...(evalRes.fullProcess ? { full_process: true } : {}),
+    };
+
+    const webhookPayload = {
+      ...webhookRequestFields,
+      workflow_template: "tthc-procedure-drift-alert",
+      webhook_endpoints: {
+        n8n: "/webhook/dos-mcp-tthc-drift-monitor",
+        make: "gateway:CustomWebHook (workflows/make/tthc-procedure-drift-alert.blueprint.json)",
+      },
+      request: webhookRequestFields,
+      audit_summary: {
+        gate: evalRes.gate,
+        has_drift_alert: evalRes.hasDriftAlert,
+        has_vbhn_warning: evalRes.hasVbhnWarning,
+        severity_counts: evalRes.severityCounts,
+        drifted_legal_bases: evalRes.driftedBases.map((item) => ({
+          doc_number: item.docNumber,
+          doc_uri: item.uri,
+          status: item.status,
+          drift_severity: item.driftSeverity,
+          superseded_by: resolveActiveSupersededBy(item),
+          is_vbhn: item.isVbhn,
+        })),
+        unverified_legal_bases: (evalRes.unverifiedBases || []).map((item) => ({
+          doc_number: item.docNumber,
+          status: item.status,
+          is_vbhn: item.isVbhn,
+        })),
+        dvcqg_source_url: evalRes.dvcqgUrl,
+        rest_endpoint: detailUrl,
+        mcp_endpoint: mcpUrl,
+        mcp_tools: ["get_procedure", "search_procedures"],
+        human_review_required: true,
+      },
+      disclaimer: {
+        en: I18N.en.tthcDriftDisclaimerBody,
+        vi: I18N.vi.tthcDriftDisclaimerBody,
+      },
+    };
+    const webhookSnippet = JSON.stringify(webhookPayload, null, 2);
+
+    return {
+      valid: true,
+      baseUrl,
+      mcpUrl,
+      snippets: {
+        rest: restSnippet,
+        mcp: mcpSnippet,
+        cli: cliSnippet,
+        webhook: webhookSnippet,
+      },
+    };
+  }
+
+  function applyTthcDriftPreset(presetKey, shouldRender = true) {
+    const preset = TTHC_DRIFT_PRESETS[presetKey] || TTHC_DRIFT_PRESETS.enterprise_2002043;
+    state.tthcDriftPreset = preset.id;
+    state.tthcDriftDirty = false;
+    const codeEl = document.getElementById("tthc-drift-code-input");
+    const asOfEl = document.getElementById("tthc-drift-as-of-input");
+    const levelEl = document.getElementById("tthc-drift-level-select");
+    const basesEl = document.getElementById("tthc-drift-bases-input");
+    if (codeEl) codeEl.value = preset.procedureCode;
+    if (asOfEl) asOfEl.value = preset.asOfDate;
+    if (levelEl) levelEl.value = preset.level;
+    if (basesEl) basesEl.value = preset.manualBasesText;
+    if (shouldRender) {
+      renderTthcDriftExplorer();
+    }
+  }
+
+  function renderTthcDriftExplorer() {
+    const codeEl = document.getElementById("tthc-drift-code-input");
+    const asOfEl = document.getElementById("tthc-drift-as-of-input");
+    const levelEl = document.getElementById("tthc-drift-level-select");
+    const envEl = document.getElementById("tthc-drift-env-select");
+    const basesEl = document.getElementById("tthc-drift-bases-input");
+    const summaryOut = document.getElementById("tthc-drift-summary-output");
+    const basesOut = document.getElementById("tthc-drift-bases-output");
+    const snippetsOut = document.getElementById("tthc-drift-snippets-output");
+    const tabsBarEl = document.getElementById("tthc-drift-snippet-tabs");
+    const announcerEl = document.getElementById("tthc-drift-status-announcer");
+    if (!codeEl || !asOfEl || !summaryOut || !basesOut || !snippetsOut) {
+      return;
+    }
+
+    for (const btn of document.querySelectorAll(".tthc-drift-preset-btn")) {
+      btn.setAttribute(
+        "aria-pressed",
+        String(!state.tthcDriftDirty && btn.dataset.tthcDriftPreset === state.tthcDriftPreset)
+      );
+    }
+
+    const activeTab = TTHC_DRIFT_SNIPPET_TABS.includes(state.tthcDriftSnippetTab)
+      ? state.tthcDriftSnippetTab
+      : "rest";
+    state.tthcDriftSnippetTab = activeTab;
+    if (tabsBarEl) {
+      for (const tabBtn of tabsBarEl.querySelectorAll('[role="tab"]')) {
+        const isSel = tabBtn.dataset.tabKey === activeTab;
+        tabBtn.setAttribute("aria-selected", String(isSel));
+        tabBtn.setAttribute("tabindex", isSel ? "0" : "-1");
+      }
+      snippetsOut.setAttribute("aria-labelledby", `tthc-drift-tab-${activeTab}`);
+    }
+
+    const evalRes = evaluateTthcDrift({
+      presetId: state.tthcDriftPreset,
+      procedureCode: codeEl.value,
+      asOfDate: asOfEl.value,
+      level: levelEl ? levelEl.value : "",
+      manualBasesText: basesEl ? basesEl.value : "",
+    });
+
+    codeEl.setAttribute(
+      "aria-invalid",
+      evalRes.errors.includes("MISSING_DVCQG_CODE") || evalRes.errors.includes("INVALID_DVCQG_CODE")
+        ? "true"
+        : "false"
+    );
+    asOfEl.setAttribute(
+      "aria-invalid",
+      evalRes.errors.includes("INVALID_AS_OF_DATE") ? "true" : "false"
+    );
+    if (levelEl) {
+      levelEl.setAttribute(
+        "aria-invalid",
+        evalRes.errors.includes("INVALID_LEVEL") ? "true" : "false"
+      );
+    }
+    if (basesEl) {
+      basesEl.setAttribute(
+        "aria-invalid",
+        evalRes.errors.includes("TOO_MANY_LEGAL_BASES") ? "true" : "false"
+      );
+    }
+
+    summaryOut.replaceChildren();
+    basesOut.replaceChildren();
+    snippetsOut.replaceChildren();
+
+    const langKey = state.lang === "en" ? "en" : "vi";
+
+    if (!evalRes.valid) {
+      const errorList = el("ul", { className: "einvoice-checklist" });
+      for (const errCode of evalRes.errors) {
+        let msg = errCode;
+        if (errCode === "MISSING_DVCQG_CODE") {
+          msg = t("tthcDriftErrCodeMissing");
+        } else if (errCode === "INVALID_DVCQG_CODE") {
+          msg = t("tthcDriftErrCodeSyntax");
+        } else if (errCode === "INVALID_AS_OF_DATE") {
+          msg = t("tthcDriftErrDate");
+        } else if (errCode === "INVALID_LEVEL") {
+          msg = t("tthcDriftErrLevel");
+        } else if (errCode === "TOO_MANY_LEGAL_BASES") {
+          msg = t(
+            "tthcDriftErrTooManyBases",
+            String(evalRes.manualDistinctCount ?? ""),
+            String(evalRes.manualMaxAllowed ?? TTHC_DRIFT_MAX_MANUAL_BASES)
+          );
+        }
+        errorList.append(el("li", {}, msg));
+      }
+
+      summaryOut.append(
+        el(
+          "div",
+          { className: "tthc-drift-gate-card is-hold", "data-tthc-drift-gate": "HOLD" },
+          el(
+            "div",
+            {},
+            el("div", { className: "kv-label" }, t("tthcDriftGateLabel")),
+            el("div", { className: "status-banner-title" }, `✕ ${t("tthcDriftErrTitle")}`)
+          ),
+          el(
+            "div",
+            { className: "einvoice-gate-badges" },
+            el("span", { className: "badge badge-paid" }, "HOLD"),
+            ...evalRes.errors.map((code) => el("span", { className: "badge" }, code))
+          )
+        ),
+        errorList
+      );
+      basesOut.append(el("p", { className: "snippet-note" }, t("tthcDriftSnippetsBlocked")));
+      snippetsOut.append(el("p", { className: "snippet-note" }, t("tthcDriftSnippetsBlocked")));
+      if (announcerEl) {
+        announcerEl.textContent = t("tthcDriftAnnounceError", evalRes.errors.join(", "));
+      }
+      return;
+    }
+
+    const gateTone =
+      evalRes.gate === "ALLOW" ? "allow" : evalRes.gate === "WARN" ? "warn" : "hold";
+    const gateTitle =
+      evalRes.gate === "ALLOW"
+        ? `✓ ${t("tthcDriftGateAllowTitle")}`
+        : evalRes.gate === "WARN"
+          ? `⚠ ${t("tthcDriftGateWarnTitle")}`
+          : `✕ ${t("tthcDriftGateHoldTitle")}`;
+    const gateBadgeCls =
+      evalRes.gate === "ALLOW"
+        ? "badge badge-free"
+        : evalRes.gate === "WARN"
+          ? "badge badge-accent"
+          : "badge badge-paid";
+
+    summaryOut.append(
+      el(
+        "div",
+        { className: `tthc-drift-gate-card is-${gateTone}`, "data-tthc-drift-gate": evalRes.gate },
+        el(
+          "div",
+          {},
+          el(
+            "div",
+            { className: "kv-label" },
+            `${evalRes.procedureCode} · ${langKey === "en" ? evalRes.procedureNameEn : evalRes.procedureNameVi} · ${evalRes.asOfDate}`
+          ),
+          el("div", { className: "status-banner-title" }, gateTitle),
+          el("div", { className: "field-hint" }, langKey === "en" ? evalRes.agencyEn : evalRes.agencyVi)
+        ),
+        el(
+          "div",
+          { className: "einvoice-gate-badges" },
+          el("span", { className: gateBadgeCls }, evalRes.gate),
+          el(
+            "span",
+            { className: "badge" },
+            evalRes.hasDriftAlert ? "DRIFT" : evalRes.liveAuditRecommended ? "LIVE AUDIT" : "ACTIVE"
+          )
+        )
+      )
+    );
+
+    const sevTiles = [
+      { key: "expired", cls: "is-expired", label: t("tthcDriftSevExpired"), count: evalRes.severityCounts.expired },
+      {
+        key: "partially_repealed",
+        cls: "is-partially-repealed",
+        label: t("tthcDriftSevPartiallyRepealed"),
+        count: evalRes.severityCounts.partially_repealed,
+      },
+      { key: "amended", cls: "is-amended", label: t("tthcDriftSevAmended"), count: evalRes.severityCounts.amended },
+      { key: "active", cls: "is-active", label: t("tthcDriftSevActive"), count: evalRes.severityCounts.active },
+      {
+        key: "not_yet_effective",
+        cls: "is-not-yet-effective",
+        label: t("tthcDriftSevNotYetEffective"),
+        count: evalRes.severityCounts.not_yet_effective,
+      },
+    ];
+    if (evalRes.unverifiedCount > 0) {
+      sevTiles.push({
+        key: "unverified",
+        cls: "is-unverified",
+        label: t("tthcDriftSevUnverified"),
+        count: evalRes.unverifiedCount,
+      });
+    }
+
+    const sevGrid = el("div", { className: "tthc-drift-severity-grid" });
+    for (const tile of sevTiles) {
+      sevGrid.append(
+        el(
+          "div",
+          {
+            className: `tthc-drift-severity-tile ${tile.cls}`,
+            "data-tthc-severity": tile.key,
+          },
+          el("span", { className: "tthc-drift-severity-count" }, String(tile.count)),
+          el("span", { className: "field-hint" }, tile.label)
+        )
+      );
+    }
+    summaryOut.append(sevGrid);
+
+    if (evalRes.hasVbhnWarning) {
+      summaryOut.append(
+        el(
+          "div",
+          { className: "tthc-drift-vbhn-banner", role: "note" },
+          el("strong", {}, `${t("tthcDriftVbhnTitle")} `),
+          el("span", {}, t("tthcDriftVbhnBody"))
+        )
+      );
+    }
+
+    if (evalRes.dvcqgUrl) {
+      summaryOut.append(
+        el(
+          "div",
+          { className: "tthc-drift-deeplink-row" },
+          el("div", { className: "kv-label" }, t("tthcDriftDeepLinkLabel")),
+          el("code", {}, evalRes.dvcqgUrl),
+          el(
+            "a",
+            {
+              id: "tthc-drift-dvcqg-link",
+              className: "btn",
+              href: evalRes.dvcqgUrl,
+              target: "_blank",
+              rel: "noopener noreferrer",
+            },
+            t("tthcDriftDeepLinkBtn")
+          )
+        )
+      );
+    }
+
+    // Right column: Legal-basis cards
+    if (evalRes.legalBases.length === 0) {
+      basesOut.append(el("p", { className: "snippet-note" }, t("tthcDriftNoLocalBasesNote")));
+    } else {
+      const basisList = el("div", { className: "cite-eval-citation-list" });
+      for (const basis of evalRes.legalBases) {
+        const cardCls =
+          basis.status === "expired"
+            ? "is-invalid"
+            : basis.status === "active" && !basis.isVbhn
+              ? "is-valid"
+              : "is-warn";
+        const badgeCls =
+          basis.status === "expired"
+            ? "badge badge-paid"
+            : basis.status === "active" && !basis.isVbhn
+              ? "badge badge-free"
+              : "badge badge-accent";
+        const badgeText =
+          basis.status === "expired"
+            ? `✕ ${basis.status}${basis.driftRef ? ` (${basis.driftRef})` : ""}`
+            : basis.status === "active"
+              ? basis.isVbhn
+                ? "⚠ VBHN · active"
+                : "✓ active"
+              : `⚠ ${basis.status}`;
+
+        const metaChildren = [];
+        if (basis.uri) metaChildren.push(el("code", {}, basis.uri));
+        if (basis.effectiveFrom) metaChildren.push(el("span", {}, `effective ${basis.effectiveFrom}`));
+        if (basis.expiredFrom) {
+          const expVerb = evalRes.asOfDate >= basis.expiredFrom ? "expired" : "expires";
+          metaChildren.push(el("span", {}, `${expVerb} ${basis.expiredFrom}`));
+        }
+
+        const extraLines = [];
+        const isSupersededAtDate =
+          basis.supersededBy &&
+          (basis.status === "expired" ||
+            basis.status === "partially_repealed" ||
+            (basis.isVbhn && basis.supersededFrom && evalRes.asOfDate >= basis.supersededFrom));
+        if (isSupersededAtDate) {
+          extraLines.push(
+            el("div", { className: "kv-label" }, t("tthcDriftSupersededByLabel", basis.supersededBy))
+          );
+        } else if (basis.amendedBy && basis.status === "amended") {
+          extraLines.push(
+            el("div", { className: "kv-label" }, t("tthcDriftAmendedByLabel", basis.amendedBy))
+          );
+        }
+
+        basisList.append(
+          el(
+            "div",
+            {
+              className: `cite-eval-citation-card ${cardCls}`,
+              "data-basis-status": basis.status,
+              "data-basis-doc": basis.docNumber,
+            },
+            el(
+              "div",
+              { className: "cite-eval-citation-head" },
+              el("strong", {}, basis.docNumber),
+              el("span", { className: badgeCls }, badgeText)
+            ),
+            el("div", { className: "kv-label" }, langKey === "en" ? basis.titleEn : basis.titleVi),
+            metaChildren.length > 0
+              ? el("div", { className: "cite-eval-citation-meta" }, ...metaChildren)
+              : null,
+            ...extraLines,
+            el("p", { className: "playbook-risk-text" }, langKey === "en" ? basis.noteEn : basis.noteVi)
+          )
+        );
+      }
+      basesOut.append(basisList);
+    }
+
+    const env = envEl && envEl.value === "beta" ? "beta" : "prod";
+    state.tthcDriftEnv = env;
+    const snippetBundle = buildTthcDriftSnippets(evalRes, { env });
+    const activeCode = snippetBundle.snippets[activeTab] || "";
+    const noteText =
+      activeTab === "webhook"
+        ? t("tthcDriftSnippetNoteWebhook")
+        : env === "beta"
+          ? t("tthcDriftSnippetNoteBeta")
+          : t("tthcDriftSnippetNoteProd");
+
+    snippetsOut.append(
+      el("p", { className: "snippet-note" }, noteText),
+      makeCopyableCode(
+        `tthc-drift-snippet-code-${activeTab}`,
+        activeCode,
+        `${t("copyBtn")} ${activeTab}`
+      )
+    );
+
+    if (announcerEl) {
+      announcerEl.textContent = t(
+        "tthcDriftAnnounceResult",
+        evalRes.procedureCode,
+        evalRes.gate,
+        evalRes.driftedBases.length
+      );
+    }
+  }
+
   // --- Interactive Playground 2: HMAC-SHA256 Webhook Signature Tester ---
   const WEBHOOK_PRESETS = {
     amended: {
@@ -17990,6 +19532,7 @@
     }
     renderCitationEvalPlayground();
     renderEinvoiceRiskPlayground();
+    renderTthcDriftExplorer();
     renderWebhookTester();
     renderWalkthroughs();
   }
@@ -18724,6 +20267,70 @@
     });
   }
 
+  const tthcDriftFormEl = document.getElementById("tthc-drift-form");
+  const tthcDriftCodeEl = document.getElementById("tthc-drift-code-input");
+  const tthcDriftAsOfEl = document.getElementById("tthc-drift-as-of-input");
+  const tthcDriftLevelEl = document.getElementById("tthc-drift-level-select");
+  const tthcDriftEnvEl = document.getElementById("tthc-drift-env-select");
+  const tthcDriftBasesEl = document.getElementById("tthc-drift-bases-input");
+  const tthcDriftTabsBar = document.getElementById("tthc-drift-snippet-tabs");
+
+  if (tthcDriftCodeEl && !tthcDriftCodeEl.value) {
+    applyTthcDriftPreset(state.tthcDriftPreset, false);
+  }
+  if (tthcDriftFormEl) {
+    tthcDriftFormEl.addEventListener("submit", (event) => {
+      event.preventDefault();
+      renderTthcDriftExplorer();
+      const firstInvalid = tthcDriftFormEl.querySelector('[aria-invalid="true"]');
+      if (firstInvalid && typeof firstInvalid.focus === "function") {
+        firstInvalid.focus();
+      }
+    });
+  }
+  for (const fieldEl of [tthcDriftCodeEl, tthcDriftAsOfEl, tthcDriftBasesEl]) {
+    if (fieldEl) {
+      fieldEl.addEventListener("input", () => {
+        state.tthcDriftDirty = true;
+        renderTthcDriftExplorer();
+      });
+    }
+  }
+  if (tthcDriftLevelEl) {
+    tthcDriftLevelEl.addEventListener("change", () => {
+      state.tthcDriftDirty = true;
+      renderTthcDriftExplorer();
+    });
+  }
+  if (tthcDriftEnvEl) {
+    tthcDriftEnvEl.addEventListener("change", () => {
+      renderTthcDriftExplorer();
+    });
+  }
+  for (const btn of document.querySelectorAll(".tthc-drift-preset-btn")) {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.tthcDriftPreset) {
+        applyTthcDriftPreset(btn.dataset.tthcDriftPreset, true);
+      }
+    });
+  }
+  if (tthcDriftTabsBar) {
+    for (const tabBtn of tthcDriftTabsBar.querySelectorAll('[role="tab"]')) {
+      tabBtn.addEventListener("click", () => {
+        if (tabBtn.dataset.tabKey) {
+          state.tthcDriftSnippetTab = tabBtn.dataset.tabKey;
+          renderTthcDriftExplorer();
+        }
+      });
+    }
+    wireTablistKeyboard(tthcDriftTabsBar, (tabKey) => {
+      if (tabKey) {
+        state.tthcDriftSnippetTab = tabKey;
+        renderTthcDriftExplorer();
+      }
+    });
+  }
+
   const whSecretEl = document.getElementById("wh-secret");
   const whTimestampEl = document.getElementById("wh-timestamp");
   const whBodyEl = document.getElementById("wh-body");
@@ -18887,6 +20494,19 @@
     buildEinvoiceRiskSnippets,
     applyEinvoiceRiskPreset,
     renderEinvoiceRiskPlayground,
+    TTHC_DRIFT_CODE_RE,
+    TTHC_DRIFT_SNIPPET_TABS,
+    TTHC_DRIFT_SEVERITIES,
+    TTHC_DRIFT_LEGAL_BASIS_CATALOG,
+    TTHC_DRIFT_PRESETS,
+    validateDvcqgProcedureCode,
+    buildSanitizedDvcqgDeepLink,
+    evaluateTthcLegalBasisStatus,
+    parseManualTthcLegalBases,
+    evaluateTthcDrift,
+    buildTthcDriftSnippets,
+    applyTthcDriftPreset,
+    renderTthcDriftExplorer,
     computeBrowserHmacSha256,
     constantTimeEqual,
     getSandboxTargets,
