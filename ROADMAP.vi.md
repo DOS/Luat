@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.47.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.48.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -534,6 +534,17 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Gia cố Helm/Terraform `NetworkPolicy` & Tách Không gian Khóa Nháp DOS Claw (`examples/mcp-proxy-helm-terraform/`, `scripts/announce-dosclaw-release.mjs`)** | [`#604`](https://github.com/DOS/Luat/issues/604) (PR `#607`) | **Shipped:** Rào chắn CIDR `except` rỗng, luật Ingress & label selector cho controller trong Helm `NetworkPolicy`, dọn cờ `sensitive` phi bí mật trên Terraform, và tách khóa nháp thành `dos-luat-release-draft-<tag>`. |
 | **Trình kiểm tra Độ tin cậy Trích dẫn AI Pháp lý trên Docs Portal (`#citation-eval-playground`) & Hoàn thiện Portal (`site/`)** | [`#605`](https://github.com/DOS/Luat/issues/605) (PR `#611`) | **Shipped:** Tích hợp `#citation-eval-playground` chạy 100% cục bộ không gọi mạng (4 kịch bản mẫu, chấm điểm 4 trụ cột 0–100, kiểm tra `#545`/VBHN/TTHC/miễn trừ EN-VI, sinh lệnh CLI/Eval/MCP/REST), gia cố `#webhook-simulator` (trả `400` cho JSON lỗi, snippet Go/Node/Python) và đồng bộ thuế suất Apply tùy chỉnh trên `#hs-fta-calculator`. |
 | **Gắn CI Bộ khởi tạo Wave `v0.47.0`, Đồng bộ Không gian Khóa Nháp `PUBLISHING.md`, GitBook/Portal & Chuẩn bị `0.47.0`** | [`#606`](https://github.com/DOS/Luat/issues/606) | **Shipped:** Gắn bộ kiểm thử `eval-langfuse-phoenix` & `mcp-conformance-harness` vào `.github/workflows/ci.yml`, cập nhật không gian khóa nháp trong `docs/{,en/,vi/}PUBLISHING.md`, cập nhật tài liệu song ngữ README/Roadmap/Examples/Ecosystem, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18+ điểm neo & manifest lên `0.47.0`. |
+
+### `v0.48.0` (2026-12-25) — Cầu nối Hóa đơn điện tử MISA/Fast/Base.vn, Outlook & M365 Add-in, Đồng bộ 22 Công cụ MCP trên n8n/Dify, Gia cố Bộ Kiểm định MCP & Trình mô phỏng Rủi ro Hóa đơn điện tử trên Docs Portal
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Cầu nối Tuân thủ Hóa đơn điện tử & MST cho MISA AMIS, Fast Accounting & Base.vn (`examples/vn-accounting-einvoice-bridge/`)** | [`#613`](https://github.com/DOS/Luat/issues/613) (PR `#621`) | **Shipped:** Cầu nối HTTP/webhook & CLI Node.js 20+ ESM không phụ thuộc ngoài thực thi cổng tiền ghi sổ `HOLD`/`WARN`/`ALLOW` fail-closed, ngưỡng thanh toán không dùng tiền mặt `5.000.000 VND` Luật `48/2024/QH15`, lộ trình Nghị định `123/2020/NĐ-CP` → `70/2025/NĐ-CP` → `254/2026/NĐ-CP`, kiểm tra độ trễ `#545` & TTHC DVCQG (`1.001193`/`1.004602`/`2.002043`), chống phát lại HMAC-SHA256/SSRF/ẩn bí mật và kiểm thử offline gắn CI. |
+| **Microsoft Outlook & M365 Email Legal Compliance Add-in không phụ thuộc ngoài (`examples/outlook-addin/`)** | [`#614`](https://github.com/DOS/Luat/issues/614) (PR `#623`) | **Shipped:** Outlook/M365 Add-in (`manifest.xml` quyền tối thiểu `ReadItem`, giao diện taskpane song ngữ 0 `innerHTML`) + BFF Node.js gia cố kiểm toán Canonical ELI/AKN URI theo từng mệnh đề, nghị định hết hiệu lực `#545`, VBHN, TTHC, HS/FTA và rủi ro MST + thanh toán không tiền mặt 5 triệu VNĐ đa hóa đơn kèm kiểm thử offline gắn CI. |
+| **Nâng cấp Bộ mẫu No-Code n8n & Dify lên 22 Công cụ `MCP 2025-03-26` + REST v1 (`workflows/n8n/mcp-22tools/`, `workflows/dify/`)** | [`#615`](https://github.com/DOS/Luat/issues/615) (PR `#622`) | **Shipped:** Bổ sung bộ mẫu 22 công cụ `MCP 2025-03-26` + REST v1 cho cả n8n và Dify (Hải quan HS/FTA & C/O, giám sát độ trễ TTHC DVCQG & `#545`, cổng tiền ghi sổ Hóa đơn/MST, Đánh giá tác động/Án lệ/Biểu mẫu, hướng dẫn n8n 2.x Header Auth & rebind `ApiToolProvider.id` trên Dify) kèm `tests/workflows-n8n-dify-22tools.test.mjs` gắn CI. |
+| **Gia cố Bộ Kiểm định 22 Công cụ MCP: Fallback Schema, Đệ quy JSON Schema & Tách `id` SSE (`examples/mcp-conformance-harness/`)** | [`#616`](https://github.com/DOS/Luat/issues/616) (PR `#619`) | **Shipped:** Gia cố `examples/mcp-conformance-harness/` với fallback schema chuẩn 1:1 khi chạy độc lập, kiểm định đệ quy toàn bộ từ khóa validation JSON Schema và tách phản hồi chống trùng `id` SSE hai chiều. |
+| **Trình mô phỏng Rủi ro Hóa đơn điện tử & Ngưỡng 5 Triệu VNĐ trên Docs Portal (`#einvoice-risk-playground`) & Sửa lỗi Citation Eval (`site/`)** | [`#617`](https://github.com/DOS/Luat/issues/617) (PR `#620`) | **Shipped:** Tích hợp `#einvoice-risk-playground` chạy 100% cục bộ không gọi mạng (4 kịch bản mẫu, kiểm tra chữ số kiểm tra MST Việt Nam, lộ trình Nghị định `123/2020` → `70/2025` → `254/2026`, snippet REST/MCP/CLI/MISA-Base.vn, 0 `innerHTML`) và sửa lỗi đối chiếu ngữ cảnh lịch sử thay thế dạng URI trên `#citation-eval-playground`. |
+| **Đồng bộ Hệ sinh thái Wave `v0.48.0`, Gắn CI Bộ khởi tạo, Đồng bộ GitBook/Portal & Chuẩn bị `0.48.0`** | [`#618`](https://github.com/DOS/Luat/issues/618) | **Shipped:** Gắn 3 bộ kiểm thử mới (`vn-accounting-einvoice-bridge`, `outlook-addin`, `workflows-n8n-dify-22tools`) vào `.github/workflows/ci.yml`, cập nhật tài liệu song ngữ README/Roadmap/Examples/Workflows/Ecosystem/Store, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 18+ điểm neo & manifest lên `0.48.0`. |
 
 ---
 

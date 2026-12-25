@@ -56,10 +56,10 @@ function rawHttpRequest({ port, method = "GET", path, headers = {}, body = "" })
   });
 }
 
-test("package.json declares Apache-2.0, version 0.47.0, and zero runtime dependencies", () => {
+test("package.json declares Apache-2.0, version 0.48.0, and zero runtime dependencies", () => {
   const pkg = JSON.parse(readFileSync(join(PKG_DIR, "package.json"), "utf8"));
   assert.equal(pkg.name, "dos-law-playwright-demos");
-  assert.equal(pkg.version, "0.47.0");
+  assert.equal(pkg.version, "0.48.0");
   assert.equal(pkg.private, true);
   assert.equal(pkg.license, "Apache-2.0");
   assert.equal(pkg.type, "module");

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
-const EXPECTED_RELEASE_VERSION = "0.47.0";
+const EXPECTED_RELEASE_VERSION = "0.48.0";
 
 const CANONICAL_ROUTES = [
   "/api/law/search",
@@ -139,7 +139,7 @@ function getCommittedFiles(relDir) {
   );
 }
 
-describe("Wave v0.47.0 Full-Stack Web App Starters parity & hygiene", () => {
+describe("Wave v0.48.0 Full-Stack Web App Starters parity & hygiene", () => {
   it("all 5 full-stack web starters have non-empty bilingual README.md and README.vi.md (>= 200 chars)", () => {
     for (const starter of FULLSTACK_WEB_STARTERS) {
       for (const readmeName of ["README.md", "README.vi.md"]) {
@@ -157,7 +157,7 @@ describe("Wave v0.47.0 Full-Stack Web App Starters parity & hygiene", () => {
     }
   });
 
-  it("all 5 full-stack web starters have zero third-party runtime dependencies and match v0.47.0", () => {
+  it("all 5 full-stack web starters have zero third-party runtime dependencies and match v0.48.0", () => {
     for (const starter of FULLSTACK_WEB_STARTERS) {
       if (starter.kind === "node") {
         const pkgPath = join(REPO_ROOT, starter.dir, "package.json");

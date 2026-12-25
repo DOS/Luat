@@ -59,7 +59,7 @@ function collectFiles(dir) {
 }
 
 describe("examples/confluence-legal-sync repo-level contract", () => {
-  it("contains all required starter files and valid zero-dependency package.json at 0.47.0", () => {
+  it("contains all required starter files and valid zero-dependency package.json at 0.48.0", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(
         existsSync(join(STARTER_DIR, rel)),
@@ -68,7 +68,7 @@ describe("examples/confluence-legal-sync repo-level contract", () => {
     }
 
     const pkg = JSON.parse(readFileSync(join(STARTER_DIR, "package.json"), "utf8"));
-    assert.equal(pkg.version, "0.47.0");
+    assert.equal(pkg.version, "0.48.0");
     assert.equal(pkg.type, "module");
     assert.equal(pkg.license, "Apache-2.0");
     assert.equal(

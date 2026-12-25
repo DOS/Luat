@@ -2,7 +2,7 @@
   "registryName": "ai.dos/law",
   "name": "DOS Legal Core (Vietnamese Law MCP)",
   "slug": "dos-law",
-  "version": "0.47.0",
+  "version": "0.48.0",
   "license": "Apache-2.0",
   "protocolVersion": "2025-03-26",
   "shortDescription": "Vietnamese legal intelligence MCP: hybrid search, bitemporal consolidation, citations & compliance.",
@@ -82,7 +82,7 @@
   "package": {
     "registry": "npm",
     "name": "@dos.ai/law",
-    "version": "0.47.0",
+    "version": "0.48.0",
     "registryUrl": "https://www.npmjs.com/package/@dos.ai/law"
   },
   "restApi": {

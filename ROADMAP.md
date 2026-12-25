@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.47.0`)
+## Shipped Milestones (`v0.1.0` – `v0.48.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -534,6 +534,17 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Helm/Terraform `NetworkPolicy` Hardening & Disjoint DOS Claw Draft Namespace (`examples/mcp-proxy-helm-terraform/`, `scripts/announce-dosclaw-release.mjs`)** | [`#604`](https://github.com/DOS/Luat/issues/604) (PR `#607`) | **Shipped:** Empty-`except` CIDR guard, Ingress rule & controller label selectors in Helm `NetworkPolicy`, non-secret Terraform `sensitive` cleanup, and disjoint `dos-luat-release-draft-<tag>` draft idempotency namespace. |
 | **Docs Portal Interactive Legal AI Citation Faithfulness & Hallucination Checker (`#citation-eval-playground`) & Portal Polish (`site/`)** | [`#605`](https://github.com/DOS/Luat/issues/605) (PR `#611`) | **Shipped:** Embedded 100% client-side, zero-network `#citation-eval-playground` (4 presets, 4-pillar 0–100 scoring, `#545`/VBHN/TTHC/EN-VI disclaimers, copyable CLI/Eval/MCP/REST snippets), hardened `#webhook-simulator` (malformed JSON `400`, Go/Node/Python verifiers), and synced `#hs-fta-calculator` custom HS Apply rates. |
 | **Wave `v0.47.0` Starter CI Wiring, `PUBLISHING.md` Draft Namespace Sync, Bilingual GitBook/Portal Sync & Atomic `0.47.0` Prep** | [`#606`](https://github.com/DOS/Luat/issues/606) | **Shipped:** Wired `eval-langfuse-phoenix` & `mcp-conformance-harness` test suites into `.github/workflows/ci.yml`, updated `docs/{,en/,vi/}PUBLISHING.md` draft namespace, updated bilingual README/Roadmap/Examples/Ecosystem docs, synced `docs/en/**` & `site/**`, and atomically bumped all 18+ anchors & manifests to `0.47.0`. |
+
+### `v0.48.0` (2026-12-25) — MISA/Fast/Base.vn E-Invoice Bridge, Outlook & M365 Add-in, n8n/Dify 22-Tool MCP Parity, MCP Conformance P2 Hardening & Docs Portal E-Invoice Risk Playground
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Zero-Dependency MISA AMIS, Fast Accounting & Base.vn E-Invoice & MST Compliance Bridge (`examples/vn-accounting-einvoice-bridge/`)** | [`#613`](https://github.com/DOS/Luat/issues/613) (PR `#621`) | **Shipped:** Zero-dependency Node.js 20+ ESM HTTP/webhook & CLI bridge enforcing fail-closed `HOLD`/`WARN`/`ALLOW` pre-posting gates, Law `48/2024/QH15` `5,000,000 VND` cashless threshold, Decree `123/2020/NĐ-CP` → `70/2025/NĐ-CP` → `254/2026/NĐ-CP` timeline, `#545` & DVCQG TTHC (`1.001193`/`1.004602`/`2.002043`) drift verification, HMAC-SHA256 replay/SSRF/redaction guards, and offline tests wired into CI. |
+| **Zero-Dependency Microsoft Outlook & M365 Email Legal Compliance Add-in (`examples/outlook-addin/`)** | [`#614`](https://github.com/DOS/Luat/issues/614) (PR `#623`) | **Shipped:** Zero-dependency Outlook/M365 Add-in (`ReadItem` least-privilege `manifest.xml`, zero-`innerHTML` bilingual taskpane UI) + hardened Node.js BFF auditing Canonical ELI/AKN URIs per distinct claim, `#545` superseded decrees, VBHN, TTHC, HS/FTA, and Supplier MST + 5M VND multi-invoice cashless risk with offline tests wired into CI. |
+| **n8n & Dify No-Code Templates Upgraded to 22-Tool `MCP 2025-03-26` + REST v1 Parity (`workflows/n8n/mcp-22tools/`, `workflows/dify/`)** | [`#615`](https://github.com/DOS/Luat/issues/615) (PR `#622`) | **Shipped:** Added 22-tool `MCP 2025-03-26` + REST v1 parity templates across n8n & Dify (HS/FTA Customs & C/O, DVCQG TTHC & `#545` drift monitor, E-Invoice/MST pre-posting risk gate, Regulatory Impact/Precedents/Templates, n8n 2.x Header Auth & Dify `ApiToolProvider.id` rebinding docs) with `tests/workflows-n8n-dify-22tools.test.mjs` wired into CI. |
+| **22-Tool MCP Conformance Harness Fallback, Recursive Schema Parity & SSE ID Separation (`examples/mcp-conformance-harness/`)** | [`#616`](https://github.com/DOS/Luat/issues/616) (PR `#619`) | **Shipped:** Hardened `examples/mcp-conformance-harness/` with standalone 1:1 canonical schema fallback, recursive JSON Schema validation-keyword parity, and SSE bidirectional `id`-collision response separation. |
+| **Docs Portal Interactive E-Invoice & 5M VND Cashless Vendor Risk Playground (`#einvoice-risk-playground`) & Citation Eval Fix (`site/`)** | [`#617`](https://github.com/DOS/Luat/issues/617) (PR `#620`) | **Shipped:** Embedded 100% client-side, zero-network `#einvoice-risk-playground` (4 presets, Vietnam MST check-digit, Decree `123/2020` → `70/2025` → `254/2026`, copyable REST/MCP/CLI/MISA-Base.vn snippets, zero `innerHTML`) and fixed `#citation-eval-playground` URI-form replacement historical-context matching. |
+| **Wave `v0.48.0` Ecosystem Sync, Starter CI Wiring, Bilingual GitBook/Portal Sync & Atomic `0.48.0` Prep** | [`#618`](https://github.com/DOS/Luat/issues/618) | **Shipped:** Wired `vn-accounting-einvoice-bridge`, `outlook-addin`, and `workflows-n8n-dify-22tools` test suites into `.github/workflows/ci.yml`, updated bilingual README/Roadmap/Examples/Workflows/Ecosystem/Store docs, synced `docs/en/**` & `site/**`, and atomically bumped all 18+ anchors & manifests to `0.48.0`. |
 
 ---
 

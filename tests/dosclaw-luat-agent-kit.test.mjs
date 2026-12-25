@@ -7,7 +7,7 @@
  * - `scripts/announce-dosclaw-release.mjs` (dos_ag_* Bearer key, 36-char lowercase UUID, Idempotency-Key, stream: false, 5 official links)
  * - Strict https://api.dos.ai & https://dichvucong.gov.vn/ URL allowlists, secret redaction
  * - #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP (2025-07-01) & DVCQG official codes (1.001193, 1.004602, 2.002043)
- * - Zero external runtime/dev dependencies, package.json at 0.47.0, bilingual README.md / README.vi.md & EN/VI disclaimers
+ * - Zero external runtime/dev dependencies, package.json at 0.48.0, bilingual README.md / README.vi.md & EN/VI disclaimers
  *
  * Run: `node --test tests/dosclaw-luat-agent-kit.test.mjs`
  *
@@ -109,7 +109,7 @@ describe("examples/dosclaw-luat-agent-kit repo-level contract (Issue #567)", () 
     readFileSync(join(REPO_ROOT, "mcp", "configs", "dosclaw.json"), "utf8")
   );
 
-  it("contains all required files and a zero-dependency package.json at 0.47.0", () => {
+  it("contains all required files and a zero-dependency package.json at 0.48.0", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(
         existsSync(join(KIT_DIR, rel)),
@@ -118,7 +118,7 @@ describe("examples/dosclaw-luat-agent-kit repo-level contract (Issue #567)", () 
     }
 
     const pkg = JSON.parse(readFileSync(join(KIT_DIR, "package.json"), "utf8"));
-    assert.equal(pkg.version, "0.47.0");
+    assert.equal(pkg.version, "0.48.0");
     assert.equal(pkg.type, "module");
     assert.equal(pkg.license, "Apache-2.0");
     assert.equal(pkg.private, true);
@@ -244,7 +244,7 @@ describe("examples/dosclaw-luat-agent-kit repo-level contract (Issue #567)", () 
     // Multi-channel broadcast covers Telegram, Discord, Zalo, Facebook
     const broadcast = formatMultiChannelBroadcast({
       channels: SUPPORTED_CHANNELS,
-      tag: "v0.47.0",
+      tag: "v0.48.0",
       releaseDate: "2026-12-24",
       changelogBody: "- Zero-dependency DOS Claw / OpenClaw Legal Assistant & Release Broadcaster kit.",
       mode: "auto",

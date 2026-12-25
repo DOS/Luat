@@ -5,7 +5,7 @@ description: Search Vietnam's 7,145 official Administrative Procedures (Thủ t�
 
 # Vietnam Administrative Procedures — TTHC (`api.dos.ai/mcp/law`)
 
-Search and verify Vietnam's **7,145 official Administrative Procedures** (*Thủ tục hành chính* — TTHC) synchronized from the National Public Service Portal (*Cổng Dịch vụ công Quốc gia* — `https://dichvucong.gov.vn/`) via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.47.0` with `DOS_API_KEY`) and REST v1 (`https://api.dos.ai/v1/law`).
+Search and verify Vietnam's **7,145 official Administrative Procedures** (*Thủ tục hành chính* — TTHC) synchronized from the National Public Service Portal (*Cổng Dịch vụ công Quốc gia* — `https://dichvucong.gov.vn/`) via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.48.0` with `DOS_API_KEY`) and REST v1 (`https://api.dos.ai/v1/law`).
 
 > **Disclaimer:** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
 >
