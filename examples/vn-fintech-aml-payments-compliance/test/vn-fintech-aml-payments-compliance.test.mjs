@@ -557,6 +557,11 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
         "- Transfers above 10,000,000 VND are not permitted without biometric verification.",
         "- Transfers above 10,000,000 VND may not proceed without biometric verification.",
         "- Customers can't initiate transfers above 10,000,000 VND without biometric verification.",
+        "- No transfer above 10,000,000 VND may be executed without biometric verification.",
+        "- Transfers will not be processed without biometric verification.",
+        "- Do not allow OTP-only transfers.",
+        "- Never accept OTP-only.",
+        "- Không miễn xác thực sinh trắc học cho giao dịch trên 10.000.000 VND.",
         "- Giao dịch trên 10.000.000 VND không xác thực sinh trắc học bị từ chối.",
         "- Giao dịch chỉ dùng OTP bị cấm.",
         "- Giao dịch trên 10.000.000 VND không được thực hiện nếu không xác thực sinh trắc học.",
@@ -724,8 +729,9 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
     });
     assert.equal(replacementDoc.decision, "ALLOW");
 
-    // Non-loopback --serve host is rejected fail-closed
+    // Non-loopback --serve host and invalid --as-of date are rejected fail-closed
     assert.throws(() => parseCliArgs(["--serve", "--host", "0.0.0.0"]), /non-loopback host/);
+    assert.throws(() => parseCliArgs(["--serve", "--as-of", "2026-02-30"]), /valid calendar date/);
 
     // 13. Expanded biometric waiver wording, long-line window scanning, mixed MST+name cash unification & smart_otp contradiction
     for (const badWording of [
@@ -737,6 +743,8 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Biometric verification is not required and payments will not be blocked.",
       "OTP-only is accepted for all transfers, and failed attempts are blocked.",
       "OTP-only is prohibited for corporate accounts, but biometric verification is not required for retail transfers.",
+      "The system does not reject OTP-only transfers.",
+      "We do not block OTP-only transfers.",
       "Giao dịch chỉ dùng OTP không thực hiện xác thực sinh trắc học.",
       "Customers who cannot scan their CCCD use SMS OTP only.",
       "Khách hàng từ chối xác thực sinh trắc học chỉ cần OTP.",
@@ -784,6 +792,7 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
     for (const goodReplacement of [
       "Nghị định 101/2012/NĐ-CP được thay thế bằng Nghị định 52/2024/NĐ-CP.",
       "Nghị định 52/2024/NĐ-CP, thay thế Nghị định 101/2012/NĐ-CP, áp dụng từ 01/07/2024.",
+      "Decree 52/2024/NĐ-CP replaced Decree 101/2012/NĐ-CP from 2024-07-01.",
       "Decree 52/2024/ND-CP replaces Decree 101/2012/ND-CP from 2024-07-01.",
       `${"Long introductory governance context for enterprise treasury controls. ".repeat(7)}Decree 52/2024/NĐ-CP replaces Decree 101/2012/NĐ-CP.`,
     ]) {
@@ -1012,9 +1021,9 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       assert.ok(seenRequests.some((r) => r.url === "/v1/law/citations/verify" && r.auth === `Bearer ${apiKey}`));
       assert.ok(seenRequests.some((r) => r.url === "/v1/law/effectiveness"));
 
-      // Live historical-replacement parity: "Decree 52/2024/NĐ-CP replaces Decree 101/2012/NĐ-CP" -> ALLOW in live mode
+      // Live historical-replacement parity: "replaces" and past-tense "replaced" -> ALLOW in live mode
       const liveReplacementDoc = await auditComplianceDocument({
-        content: "Decree 52/2024/NĐ-CP replaces Decree 101/2012/NĐ-CP from 2024-07-01.",
+        content: "Decree 52/2024/NĐ-CP replaced Decree 101/2012/NĐ-CP from 2024-07-01.",
         asOfDate: "2026-07-01",
         offline: false,
         apiKey,

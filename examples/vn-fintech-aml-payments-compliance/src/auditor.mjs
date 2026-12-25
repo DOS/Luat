@@ -425,7 +425,7 @@ function normalizeCitationText(text) {
 }
 
 const ACTIVE_REPLACEMENT_RE =
-  /(?<![\p{L}\p{N}])(?:replaces?|supersedes?|superseded|repeals?|repealed|thay\s+thế|bãi\s+bỏ)(?![\p{L}\p{N}])/giu;
+  /(?<![\p{L}\p{N}])(?:replace[sd]?|supersedes?|superseded|repeals?|repealed|thay\s+thế|bãi\s+bỏ)(?![\p{L}\p{N}])/giu;
 const PASSIVE_REPLACEMENT_RE =
   /(?<![\p{L}\p{N}])(?:replaced\s+by|superseded\s+by|repealed\s+by|(?:được|bị)\s+(?:thay\s+thế|bãi\s+bỏ)\s+(?:bởi|theo|bằng))(?![\p{L}\p{N}])/giu;
 const NEGATED_REPLACEMENT_RE =
@@ -465,7 +465,7 @@ function findAllIdentifierIndices(textUpper, identifiers) {
 }
 
 const CLAUSE_SPLIT_RE =
-  /(?:;\s*|\.(?=\s|$)\s*|,(?!\d|\s*(?:which\s+)?(?:replaces?|supersedes?|superseded|repeals?|repealed|replacing|superseding|thay\s+thế|bãi\s+bỏ)(?![\p{L}\p{N}]))\s*(?:(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s*)?|\s+(?<![\p{L}\p{N}])(?:but|however|and|nhưng|và)(?![\p{L}\p{N}])\s+)/giu;
+  /(?:;\s*|\.(?=\s|$)\s*|,(?!\d|\s*(?:which\s+)?(?:replace[sd]?|supersedes?|superseded|repeals?|repealed|replacing|superseding|thay\s+thế|bãi\s+bỏ)(?![\p{L}\p{N}]))\s*(?:(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s*)?|\s+(?<![\p{L}\p{N}])(?:but|however|and|nhưng|và)(?![\p{L}\p{N}])\s+)/giu;
 
 function splitReplacementClauses(text) {
   CLAUSE_SPLIT_RE.lastIndex = 0;
@@ -1866,9 +1866,11 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
   const bioPermissionVerbRe =
     /(?<![\p{L}\p{N}])(?:accepted|allowed|permitted|enabled|supported|used|available|may(?!\s+not(?![\p{L}\p{N}]))|can(?!['’]t(?![\p{L}\p{N}])|\s+not(?![\p{L}\p{N}]))|chấp\s+nhận|cho\s+phép|(?<!không\s)được\s+phép)(?![\p{L}\p{N}])/iu;
   const bioProhibitionBeforeWaiverRe =
-    /(?<![\p{L}\p{N}])(?:prohibit(?:s|ed)?|forbid(?:s|den)?|disallow(?:s|ed)?|reject(?:s|ed)?|block(?:s|ed)?|not\s+(?:permitted|allowed|authorized|accepted)|cannot|can['’]t|can\s+not|must\s+not|may\s+not|cấm|từ\s+chối|chặn|không\s+(?:được(?:\s+phép|\s+thực\s+hiện)?|chấp\s+nhận|cho\s+phép))(?![\p{L}\p{N}])/iu;
+    /(?<![\p{L}\p{N}])(?:prohibit(?:s|ed)?|forbid(?:s|den)?|disallow(?:s|ed)?|reject(?:s|ed)?|block(?:s|ed)?|(?:not|never)\s+(?:be\s+)?(?:allow(?:ed)?|permit(?:ted)?|accept(?:ed)?|authoriz(?:e|ed)|process(?:ed)?|execut(?:e|ed)|approv(?:e|ed)|complet(?:e|ed))|cannot|can['’]t|can\s+not|must\s+not|may\s+not|cấm|từ\s+chối|chặn|không\s+(?:được(?:\s+phép|\s+thực\s+hiện)?|chấp\s+nhận|cho\s+phép|miễn))(?![\p{L}\p{N}])/iu;
   const negatedProhibitionVerbRe =
-    /(?<![\p{L}\p{N}])(?:not|never|won['’]t|will\s+not|shall\s+not|do\s+not|does\s+not|không)\s+(?:be\s+)?(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|cấm|từ\s+chối|chặn)(?![\p{L}\p{N}])/iu;
+    /(?<![\p{L}\p{N}])(?:not|never|won['’]t|will\s+not|shall\s+not|do\s+not|does\s+not|did\s+not|don['’]t|doesn['’]t|didn['’]t|không)\s+(?:be\s+)?(?:prohibit(?:ed)?|forbid(?:den)?|disallow(?:ed)?|reject(?:ed)?|block(?:ed)?|decline[d]?|deny|denied|cấm|từ\s+chối|chặn)(?![\p{L}\p{N}])/iu;
+  const leadingNoSubjectRe =
+    /(?:^|[,;])\s*(?:[-*•]\s+)?(?<![\p{L}\p{N}])no\s+(?:transfer|payment|transaction|disbursement|wire)s?(?![\p{L}\p{N}])/iu;
   const subjectRefusalClauseRe =
     /(?:(?<![\p{L}\p{N}])(?:who|that|which)\s+(?:cannot|can['’]t|can\s+not|refuse(?:s|d)?)|(?<![\p{L}\p{N}])khách\s+hàng\s+(?:từ\s+chối|không\s+thể))/iu;
   const bioAfterSplitRe =
@@ -1888,6 +1890,18 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
       !bioPermissionVerbRe.test(immediateAfter) &&
       bioProhibitionAfterWaiverRe.test(immediateAfter)
     ) {
+      return true;
+    }
+
+    // Handle Vietnamese "không miễn sinh trắc học" where "không" immediately precedes matched "miễn ..."
+    if (/^miễn(?![\p{L}\p{N}])/iu.test(match[0]) && /(?<![\p{L}\p{N}])không\s*$/iu.test(before)) {
+      return true;
+    }
+
+    // Carry a leading "No transfer/payment ..." subject negation across permissive modals (e.g. "No transfer may proceed without biometric")
+    const beforeConjunctionSegs = before.split(bioAfterSplitRe);
+    const currentSubclauseBefore = beforeConjunctionSegs[beforeConjunctionSegs.length - 1] || "";
+    if (leadingNoSubjectRe.test(currentSubclauseBefore)) {
       return true;
     }
 

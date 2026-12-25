@@ -362,7 +362,7 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
 
   if (safe.document) {
     lines.push(
-      `- **Document:** ${formatMdCodeSpan(safe.document.relPath)} (${safe.document.format.toUpperCase()}, ${safe.document.byteSize} bytes)`
+      `- **Document:** ${formatMdCodeSpan(safe.document.relPath)} (${escapeMdInline(String(safe.document.format || "").toUpperCase())}, ${safe.document.byteSize} bytes)`
     );
   }
   if (safe.batch) {
