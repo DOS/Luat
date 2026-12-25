@@ -554,7 +554,9 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
         "# Compliant Policy",
         "- SMS OTP alone is prohibited for transfers above 10,000,000 VND; chip CCCD biometric is mandatory per 50/2024/TT-NHNN (which superseded 2345/QĐ-NHNN).",
         "- Transfers above 10,000,000 VND without biometric verification are blocked.",
+        "- Transfers above 10,000,000 VND are not permitted without biometric verification.",
         "- Giao dịch trên 10.000.000 VND không xác thực sinh trắc học bị từ chối.",
+        "- Giao dịch trên 10.000.000 VND không được thực hiện nếu không xác thực sinh trắc học.",
         "- OTP-only is permitted up to 10,000,000 VND; biometric is required once the daily total exceeds 20,000,000 VND.",
         "- Cashless transfers over 20,000,000 VND/day require biometrics.",
         "- Under Law 48/2024/QH15, VAT cashless threshold was lowered from 20,000,000 VND to 5,000,000 VND.",
@@ -730,6 +732,7 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Miễn xác thực sinh trắc học khi chuyển tiền nhanh.",
       "Customers who cannot scan their CCCD may transfer any amount using SMS OTP only.",
       "Biometric verification is not required and payments will not be blocked.",
+      "OTP-only is accepted for all transfers, and failed attempts are blocked.",
       `${"Compliant preamble. ".repeat(140)}Biometric authentication is waived for all wires.`,
     ]) {
       const r = await auditComplianceDocument({
@@ -741,10 +744,12 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       assert.ok(r.allFindings.some((f) => f.ruleId === "policy-missing-sbv-biometric-gate"));
     }
 
-    // 14. Adversarial historical-replacement negation/multi-mention (HOLD), plus Vietnamese "bằng", ASCII ND-CP & >320-char preamble (ALLOW), plus unknown VAT cash deductibility (WARN)
+    // 14. Adversarial historical-replacement negation/multi-mention (HOLD), plus Vietnamese "bằng", ASCII ND-CP & >320-char preamble (ALLOW), plus unknown & mixed VAT cash deductibility (WARN)
     for (const badReplacement of [
       "Decree 52/2024/NĐ-CP does not replace Decree 101/2012/NĐ-CP for our wallets.",
       "Decree 52/2024/NĐ-CP replaces 101/2012/NĐ-CP, but our wallets still follow 101/2012/NĐ-CP.",
+      "Decree 52/2024/NĐ-CP replaces 101/2012/NĐ-CP. Our wallets still follow 101/2012/NĐ-CP.",
+      "Decree 52/2024/NĐ-CP replaces 101/2012/NĐ-CP and we still follow 101/2012/NĐ-CP.",
     ]) {
       const r = await auditComplianceDocument({
         content: badReplacement,
@@ -777,6 +782,18 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
     });
     assert.equal(unknownVatCash.decision, "WARN");
     assert.ok(unknownVatCash.allFindings.some((f) => f.ruleId === "vat-deductibility-unknown"));
+
+    // Mixed eligible (3M with MST) + unknown-deductibility (3M name-only) same vendor same day -> sums to 6M >= 5M -> WARN
+    const mixedEligibleUnknownCash = await auditPaymentBatch({
+      batch: [
+        { tx_id: "MEU-1", customer_id: "C-MEU", tx_date: "2026-07-01", amount_vnd: 3_000_000, payment_channel: "cash", is_vat_deductible_expense: true, counterparty_tax_code: "0101234567", counterparty_name: "Công Ty Y", ekyc_status: "verified" },
+        { tx_id: "MEU-2", customer_id: "C-MEU", tx_date: "2026-07-01", amount_vnd: 3_000_000, payment_channel: "cash", counterparty_name: "Công Ty Y", ekyc_status: "verified" },
+      ],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(mixedEligibleUnknownCash.decision, "WARN");
+    assert.ok(mixedEligibleUnknownCash.allFindings.some((f) => f.ruleId === "vat-deductibility-unknown"));
 
     const mixedMstAndNameCash = await auditPaymentBatch({
       batch: [
@@ -1008,6 +1025,8 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       for (const liveAdversarial of [
         "Decree 52/2024/NĐ-CP does not replace Decree 101/2012/NĐ-CP for our wallets.",
         "Decree 52/2024/NĐ-CP replaces 101/2012/NĐ-CP, but our wallets still follow 101/2012/NĐ-CP.",
+        "Decree 52/2024/NĐ-CP replaces 101/2012/NĐ-CP. Our wallets still follow 101/2012/NĐ-CP.",
+        "Decree 52/2024/NĐ-CP replaces 101/2012/NĐ-CP and we still follow 101/2012/NĐ-CP.",
       ]) {
         const r = await auditComplianceDocument({
           content: liveAdversarial,
