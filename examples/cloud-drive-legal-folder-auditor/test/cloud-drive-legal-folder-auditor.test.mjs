@@ -1654,12 +1654,89 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
     // 7. Reject `--cache --offline` missing flag value
     assert.throws(() => parseCliArgs(["--cache", "--offline"]), /Missing value for --cache/i);
 
-    // 8. Ignore `vn/...` inside non-luat.app URLs and ignore YYYYMMDD/bare numbers without HS label
+    // 8. Ignore `vn/...` inside non-luat.app URLs and ignore YYYYMMDD/bare numbers/dates/amounts without explicit HS label
     const noise = extractLegalEntities([
       "See https://www.pwc.com/vn/en/2024/tax-guide for commentary.",
       "Customs declaration filed 20250701, value 500000 VND.",
+      "Customs rules effective 2026.07.01, customs fee 1500.00 USD.",
+      "Attachment 2.002043.docx should not absorb .docx as agency suffix.",
     ]);
     assert.equal(noise.canonicalUris.length, 0, "Non-luat.app URL must NOT produce fake canonical URI");
-    assert.equal(noise.hsCodes.length, 0, "Compact date 20250701 and amount 500000 without HS label must NOT match as HS codes");
+    assert.equal(noise.hsCodes.length, 0, "Dates/amounts without explicit HS label must NOT match as HS codes");
+    assert.equal(noise.procedureCodes.length, 0, "2.002043.docx must NOT parse .docx as a TTHC agency suffix");
+
+    // 9. Timed adversarial pipe-separated URI scan (bounded O(1) lookback in isInsideNonLuatUrl)
+    const tPipe = performance.now();
+    extractLegalEntities(["vn/a/2020/a|".repeat(20_000)]);
+    assert.ok(performance.now() - tPipe < 300, "Pipe-separated URI lookback must stay linear");
+  });
+
+  it("flags SharePoint remoteItem shortcuts as document-not-audited and refuses to overwrite non-cache --cache files", async () => {
+    const mockShortcutGraph = await startLoopbackServer((req, res) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          value: [
+            {
+              id: "remote-1",
+              name: "Legal Docs Shortcut",
+              remoteItem: { id: "target-folder", parentReference: { driveId: "other-drive" } },
+            },
+          ],
+        })
+      );
+    });
+
+    try {
+      const report = await auditFolder({
+        source: "sharepoint",
+        driveId: "drive-1",
+        folderId: "root",
+        asOfDate: "2026-07-01",
+        offline: true,
+        sharePointAccessToken: "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzcCJ9.sig123456",
+        sharePointGraphBaseUrl: mockShortcutGraph.origin,
+        allowLoopback: true,
+      });
+      assert.equal(report.summary.skippedUnreadable, 1);
+      assert.ok(
+        report.allFindings.some(
+          (f) => f.ruleId === "document-not-audited" && f.excerpt === "sharepoint_shortcut_not_resolved"
+        )
+      );
+    } finally {
+      await mockShortcutGraph.close();
+    }
+
+    await withTempDirAsync(async (dir) => {
+      writeFileSync(join(dir, "policy.md"), "Important user document\n", "utf8");
+      writeFileSync(join(dir, "config.json"), '{"app":"my-app"}\n', "utf8");
+      await assert.rejects(
+        () =>
+          auditFolder({
+            source: "local",
+            folderDir: dir,
+            workspaceRoot: dir,
+            asOfDate: "2026-07-01",
+            offline: true,
+            cachePath: "policy.md",
+          }),
+        /must use a \.json extension/i
+      );
+      await assert.rejects(
+        () =>
+          auditFolder({
+            source: "local",
+            folderDir: dir,
+            workspaceRoot: dir,
+            asOfDate: "2026-07-01",
+            offline: true,
+            cachePath: "config.json",
+          }),
+        /Refusing to overwrite existing non-cache JSON/i
+      );
+      assert.equal(readFileSync(join(dir, "policy.md"), "utf8"), "Important user document\n");
+      assert.equal(readFileSync(join(dir, "config.json"), "utf8"), '{"app":"my-app"}\n');
+    });
   });
 });

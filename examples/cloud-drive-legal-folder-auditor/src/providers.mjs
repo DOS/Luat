@@ -679,7 +679,7 @@ export class SharePointProvider {
 
   async #listChildren(itemId) {
     const items = [];
-    const select = "id,name,folder,file,size,lastModifiedDateTime,@microsoft.graph.downloadUrl";
+    const select = "id,name,folder,file,remoteItem,size,lastModifiedDateTime,@microsoft.graph.downloadUrl";
     let nextUrl =
       itemId === "root"
         ? `${this.graphOrigin}/v1.0/drives/${encodeURIComponent(this.driveId)}/root/children?$select=${encodeURIComponent(select)}`
@@ -857,15 +857,15 @@ export class SharePointProvider {
           continue;
         }
 
-        const mimeType = String(item.file?.mimeType || "").toLowerCase();
-        if (mimeType === GDRIVE_SHORTCUT_MIME) {
+        if (item.remoteItem && typeof item.remoteItem === "object") {
           skippedUnreadable.push({
             relPath,
-            reason: "gdrive_shortcut_not_resolved",
+            reason: "sharepoint_shortcut_not_resolved",
           });
           continue;
         }
 
+        const mimeType = String(item.file?.mimeType || "").toLowerCase();
         const format = inferFormatFromNameAndMime(safeName, mimeType);
         if (!format) {
           skippedUnsupported.push({ relPath, mimeType: mimeType || "(unknown)" });

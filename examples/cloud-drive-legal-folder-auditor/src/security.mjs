@@ -106,7 +106,7 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const URI_YEAR_RE = /^(?:19|20|21)\d{2}$/;
 const URI_SLUG_RE = /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/;
 const URI_SEGMENT_RE = /^(part|ch|sec|art|cl|pt|app)-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
-const TTHC_CODE_RE = /^[123]\.\d{6}(?:\.[A-Za-z0-9]{2,6})?$/;
+const TTHC_CODE_RE = /^[123]\.\d{6}(?:\.[A-Z]\d{2,3})?$/;
 
 /**
  * Formats a Date as `YYYY-MM-DD` in Vietnam time (`Asia/Ho_Chi_Minh`, UTC+7).

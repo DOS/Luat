@@ -439,7 +439,7 @@ const STATUTORY_NUMBER_RE =
   /(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,40}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2})|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![\p{L}\p{N}-])/giu;
 const PRECEDING_ARTICLE_RE = /([ĐđDd]i[eề]u\s+\d+[a-z]?)(?![\p{L}\p{N}])/giu;
 const TTHC_CODE_EXTRACT_RE =
-  /(?<![\p{L}\p{N}._-])([123]\.\d{6}(?:\.\d{3}\.\d{2}\.\d{2})?(?:\.[A-Za-z0-9]{2,6})?)(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/gu;
+  /(?<![\p{L}\p{N}._-])([123]\.\d{6}(?:\.\d{3}\.\d{2}\.\d{2})?(?:\.[A-Z]\d{2,3})?)(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/gu;
 const HS_DOTTED_RE =
   /(?<![\p{L}\p{N}._-])(\d{4}\.\d{2}(?:\.\d{2})?)(?![\p{L}\p{N}_-]|\.(?:[\p{L}\p{N}.]))/gu;
 const HS_CONTEXTUAL_RE =
@@ -462,8 +462,9 @@ function looksLikeCompactCalendarDate(digits) {
 }
 
 function isInsideNonLuatUrl(line, matchIndex) {
+  const floor = Math.max(0, matchIndex - 2048);
   let tokStart = matchIndex;
-  while (tokStart > 0 && !/[\s"'`<>()[\]{},;]/.test(line[tokStart - 1])) {
+  while (tokStart > floor && !/[\s"'`<>()[\]{},;|]/.test(line[tokStart - 1])) {
     tokStart -= 1;
   }
   const prefix = line.slice(tokStart, matchIndex);
@@ -481,7 +482,7 @@ function normalizeLineForLegalMatch(line) {
 
 function normalizeTthcProcedureCode(rawCode) {
   const trimmed = String(rawCode || "").trim();
-  return trimmed.replace(/^([123]\.\d{6})\.\d{3}\.\d{2}\.\d{2}(\.[A-Za-z0-9]{2,6})?$/, "$1$2");
+  return trimmed.replace(/^([123]\.\d{6})\.\d{3}\.\d{2}\.\d{2}(\.[A-Z]\d{2,3})?$/, "$1$2");
 }
 
 function buildMatchClaimWindow(line, matchStart, matchLength, maxLen = 320) {
@@ -625,16 +626,16 @@ export function extractLegalEntities(input) {
     }
 
     // 4. Vietnam HS tariff codes
-    //    - 6-digit dotted values (e.g. 8471.30 vs currency 1500.00) REQUIRE HS context on the line.
-    //    - 8-digit dotted values that parse as YYYY.MM.DD dates REQUIRE HS context on the line.
+    //    - 6-digit dotted values (e.g. 8471.30 vs currency 1500.00) REQUIRE explicit HS label on the line.
+    //    - 8-digit dotted values that parse as YYYY.MM.DD dates REQUIRE explicit HS label on the line.
     HS_DOTTED_RE.lastIndex = 0;
     let hMatch;
     while ((hMatch = HS_DOTTED_RE.exec(rawLine)) !== null) {
       const token = hMatch[1];
       const digits = normalizeHsCodeInput(token);
       if (!digits || digits.length < 6) continue;
-      if (digits.length === 6 && !hasHsContext) continue;
-      if (digits.length === 8 && looksLikeDottedCalendarDate(token) && !hasHsContext) continue;
+      if (digits.length === 6 && !hasExplicitHsLabel) continue;
+      if (digits.length === 8 && looksLikeDottedCalendarDate(token) && !hasExplicitHsLabel) continue;
       const key = `${digits}@${lineNum}`;
       if (seenHs.has(key)) continue;
       seenHs.add(key);
@@ -709,7 +710,7 @@ export function verifyEntityOffline(entity, asOfDate) {
 
   if (entity.kind === "tthc_procedure") {
     const code = validateProcedureCode(entity.procedureCode);
-    const baseCode = code.replace(/^([123]\.\d{6})\.[A-Za-z0-9]{2,6}$/, "$1");
+    const baseCode = code.replace(/^([123]\.\d{6})\.[A-Z]\d{2,3}$/, "$1");
     const fixture = OFFLINE_PROCEDURE_FIXTURES[code] || OFFLINE_PROCEDURE_FIXTURES[baseCode];
     if (!fixture) {
       return {
@@ -2093,6 +2094,9 @@ export function loadAuditCache(workspaceRoot, cachePath) {
   const { absPath, relPath } = resolveSafeWorkspacePath(workspaceRoot, cachePath, {
     mustExist: false,
   });
+  if (!relPath.toLowerCase().endsWith(".json")) {
+    throw new Error(`Invalid --cache path "${cachePath}": audit cache file must use a .json extension`);
+  }
   if (!existsSync(absPath)) {
     return { schemaVersion: CACHE_SCHEMA_VERSION, entries: {}, _warning: null };
   }
@@ -2100,11 +2104,10 @@ export function loadAuditCache(workspaceRoot, cachePath) {
   try {
     const st = fstatSync(fd);
     if (!st.isFile()) {
-      return {
-        schemaVersion: CACHE_SCHEMA_VERSION,
-        entries: {},
-        _warning: `Audit cache "${relPath}" is not a regular file; starting with empty cache.`,
-      };
+      throw new Error(`Invalid --cache path "${cachePath}": target exists and is not a regular file`);
+    }
+    if (st.size === 0) {
+      return { schemaVersion: CACHE_SCHEMA_VERSION, entries: {}, _warning: null };
     }
     if (st.size > MAX_CACHE_FILE_BYTES) {
       return {
@@ -2114,28 +2117,35 @@ export function loadAuditCache(workspaceRoot, cachePath) {
       };
     }
     const raw = readFileSync(fd, "utf8");
-    const parsed = JSON.parse(raw);
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      throw new Error(
+        `Refusing to overwrite non-cache file at --cache "${cachePath}" (not valid audit cache JSON)`
+      );
+    }
     if (
       parsed &&
       typeof parsed === "object" &&
-      parsed.schemaVersion === CACHE_SCHEMA_VERSION &&
+      !Array.isArray(parsed) &&
+      typeof parsed.schemaVersion === "string" &&
       parsed.entries &&
       typeof parsed.entries === "object" &&
       !Array.isArray(parsed.entries)
     ) {
-      return { ...parsed, _warning: null };
+      if (parsed.schemaVersion === CACHE_SCHEMA_VERSION) {
+        return { ...parsed, _warning: null };
+      }
+      return {
+        schemaVersion: CACHE_SCHEMA_VERSION,
+        entries: {},
+        _warning: `Audit cache "${relPath}" schema version "${parsed.schemaVersion}" migrated to ${CACHE_SCHEMA_VERSION}.`,
+      };
     }
-    return {
-      schemaVersion: CACHE_SCHEMA_VERSION,
-      entries: {},
-      _warning: `Audit cache "${relPath}" schema mismatch; starting with empty cache.`,
-    };
-  } catch (err) {
-    return {
-      schemaVersion: CACHE_SCHEMA_VERSION,
-      entries: {},
-      _warning: `Audit cache "${relPath}" could not be parsed (${err?.message || "invalid JSON"}); starting with empty cache.`,
-    };
+    throw new Error(
+      `Refusing to overwrite existing non-cache JSON file at --cache "${cachePath}" (missing schemaVersion/entries)`
+    );
   } finally {
     closeSync(fd);
   }
@@ -2179,6 +2189,9 @@ export function saveAuditCache(
   const { absPath, relPath } = resolveSafeWorkspacePath(workspaceRoot, cachePath, {
     mustExist: false,
   });
+  if (!relPath.toLowerCase().endsWith(".json")) {
+    throw new Error(`Invalid --cache path "${cachePath}": audit cache file must use a .json extension`);
+  }
   const dir = dirname(absPath);
   mkdirSync(dir, { recursive: true });
 
