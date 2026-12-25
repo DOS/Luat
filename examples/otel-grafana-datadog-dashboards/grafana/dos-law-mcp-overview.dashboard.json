@@ -1,0 +1,505 @@
+{
+  "__inputs": [
+    {
+      "name": "DS_PROMETHEUS",
+      "label": "Prometheus",
+      "description": "Prometheus datasource scraping OTel Collector (127.0.0.1:8889/metrics) for DOS Legal MCP Gateway telemetry",
+      "type": "datasource",
+      "pluginId": "prometheus",
+      "pluginName": "Prometheus"
+    }
+  ],
+  "__requires": [
+    {
+      "type": "grafana",
+      "id": "grafana",
+      "name": "Grafana",
+      "version": "10.0.0"
+    },
+    {
+      "type": "datasource",
+      "id": "prometheus",
+      "name": "Prometheus",
+      "version": "1.0.0"
+    },
+    {
+      "type": "panel",
+      "id": "timeseries",
+      "name": "Time series",
+      "version": ""
+    },
+    {
+      "type": "panel",
+      "id": "stat",
+      "name": "Stat",
+      "version": ""
+    },
+    {
+      "type": "panel",
+      "id": "gauge",
+      "name": "Gauge",
+      "version": ""
+    },
+    {
+      "type": "panel",
+      "id": "bargauge",
+      "name": "Bar gauge",
+      "version": ""
+    },
+    {
+      "type": "panel",
+      "id": "table",
+      "name": "Table",
+      "version": ""
+    },
+    {
+      "type": "panel",
+      "id": "text",
+      "name": "Text",
+      "version": ""
+    }
+  ],
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "Zero-dependency OpenTelemetry GenAI & Compliance observability dashboard for self-hosted DOS Legal MCP Gateways (https://api.dos.ai/mcp/law, MCP 2025-03-26, 22 tools: 17 Free + 5 Paid). Tracks P50/P95/P99 latency, RPS & error rates, Free vs Paid tool mix, ALLOW/WARN/HOLD & insufficient_evidence gate rates, VBHN primary-source warnings, #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP (2025-07-01) drift alerts, and secret redaction integrity.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "liveNow": false,
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Gateway Availability (2xx / Non-5xx)",
+      "description": "30d SLO Target: 99.9% availability against https://api.dos.ai/mcp/law (MCP 2025-03-26).",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 3,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "yellow", "value": 0.995 },
+              { "color": "green", "value": 0.999 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1 - ((sum(rate(dos_law_mcp_requests_total{service_name=~\"$service_name\",http_response_status_code=~\"5..\"}[5m])) or vector(0)) / clamp_min(sum(rate(dos_law_mcp_requests_total{service_name=~\"$service_name\"}[5m])), 0.001))",
+          "legendFormat": "Availability"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Total MCP Gateway RPS",
+      "description": "Combined Streamable HTTP MCP 2025-03-26 throughput across all 22 tools.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{ "color": "blue", "value": null }]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(dos_law_mcp_requests_total{service_name=~\"$service_name\",dos_law_tier=~\"$dos_law_tier\",mcp_tool_name=~\"$mcp_tool\"}[5m]))",
+          "legendFormat": "Total RPS"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "5xx & 429/402 Error Rate",
+      "description": "Rate of upstream 5xx, 402 quota, and 429 throttle responses.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 0.01 },
+              { "color": "red", "value": 0.05 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(rate(dos_law_mcp_requests_total{service_name=~\"$service_name\",http_response_status_code=~\"402|429|5..\"}[5m])) or vector(0)) / clamp_min(sum(rate(dos_law_mcp_requests_total{service_name=~\"$service_name\"}[5m])), 0.001)",
+          "legendFormat": "Error Rate"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Secret Redaction Failures (Zero Tolerance)",
+      "description": "MUST remain 0. Fires critical alert if dos_sk_*, dos_ag_*, Authorization, X-Api-Key, or signing_secret_once fails redaction.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(dos_law_mcp_redaction_failures_total{service_name=~\"$service_name\"}[15m]))",
+          "legendFormat": "Redaction Failures"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "MCP Tool Latency — P50 / P95 / P99 (ms)",
+      "description": "SLOs: Point-read P95 <= 400ms, Free/Retrieval P95 <= 1,500ms, Paid Compliance/Risk P95 <= 2,500ms.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": { "lineWidth": 2, "fillOpacity": 10 }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(dos_law_mcp_duration_milliseconds_bucket{service_name=~\"$service_name\",dos_law_tier=~\"$dos_law_tier\",mcp_tool_name=~\"$mcp_tool\"}[5m])))",
+          "legendFormat": "P50"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(dos_law_mcp_duration_milliseconds_bucket{service_name=~\"$service_name\",dos_law_tier=~\"$dos_law_tier\",mcp_tool_name=~\"$mcp_tool\"}[5m])))",
+          "legendFormat": "P95"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(dos_law_mcp_duration_milliseconds_bucket{service_name=~\"$service_name\",dos_law_tier=~\"$dos_law_tier\",mcp_tool_name=~\"$mcp_tool\"}[5m])))",
+          "legendFormat": "P99"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "RPS & HTTP Error Breakdown by Status Code",
+      "description": "Streamable HTTP MCP request throughput segmented by 2xx, 400/401/403, 402/429, and 5xx responses.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": { "lineWidth": 2, "fillOpacity": 15 }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (http_response_status_code) (rate(dos_law_mcp_requests_total{service_name=~\"$service_name\",dos_law_tier=~\"$dos_law_tier\",mcp_tool_name=~\"$mcp_tool\"}[5m]))",
+          "legendFormat": "HTTP {{http_response_status_code}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "22-Tool Mix — 17 Free Read vs 5 Paid Compliance/Risk Tools",
+      "description": "Exact mcp/tools.json partition: 17 Free Read tools vs 5 Paid tools (check_obligations, subscribe_changes, assess_regulatory_impact, check_business_risk, check_invoice_vendor_risk).",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": { "lineWidth": 2, "fillOpacity": 20 }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "FREE",
+          "expr": "sum(rate(dos_law_mcp_requests_total{service_name=~\"$service_name\",dos_law_tier=\"free\",mcp_tool_name=~\"search_laws|get_article|get_law_as_of|check_effectiveness|compare_versions|get_related_laws|get_recent_changes|get_wiki_topic|verify_citation|search_precedents|get_precedent|search_templates|get_template|search_hs_codes|get_hs_tariff|search_procedures|get_procedure\"}[5m]))",
+          "legendFormat": "17 Free Read Tools"
+        },
+        {
+          "refId": "PAID",
+          "expr": "sum(rate(dos_law_mcp_requests_total{service_name=~\"$service_name\",dos_law_tier=\"paid\",mcp_tool_name=~\"check_obligations|subscribe_changes|assess_regulatory_impact|check_business_risk|check_invoice_vendor_risk\"}[5m]))",
+          "legendFormat": "5 Paid Compliance/Risk Tools"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Per-Tool RPS & P95 Latency Breakdown (All 22 MCP Tools)",
+      "description": "Tool-level throughput and P95 latency across all 22 canonical DOS Legal MCP tools.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "fieldConfig": {
+        "defaults": { "decimals": 2 },
+        "overrides": []
+      },
+      "transformations": [
+        { "id": "merge", "options": {} }
+      ],
+      "targets": [
+        {
+          "refId": "RPS",
+          "format": "table",
+          "instant": true,
+          "expr": "sum by (mcp_tool_name, dos_law_tier) (rate(dos_law_mcp_requests_total{service_name=~\"$service_name\"}[5m]))",
+          "legendFormat": "{{mcp_tool_name}} ({{dos_law_tier}})"
+        },
+        {
+          "refId": "P95",
+          "format": "table",
+          "instant": true,
+          "expr": "histogram_quantile(0.95, sum by (le, mcp_tool_name, dos_law_tier) (rate(dos_law_mcp_duration_milliseconds_bucket{service_name=~\"$service_name\"}[5m])))",
+          "legendFormat": "{{mcp_tool_name}} P95 (ms)"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Execution & Citation Gate Decisions (ALLOW / WARN / HOLD)",
+      "description": "Tracks dos.law.decision (ALLOW, WARN, HOLD) across legal verification and execution-gate MCP calls.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": { "lineWidth": 2, "fillOpacity": 20 }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "ALLOW",
+          "expr": "sum(rate(dos_law_mcp_gate_decisions_total{service_name=~\"$service_name\",dos_law_decision=\"ALLOW\"}[15m]))",
+          "legendFormat": "ALLOW"
+        },
+        {
+          "refId": "WARN",
+          "expr": "sum(rate(dos_law_mcp_gate_decisions_total{service_name=~\"$service_name\",dos_law_decision=\"WARN\"}[15m]))",
+          "legendFormat": "WARN"
+        },
+        {
+          "refId": "HOLD",
+          "expr": "sum(rate(dos_law_mcp_gate_decisions_total{service_name=~\"$service_name\",dos_law_decision=\"HOLD\"}[15m]))",
+          "legendFormat": "HOLD (Fail-Closed)"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "gauge",
+      "title": "insufficient_evidence Ratio (< 10% Target)",
+      "description": "Percentage of EvidencePack responses returning confidence=insufficient_evidence over 15m.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 20 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 0.1 },
+              { "color": "red", "value": 0.15 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(rate(dos_law_mcp_gate_decisions_total{service_name=~\"$service_name\",dos_law_confidence=\"insufficient_evidence\"}[15m])) or vector(0)) / clamp_min(sum(rate(dos_law_mcp_gate_decisions_total{service_name=~\"$service_name\"}[15m])), 0.001)",
+          "legendFormat": "insufficient_evidence"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "bargauge",
+      "title": "VBHN Primary-Source Warnings & #545 Decree Drift",
+      "description": "Monitors VBHN (Văn bản hợp nhất) editorial citation warnings and #545 superseded Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP (2025-07-01) drift alerts.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 20 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 1 },
+              { "color": "red", "value": 5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "VBHN",
+          "expr": "sum(increase(dos_law_mcp_vbhn_warnings_total{service_name=~\"$service_name\"}[1h]))",
+          "legendFormat": "VBHN Primary-Source Warnings (1h)"
+        },
+        {
+          "refId": "DRIFT545",
+          "expr": "sum(increase(dos_law_mcp_decree_drift_alerts_total{service_name=~\"$service_name\",superseded_decree=\"01/2021/NĐ-CP\",replacement_decree=\"168/2025/NĐ-CP\"}[1h]))",
+          "legendFormat": "#545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP Drift (1h)"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "VBHN Warnings & #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP Drift Timeline",
+      "description": "Temporal faithfulness timeline tracking VBHN editorial reference warnings and superseded Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP (effective 2025-07-01) & DVCQG TTHC drift (1.001193, 1.004602, 2.002043).",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 7, "w": 16, "x": 0, "y": 28 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": { "lineWidth": 2, "fillOpacity": 15 }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "VBHN_RATE",
+          "expr": "sum(rate(dos_law_mcp_vbhn_warnings_total{service_name=~\"$service_name\"}[15m]))",
+          "legendFormat": "VBHN Primary-Source Warning Rate"
+        },
+        {
+          "refId": "DECREE_DRIFT",
+          "expr": "sum(rate(dos_law_mcp_decree_drift_alerts_total{service_name=~\"$service_name\",superseded_decree=\"01/2021/NĐ-CP\",replacement_decree=\"168/2025/NĐ-CP\"}[15m]))",
+          "legendFormat": "#545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP Drift Rate"
+        },
+        {
+          "refId": "REDACTION_OK",
+          "expr": "sum(rate(dos_law_mcp_redaction_events_total{service_name=~\"$service_name\"}[15m]))",
+          "legendFormat": "Secret Redaction Scrub Events"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "text",
+      "title": "Legal & Tax Disclaimer / Lưu ý Pháp lý",
+      "gridPos": { "h": 7, "w": 8, "x": 16, "y": 28 },
+      "options": {
+        "mode": "markdown",
+        "content": "**Notice (EN):** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.\n\n**Lưu ý (VI):** Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.\n\n**VBHN Caveat:** Consolidated texts (*Văn bản hợp nhất*) are editorial references only and do not replace operative primary statutes."
+      }
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "style": "dark",
+  "tags": ["dos-ai", "vietnam-law", "mcp", "opentelemetry", "genai", "slo"],
+  "templating": {
+    "list": [
+      {
+        "name": "DS_PROMETHEUS",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": { "selected": false, "text": "Prometheus", "value": "Prometheus" },
+        "hide": 0,
+        "includeAll": false,
+        "multi": false
+      },
+      {
+        "name": "service_name",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+        "query": "label_values(dos_law_mcp_requests_total, service_name)",
+        "current": { "selected": true, "text": "All", "value": "$__all" },
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true
+      },
+      {
+        "name": "dos_law_tier",
+        "type": "custom",
+        "query": "free,paid",
+        "current": { "selected": true, "text": "All", "value": "$__all" },
+        "includeAll": true,
+        "allValue": "free|paid",
+        "multi": true
+      },
+      {
+        "name": "mcp_tool",
+        "type": "custom",
+        "query": "search_laws,get_article,get_law_as_of,check_effectiveness,compare_versions,get_related_laws,get_recent_changes,get_wiki_topic,verify_citation,check_obligations,subscribe_changes,assess_regulatory_impact,search_precedents,get_precedent,search_templates,get_template,check_business_risk,check_invoice_vendor_risk,search_hs_codes,get_hs_tariff,search_procedures,get_procedure",
+        "current": { "selected": true, "text": "All", "value": "$__all" },
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true
+      }
+    ]
+  },
+  "time": { "from": "now-6h", "to": "now" },
+  "timepicker": {},
+  "timezone": "Asia/Ho_Chi_Minh",
+  "title": "DOS Legal MCP Gateway — OpenTelemetry GenAI & Compliance Overview",
+  "uid": "dos-law-mcp-gateway-overview",
+  "version": 1,
+  "weekStart": ""
+}

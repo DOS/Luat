@@ -1,0 +1,222 @@
+# Production-hardened OpenTelemetry Collector configuration for DOS Legal MCP Gateways
+# (`https://api.dos.ai/mcp/law`, Streamable HTTP MCP 2025-03-26, 22 tools: 17 Free + 5 Paid).
+#
+# Security & Privacy Controls:
+# 1. Loopback-only OTLP receivers (127.0.0.1:4318 HTTP, 127.0.0.1:4317 gRPC) with 1 MiB body cap.
+# 2. `memory_limiter` placed FIRST in every pipeline to shed load gracefully instead of OOM-killing.
+# 3. Defense-in-depth `attributes/dos_law_redact` + `transform/dos_law_redact` OTTL processors
+#    (100% Go RE2-compatible, confmap-escaped `$$` backrefs) stripping `dos_sk_*`, `dos_ag_*`,
+#    `Authorization`, `X-Api-Key`, `DD-API-KEY`, `signing_secret_once`, webhook secrets (`whsec_*`),
+#    Bearer/Basic tokens, and Vietnamese taxpayer MST PII across resource, span, spanevent,
+#    metric datapoint, and log contexts.
+# 4. Preserves W3C `traceparent` / `tracestate` context propagation across gateway and downstream spans.
+# 5. Never enables `debug` exporter with `verbosity: detailed` in production.
+#
+# License: Apache-2.0
+
+extensions:
+  health_check:
+    endpoint: 127.0.0.1:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 127.0.0.1:4317
+        max_recv_msg_size_mib: 1
+      http:
+        endpoint: 127.0.0.1:4318
+        max_request_body_size: 1048576
+        cors:
+          allowed_origins: []
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 128
+
+  # Stage 1: Unconditionally drop sensitive header, credential, webhook secret,
+  # taxpayer PII, and raw prompt/contract attributes.
+  attributes/dos_law_redact:
+    actions:
+      - key: http.request.header.authorization
+        action: delete
+      - key: http.request.header.x-api-key
+        action: delete
+      - key: http.request.header.cookie
+        action: delete
+      - key: http.request.header.proxy-authorization
+        action: delete
+      - key: http.request.header.x-dos-legal-signature
+        action: delete
+      - key: http.request.header.dd-api-key
+        action: delete
+      - key: dos.law.api_key
+        action: delete
+      - key: dos.law.agent_token
+        action: delete
+      - key: dos.law.webhook_secret
+        action: delete
+      - key: dos.law.signing_secret_once
+        action: delete
+      - key: signing_secret_once
+        action: delete
+      - key: dos.law.tax_code
+        action: delete
+      - key: dos.law.claim_text
+        action: delete
+      - key: dos.law.contract_text
+        action: delete
+      - key: dos.law.raw_body
+        action: delete
+      - key: dos.law.cif_value
+        action: delete
+      - key: dos.law.cif_value_vnd
+        action: delete
+      - key: dos.law.landed_cost_vnd
+        action: delete
+      - key: dos.law.applicant_name
+        action: delete
+      - key: dos.law.dossier_payload
+        action: delete
+      - key: dos.law.template_body
+        action: delete
+      - key: gen_ai.prompt
+        action: delete
+      - key: gen_ai.completion
+        action: delete
+      - key: url.query
+        action: delete
+
+  # Stage 2: Go RE2-compatible OTTL scrubbing uniformly applied across resource,
+  # span, spanevent, metric datapoint, and log contexts (`$$` escaped for confmap).
+  transform/dos_law_redact:
+    error_mode: ignore
+    trace_statements:
+      - context: resource
+        statements:
+          - delete_matching_keys(attributes, "(?i)^(?:http\\.request\\.header\\.)?(?:authorization|proxy[-_]authorization|x[-_]api[-_]key|dd[-_]api[-_]key|x[-_]dos[-_]legal[-_]signature|cookie|signing_secret_once|dos\\.law\\.api_key|dos\\.law\\.tax_code)$")
+          - replace_all_patterns(attributes, "value", "dos_sk_[A-Za-z0-9_./+=-]+", "dos_sk_[REDACTED]")
+          - replace_all_patterns(attributes, "value", "dos_ag_[A-Za-z0-9_./+=-]+", "dos_ag_[REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)Bearer\\s+[^\\s\"',;]+", "Bearer [REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)Basic\\s+[A-Za-z0-9+/=_-]{4,}", "Basic [REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)(?:dos_)?whsec_[A-Za-z0-9_./+=-]+", "[REDACTED_WEBHOOK_SECRET]")
+          - replace_all_patterns(attributes, "value", "(?i)(Authorization|X-Api-Key|signing_secret_once|DD-API-KEY|X-DOS-Legal-Signature)\\s*[:=]\\s*[^\\s,\"';{}]+", "$$1=[REDACTED]")
+          - replace_all_patterns(attributes, "value", "(^|[^0-9a-fA-F])\\d{10}(?:-\\d{3})?($|[^0-9a-fA-F])", "$${1}[REDACTED_TAX_CODE]$${2}")
+      - context: span
+        statements:
+          - delete_matching_keys(attributes, "(?i)^(?:http\\.request\\.header\\.)?(?:authorization|proxy[-_]authorization|x[-_]api[-_]key|dd[-_]api[-_]key|x[-_]dos[-_]legal[-_]signature|cookie|signing_secret_once|dos\\.law\\.api_key|dos\\.law\\.tax_code)$")
+          - replace_all_patterns(attributes, "value", "dos_sk_[A-Za-z0-9_./+=-]+", "dos_sk_[REDACTED]")
+          - replace_all_patterns(attributes, "value", "dos_ag_[A-Za-z0-9_./+=-]+", "dos_ag_[REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)Bearer\\s+[^\\s\"',;]+", "Bearer [REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)Basic\\s+[A-Za-z0-9+/=_-]{4,}", "Basic [REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)(?:dos_)?whsec_[A-Za-z0-9_./+=-]+", "[REDACTED_WEBHOOK_SECRET]")
+          - replace_all_patterns(attributes, "value", "(?i)(Authorization|X-Api-Key|signing_secret_once|DD-API-KEY|X-DOS-Legal-Signature)\\s*[:=]\\s*[^\\s,\"';{}]+", "$$1=[REDACTED]")
+          - replace_all_patterns(attributes, "value", "(^|[^0-9a-fA-F])\\d{10}(?:-\\d{3})?($|[^0-9a-fA-F])", "$${1}[REDACTED_TAX_CODE]$${2}")
+      - context: spanevent
+        statements:
+          - delete_matching_keys(attributes, "(?i)^(?:http\\.request\\.header\\.)?(?:authorization|proxy[-_]authorization|x[-_]api[-_]key|dd[-_]api[-_]key|x[-_]dos[-_]legal[-_]signature|cookie|signing_secret_once|dos\\.law\\.api_key|dos\\.law\\.tax_code)$")
+          - replace_all_patterns(attributes, "value", "dos_sk_[A-Za-z0-9_./+=-]+", "dos_sk_[REDACTED]")
+          - replace_all_patterns(attributes, "value", "dos_ag_[A-Za-z0-9_./+=-]+", "dos_ag_[REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)Bearer\\s+[^\\s\"',;]+", "Bearer [REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)Basic\\s+[A-Za-z0-9+/=_-]{4,}", "Basic [REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)(?:dos_)?whsec_[A-Za-z0-9_./+=-]+", "[REDACTED_WEBHOOK_SECRET]")
+          - replace_all_patterns(attributes, "value", "(?i)(Authorization|X-Api-Key|signing_secret_once|DD-API-KEY|X-DOS-Legal-Signature)\\s*[:=]\\s*[^\\s,\"';{}]+", "$$1=[REDACTED]")
+          - replace_all_patterns(attributes, "value", "(^|[^0-9a-fA-F])\\d{10}(?:-\\d{3})?($|[^0-9a-fA-F])", "$${1}[REDACTED_TAX_CODE]$${2}")
+    metric_statements:
+      - context: resource
+        statements:
+          - delete_matching_keys(attributes, "(?i)^(?:http\\.request\\.header\\.)?(?:authorization|proxy[-_]authorization|x[-_]api[-_]key|dd[-_]api[-_]key|x[-_]dos[-_]legal[-_]signature|cookie|signing_secret_once|dos\\.law\\.api_key|dos\\.law\\.tax_code|url\\.query)$")
+          - replace_all_patterns(attributes, "value", "dos_sk_[A-Za-z0-9_./+=-]+", "dos_sk_[REDACTED]")
+          - replace_all_patterns(attributes, "value", "dos_ag_[A-Za-z0-9_./+=-]+", "dos_ag_[REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)Bearer\\s+[^\\s\"',;]+", "Bearer [REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)Basic\\s+[A-Za-z0-9+/=_-]{4,}", "Basic [REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)(?:dos_)?whsec_[A-Za-z0-9_./+=-]+", "[REDACTED_WEBHOOK_SECRET]")
+          - replace_all_patterns(attributes, "value", "(?i)(Authorization|X-Api-Key|signing_secret_once|DD-API-KEY|X-DOS-Legal-Signature)\\s*[:=]\\s*[^\\s,\"';{}]+", "$$1=[REDACTED]")
+          - replace_all_patterns(attributes, "value", "(^|[^0-9a-fA-F])\\d{10}(?:-\\d{3})?($|[^0-9a-fA-F])", "$${1}[REDACTED_TAX_CODE]$${2}")
+      - context: datapoint
+        statements:
+          - delete_matching_keys(attributes, "(?i)^(?:http\\.request\\.header\\.)?(?:authorization|proxy[-_]authorization|x[-_]api[-_]key|dd[-_]api[-_]key|x[-_]dos[-_]legal[-_]signature|cookie|signing_secret_once|dos\\.law\\.api_key|dos\\.law\\.tax_code|url\\.query)$")
+          - replace_all_patterns(attributes, "value", "dos_sk_[A-Za-z0-9_./+=-]+", "dos_sk_[REDACTED]")
+          - replace_all_patterns(attributes, "value", "dos_ag_[A-Za-z0-9_./+=-]+", "dos_ag_[REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)Bearer\\s+[^\\s\"',;]+", "Bearer [REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)Basic\\s+[A-Za-z0-9+/=_-]{4,}", "Basic [REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)(?:dos_)?whsec_[A-Za-z0-9_./+=-]+", "[REDACTED_WEBHOOK_SECRET]")
+          - replace_all_patterns(attributes, "value", "(?i)(Authorization|X-Api-Key|signing_secret_once|DD-API-KEY|X-DOS-Legal-Signature)\\s*[:=]\\s*[^\\s,\"';{}]+", "$$1=[REDACTED]")
+          - replace_all_patterns(attributes, "value", "(^|[^0-9a-fA-F])\\d{10}(?:-\\d{3})?($|[^0-9a-fA-F])", "$${1}[REDACTED_TAX_CODE]$${2}")
+    log_statements:
+      - context: log
+        statements:
+          - delete_matching_keys(attributes, "(?i)^(?:http\\.request\\.header\\.)?(?:authorization|proxy[-_]authorization|x[-_]api[-_]key|dd[-_]api[-_]key|x[-_]dos[-_]legal[-_]signature|cookie|signing_secret_once|dos\\.law\\.api_key|dos\\.law\\.tax_code)$")
+          - replace_all_patterns(attributes, "value", "dos_sk_[A-Za-z0-9_./+=-]+", "dos_sk_[REDACTED]")
+          - replace_all_patterns(attributes, "value", "dos_ag_[A-Za-z0-9_./+=-]+", "dos_ag_[REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)Bearer\\s+[^\\s\"',;]+", "Bearer [REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)Basic\\s+[A-Za-z0-9+/=_-]{4,}", "Basic [REDACTED]")
+          - replace_all_patterns(attributes, "value", "(?i)(?:dos_)?whsec_[A-Za-z0-9_./+=-]+", "[REDACTED_WEBHOOK_SECRET]")
+          - replace_all_patterns(attributes, "value", "(?i)(Authorization|X-Api-Key|signing_secret_once|DD-API-KEY|X-DOS-Legal-Signature)\\s*[:=]\\s*[^\\s,\"';{}]+", "$$1=[REDACTED]")
+          - replace_all_patterns(attributes, "value", "(^|[^0-9a-fA-F])\\d{10}(?:-\\d{3})?($|[^0-9a-fA-F])", "$${1}[REDACTED_TAX_CODE]$${2}")
+          - replace_pattern(body, "dos_sk_[A-Za-z0-9_./+=-]+", "dos_sk_[REDACTED]") where IsString(body)
+          - replace_pattern(body, "dos_ag_[A-Za-z0-9_./+=-]+", "dos_ag_[REDACTED]") where IsString(body)
+          - replace_pattern(body, "(?i)Bearer\\s+[^\\s\"',;]+", "Bearer [REDACTED]") where IsString(body)
+          - replace_pattern(body, "(?i)Basic\\s+[A-Za-z0-9+/=_-]{4,}", "Basic [REDACTED]") where IsString(body)
+          - replace_pattern(body, "(?i)(?:dos_)?whsec_[A-Za-z0-9_./+=-]+", "[REDACTED_WEBHOOK_SECRET]") where IsString(body)
+          - replace_pattern(body, "(?i)(Authorization|X-Api-Key|signing_secret_once|DD-API-KEY|X-DOS-Legal-Signature)\\s*[:=]\\s*[^\\s,\"';{}]+", "$$1=[REDACTED]") where IsString(body)
+          - replace_pattern(body, "(^|[^0-9a-fA-F])\\d{10}(?:-\\d{3})?($|[^0-9a-fA-F])", "$${1}[REDACTED_TAX_CODE]$${2}") where IsString(body)
+
+  batch:
+    send_batch_size: 512
+    send_batch_max_size: 1024
+    timeout: 5s
+
+exporters:
+  # Exposes redacted `dos_law_mcp_*` metrics for Prometheus scraping and Grafana dashboards.
+  prometheus:
+    endpoint: 127.0.0.1:8889
+    namespace: ""
+    send_timestamps: true
+    metric_expiration: 180m
+    resource_to_telemetry_conversion:
+      enabled: true
+
+  # Forwards redacted traces & metrics to any HTTPS OTLP backend (Grafana Cloud / Tempo / Mimir,
+  # Honeycomb, or Datadog OTLP ingest). W3C `traceparent` / `tracestate` context is preserved.
+  otlphttp:
+    endpoint: ${env:OTEL_BACKEND_HTTPS_ENDPOINT}
+    headers:
+      Authorization: "Bearer ${env:OTEL_BACKEND_TOKEN}"
+    compression: gzip
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 30s
+      max_elapsed_time: 300s
+
+  # Optional dedicated Datadog OTLP HTTP exporter (add `otlphttp/datadog` to pipelines below when enabled).
+  otlphttp/datadog:
+    endpoint: ${env:DD_OTLP_ENDPOINT}
+    headers:
+      DD-API-KEY: ${env:DD_API_KEY}
+    compression: gzip
+
+service:
+  extensions: [health_check]
+  telemetry:
+    logs:
+      level: info
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 127.0.0.1
+                port: 8888
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, attributes/dos_law_redact, transform/dos_law_redact, batch]
+      exporters: [otlphttp]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/dos_law_redact, batch]
+      exporters: [prometheus, otlphttp]

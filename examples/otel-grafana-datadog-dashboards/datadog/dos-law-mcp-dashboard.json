@@ -1,0 +1,333 @@
+{
+  "title": "DOS Legal MCP Gateway — OpenTelemetry GenAI & Compliance Overview",
+  "description": "Importable Datadog dashboard for self-hosted DOS Legal MCP Gateways (https://api.dos.ai/mcp/law, MCP 2025-03-26, 22 tools: 17 Free + 5 Paid). Tracks P50/P95/P99 latency, RPS & error rates, Free vs Paid 22-tool mix, ALLOW/WARN/HOLD & insufficient_evidence gate rates, VBHN primary-source warnings, #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP (2025-07-01) drift alerts, and secret redaction integrity.",
+  "layout_type": "ordered",
+  "is_read_only": false,
+  "notify_list": [],
+  "reflow_type": "auto",
+  "template_variables": [
+    {
+      "name": "service",
+      "prefix": "service",
+      "default": "dos-law-mcp-gateway",
+      "available_values": ["dos-law-mcp-gateway"]
+    },
+    {
+      "name": "env",
+      "prefix": "env",
+      "default": "*",
+      "available_values": ["production", "staging", "development"]
+    },
+    {
+      "name": "tier",
+      "prefix": "dos.law.tier",
+      "default": "*",
+      "available_values": ["free", "paid"]
+    },
+    {
+      "name": "mcp_tool",
+      "prefix": "mcp.tool.name",
+      "default": "*",
+      "available_values": [
+        "search_laws",
+        "get_article",
+        "get_law_as_of",
+        "check_effectiveness",
+        "compare_versions",
+        "get_related_laws",
+        "get_recent_changes",
+        "get_wiki_topic",
+        "verify_citation",
+        "check_obligations",
+        "subscribe_changes",
+        "assess_regulatory_impact",
+        "search_precedents",
+        "get_precedent",
+        "search_templates",
+        "get_template",
+        "check_business_risk",
+        "check_invoice_vendor_risk",
+        "search_hs_codes",
+        "get_hs_tariff",
+        "search_procedures",
+        "get_procedure"
+      ]
+    }
+  ],
+  "widgets": [
+    {
+      "id": 101,
+      "definition": {
+        "type": "note",
+        "content": "**DOS Legal MCP Gateway Observability Pack (MCP 2025-03-26 · 22 Tools: 17 Free + 5 Paid)**\n\nNot legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.\n\nLưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.",
+        "background_color": "gray",
+        "font_size": "13",
+        "text_align": "left",
+        "show_tick": false
+      }
+    },
+    {
+      "id": 102,
+      "definition": {
+        "type": "query_value",
+        "title": "Gateway Availability (Non-5xx %)",
+        "precision": 3,
+        "autoscale": false,
+        "custom_unit": "%",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [
+              {
+                "formula": "(1 - (default_zero(errors) / total)) * 100"
+              }
+            ],
+            "queries": [
+              {
+                "name": "errors",
+                "data_source": "metrics",
+                "query": "sum:dos.law.mcp.requests{$service,$env,http.response.status_code:5*}.as_count()",
+                "aggregator": "sum"
+              },
+              {
+                "name": "total",
+                "data_source": "metrics",
+                "query": "sum:dos.law.mcp.requests{$service,$env}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "conditional_formats": [
+              { "comparator": ">=", "value": 99.9, "palette": "white_on_green" },
+              { "comparator": ">=", "value": 99.5, "palette": "white_on_yellow" },
+              { "comparator": "<", "value": 99.5, "palette": "white_on_red" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 103,
+      "definition": {
+        "type": "query_value",
+        "title": "Total MCP Gateway RPS",
+        "precision": 2,
+        "autoscale": true,
+        "custom_unit": "req/s",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [{ "formula": "rps" }],
+            "queries": [
+              {
+                "name": "rps",
+                "data_source": "metrics",
+                "query": "sum:dos.law.mcp.requests{$service,$env,$tier,$mcp_tool}.as_rate()",
+                "aggregator": "avg"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 104,
+      "definition": {
+        "type": "query_value",
+        "title": "Secret Redaction Failures (Zero Tolerance)",
+        "precision": 0,
+        "autoscale": false,
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [{ "formula": "failures" }],
+            "queries": [
+              {
+                "name": "failures",
+                "data_source": "metrics",
+                "query": "sum:dos.law.mcp.redaction.failures{$service,$env}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "conditional_formats": [
+              { "comparator": "==", "value": 0, "palette": "white_on_green" },
+              { "comparator": ">", "value": 0, "palette": "white_on_red" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 105,
+      "definition": {
+        "type": "timeseries",
+        "title": "MCP Tool Latency — P50 / P95 / P99 (ms)",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "requests": [
+          {
+            "display_type": "line",
+            "queries": [
+              {
+                "name": "p50",
+                "data_source": "metrics",
+                "query": "p50:dos.law.mcp.duration.milliseconds{$service,$env,$tier,$mcp_tool}"
+              },
+              {
+                "name": "p95",
+                "data_source": "metrics",
+                "query": "p95:dos.law.mcp.duration.milliseconds{$service,$env,$tier,$mcp_tool}"
+              },
+              {
+                "name": "p99",
+                "data_source": "metrics",
+                "query": "p99:dos.law.mcp.duration.milliseconds{$service,$env,$tier,$mcp_tool}"
+              }
+            ]
+          }
+        ],
+        "markers": [
+          { "value": "y = 1500", "display_type": "warning dashed", "label": "Free/Retrieval P95 SLO (1500ms)" },
+          { "value": "y = 2500", "display_type": "error dashed", "label": "Paid Compliance/Risk P95 SLO (2500ms)" }
+        ]
+      }
+    },
+    {
+      "id": 106,
+      "definition": {
+        "type": "timeseries",
+        "title": "RPS & HTTP Status Error Rate Breakdown",
+        "show_legend": true,
+        "requests": [
+          {
+            "display_type": "bars",
+            "queries": [
+              {
+                "name": "by_status",
+                "data_source": "metrics",
+                "query": "sum:dos.law.mcp.requests{$service,$env,$tier,$mcp_tool} by {http.response.status_code}.as_rate()"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 107,
+      "definition": {
+        "type": "timeseries",
+        "title": "22-Tool Breakdown — 17 Free Read vs 5 Paid Compliance/Risk",
+        "show_legend": true,
+        "requests": [
+          {
+            "display_type": "area",
+            "queries": [
+              {
+                "name": "free_17",
+                "data_source": "metrics",
+                "query": "sum:dos.law.mcp.requests{$service,$env,dos.law.tier:free,mcp.tool.name IN (search_laws,get_article,get_law_as_of,check_effectiveness,compare_versions,get_related_laws,get_recent_changes,get_wiki_topic,verify_citation,search_precedents,get_precedent,search_templates,get_template,search_hs_codes,get_hs_tariff,search_procedures,get_procedure)}.as_rate()"
+              },
+              {
+                "name": "paid_5",
+                "data_source": "metrics",
+                "query": "sum:dos.law.mcp.requests{$service,$env,dos.law.tier:paid,mcp.tool.name IN (check_obligations,subscribe_changes,assess_regulatory_impact,check_business_risk,check_invoice_vendor_risk)}.as_rate()"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 108,
+      "definition": {
+        "type": "toplist",
+        "title": "Top MCP Tools by Request Volume (All 22 Tools)",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [
+              {
+                "formula": "tool_rps",
+                "limit": {
+                  "count": 22,
+                  "order": "desc"
+                }
+              }
+            ],
+            "sort": {
+              "count": 22,
+              "order_by": [{ "type": "formula", "index": 0, "order": "desc" }]
+            },
+            "queries": [
+              {
+                "name": "tool_rps",
+                "data_source": "metrics",
+                "query": "sum:dos.law.mcp.requests{$service,$env} by {mcp.tool.name,dos.law.tier}.as_rate()",
+                "aggregator": "avg"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 109,
+      "definition": {
+        "type": "timeseries",
+        "title": "Gate Decisions (ALLOW / WARN / HOLD) & insufficient_evidence Rate",
+        "show_legend": true,
+        "requests": [
+          {
+            "display_type": "line",
+            "queries": [
+              {
+                "name": "allow",
+                "data_source": "metrics",
+                "query": "sum:dos.law.mcp.gate.decisions{$service,$env,dos.law.decision:ALLOW}.as_rate()"
+              },
+              {
+                "name": "warn",
+                "data_source": "metrics",
+                "query": "sum:dos.law.mcp.gate.decisions{$service,$env,dos.law.decision:WARN}.as_rate()"
+              },
+              {
+                "name": "hold",
+                "data_source": "metrics",
+                "query": "sum:dos.law.mcp.gate.decisions{$service,$env,dos.law.decision:HOLD}.as_rate()"
+              },
+              {
+                "name": "insufficient_evidence",
+                "data_source": "metrics",
+                "query": "sum:dos.law.mcp.gate.decisions{$service,$env,dos.law.confidence:insufficient_evidence}.as_rate()"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 110,
+      "definition": {
+        "type": "timeseries",
+        "title": "VBHN Primary-Source Warnings & #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP Drift",
+        "show_legend": true,
+        "requests": [
+          {
+            "display_type": "bars",
+            "queries": [
+              {
+                "name": "vbhn_warnings",
+                "data_source": "metrics",
+                "query": "sum:dos.law.mcp.vbhn.warnings{$service,$env}.as_count()"
+              },
+              {
+                "name": "decree_545_drift",
+                "data_source": "metrics",
+                "query": "sum:dos.law.mcp.decree.drift.alerts{$service,$env,superseded_decree:01/2021/NĐ-CP,replacement_decree:168/2025/NĐ-CP}.as_count()"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
