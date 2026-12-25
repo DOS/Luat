@@ -29,7 +29,7 @@ workflow:
       https://api.dos.ai/mcp/law). Không phải tư vấn pháp lý hoặc thuế
       (Not legal or tax advice).
     suggested_questions:
-      - Đánh giá tác động sửa đổi Nghị định 123/2020/NĐ-CP từ 2025-05-01 đến 2025-07-01 cho doanh nghiệp SME kèm Án lệ và biểu mẫu liên quan
+      - Đánh giá tác động vn/nd/2020/123-2020-nd-cp từ 2025-05-01 đến 2025-07-01 cho doanh nghiệp SME kèm Án lệ và biểu mẫu liên quan
   graph:
     edges:
       - id: imp-e1
@@ -122,18 +122,15 @@ workflow:
           title: Start
           type: start
           variables:
-            - default: vn/nd/2020/123-2020-nd-cp
-              label: Canonical Document URI
+            - label: "Canonical Document URI (vd: vn/nd/2020/123-2020-nd-cp; bắt buộc nếu không nêu trong câu hỏi)"
               required: false
               type: text-input
               variable: doc_uri
-            - default: "2025-05-01"
-              label: Ngày đối chiếu trước (date_a)
+            - label: "Ngày đối chiếu trước date_a (YYYY-MM-DD; bắt buộc nếu không nêu trong câu hỏi)"
               required: false
               type: text-input
               variable: date_a
-            - default: "2025-07-01"
-              label: Ngày đối chiếu sau (date_b)
+            - label: "Ngày đối chiếu sau date_b (YYYY-MM-DD; bắt buộc nếu không nêu trong câu hỏi)"
               required: false
               type: text-input
               variable: date_b
@@ -177,6 +174,9 @@ workflow:
             import re
 
             ALLOWED_ENTITY_TYPES = {"sme", "hkd", "llc", "jsc", "fdi", "individual", "other"}
+            DOC_URI_RE = re.compile(r"^[a-z0-9][a-z0-9/_-]{5,255}$", re.IGNORECASE)
+            QUERY_URI_RE = re.compile(r"\b(vn/[a-z0-9_-]+/\d{4}/[a-z0-9_-]+)\b", re.IGNORECASE)
+            QUERY_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 
             def is_valid_date(iso: str) -> bool:
                 try:
@@ -185,63 +185,56 @@ workflow:
                 except Exception:
                     return False
 
-            def main(doc_uri: str, date_a: str, date_b: str, entity_type: str, precedent_slug: str, template_id: str, template_query: str = "") -> dict:
-                uri = (doc_uri or "vn/nd/2020/123-2020-nd-cp").strip()
-                da = (date_a or "2025-05-01").strip()
-                db = (date_b or "2025-07-01").strip()
-                if not is_valid_date(da) or not is_valid_date(db) or db < da:
-                    return {
-                        "valid_input": False,
-                        "error_message": "Khoảng ngày không hợp lệ: date_a và date_b phải đúng định dạng YYYY-MM-DD và date_a <= date_b.",
-                        "doc_uri": "",
-                        "date_a": "",
-                        "date_b": "",
-                        "entity_profile_json": "",
-                        "precedent_slug": "",
-                        "template_id": "",
-                        "template_query": "",
-                    }
+            def fail_input(msg: str) -> dict:
+                return {
+                    "valid_input": False,
+                    "error_message": msg,
+                    "doc_uri": "",
+                    "date_a": "",
+                    "date_b": "",
+                    "entity_profile_json": "",
+                    "precedent_slug": "",
+                    "template_id": "",
+                    "template_query": "",
+                }
+
+            def main(query: str, doc_uri: str, date_a: str, date_b: str, entity_type: str, precedent_slug: str, template_id: str, template_query: str = "") -> dict:
+                q_str = (query or "").strip()
+                field_uri = (doc_uri or "").strip()
+                q_uris = list(dict.fromkeys(QUERY_URI_RE.findall(q_str)))
+                if len(q_uris) > 1:
+                    return fail_input("Phát hiện nhiều doc_uri khác nhau trong câu hỏi. Vui lòng chỉ nhập 01 doc_uri.")
+                q_uri = q_uris[0] if q_uris else ""
+                if field_uri and q_uri and field_uri.lower() != q_uri.lower():
+                    return fail_input(f"Xung đột doc_uri: trường biểu mẫu ({field_uri}) khác với câu hỏi ({q_uri}).")
+                uri = field_uri or q_uri
+                if not uri or ".." in uri or not DOC_URI_RE.fullmatch(uri):
+                    return fail_input("Thiếu hoặc sai định dạng doc_uri (vd: vn/nd/2020/123-2020-nd-cp). Vui lòng nhập vào trường doc_uri hoặc nêu rõ trong câu hỏi.")
+
+                q_dates = QUERY_DATE_RE.findall(q_str)
+                field_da = (date_a or "").strip()
+                field_db = (date_b or "").strip()
+                q_da = q_dates[0] if len(q_dates) >= 2 else ""
+                q_db = q_dates[1] if len(q_dates) >= 2 else ""
+                if field_da and q_da and field_da != q_da:
+                    return fail_input(f"Xung đột date_a: trường biểu mẫu ({field_da}) khác với câu hỏi ({q_da}).")
+                if field_db and q_db and field_db != q_db:
+                    return fail_input(f"Xung đột date_b: trường biểu mẫu ({field_db}) khác với câu hỏi ({q_db}).")
+                da = field_da or q_da
+                db = field_db or q_db
+                if not da or not db or not is_valid_date(da) or not is_valid_date(db) or db < da:
+                    return fail_input("Thiếu hoặc sai khoảng ngày: bắt buộc cung cấp date_a và date_b (YYYY-MM-DD, date_a <= date_b) trong biểu mẫu hoặc câu hỏi.")
                 et = (entity_type or "sme").strip().lower()
                 if et not in ALLOWED_ENTITY_TYPES:
-                    return {
-                        "valid_input": False,
-                        "error_message": "Loại hình tổ chức entity_type không hợp lệ (chấp nhận: sme, hkd, llc, jsc, fdi, individual, other).",
-                        "doc_uri": "",
-                        "date_a": da,
-                        "date_b": db,
-                        "entity_profile_json": "",
-                        "precedent_slug": "",
-                        "template_id": "",
-                        "template_query": "",
-                    }
+                    return fail_input("Loại hình tổ chức entity_type không hợp lệ (chấp nhận: sme, hkd, llc, jsc, fdi, individual, other).")
                 raw_slug = (precedent_slug or "").strip()
                 slug = raw_slug or "an-le-so-08-2016-al"
                 if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
-                    return {
-                        "valid_input": False,
-                        "error_message": "Slug Án lệ precedent_slug không hợp lệ (chỉ chấp nhận chữ thường, số và dấu gạch ngang, vd: an-le-so-08-2016-al).",
-                        "doc_uri": "",
-                        "date_a": da,
-                        "date_b": db,
-                        "entity_profile_json": "",
-                        "precedent_slug": "",
-                        "template_id": "",
-                        "template_query": "",
-                    }
+                    return fail_input("Slug Án lệ precedent_slug không hợp lệ (chỉ chấp nhận chữ thường, số và dấu gạch ngang, vd: an-le-so-08-2016-al).")
                 raw_tid = (template_id or "").strip()
                 tid = raw_tid or "curated:hdld-xac-dinh-thoi-han"
                 if not re.fullmatch(r"(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)", tid):
-                    return {
-                        "valid_input": False,
-                        "error_message": "ID biểu mẫu template_id không hợp lệ (phải có tiền tố proc:, app: hoặc curated:).",
-                        "doc_uri": "",
-                        "date_a": da,
-                        "date_b": db,
-                        "entity_profile_json": "",
-                        "precedent_slug": "",
-                        "template_id": "",
-                        "template_query": "",
-                    }
+                    return fail_input("ID biểu mẫu template_id không hợp lệ (phải có tiền tố proc:, app: hoặc curated:).")
                 t_query = (template_query or "").strip()[:200] or "hợp đồng lao động"
                 return {
                     "valid_input": True,
@@ -255,7 +248,7 @@ workflow:
                     "template_query": t_query,
                 }
           code_language: python3
-          desc: Chuẩn hóa tham số allowlist, xác thực date_a <= date_b và tạo entity_profile (không bao giờ truyền mã tenant phía client)
+          desc: Trích xuất/xác thực chặt doc_uri, date_a <= date_b từ biểu mẫu hoặc sys.query (không dùng mặc định cứng) và tạo entity_profile
           outputs:
             date_a:
               type: string
@@ -278,6 +271,10 @@ workflow:
           title: Normalize Allowlisted Research Inputs
           type: code
           variables:
+            - value_selector:
+                - sys
+                - query
+              variable: query
             - value_selector:
                 - "1739000001001"
                 - doc_uri
@@ -490,7 +487,27 @@ workflow:
                     lines.append(f"- [{code}] {title}" + (f" ({summary})" if summary else ""))
                 return "\n".join(lines) if lines else "None"
 
-            def main(raw_impact_json: str, raw_precedents_json: str, raw_precedent_detail_json: str = "", raw_templates_json: str = "") -> dict:
+            def parse_optional(raw, label: str, errors: list) -> dict:
+                if raw is None or (isinstance(raw, str) and not raw.strip()):
+                    errors.append(f"{label}: unavailable_or_empty")
+                    return {}
+                try:
+                    parsed = json.loads(raw) if isinstance(raw, str) else raw
+                except Exception:
+                    errors.append(f"{label}: malformed_json")
+                    return {}
+                if not isinstance(parsed, dict) or parsed.get("error"):
+                    errors.append(f"{label}: upstream_error")
+                    return {}
+                return parsed
+
+            def main(
+                raw_impact_json: str,
+                raw_precedents_json: str,
+                raw_precedent_detail_json: str = "",
+                raw_templates_json: str = "",
+                raw_template_detail_json: str = "",
+            ) -> dict:
                 try:
                     impact = json.loads(raw_impact_json) if isinstance(raw_impact_json, str) else raw_impact_json
                 except Exception:
@@ -511,28 +528,14 @@ workflow:
                         "verified_precedents_text": "None",
                         "verified_precedent_detail_text": "None",
                         "matched_templates_text": "None",
+                        "source_errors_text": "assess_regulatory_impact: upstream_error",
                         "human_review_required": True,
                     }
-                try:
-                    precs = json.loads(raw_precedents_json) if isinstance(raw_precedents_json, str) else (raw_precedents_json or {})
-                except Exception:
-                    precs = {}
-                try:
-                    prec_detail = (
-                        json.loads(raw_precedent_detail_json)
-                        if isinstance(raw_precedent_detail_json, str) and raw_precedent_detail_json.strip()
-                        else (raw_precedent_detail_json if isinstance(raw_precedent_detail_json, dict) else {})
-                    )
-                except Exception:
-                    prec_detail = {}
-                try:
-                    tmpls = (
-                        json.loads(raw_templates_json)
-                        if isinstance(raw_templates_json, str) and raw_templates_json.strip()
-                        else (raw_templates_json if isinstance(raw_templates_json, dict) else {})
-                    )
-                except Exception:
-                    tmpls = {}
+                source_errors = []
+                precs = parse_optional(raw_precedents_json, "search_precedents", source_errors)
+                prec_detail = parse_optional(raw_precedent_detail_json, "get_precedent", source_errors)
+                tmpls = parse_optional(raw_templates_json, "search_templates", source_errors)
+                parse_optional(raw_template_detail_json, "get_template", source_errors)
                 diff = impact.get("diff_summary") or {}
                 operative = []
                 vbhn = []
@@ -555,7 +558,7 @@ workflow:
                 verified_detail = "None (unverified or missing https://anle.toaan.gov.vn/ source_url rejected)"
                 if (
                     isinstance(prec_detail, dict)
-                    and not prec_detail.get("error")
+                    and prec_detail
                     and str(prec_detail.get("source_url") or "").startswith("https://anle.toaan.gov.vn/")
                 ):
                     verified_detail = json.dumps(
@@ -596,10 +599,11 @@ workflow:
                     "verified_precedents_text": ", ".join(verified_precs) if verified_precs else "None",
                     "verified_precedent_detail_text": verified_detail,
                     "matched_templates_text": "\n".join(matched_templates) if matched_templates else "None",
+                    "source_errors_text": " | ".join(source_errors) if source_errors else "None",
                     "human_review_required": True,
                 }
           code_language: python3
-          desc: Trích xuất đầy đủ kết quả tác động pháp lý (impact_level, obligations, action_items, transition_notes, warnings), tách VBHN và lọc Án lệ https://anle.toaan.gov.vn/
+          desc: Trích xuất đầy đủ kết quả tác động pháp lý (impact_level, obligations, action_items, transition_notes, warnings, source_errors), tách VBHN và lọc Án lệ https://anle.toaan.gov.vn/
           outputs:
             action_items_text:
               type: string
@@ -620,6 +624,8 @@ workflow:
             operative_acts_text:
               type: string
             removed_obligations_text:
+              type: string
+            source_errors_text:
               type: string
             transition_notes_text:
               type: string
@@ -650,6 +656,10 @@ workflow:
                 - "1739000001006"
                 - text
               variable: raw_templates_json
+            - value_selector:
+                - "1739000001007"
+                - text
+              variable: raw_template_detail_json
         id: "1739000001008"
         position:
           x: 2100
@@ -707,6 +717,8 @@ workflow:
             - id: usr-impact-research
               role: user
               text: |-
+                Câu hỏi người dùng: {{#sys.query#}}
+                Văn bản đánh giá (doc_uri): {{#1739000001002.doc_uri#}} | Giai đoạn: {{#1739000001002.date_a#}} → {{#1739000001002.date_b#}}
                 Mức độ tác động (impact_level): {{#1739000001008.impact_level#}}
                 Cơ sở đánh giá (impact_basis): {{#1739000001008.impact_basis#}}
                 Nghĩa vụ mới thêm (added_obligations):
@@ -720,6 +732,7 @@ workflow:
                 Lưu ý chuyển tiếp (transition_notes):
                 {{#1739000001008.transition_notes_text#}}
                 Cảnh báo (warnings): {{#1739000001008.warnings_text#}}
+                Lỗi công cụ bổ trợ (source_errors): {{#1739000001008.source_errors_text#}}
                 Văn bản gốc sửa đổi: {{#1739000001008.operative_acts_text#}}
                 Văn bản hợp nhất (VBHN - chỉ tham khảo): {{#1739000001008.vbhn_refs_text#}}
                 Án lệ xác thực (anle.toaan.gov.vn): {{#1739000001008.verified_precedents_text#}}

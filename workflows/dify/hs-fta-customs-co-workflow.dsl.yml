@@ -154,7 +154,8 @@ workflow:
             QUERY_LABELED_HS_RE = re.compile(
                 r"(?i)(?:mã\s*hs|hs\s*code|\bhs)\s*[:#-]?\s*(\d{4}(?:\.\d{2}(?:\.\d{2})?)?|\d{6}|\d{8})\b"
             )
-            QUERY_DOTTED_HS_RE = re.compile(r"\b(\d{4}\.\d{2}(?:\.\d{2})?)\b")
+            QUERY_DOTTED_8_RE = re.compile(r"\b(\d{4}\.\d{2}\.\d{2})\b")
+            QUERY_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 
             def today_vn_iso() -> str:
                 return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).date().isoformat()
@@ -165,6 +166,13 @@ workflow:
                     return True
                 except Exception:
                     return False
+
+            def is_dotted_calendar_date(dotted: str) -> bool:
+                parts = dotted.split(".")
+                if len(parts) != 3:
+                    return False
+                y, m, d = parts
+                return y[:2] in {"19", "20"} and is_valid_date(f"{y}-{m}-{d}")
 
             def main(query: str, hs_code: str, as_of: str, cif_value_vnd: str) -> dict:
                 q_str = (query or "").strip()
@@ -185,14 +193,41 @@ workflow:
                     explicit_hs = cleaned
                 else:
                     labeled_match = QUERY_LABELED_HS_RE.search(q_str)
-                    dotted_match = QUERY_DOTTED_HS_RE.search(q_str) if not labeled_match else None
-                    query_match = labeled_match or dotted_match
-                    query_hs = re.sub(r"[.\s]+", "", query_match.group(1)) if query_match else ""
+                    query_hs = ""
+                    if labeled_match:
+                        query_hs = re.sub(r"[.\s]+", "", labeled_match.group(1))
+                    else:
+                        for dm in QUERY_DOTTED_8_RE.finditer(q_str):
+                            token = dm.group(1)
+                            if not is_dotted_calendar_date(token):
+                                query_hs = token.replace(".", "")
+                                break
                     if query_hs and HS_DIGITS_RE.fullmatch(query_hs):
                         explicit_hs = query_hs
 
-                eff_date = (as_of or "").strip() or today_vn_iso()
-                if not is_valid_date(eff_date):
+                field_date = (as_of or "").strip()
+                raw_q_dates = list(dict.fromkeys(QUERY_DATE_RE.findall(q_str)))
+                for qd in raw_q_dates:
+                    if not is_valid_date(qd):
+                        return {
+                            "valid_input": False,
+                            "hs_code": "",
+                            "search_query": "",
+                            "as_of": "",
+                            "cif_value_vnd": 0.0,
+                            "error_message": f"Ngày áp dụng trong câu hỏi không hợp lệ: {qd} (yêu cầu YYYY-MM-DD).",
+                        }
+                if len(raw_q_dates) > 1:
+                    return {
+                        "valid_input": False,
+                        "hs_code": "",
+                        "search_query": "",
+                        "as_of": "",
+                        "cif_value_vnd": 0.0,
+                        "error_message": "Phát hiện nhiều mốc ngày khác nhau trong câu hỏi. Vui lòng chỉ định duy nhất một ngày as_of (YYYY-MM-DD).",
+                    }
+                query_date = raw_q_dates[0] if raw_q_dates else ""
+                if field_date and not is_valid_date(field_date):
                     return {
                         "valid_input": False,
                         "hs_code": "",
@@ -201,6 +236,16 @@ workflow:
                         "cif_value_vnd": 0.0,
                         "error_message": "Ngày áp dụng as_of không hợp lệ (yêu cầu YYYY-MM-DD).",
                     }
+                if field_date and query_date and field_date != query_date:
+                    return {
+                        "valid_input": False,
+                        "hs_code": "",
+                        "search_query": "",
+                        "as_of": "",
+                        "cif_value_vnd": 0.0,
+                        "error_message": f"Xung đột mốc ngày: trường as_of ({field_date}) khác với ngày trong câu hỏi ({query_date}).",
+                    }
+                eff_date = field_date or query_date or today_vn_iso()
 
                 search_query = explicit_hs or q_str[:200]
                 if not search_query:
@@ -474,12 +519,12 @@ workflow:
                 try:
                     data = json.loads(raw_tariff_json) if isinstance(raw_tariff_json, str) else (raw_tariff_json or {})
                 except Exception:
-                    return {"ok": False, "comparison_markdown": "Không phân tích được phản hồi thuế suất HS.", "best_fta": ""}
+                    return {"ok": False, "comparison_markdown": "Không phân tích được phản hồi thuế suất HS.", "best_fta": "", "best_fta_note": ""}
                 if not isinstance(data, dict) or data.get("error"):
-                    return {"ok": False, "comparison_markdown": "Lỗi API get_hs_tariff.", "best_fta": ""}
+                    return {"ok": False, "comparison_markdown": "Lỗi API get_hs_tariff.", "best_fta": "", "best_fta_note": ""}
                 rates = data.get("rates") or []
                 if not rates:
-                    return {"ok": False, "comparison_markdown": "Không có biểu thuế chi tiết cho mã HS này (vui lòng dùng mã 8 chữ số).", "best_fta": ""}
+                    return {"ok": False, "comparison_markdown": "Không có biểu thuế chi tiết cho mã HS này (vui lòng dùng mã 8 chữ số).", "best_fta": "", "best_fta_note": ""}
                 mfn_rate = None
                 for r in rates:
                     if str(r.get("regime", "")).upper() == "MFN" and isinstance(r.get("rate_pct"), (int, float)):
@@ -497,20 +542,29 @@ workflow:
                     if (
                         reg in FTA_REGIMES
                         and pct is not None
-                        and (mfn_rate is None or pct < mfn_rate)
+                        and mfn_rate is not None
+                        and pct < mfn_rate
                         and (best_pct is None or pct < best_pct)
                     ):
                         best_pct = pct
                         best_fta = f"{reg} ({pct}%, {co})"
+                best_fta_note = (
+                    "MFN unavailable — không thể xác minh FTA nào ưu đãi hơn MFN."
+                    if mfn_rate is None
+                    else ("" if best_fta else "Không có FTA nào trong nhóm đối chiếu thấp hơn thuế suất MFN.")
+                )
                 return {
                     "ok": True,
                     "comparison_markdown": "\n".join(lines),
                     "best_fta": best_fta,
+                    "best_fta_note": best_fta_note,
                 }
           code_language: python3
-          desc: So sánh thuế suất MFN vs EVFTA/ATIGA/CPTPP/RCEP và mẫu C/O (từ chối an toàn nếu rates rỗng)
+          desc: So sánh thuế suất MFN vs EVFTA/ATIGA/CPTPP/RCEP và mẫu C/O (chỉ khuyến nghị FTA khi có MFN hợp lệ và FTA < MFN)
           outputs:
             best_fta:
+              type: string
+            best_fta_note:
               type: string
             comparison_markdown:
               type: string
@@ -583,6 +637,7 @@ workflow:
                 Mã HS: {{#1736000001009.resolved_hs_code#}} | Mốc ngày: {{#1736000001002.as_of#}} | Trị giá CIF (VND): {{#1736000001002.cif_value_vnd#}}
                 Mã HS ứng viên khác: {{#1736000001009.alternative_candidates_text#}}
                 FTA tốt nhất: {{#1736000001005.best_fta#}}
+                Ghi chú đối chiếu MFN/FTA: {{#1736000001005.best_fta_note#}}
 
                 Bảng so sánh MFN vs EVFTA/ATIGA/CPTPP/RCEP:
                 {{#1736000001005.comparison_markdown#}}

@@ -31,7 +31,7 @@ workflow:
       2025-07-01). Không phải tư vấn pháp lý hoặc thuế (Not legal or tax advice).
     suggested_questions:
       - Kiểm toán drift căn cứ pháp lý TTHC 2.002043 (Đăng ký doanh nghiệp) tại ngày 2026-07-01
-      - Tra cứu hồ sơ và nguồn DVCQG của TTHC 1.001193 (Đăng ký khai sinh) và 1.004602 (Lữ hành quốc tế)
+      - Tra cứu hồ sơ và nguồn DVCQG của TTHC 1.001193 (Đăng ký khai sinh) tại ngày 2026-07-01
   graph:
     edges:
       - id: tthc-e1
@@ -80,6 +80,12 @@ workflow:
         source: "1737000001009"
         sourceHandle: source
         target: "1737000001011"
+        targetHandle: target
+        type: custom
+      - id: tthc-e7-fail
+        source: "1737000001009"
+        sourceHandle: fail-branch
+        target: "1737000001006"
         targetHandle: target
         type: custom
       - id: tthc-e8
@@ -156,6 +162,8 @@ workflow:
                 "2.002043": "Đăng ký thành lập doanh nghiệp",
             }
             CODE_RE = re.compile(r"^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$")
+            QUERY_CODE_RE = re.compile(r"\b(\d\.\d{6}(?:\.[A-Z0-9]+)?)\b")
+            QUERY_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 
             def today_vn_iso() -> str:
                 return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).date().isoformat()
@@ -168,8 +176,17 @@ workflow:
                     return False
 
             def main(query: str, procedure_code: str, as_of_date: str) -> dict:
-                m = re.search(r"\b(\d\.\d{6}(?:\.[A-Z0-9]+)?)\b", query or "")
-                code = m.group(1) if m else (procedure_code or "").strip()
+                q_str = query or ""
+                found_codes = list(dict.fromkeys(QUERY_CODE_RE.findall(q_str)))
+                if len(found_codes) > 1:
+                    return {
+                        "valid_input": False,
+                        "error_message": f"Phát hiện nhiều mã TTHC ({', '.join(found_codes)}). Mỗi lượt kiểm toán chỉ hỗ trợ 01 mã TTHC DVCQG.",
+                        "code_or_slug": "",
+                        "preset_name": "",
+                        "as_of_date": "",
+                    }
+                code = found_codes[0] if found_codes else (procedure_code or "").strip()
                 if not code or not CODE_RE.fullmatch(code):
                     return {
                         "valid_input": False,
@@ -178,8 +195,27 @@ workflow:
                         "preset_name": "",
                         "as_of_date": "",
                     }
-                eff_date = (as_of_date or "").strip() or today_vn_iso()
-                if not is_valid_date(eff_date):
+                field_date = (as_of_date or "").strip()
+                raw_q_dates = list(dict.fromkeys(QUERY_DATE_RE.findall(q_str)))
+                for qd in raw_q_dates:
+                    if not is_valid_date(qd):
+                        return {
+                            "valid_input": False,
+                            "error_message": f"Ngày kiểm tra trong câu hỏi không hợp lệ: {qd} (yêu cầu YYYY-MM-DD).",
+                            "code_or_slug": code,
+                            "preset_name": CANONICAL_CODES.get(code, ""),
+                            "as_of_date": "",
+                        }
+                if len(raw_q_dates) > 1:
+                    return {
+                        "valid_input": False,
+                        "error_message": "Phát hiện nhiều mốc ngày khác nhau trong câu hỏi. Vui lòng chỉ nhập duy nhất một ngày as_of_date (YYYY-MM-DD).",
+                        "code_or_slug": code,
+                        "preset_name": CANONICAL_CODES.get(code, ""),
+                        "as_of_date": "",
+                    }
+                query_date = raw_q_dates[0] if raw_q_dates else ""
+                if field_date and not is_valid_date(field_date):
                     return {
                         "valid_input": False,
                         "error_message": "Ngày kiểm tra as_of_date không hợp lệ (yêu cầu ngày lịch YYYY-MM-DD).",
@@ -187,6 +223,15 @@ workflow:
                         "preset_name": CANONICAL_CODES.get(code, ""),
                         "as_of_date": "",
                     }
+                if field_date and query_date and field_date != query_date:
+                    return {
+                        "valid_input": False,
+                        "error_message": f"Xung đột mốc ngày: trường as_of_date ({field_date}) khác với ngày trong câu hỏi ({query_date}).",
+                        "code_or_slug": code,
+                        "preset_name": CANONICAL_CODES.get(code, ""),
+                        "as_of_date": "",
+                    }
+                eff_date = field_date or query_date or today_vn_iso()
                 return {
                     "valid_input": True,
                     "error_message": "",
@@ -333,7 +378,8 @@ workflow:
                     }
                 return {"has_target_uri": False, "target_doc_uri": "", "target_doc_uris": []}
           code_language: python3
-          desc: Thu thập toàn bộ doc_uri căn cứ pháp lý duy nhất thuộc TTHC để kiểm tra hiệu lực qua Iteration
+          desc: Thu thập toàn bộ doc_uri căn cứ pháp lý duy nhất thuộc TTHC để kiểm tra hiệu lực qua Iteration (fail-branch sang node Audit nếu vượt CODE_MAX_STRING_ARRAY_LENGTH=30 của Dify)
+          error_strategy: fail-branch
           outputs:
             has_target_uri:
               type: boolean

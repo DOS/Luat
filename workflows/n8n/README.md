@@ -29,7 +29,7 @@ Full **22-tool MCP (`MCP-Protocol-Version: 2025-03-26`, 17 Free + 5 Paid)** Stre
 | [`mcp-22tools/hs-fta-customs-co-comparison.workflow.json`](./mcp-22tools/hs-fta-customs-co-comparison.workflow.json) | `search_hs_codes`, `get_hs_tariff` · `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}` | Compares **MFN vs EVFTA / ATIGA / CPTPP / RCEP** import duties, C/O forms (`EUR.1 / REX`, `Form D`, `CPTPP`, `Form RCEP`), and savings vs MFN. |
 | [`mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json`](./mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json) | `get_procedure`, `check_effectiveness` · `GET /v1/law/procedures/{codeOrSlug}`, `POST /v1/law/effectiveness` | Canonical DVCQG codes **`1.001193`**, **`1.004602`**, **`2.002043`** and **`#545`** drift audit flagging Decree **`01/2021/NĐ-CP`** as `expired` and replaced by Decree **`168/2025/NĐ-CP`** effective **`2025-07-01`**. |
 | [`mcp-22tools/einvoice-mst-preposting-risk-gate.workflow.json`](./mcp-22tools/einvoice-mst-preposting-risk-gate.workflow.json) | `check_business_risk`, `check_invoice_vendor_risk` · `POST /v1/law/risk/invoice-check`, `POST /v1/law/risk/lookup` | Enforces **Law `48/2024/QH15`** **`5,000,000 VND`** cashless payment threshold effective **`2025-07-01`** with deterministic **`HOLD` / `WARN` / `ALLOW`** ERP pre-posting routing. |
-| [`mcp-22tools/regulatory-impact-precedents-templates.workflow.json`](./mcp-22tools/regulatory-impact-precedents-templates.workflow.json) | `assess_regulatory_impact`, `search_precedents`, `get_precedent`, `search_templates`, `get_template` + 22-tool MCP router | Strict VBHN vs primary operative act separation, `https://anle.toaan.gov.vn/` precedent provenance filter, canonical `proc:`/`app:`/`curated:` template lookup, and server-bound tenant isolation. |
+| [`mcp-22tools/regulatory-impact-precedents-templates.workflow.json`](./mcp-22tools/regulatory-impact-precedents-templates.workflow.json) | `assess_regulatory_impact`, `search_precedents`, `get_precedent`, `search_templates`, `get_template` (5-tool allowlist; optional disabled MCP node) | Strict VBHN vs primary operative act separation, `https://anle.toaan.gov.vn/` precedent provenance filter, canonical `proc:`/`app:`/`curated:` template lookup, and server-bound tenant isolation. |
 
 > **Disclaimer (EN):** Not legal or tax advice. VBHN (Văn bản hợp nhất / consolidated text) is for reference only — always verify primary operative Vietnamese Laws, Decrees, and Circulars on official portals (`https://vbpl.vn`, `https://dichvucong.gov.vn/`) and consult a licensed lawyer or certified tax adviser.
 >
@@ -46,7 +46,7 @@ Full **22-tool MCP (`MCP-Protocol-Version: 2025-03-26`, 17 Free + 5 Paid)** Stre
   2. Name it **`DOS Law API Key (Bearer)`**.
   3. Set **Name:** `Authorization` and **Value:** `Bearer dos_sk_<your_key>`.
   4. Attach this credential to the DOS Legal HTTP Request nodes in your imported workflow.
-- **22-Tool MCP Parity Suite (`workflows/n8n/mcp-22tools/*.workflow.json` & connector):** Outbound HTTP Request nodes read the n8n environment variable **`DOS_API_KEY`** (`Authorization: Bearer {{$env.DOS_API_KEY}}`). Set `DOS_API_KEY=dos_sk_<your_key>` in your n8n runtime environment before activating any `mcp-22tools/` workflow to avoid `401 Unauthorized` responses.
+- **22-Tool MCP Parity Suite (`workflows/n8n/mcp-22tools/*.workflow.json` & connector):** Outbound HTTP Request nodes read the n8n environment variable **`DOS_API_KEY`** (`Authorization: Bearer {{$env.DOS_API_KEY}}`). Set `DOS_API_KEY=dos_sk_<your_key>` in your n8n runtime environment before activating any `mcp-22tools/` workflow to avoid `401 Unauthorized` responses. On **n8n 2.x** (which blocks `$env` access inside nodes by default), also set `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` — or replace the `Authorization` header with your **`DOS Law API Key (Bearer)`** Header Auth credential.
 
 ### 2. Inbound ERP Webhook Auth (`ERP Webhook Inbound Secret (Header Auth)`)
 
@@ -69,6 +69,7 @@ For [`legal-watch-webhook-alert.workflow.json`](./legal-watch-webhook-alert.work
 | Variable | Used By | Purpose |
 |---|---|---|
 | `DOS_API_KEY` | All `mcp-22tools/*.workflow.json` & `dos-law-mcp-22tools-connector.json` | **Required** for the 22-tool suite: unified `dos_sk_<your_key>` API key injected as `Authorization: Bearer {{$env.DOS_API_KEY}}`. |
+| `N8N_BLOCK_ENV_ACCESS_IN_NODE` | n8n 2.x runtime (for `mcp-22tools/`) | Set to `false` on n8n 2.x so `{{$env.DOS_API_KEY}}` resolves inside HTTP Request nodes (otherwise attach the `DOS Law API Key (Bearer)` Header Auth credential). |
 | `DOS_ENTITY_PROFILE_ID` or `DOS_PROJECT_ID` | `regulatory-impact-and-precedents-watch` | Optional UUID for saved compliance entity profile or project; falls back to inline `{ entity_type: DOS_ENTITY_TYPE || "sme" }`. |
 | `SLACK_WEBHOOK_URL` | Alert workflows | Incoming Slack webhook URL (enable the disabled Slack node when ready). |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Alert workflows | Telegram Bot API token and target chat ID (enable the disabled Telegram node when ready). |

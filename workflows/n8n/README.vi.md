@@ -29,7 +29,7 @@ Bộ mẫu tương đương đầy đủ **22 công cụ MCP (`MCP-Protocol-Vers
 | [`mcp-22tools/hs-fta-customs-co-comparison.workflow.json`](./mcp-22tools/hs-fta-customs-co-comparison.workflow.json) | `search_hs_codes`, `get_hs_tariff` · `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}` | So sánh thuế nhập khẩu **MFN với EVFTA / ATIGA / CPTPP / RCEP**, mẫu C/O (`EUR.1 / REX`, `Form D`, `CPTPP`, `Form RCEP`) và mức tiết kiệm thuế. |
 | [`mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json`](./mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json) | `get_procedure`, `check_effectiveness` · `GET /v1/law/procedures/{codeOrSlug}`, `POST /v1/law/effectiveness` | Mã DVCQG chuẩn **`1.001193`**, **`1.004602`**, **`2.002043`** và quy tắc kiểm toán **`#545`** phát hiện Nghị định **`01/2021/NĐ-CP`** đã hết hiệu lực (`expired`), bị thay thế bởi Nghị định **`168/2025/NĐ-CP`** từ **`2025-07-01`**. |
 | [`mcp-22tools/einvoice-mst-preposting-risk-gate.workflow.json`](./mcp-22tools/einvoice-mst-preposting-risk-gate.workflow.json) | `check_business_risk`, `check_invoice_vendor_risk` · `POST /v1/law/risk/invoice-check`, `POST /v1/law/risk/lookup` | Thực thi ngưỡng thanh toán không dùng tiền mặt **`5.000.000 VND`** theo **Luật `48/2024/QH15`** từ **`2025-07-01`** cùng định tuyến kiểm soát trước hạch toán **`HOLD` / `WARN` / `ALLOW`**. |
-| [`mcp-22tools/regulatory-impact-precedents-templates.workflow.json`](./mcp-22tools/regulatory-impact-precedents-templates.workflow.json) | `assess_regulatory_impact`, `search_precedents`, `get_precedent`, `search_templates`, `get_template` + bộ định tuyến 22 công cụ MCP | Tách bạch Văn bản hợp nhất (`VBHN`) khỏi văn bản sửa đổi gốc, lọc nguồn Án lệ `https://anle.toaan.gov.vn/`, tra cứu biểu mẫu chuẩn `proc:`/`app:`/`curated:` và cô lập tenant hoàn toàn phía máy chủ. |
+| [`mcp-22tools/regulatory-impact-precedents-templates.workflow.json`](./mcp-22tools/regulatory-impact-precedents-templates.workflow.json) | `assess_regulatory_impact`, `search_precedents`, `get_precedent`, `search_templates`, `get_template` (allowlist 5 công cụ; node MCP tắt mặc định) | Tách bạch Văn bản hợp nhất (`VBHN`) khỏi văn bản sửa đổi gốc, lọc nguồn Án lệ `https://anle.toaan.gov.vn/`, tra cứu biểu mẫu chuẩn `proc:`/`app:`/`curated:` và cô lập tenant hoàn toàn phía máy chủ. |
 
 > **Miễn trừ trách nhiệm (VI):** Không phải tư vấn pháp lý hoặc thuế. Văn bản hợp nhất (VBHN) chỉ mang tính tham khảo — luôn đối chiếu văn bản quy phạm pháp luật gốc trên cổng thông tin nhà nước chính thức (`https://vbpl.vn`, `https://dichvucong.gov.vn/`) và tham vấn luật sư hoặc chuyên gia thuế có chứng chỉ.
 >
@@ -46,7 +46,7 @@ Bộ mẫu tương đương đầy đủ **22 công cụ MCP (`MCP-Protocol-Vers
   2. Đặt tên là **`DOS Law API Key (Bearer)`**.
   3. Điền **Name:** `Authorization` và **Value:** `Bearer dos_sk_<your_key>`.
   4. Gán credential này cho các node HTTP Request trong workflow sau khi nhập.
-- **Bộ mẫu 22 công cụ MCP (`workflows/n8n/mcp-22tools/*.workflow.json` & connector):** Các node HTTP Request đọc trực tiếp biến môi trường n8n **`DOS_API_KEY`** (`Authorization: Bearer {{$env.DOS_API_KEY}}`). Bắt buộc cấu hình `DOS_API_KEY=dos_sk_<your_key>` trong môi trường chạy n8n trước khi bật workflow thuộc `mcp-22tools/` để tránh lỗi `401 Unauthorized`.
+- **Bộ mẫu 22 công cụ MCP (`workflows/n8n/mcp-22tools/*.workflow.json` & connector):** Các node HTTP Request đọc trực tiếp biến môi trường n8n **`DOS_API_KEY`** (`Authorization: Bearer {{$env.DOS_API_KEY}}`). Bắt buộc cấu hình `DOS_API_KEY=dos_sk_<your_key>` trong môi trường chạy n8n trước khi bật workflow thuộc `mcp-22tools/` để tránh lỗi `401 Unauthorized`. Trên **n8n 2.x** (mặc định chặn truy cập `$env` trong node), cần đặt thêm `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` — hoặc chuyển sang dùng credential Header Auth **`DOS Law API Key (Bearer)`**.
 
 ### 2. Xác thực Webhook đầu vào từ ERP (`ERP Webhook Inbound Secret (Header Auth)`)
 
@@ -69,6 +69,7 @@ Dành cho [`legal-watch-webhook-alert.workflow.json`](./legal-watch-webhook-aler
 | Biến môi trường | Workflow sử dụng | Mục đích |
 |---|---|---|
 | `DOS_API_KEY` | Toàn bộ `mcp-22tools/*.workflow.json` & `dos-law-mcp-22tools-connector.json` | **Bắt buộc** cho bộ 22 công cụ: API key hợp nhất `dos_sk_<your_key>` được truyền qua `Authorization: Bearer {{$env.DOS_API_KEY}}`. |
+| `N8N_BLOCK_ENV_ACCESS_IN_NODE` | Runtime n8n 2.x (cho `mcp-22tools/`) | Đặt `false` trên n8n 2.x để `{{$env.DOS_API_KEY}}` hoạt động trong HTTP Request node (hoặc dùng credential Header Auth `DOS Law API Key (Bearer)`). |
 | `DOS_ENTITY_PROFILE_ID` hoặc `DOS_PROJECT_ID` | `regulatory-impact-and-precedents-watch` | UUID hồ sơ doanh nghiệp hoặc dự án tuân thủ đã lưu; mặc định dùng `{ entity_type: DOS_ENTITY_TYPE || "sme" }`. |
 | `SLACK_WEBHOOK_URL` | Các workflow cảnh báo | Incoming Webhook URL của Slack (bật node Slack khi sẵn sàng). |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Các workflow cảnh báo | Bot token và Chat ID của Telegram (bật node Telegram khi sẵn sàng). |

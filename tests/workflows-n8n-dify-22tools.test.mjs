@@ -461,6 +461,27 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(mfnZero.json.ok, true);
     assert.equal(mfnZero.json.mfn_rate_pct, 0);
     assert.equal(mfnZero.json.best_fta_option, null);
+
+    // 8. Missing/null MFN rate must NOT recommend any FTA as best_fta_option
+    const [mfnMissing] = await runN8nCodeNode(cmpNode.parameters.jsCode, {
+      nodes: { "Resolve HS Code From Search Result": resolvedExplicit.json },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            code: "84713020",
+            rates: [
+              { regime: "MFN", rate_pct: null },
+              { regime: "EVFTA", rate_pct: 5, co_form: "EUR.1 / REX" },
+            ],
+          },
+        },
+      },
+    });
+    assert.equal(mfnMissing.json.ok, true);
+    assert.equal(mfnMissing.json.mfn_rate_pct, null);
+    assert.equal(mfnMissing.json.best_fta_option, null);
+    assert.ok(String(mfnMissing.json.best_fta_note).includes("MFN"));
   });
 
   it("executes DVCQG TTHC & #545 Drift Monitor Code nodes (2.002043 drift + 1.001193 no false drift)", async () => {
@@ -1075,6 +1096,34 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(tplDetailHttpNode?.parameters?.sendQuery, true);
     assert.ok(String(tplDetailHttpNode?.parameters?.jsonQuery).includes("as_of_date"));
 
+    // Missing doc_uri, missing date range, and unsupported mcp_tool fail closed with HTTP 400
+    const [missingDoc] = await runN8nCodeNode(prepNode.parameters.jsCode, {
+      inputItem: { json: { body: { date_a: "2025-05-01", date_b: "2025-07-01" } } },
+    });
+    assert.equal(missingDoc.json.valid_input, false);
+    assert.equal(missingDoc.json.error_code, "MISSING_DOC_URI");
+
+    const [missingDates] = await runN8nCodeNode(prepNode.parameters.jsCode, {
+      inputItem: { json: { body: { doc_uri: "vn/nd/2020/123-2020-nd-cp" } } },
+    });
+    assert.equal(missingDates.json.valid_input, false);
+    assert.equal(missingDates.json.error_code, "MISSING_DATE_RANGE");
+
+    const [badMcpTool] = await runN8nCodeNode(prepNode.parameters.jsCode, {
+      inputItem: {
+        json: {
+          body: {
+            doc_uri: "vn/nd/2020/123-2020-nd-cp",
+            date_a: "2025-05-01",
+            date_b: "2025-07-01",
+            mcp_tool: "search_laws",
+          },
+        },
+      },
+    });
+    assert.equal(badMcpTool.json.valid_input, false);
+    assert.equal(badMcpTool.json.error_code, "UNSUPPORTED_MCP_TOOL");
+
     const [badEntity] = await runN8nCodeNode(prepNode.parameters.jsCode, {
       inputItem: {
         json: {
@@ -1191,6 +1240,9 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
       },
     });
     assert.equal(agg.json.ok, true);
+    assert.equal(agg.json.target_uri, "vn/nd/2020/123-2020-nd-cp");
+    assert.equal(agg.json.date_a, "2025-05-01");
+    assert.equal(agg.json.date_b, "2025-07-01");
     assert.equal(agg.json.added_obligations.length, 1);
     assert.equal(agg.json.modified_obligations.length, 1);
     assert.equal(agg.json.removed_obligations.length, 1);
@@ -1359,6 +1411,15 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(tthcDateVar.default, undefined, "TTHC as_of_date Start field must default dynamically to today in Asia/Ho_Chi_Minh");
     const tthcIterNode = tthcDsl.workflow.graph.nodes.find((n) => String(n.id) === "1737000001013");
     assert.equal(tthcIterNode?.data?.type, "iteration", "Dify TTHC monitor must check all linked bases via an Iteration node");
+    const tthcSelectNode = tthcDsl.workflow.graph.nodes.find((n) => String(n.id) === "1737000001009");
+    assert.equal(tthcSelectNode?.data?.error_strategy, "fail-branch", "1737000001009 must fail-branch on >30 bases array limit");
+
+    // Verify regulatory-impact Start doc_uri, date_a, date_b have NO hardcoded Decree 123/2020 defaults
+    const impDsl = parseSimpleYaml(readFileSync(join(DIFY_DIR, "regulatory-impact-precedents-templates.dsl.yml"), "utf8"));
+    const impStartVars = impDsl.workflow.graph.nodes.find((n) => String(n.id) === "1739000001001").data.variables;
+    for (const key of ["doc_uri", "date_a", "date_b"]) {
+      assert.equal(impStartVars.find((v) => v.variable === key).default, undefined, `Impact Start ${key} must not have a silent default`);
+    }
   });
 
   it("executes embedded Python3 Code nodes across all 4 Dify DSL templates including edge & fail-closed cases", () => {
@@ -1399,6 +1460,36 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(unlabeledNumber.valid_input, true);
     assert.equal(unlabeledNumber.hs_code, "");
     assert.equal(unlabeledNumber.as_of, todayVnHs);
+
+    // Shipped suggested question verbatim extracts BOTH HS code and as_of date from sys.query
+    const hsSuggested = runPythonFunction(hsNormCode, [
+      "So sánh thuế suất MFN, EVFTA, ATIGA, CPTPP, RCEP và mẫu C/O cho mã HS 09012110 tại ngày 2026-07-01",
+      "",
+      "",
+      "1000000000",
+    ]);
+    assert.equal(hsSuggested.valid_input, true);
+    assert.equal(hsSuggested.hs_code, "09012110");
+    assert.equal(hsSuggested.as_of, "2026-07-01");
+
+    // Conflicting date between Start as_of and query date is refused
+    const hsConflictDate = runPythonFunction(hsNormCode, [
+      "So sánh thuế suất mã HS 09012110 tại ngày 2026-07-01",
+      "",
+      "2025-01-01",
+      "1000000000",
+    ]);
+    assert.equal(hsConflictDate.valid_input, false);
+
+    // Unlabeled decimal price (1500.50) and dotted date (2026.07.01) are NOT treated as HS codes
+    const hsPriceAndDate = runPythonFunction(hsNormCode, [
+      "laptop giá 1500.50 USD ngày 2026.07.01",
+      "",
+      "",
+      "1000000000",
+    ]);
+    assert.equal(hsPriceAndDate.valid_input, true);
+    assert.equal(hsPriceAndDate.hs_code, "");
 
     const badHsNorm = runPythonFunction(hsNormCode, ["", "ABC-999", "2026-07-01", "1000000000"]);
     assert.equal(badHsNorm.valid_input, false);
@@ -1455,6 +1546,20 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(hsMfnZero.ok, true);
     assert.equal(hsMfnZero.best_fta, "");
 
+    // Missing/null MFN rate must NOT recommend an FTA as best_fta
+    const hsMfnNull = runPythonFunction(hsCompareCode, [
+      JSON.stringify({
+        rates: [
+          { regime: "MFN", rate_pct: null },
+          { regime: "EVFTA", rate_pct: 5, co_form: "EUR.1 / REX" },
+        ],
+      }),
+      1000000000,
+    ]);
+    assert.equal(hsMfnNull.ok, true);
+    assert.equal(hsMfnNull.best_fta, "");
+    assert.ok(hsMfnNull.best_fta_note.includes("MFN"));
+
     // 2. TTHC #545 drift monitor (2.002043 drift, 1.001193 no drift, amended severity, expired check_effectiveness, invalid date)
     const tthcRaw = readFileSync(join(DIFY_DIR, "tthc-dvcqg-drift-monitor.dsl.yml"), "utf8");
     const tthcValCode = extractDifyPythonCodeByNodeId(tthcRaw, "1737000001002");
@@ -1468,6 +1573,22 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     const defaultTthcDate = runPythonFunction(tthcValCode, ["", "2.002043", ""]);
     assert.equal(defaultTthcDate.valid_input, true);
     assert.equal(defaultTthcDate.as_of_date, todayVn);
+
+    // Shipped suggested question verbatim extracts BOTH 2.002043 and 2026-07-01 from sys.query
+    const tthcSuggested = runPythonFunction(tthcValCode, [
+      "Kiểm toán drift căn cứ pháp lý TTHC 2.002043 (Đăng ký doanh nghiệp) tại ngày 2026-07-01",
+      "2.002043",
+      "",
+    ]);
+    assert.equal(tthcSuggested.valid_input, true);
+    assert.equal(tthcSuggested.code_or_slug, "2.002043");
+    assert.equal(tthcSuggested.as_of_date, "2026-07-01");
+
+    // Multi-code query and conflicting date query are refused explicitly
+    const tthcMultiCode = runPythonFunction(tthcValCode, ["Kiểm tra 1.001193 và 1.004602", "", ""]);
+    assert.equal(tthcMultiCode.valid_input, false);
+    const tthcConflictDate = runPythonFunction(tthcValCode, ["TTHC 2.002043 tại ngày 2025-05-01", "", "2026-07-01"]);
+    assert.equal(tthcConflictDate.valid_input, false);
 
     const selBirth = runPythonFunction(tthcSelectCode, [
       JSON.stringify({ legal_bases: [{ doc_number: "60/2014/QH13", doc_uri: "vn/luat/2014/60-2014-qh13" }] }),
@@ -1762,12 +1883,52 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(pre2025DifyWarn.decision, "WARN");
     assert.equal(pre2025DifyWarn.reason, "cashless_proof_required_gte_20000000_vnd_pre_2025_07_01_vat_regime");
 
-    // 4. Regulatory Impact: entity_profile + strict date range validation + VBHN separation
+    // 4. Regulatory Impact: sys.query parsing, required doc_uri/dates (no silent default), entity_profile, VBHN separation, source_errors
     const impRaw = readFileSync(join(DIFY_DIR, "regulatory-impact-precedents-templates.dsl.yml"), "utf8");
     const impNormCode = extractDifyPythonCodeByNodeId(impRaw, "1739000001002");
     const impSepCode = extractDifyPythonCodeByNodeId(impRaw, "1739000001008");
 
+    // Shipped suggested question verbatim parses doc_uri & dates from sys.query when Start fields are blank
+    const suggestedImp = runPythonFunction(impNormCode, [
+      "Đánh giá tác động vn/nd/2020/123-2020-nd-cp từ 2025-05-01 đến 2025-07-01 cho doanh nghiệp SME kèm Án lệ và biểu mẫu liên quan",
+      "",
+      "",
+      "",
+      "sme",
+      "an-le-so-08-2016-al",
+      "curated:hdld-xac-dinh-thoi-han",
+    ]);
+    assert.equal(suggestedImp.valid_input, true);
+    assert.equal(suggestedImp.doc_uri, "vn/nd/2020/123-2020-nd-cp");
+    assert.equal(suggestedImp.date_a, "2025-05-01");
+    assert.equal(suggestedImp.date_b, "2025-07-01");
+
+    // Missing doc_uri or dates in both query and Start must fail closed (never fall back to Decree 123/2020)
+    const missingImp = runPythonFunction(impNormCode, [
+      "Đánh giá tác động Luật Thuế GTGT mới",
+      "",
+      "",
+      "",
+      "sme",
+      "",
+      "",
+    ]);
+    assert.equal(missingImp.valid_input, false);
+
+    // Conflicting doc_uri between Start field and query is refused
+    const conflictImp = runPythonFunction(impNormCode, [
+      "Đánh giá vn/luat/2024/48-2024-qh15 từ 2025-05-01 đến 2025-07-01",
+      "vn/nd/2020/123-2020-nd-cp",
+      "2025-05-01",
+      "2025-07-01",
+      "sme",
+      "",
+      "",
+    ]);
+    assert.equal(conflictImp.valid_input, false);
+
     const validImp = runPythonFunction(impNormCode, [
+      "",
       "vn/nd/2020/123-2020-nd-cp",
       "2025-05-01",
       "2025-07-01",
@@ -1780,6 +1941,7 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
 
     // P2 regression: date_a after 2025-07-01 with date_b < date_a must fail closed (never reset to 2025-07-01)
     const badRange = runPythonFunction(impNormCode, [
+      "",
       "vn/nd/2020/123-2020-nd-cp",
       "2026-01-01",
       "2025-08-01",
@@ -1790,6 +1952,7 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(badRange.valid_input, false);
 
     const badDifySlug = runPythonFunction(impNormCode, [
+      "",
       "vn/nd/2020/123-2020-nd-cp",
       "2025-05-01",
       "2025-07-01",
@@ -1800,6 +1963,7 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(badDifySlug.valid_input, false);
 
     const badDifyTpl = runPythonFunction(impNormCode, [
+      "",
       "vn/nd/2020/123-2020-nd-cp",
       "2025-05-01",
       "2025-07-01",
@@ -1847,8 +2011,10 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       JSON.stringify({
         items: [{ id: "curated:hdld-xac-dinh-thoi-han", title: "Hợp đồng lao động xác định thời hạn" }],
       }),
+      JSON.stringify({ id: "curated:hdld-xac-dinh-thoi-han", title: "Hợp đồng lao động xác định thời hạn" }),
     ]);
     assert.equal(impOut.impact_ok, true);
+    assert.equal(impOut.source_errors_text, "None");
     assert.equal(impOut.impact_level, "high");
     assert.equal(impOut.impact_basis, "mapped_obligations");
     assert.ok(impOut.added_obligations_text.includes("EINVOICE_POS_2025"));
@@ -1867,13 +2033,18 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.ok(parsedDetail.legal_solution.includes("hợp đồng tín dụng"));
     assert.equal(impOut.human_review_required, true);
 
-    const spoofDetailOut = runPythonFunction(impSepCode, [
+    // Failed optional enrichment calls are surfaced in source_errors_text (not indistinguishable from empty results)
+    const partialFailImpOut = runPythonFunction(impSepCode, [
       JSON.stringify({ impact_level: "low", impact_basis: "diff_only", diff_summary: {} }),
-      JSON.stringify({ items: [] }),
+      "",
       JSON.stringify({ slug: "spoof", source_url: "https://evil.example.com/spoof" }),
-      JSON.stringify({ items: [] }),
+      "",
+      "",
     ]);
-    assert.ok(spoofDetailOut.verified_precedent_detail_text.startsWith("None"));
+    assert.ok(partialFailImpOut.verified_precedent_detail_text.startsWith("None"));
+    assert.ok(partialFailImpOut.source_errors_text.includes("search_precedents"));
+    assert.ok(partialFailImpOut.source_errors_text.includes("search_templates"));
+    assert.ok(partialFailImpOut.source_errors_text.includes("get_template"));
 
     for (const marker of [
       "impact_level",
@@ -1884,11 +2055,16 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       "action_items_text",
       "transition_notes_text",
       "warnings_text",
+      "source_errors_text",
       "verified_precedent_detail_text",
       "matched_templates_text",
     ]) {
       assert.ok(impRaw.includes(`1739000001008.${marker}`), `Impact LLM prompt missing ${marker}`);
     }
+    assert.ok(impRaw.includes("{{#sys.query#}}"), "Impact LLM prompt must include sys.query");
+    assert.ok(impRaw.includes("{{#1739000001002.doc_uri#}}"), "Impact LLM prompt must include doc_uri");
+    assert.ok(impRaw.includes("{{#1739000001002.date_a#}}"), "Impact LLM prompt must include date_a");
+    assert.ok(impRaw.includes("{{#1739000001002.date_b#}}"), "Impact LLM prompt must include date_b");
     assert.equal(impRaw.includes("{{#1739000001005.text#}}"), false, "Impact LLM prompt must not pass unverified raw get_precedent output");
   });
 });
@@ -1914,6 +2090,7 @@ describe("Bilingual READMEs for n8n & Dify 22-Tool Parity", () => {
       }
       if (rel.startsWith("workflows/n8n/")) {
         assert.ok(raw.includes("`DOS_API_KEY`"), `${rel} must document DOS_API_KEY env var for mcp-22tools/`);
+        assert.ok(raw.includes("N8N_BLOCK_ENV_ACCESS_IN_NODE"), `${rel} must document N8N_BLOCK_ENV_ACCESS_IN_NODE for n8n 2.x`);
       }
     }
   });
