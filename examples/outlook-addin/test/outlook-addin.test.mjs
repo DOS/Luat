@@ -1411,5 +1411,100 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     assert.equal(liveShapeReplaced.decision, "HOLD");
     assert.equal(liveShapeReplaced.label, "EXPIRED");
     assert.equal(liveShapeReplaced.replaced_by, "168/2025/NĐ-CP (2025-07-01)");
+
+    // 8b. Outgoing replaces/repeals on an operative decree must NOT populate replaced_by
+    const liveShapeOutgoing = classifyCitationVerification(
+      {
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: true,
+        evidence_pack: {
+          confidence: "high",
+          evidence: [
+            {
+              doc_number: "168/2025/NĐ-CP",
+              effectiveness_at_date: "effective",
+              node_uri: "/vn/decree/2025/168-2025-nd-cp",
+              official_url: "https://luat.dos.ai/uri/vn/decree/2025/168-2025-nd-cp",
+              related_modifications: [
+                {
+                  relation_type: "replaces",
+                  target_doc: "01/2021/NĐ-CP",
+                  effective_from: "2025-07-01",
+                },
+                {
+                  relation_type: "repeals",
+                  target_doc: "01/2021/NĐ-CP",
+                  effective_from: "2025-07-01",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      { citedDocNumber: "168/2025/NĐ-CP" }
+    );
+    assert.equal(liveShapeOutgoing.decision, "ALLOW");
+    assert.equal(liveShapeOutgoing.replaced_by, null);
+
+    // 9. Foreign-currency totals with currency in label `(USD): 12,000.00` or `USD: 12,000` trigger FX WARN
+    for (const fxBody of [
+      "MST: 0101234567. Giá trị hợp đồng (USD): 12,000.00. Phí chuyển khoản 500.000 VNĐ.",
+      "MST: 0101234567. USD: 12,000. Phí chuyển khoản 500.000 VNĐ.",
+    ]) {
+      const fxExt = extractEmailEntities({ subject: "Invoice", body: fxBody });
+      assert.equal(fxExt.hasForeignCurrencyAmount, true, `Expected FX detection for: ${fxBody}`);
+      const fxAudit = await auditEmailCompliance(
+        { subject: "Invoice", body: fxBody },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(fxAudit.overall_verdict, "WARN", `Expected FX WARN for: ${fxBody}`);
+      assert.ok(fxAudit.foreign_currency_warning);
+    }
+
+    // 10. Vietnamese scaled amounts with both thousands dot & decimal comma (`1.250,5 triệu`, `1.250,5 tỷ`, `(triệu đồng): 1.250,5`)
+    const vnMixedBody = "MST: 0101234567. Giá trị hợp đồng: 1.250,5 triệu đồng. Phí 500.000 VNĐ.";
+    const vnMixedExt = extractEmailEntities({ subject: "Hợp đồng", body: vnMixedBody });
+    assert.equal(vnMixedExt.maxInvoiceAmountVnd, 1_250_500_000);
+    const vnMixedAudit = await auditEmailCompliance(
+      { subject: "Hợp đồng", body: vnMixedBody },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(vnMixedAudit.overall_verdict, "WARN");
+    assert.equal(vnMixedAudit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+    assert.equal(
+      extractEmailEntities({ subject: "Tỷ", body: "Tổng giá trị 1.250,5 tỷ đồng" }).maxInvoiceAmountVnd,
+      1_250_500_000_000
+    );
+    assert.equal(
+      extractEmailEntities({ subject: "Triệu", body: "Số tiền (triệu đồng): 1.250,5" }).maxInvoiceAmountVnd,
+      1_250_500_000
+    );
+
+    // 11. VND bank account numbers must NOT be misread as invoice amounts
+    const bankAccBody =
+      "MST: 0101234567. Số tài khoản (VND): 19036812345678. Giá trị hóa đơn: 2.000.000 VNĐ.";
+    const bankAccExt = extractEmailEntities({ subject: "Thanh toán", body: bankAccBody });
+    assert.equal(bankAccExt.maxInvoiceAmountVnd, 2_000_000);
+    assert.ok(!bankAccExt.invoiceAmountsVnd.includes(19036812345678));
+    const bankAccAudit = await auditEmailCompliance(
+      { subject: "Thanh toán", body: bankAccBody },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(bankAccAudit.overall_verdict, "ALLOW");
+    assert.deepEqual(
+      extractEmailEntities({ subject: "STK", body: "STK VND: 19036812345678" }).invoiceAmountsVnd,
+      []
+    );
+
+    // 12. Trailing article before `của Luật ...` attaches ONLY to the next statute
+    const cuaExt = extractEmailEntities({
+      subject: "Căn cứ",
+      body: "Nghị định 168/2025/NĐ-CP, Điều 10 của Luật Doanh nghiệp 59/2020/QH14",
+    });
+    const cit168 = cuaExt.citations.find((c) => c.citedDocNumber === "168/2025/NĐ-CP");
+    const cit59 = cuaExt.citations.find((c) => c.citedDocNumber === "59/2020/QH14");
+    assert.equal(cit168?.citedArticle, "");
+    assert.equal(cit59?.citedArticle, "Điều 10");
   });
 });
