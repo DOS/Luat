@@ -1827,6 +1827,34 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(hsCommaCurrency.valid_input, true);
     assert.equal(hsCommaCurrency.hs_code, "84713020");
 
+    // Trailing sentence periods, quantity after comma, connectors (với/hoặc/slash), and ambiguous YYYY.MM.DD without date cue
+    const hsTrailingDot = runPythonFunction(hsNormCode, ["So sánh thuế mã HS 09012110.", "", "", "1000000000"]);
+    assert.equal(hsTrailingDot.valid_input, true);
+    assert.equal(hsTrailingDot.hs_code, "09012110");
+
+    const hsDottedTrailingDot = runPythonFunction(hsNormCode, ["mã HS 0901.21.10.", "", "", "1000000000"]);
+    assert.equal(hsDottedTrailingDot.valid_input, true);
+    assert.equal(hsDottedTrailingDot.hs_code, "09012110");
+
+    const hsConflictTrailingDot = runPythonFunction(hsNormCode, ["mã HS 09012110.", "84713020", "", "1000000000"]);
+    assert.equal(hsConflictTrailingDot.valid_input, false);
+
+    const hsChainTrailingDot = runPythonFunction(hsNormCode, ["mã HS 84713020 và 09012110.", "", "", "1000000000"]);
+    assert.equal(hsChainTrailingDot.valid_input, false);
+
+    const hsChainVoi = runPythonFunction(hsNormCode, ["so sánh mã HS 84713020 với 09012110", "", "", "1000000000"]);
+    assert.equal(hsChainVoi.valid_input, false);
+
+    const hsChainSlash = runPythonFunction(hsNormCode, ["mã HS 84713020 / 09012110", "", "", "1000000000"]);
+    assert.equal(hsChainSlash.valid_input, false);
+
+    const hsQuantityAfterComma = runPythonFunction(hsNormCode, ["mã HS 84713020, 1000 chiếc", "", "", "1000000000"]);
+    assert.equal(hsQuantityAfterComma.valid_input, true);
+    assert.equal(hsQuantityAfterComma.hs_code, "84713020");
+
+    const hsAmbiguousDottedDate = runPythonFunction(hsNormCode, ["thuế nhập khẩu 2008.11.10", "", "", "1000000000"]);
+    assert.equal(hsAmbiguousDottedDate.valid_input, false);
+
     const badHsNorm = runPythonFunction(hsNormCode, ["", "ABC-999", "2026-07-01", "1000000000"]);
     assert.equal(badHsNorm.valid_input, false);
 

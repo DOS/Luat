@@ -152,18 +152,19 @@ workflow:
 
             HS_DIGITS_RE = re.compile(r"^(?:\d{2}|\d{4}|\d{6}|\d{8})$")
             QUERY_EXPLICIT_LABEL_HS_RE = re.compile(
-                r"(?i)(?:mã\s*hs|hs\s*code)\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d{4}(?:\.\d{2}(?:\.\d{2})?)?|\d{6}|\d{8})(?![.\d])"
+                r"(?i)(?:mã\s*hs|hs\s*code)\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d{4}(?:\.\d{2}(?:\.\d{2})?)?|\d{6}|\d{8})(?!\.?\d)"
             )
             QUERY_SHORT_HS_RE = re.compile(
-                r"(?i)\bhs\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d{4}\.\d{2}(?:\.\d{2})?|\d{6}|\d{8})(?![.\d])"
+                r"(?i)\bhs\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d{4}\.\d{2}(?:\.\d{2})?|\d{6}|\d{8})(?!\.?\d)"
             )
             QUERY_MALFORMED_LABELED_HS_RE = re.compile(
                 r"(?i)(?:mã\s*hs|hs\s*code)\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d+\.\d+(?:\.\d+)*)"
             )
             QUERY_CHAIN_HS_RE = re.compile(
-                r"(?i)^\s*(?:,|;|và|and)\s*(?:(?:mã\s*hs|hs\s*code|hs)\s*(?:(?:là|số)\s*)?[:#-]?\s*)?(\d{4}(?:\.\d{2}(?:\.\d{2})?)?|\d{6}|\d{8})(?![.\d/-])(?!\s*(?:USD|VND|EUR|đồng|triệu|tỷ)\b)"
+                r"(?i)^\s*(?:,|;|\/|\bvà\b|\bvới\b|\bhoặc\b|\band\b|\bor\b)\s*(?:(?:(?:mã\s*hs|hs\s*code)\s*(?:(?:là|số)\s*)?[:#-]?\s*(\d{4}(?:\.\d{2}(?:\.\d{2})?)?|\d{6}|\d{8}))|(?:(?:\bhs\s*(?:(?:là|số)\s*)?[:#-]?\s*)?(\d{4}\.\d{2}(?:\.\d{2})?|\d{6}|\d{8})))(?!\.?\d|[/-])(?!\s*(?:USD|VND|EUR|đồng|triệu|tỷ)\b)"
             )
-            QUERY_DOTTED_8_RE = re.compile(r"(?<!\d)(\d{4}\.\d{2}\.\d{2})(?![.\d])")
+            QUERY_DOTTED_8_RE = re.compile(r"(?<!\d)(\d{4}\.\d{2}\.\d{2})(?!\.?\d)")
+            DATE_CUE_BEFORE_RE = re.compile(r"(?i)(?:ngày|tại|tính\s*đến|as\s*of|date)\s*[:#-]?\s*$")
             QUERY_ISO_DATE_RE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
             QUERY_DOTTED_YMD_RE = re.compile(r"\b((?:19|20)\d{2})\.(\d{2})\.(\d{2})\b")
             QUERY_DMY_DATE_RE = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-]((?:19|20)\d{2})\b")
@@ -227,7 +228,8 @@ workflow:
                                 cm = QUERY_CHAIN_HS_RE.match(q_str[pos:])
                                 if not cm:
                                     break
-                                c_cand = re.sub(r"[.\s]+", "", cm.group(1))
+                                raw_c = cm.group(1) or cm.group(2) or ""
+                                c_cand = re.sub(r"[.\s]+", "", raw_c)
                                 if HS_DIGITS_RE.fullmatch(c_cand):
                                     c_start = pos + cm.start()
                                     c_end = pos + cm.end()
@@ -245,7 +247,11 @@ workflow:
                     if overlaps(dm.start(), dm.end()):
                         continue
                     token = dm.group(1)
-                    if not is_dotted_calendar_date(token):
+                    if is_dotted_calendar_date(token):
+                        prefix = q_str[:dm.start()]
+                        if not DATE_CUE_BEFORE_RE.search(prefix):
+                            return None, q_str, f"Chuỗi {token} có thể là mã HS hoặc ngày. Vui lòng ghi rõ 'mã HS {token}' hoặc 'ngày {token.replace('.', '-')}'."
+                    else:
                         used_spans.append((dm.start(), dm.end()))
                         matches.append((dm.start(), token.replace(".", "")))
 
