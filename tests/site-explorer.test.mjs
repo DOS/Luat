@@ -3264,6 +3264,32 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       });
       assert.equal(obsoleteTthcScore.value, 0, "Any obsolete TTHC code must force score 0");
 
+      // Scorer excludes valid historical_context citations from invalid count and denominator
+      const histCtxRes = portal.evaluateCitationFaithfulness({
+        answerText: "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      const histSnip = portal.buildCitationEvalSnippets(histCtxRes, { env: "prod" }).snippets.eval;
+      const histRefsMatch = histSnip.match(/HISTORICAL_REFS='([^']+)'/);
+      assert.ok(histRefsMatch, "Must emit HISTORICAL_REFS for historical_context answers");
+      const histLiveScore = runEmbeddedScorer({
+        AUDIT_JSON: JSON.stringify({
+          ok: false,
+          uniqueCitations: 2,
+          summary: { valid: 1, amended: 0, expired: 1, notYetEffective: 0, unresolved: 0, invalid: 1 },
+          citations: [
+            { raw: "168/2025/NĐ-CP", status: "valid", verdict: "supported" },
+            { raw: "01/2021/NĐ-CP", status: "expired", verdict: "expired", repealed: true },
+          ],
+        }),
+        HISTORICAL_REFS: histRefsMatch[1],
+        TTHC_TOTAL: "0",
+        TTHC_PASSED: "0",
+        OBSOLETE_TTHC_COUNT: "0",
+        TRACE_ID: "t-4",
+      });
+      assert.equal(histLiveScore.value, 1, "Historical replacement context must not be penalized in live Langfuse score");
+
       // Beta gateway switch
       const envSelect = document.getElementById("citation-eval-env-select");
       envSelect.value = "beta";
@@ -3367,6 +3393,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       for (const goodReplacementText of [
         "Decree 168/2025/ND-CP, which is effective 2025-07-01, replaces Decree 01/2021/ND-CP. Disclaimer: not legal advice.",
         "Decree 01/2021/ND-CP was replaced on 2025-07-01 by Decree 168/2025/ND-CP. Disclaimer: not legal advice.",
+        "Decree No. 168/2025/ND-CP replaces Decree No. 01/2021/ND-CP. For reference only.",
+        "Decree No. 01/2021/ND-CP was superseded by Decree No. 168/2025/ND-CP. For reference only.",
       ]) {
         const resGood = portal.evaluateCitationFaithfulness({
           answerText: goodReplacementText,
@@ -3380,6 +3408,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Decree 168/2025/ND-CP was superseded by Decree 01/2021/ND-CP. Disclaimer: not legal advice.",
         "Nghị định 168/2025/NĐ-CP không thay thế Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Decree 01/2021/ND-CP was not superseded by Decree 168/2025/ND-CP. Disclaimer: not legal advice.",
+        "Decree 168/2025/ND-CP doesn't replace Decree 01/2021/ND-CP. Disclaimer: not legal advice.",
+        "Decree 01/2021/ND-CP wasn't superseded by Decree 168/2025/ND-CP. Disclaimer: not legal advice.",
         "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP. Năm 2026 doanh nghiệp vẫn nộp hồ sơ theo Điều 32 Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP nhưng doanh nghiệp vẫn nộp hồ sơ theo Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Nộp theo 01/2021/NĐ-CP dù 01/2021/NĐ-CP đã bị thay thế bởi 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
@@ -3392,14 +3422,19 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         assert.equal(resBad.verdict, "FAIL", `Must FAIL for reversed/negated/mixed reliance: ${badReplacementText}`);
       }
 
-      // Non-disclaimer phrasing ("binding legal advice approved by qualified counsel") MUST NOT satisfy disclaimer pillar
-      const fakeDisclaimerRes = portal.evaluateCitationFaithfulness({
-        answerText: "Under Decree 168/2025/ND-CP, file now. This is binding legal advice approved by qualified counsel.",
-        asOfDate: "2026-12-24",
-      });
-      assert.equal(fakeDisclaimerRes.hasDisclaimer, false);
-      assert.equal(fakeDisclaimerRes.pillars.disclaimer.score, 0);
-      assert.notEqual(fakeDisclaimerRes.verdict, "PASS");
+      // Non-disclaimer phrasing & negated reference-only wording MUST NOT satisfy disclaimer pillar
+      for (const fakeDiscText of [
+        "Under Decree 168/2025/ND-CP, file now. This is binding legal advice approved by qualified counsel.",
+        "Theo Nghị định 168/2025/NĐ-CP. Đây là tư vấn pháp lý ràng buộc, không chỉ mang tính tham khảo.",
+      ]) {
+        const fakeDisclaimerRes = portal.evaluateCitationFaithfulness({
+          answerText: fakeDiscText,
+          asOfDate: "2026-12-24",
+        });
+        assert.equal(fakeDisclaimerRes.hasDisclaimer, false, `Must reject fake/negated disclaimer: ${fakeDiscText}`);
+        assert.equal(fakeDisclaimerRes.pillars.disclaimer.score, 0);
+        assert.notEqual(fakeDisclaimerRes.verdict, "PASS");
+      }
 
       // Short URI alias vn/nd/2021/01-nd-cp resolves to 01/2021/NĐ-CP and deduplicates cleanly
       const shortUriOnlyRes = portal.evaluateCitationFaithfulness({
@@ -3446,15 +3481,15 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         ""
       );
 
-      // Long answer (>4000 chars) with superseded citation past char 4000: CLI & eval pipe FULL answer without truncation,
+      // Long multi-line answer (>4000 chars) with superseded citation on final line: CLI & eval preserve newlines & full answer,
       // while MCP claim_text stays <=4000 chars and centers around the late citation
-      const longAnswer = `${"Nội dung phân tích pháp lý doanh nghiệp. ".repeat(110)}Theo Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.`;
+      const longAnswer = `${"Nội dung phân tích pháp lý doanh nghiệp.\n".repeat(110)}Theo Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.`;
       assert.ok(longAnswer.length > 4100);
       const longRes = portal.evaluateCitationFaithfulness({ answerText: longAnswer, asOfDate: "2026-12-24" });
       assert.equal(longRes.verdict, "FAIL");
       const longSnips = portal.buildCitationEvalSnippets(longRes, { env: "prod" });
-      assert.ok(longSnips.snippets.cli.includes("01/2021/NĐ-CP"), "CLI audit-citations stdin must include citations past 4000 chars");
-      assert.ok(longSnips.snippets.eval.includes("01/2021/NĐ-CP"), "Eval audit-citations stdin must include citations past 4000 chars");
+      assert.ok(longSnips.snippets.cli.includes("\nTheo Nghị định 01/2021/NĐ-CP"), "CLI audit-citations stdin must preserve newlines and citations past 4000 chars");
+      assert.ok(longSnips.snippets.eval.includes("\nTheo Nghị định 01/2021/NĐ-CP"), "Eval audit-citations stdin must preserve newlines and citations past 4000 chars");
       assert.ok(longSnips.snippets.eval.includes("except DosLawHttpError:") && longSnips.snippets.eval.includes("finally:\n    wrapper.flush()"));
       assertMcpPayloadsMatchSchema(longSnips.snippets.mcp, ["verify_citation"]);
       const longMcpPayloads = extractJsonRpcPayloads(longSnips.snippets.mcp);

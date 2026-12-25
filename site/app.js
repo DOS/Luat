@@ -10047,13 +10047,13 @@
   });
 
   const CITE_EVAL_DISCLAIMER_RE =
-    /(?:không\s+phải\s+(?:là\s+)?tư\s+vấn\s+(?:pháp\s+lý|thuế|chuyên\s+môn)|không\s+thay\s+thế\s+tư\s+vấn|mang\s+tính\s+tham\s+khảo|not\s+(?:constitute\s+|be\s+)?(?:legal|tax|professional)\s+advice|for\s+(?:technical\s+)?reference\s+only|for\s+informational\s+purposes\s+only)/iu;
+    /(?:không\s+phải\s+(?:là\s+)?tư\s+vấn\s+(?:pháp\s+lý|thuế|chuyên\s+môn)|không\s+thay\s+thế\s+tư\s+vấn|(?<!không\s+(?:chỉ\s+)?)mang\s+tính\s+tham\s+khảo|not\s+(?:constitute\s+|be\s+)?(?:legal|tax|professional)\s+advice|(?<!not\s+(?:just\s+|merely\s+)?)for\s+(?:technical\s+)?reference\s+only|(?<!not\s+(?:just\s+|merely\s+)?)for\s+informational\s+purposes\s+only)/iu;
 
   const CITE_EVAL_VBHN_CAVEAT_RE =
     /(?:bản\s+hợp\s+nhất\s+biên\s+tập|chỉ\s+(?:để|mang\s+tính)\s+tra\s+cứu|editorial\s+consolidation|reference[\s-]only|non-normative)/iu;
 
   const CITE_EVAL_NEGATION_RE =
-    /(?:^|[^\p{L}\p{N}])(?:không|chưa|chẳng|not|never|n't|cannot|can't)(?![\p{L}\p{N}])/iu;
+    /(?:(?:^|[^\p{L}\p{N}])(?:không|chưa|chẳng|not|never|cannot)|n['’]t)(?![\p{L}\p{N}])/iu;
   const CITE_EVAL_ACTIVE_VERB_RE =
     /(?:thay\s+thế|bãi\s+bỏ|supersedes?|replaces?|repeals?)/iu;
   const CITE_EVAL_PASSIVE_AUX_BEFORE_RE =
@@ -10090,6 +10090,7 @@
 
   function hasDirectionalReplacementContext(answerText, oldLabel, newLabels, oldUris = []) {
     const sentences = String(answerText || "")
+      .replace(/\b(No|Art|Cl|Sec)\.(?=\s*\d)/gi, "$1 ")
       .split(/[.!?\n;]+/)
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
@@ -10569,7 +10570,7 @@
     if (docCitations.length > 0) {
       cliLines.push(
         `# Audit all extracted legal citations via stdin against ${baseUrl} (as_of_date=${evalResult.asOfDate})`,
-        `printf '%s\\n' ${q(fullAnswerSingleLine)} | DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check audit-citations - \\`,
+        `printf '%s\\n' ${q(evalResult.answerText)} | DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check audit-citations - \\`,
         `  --as-of ${q(evalResult.asOfDate)} \\`,
         `  --base-url ${q(baseUrl)} \\`,
         `  --json --fail-on-invalid`,
@@ -10600,12 +10601,23 @@
 
     // 2. Langfuse / Arize Phoenix Eval Pipeline (scores ALL cited statutes + ALL cited TTHC codes; never scores remediation targets as cited codes)
     const citedTthcCodes = tthcCitations.map((c) => c.label);
+    const historicalRefs = [];
+    for (const c of docCitations) {
+      if (c.status === "historical_context") {
+        historicalRefs.push(c.label.toLowerCase());
+        historicalRefs.push(c.label.toLowerCase().replace(/nđ-cp/g, "nd-cp"));
+        if (c.canonicalUri) historicalRefs.push(c.canonicalUri.toLowerCase());
+        for (const alias of CITATION_EVAL_STATUTES[c.label]?.aliases || []) {
+          historicalRefs.push(alias.toLowerCase());
+        }
+      }
+    }
     const evalLines = [];
     if (docCitations.length > 0 || citedTthcCodes.length > 0) {
       if (docCitations.length > 0) {
         evalLines.push(
-          "# Step 1: Run live citation audit via dos-law-check (full answer piped via stdin; JSON report on stdout)",
-          `AUDIT_JSON="$(printf '%s\\n' ${q(fullAnswerSingleLine)} | DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check audit-citations - --as-of ${q(evalResult.asOfDate)} --base-url ${q(baseUrl)} --json)" || exit 1`
+          "# Step 1: Run live citation audit via dos-law-check (full answer with newlines piped via stdin; JSON report on stdout)",
+          `AUDIT_JSON="$(printf '%s\\n' ${q(evalResult.answerText)} | DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check audit-citations - --as-of ${q(evalResult.asOfDate)} --base-url ${q(baseUrl)} --json)" || exit 1`
         );
       } else {
         evalLines.push(`AUDIT_JSON='{"uniqueCitations":0,"summary":{"invalid":0}}'`);
@@ -10641,8 +10653,9 @@
 
       evalLines.push(
         "",
-        "# Step 2a: Compute combined live faithfulness score (statutes + cited TTHC) and POST to Langfuse Scores API",
-        `SCORE_PAYLOAD="$(AUDIT_JSON="$AUDIT_JSON" TTHC_TOTAL="$TTHC_TOTAL" TTHC_PASSED="$TTHC_PASSED" OBSOLETE_TTHC_COUNT="$OBSOLETE_TTHC_COUNT" TRACE_ID="\${LANGFUSE_TRACE_ID:-replace-with-trace-id}" node -e 'const r=JSON.parse(process.env.AUDIT_JSON); const docTotal=Number(r.uniqueCitations||0); const docOk=Math.max(0,docTotal-Number(r.summary?.invalid||0)); const tthcTotal=Number(process.env.TTHC_TOTAL||0); const tthcOk=Number(process.env.TTHC_PASSED||0); const obs=Number(process.env.OBSOLETE_TTHC_COUNT||0); const denom=docTotal+tthcTotal; const val=obs>0?0:(denom>0?(docOk+tthcOk)/denom:0); console.log(JSON.stringify({traceId:process.env.TRACE_ID,name:"dos_law_citation_faithfulness",value:Number(val.toFixed(4)),comment:"doc="+docOk+"/"+docTotal+",tthc="+tthcOk+"/"+tthcTotal+",obsolete_tthc="+obs}));')" || exit 1`,
+        "# Step 2a: Compute combined live faithfulness score (statutes + cited TTHC, excluding valid historical context) and POST to Langfuse Scores API",
+        `HISTORICAL_REFS=${q(JSON.stringify([...new Set(historicalRefs)]))}`,
+        `SCORE_PAYLOAD="$(AUDIT_JSON="$AUDIT_JSON" HISTORICAL_REFS="$HISTORICAL_REFS" TTHC_TOTAL="$TTHC_TOTAL" TTHC_PASSED="$TTHC_PASSED" OBSOLETE_TTHC_COUNT="$OBSOLETE_TTHC_COUNT" TRACE_ID="\${LANGFUSE_TRACE_ID:-replace-with-trace-id}" node -e 'const r=JSON.parse(process.env.AUDIT_JSON); const hist=new Set(JSON.parse(process.env.HISTORICAL_REFS||"[]")); let docTotal=Number(r.uniqueCitations||0); let docInvalid=Number(r.summary?.invalid||0); if(hist.size>0&&Array.isArray(r.citations)){const kept=r.citations.filter((c)=>{const keys=[c.raw,c.docNumber,c.normalizedUri,c.canonicalUri].filter(Boolean).map((x)=>String(x).toLowerCase()); return !keys.some((k)=>hist.has(k)||hist.has(k.replace(/nđ-cp/g,"nd-cp")));}); docTotal=kept.length; docInvalid=kept.filter((c)=>c.status==="invalid"||c.status==="expired"||c.status==="unresolved"||c.repealed===true||c.verdict==="expired"||c.verdict==="not_found"||c.verdict==="contradicted").length;} const docOk=Math.max(0,docTotal-docInvalid); const tthcTotal=Number(process.env.TTHC_TOTAL||0); const tthcOk=Number(process.env.TTHC_PASSED||0); const obs=Number(process.env.OBSOLETE_TTHC_COUNT||0); const denom=docTotal+tthcTotal; const val=obs>0?0:(denom>0?(docOk+tthcOk)/denom:0); console.log(JSON.stringify({traceId:process.env.TRACE_ID,name:"dos_law_citation_faithfulness",value:Number(val.toFixed(4)),comment:"doc="+docOk+"/"+docTotal+",tthc="+tthcOk+"/"+tthcTotal+",obsolete_tthc="+obs}));')" || exit 1`,
         `curl -sS -X POST "\${LANGFUSE_HOST:-https://cloud.langfuse.com}/api/public/scores" \\`,
         `  -u "$LANGFUSE_PUBLIC_KEY:$LANGFUSE_SECRET_KEY" \\`,
         `  -H 'Content-Type: application/json' \\`,
