@@ -1102,13 +1102,29 @@ export function createBffRequestHandler({
           );
           return;
         }
+        const classifiedProc = classifyProcedureDrift(resp.data);
+        if (!classifiedProc.ok) {
+          sendJson(
+            res,
+            502,
+            {
+              ok: false,
+              code: "UPSTREAM_INVALID_PAYLOAD",
+              message: classifiedProc.message || "Malformed upstream procedure payload.",
+              disclaimer: BILINGUAL_DISCLAIMER,
+            },
+            corsHeaders,
+            allSecretsToRedact
+          );
+          return;
+        }
         sendJson(
           res,
           200,
           {
             ok: true,
             mode: offline ? "offline" : "live",
-            data: classifyProcedureDrift(resp.data),
+            data: classifiedProc,
             disclaimer: BILINGUAL_DISCLAIMER,
           },
           corsHeaders,
@@ -1178,13 +1194,29 @@ export function createBffRequestHandler({
           );
           return;
         }
+        const normalizedHs = normalizeHsTariffDetail(resp.data, regime);
+        if (!normalizedHs.ok) {
+          sendJson(
+            res,
+            502,
+            {
+              ok: false,
+              code: "UPSTREAM_INVALID_PAYLOAD",
+              message: normalizedHs.message || "Malformed upstream HS tariff payload.",
+              disclaimer: BILINGUAL_DISCLAIMER,
+            },
+            corsHeaders,
+            allSecretsToRedact
+          );
+          return;
+        }
         sendJson(
           res,
           200,
           {
             ok: true,
             mode: offline ? "offline" : "live",
-            data: normalizeHsTariffDetail(resp.data, regime),
+            data: normalizedHs,
             disclaimer: BILINGUAL_DISCLAIMER,
           },
           corsHeaders,

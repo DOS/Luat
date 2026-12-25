@@ -2831,5 +2831,48 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       body: "Thủ tục 2.002043.Hồ sơ gồm bản sao giấy phép.",
     });
     assert.deepEqual(tthcNoSpaceExt.procedureCodes, ["2.002043"]);
+
+    // 78. Standalone numeric cell under scaled column header (`Thành tiền (nghìn đồng)\n12.500`) fails closed to WARN
+    const cellUnderHeaderAudit = await auditEmailCompliance(
+      {
+        subject: "Bảng kê",
+        body: "MST: 0101234567\nNgày hóa đơn: 15/07/2025\nThành tiền (nghìn đồng)\n12.500\nPhí chuyển khoản: 200.000 VNĐ",
+      },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(cellUnderHeaderAudit.overall_verdict, "WARN");
+    assert.equal(cellUnderHeaderAudit.unclassified_amount_warning?.amount_vnd, 12_500_000);
+
+    // 79. Labeled totals followed by `Đơn vị thụ hưởng` / `Bộ phận kế toán` are NOT dropped as quantity units
+    for (const nonQtyBody of [
+      "MST: 0101234567. Ngày hóa đơn: 15/07/2025. Phí 200.000 VNĐ. Tổng thanh toán: 12.000.000 Đơn vị thụ hưởng: Minh Anh",
+      "MST: 0101234567. Ngày hóa đơn: 15/07/2025. Phí 200.000 VNĐ. Tổng tiền: 12.000.000 Bộ phận kế toán xử lý.",
+    ]) {
+      const audit = await auditEmailCompliance(
+        { subject: "Thanh toán", body: nonQtyBody },
+        { offline: true, asOfDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN", `Expected WARN for: ${nonQtyBody}`);
+      assert.equal(audit.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 12_000_000);
+      assert.equal(audit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+    }
+
+    // 80. 9+ digit ungrouped payment after `vào tài khoản` warns, and `2 AMD EPYC` stays ALLOW
+    const longVaoTkAudit = await auditEmailCompliance(
+      {
+        subject: "Thanh toán",
+        body: "MST: 0101234567. Ngày hóa đơn: 15/07/2025. Vui lòng thanh toán vào tài khoản 120000000 VND. Phí 200.000 VNĐ.",
+      },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(longVaoTkAudit.overall_verdict, "WARN");
+    assert.equal(longVaoTkAudit.unclassified_amount_warning?.amount_vnd, 120_000_000);
+
+    const amdHardwareAudit = await auditEmailCompliance(
+      { subject: "Báo giá", body: "MST: 0101234567. Ngày hóa đơn: 15/07/2025. Báo giá 2 AMD EPYC, giá 2.000.000 VNĐ." },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(amdHardwareAudit.foreign_currency_warning, null);
+    assert.equal(amdHardwareAudit.overall_verdict, "ALLOW");
   });
 });
