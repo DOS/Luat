@@ -69,7 +69,13 @@ class DosLegalWebhooksController < ActionController::API
       request.body,
       max_bytes: DosLawRails::Security::DEFAULT_MAX_PAYLOAD_BYTES
     )
-    payload = JSON.parse(raw_body.force_encoding("UTF-8"))
+    utf8_body = raw_body.dup.force_encoding("UTF-8")
+    unless utf8_body.valid_encoding?
+      render json: { ok: false, error: { code: "INVALID_UTF8", message: "Request body must be valid UTF-8." } },
+             status: :bad_request
+      return
+    end
+    payload = JSON.parse(utf8_body)
 
     if DosLawRails::Security.contains_dos_api_key?(payload)
       render json: {

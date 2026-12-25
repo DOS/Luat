@@ -601,6 +601,7 @@ module DosLawRails
       http.verify_mode = OpenSSL::SSL::VERIFY_PEER if http.use_ssl?
       http.open_timeout = timeout_seconds
       http.read_timeout = timeout_seconds
+      http.max_retries = 0 if http.respond_to?(:max_retries=)
 
       req_class = method.to_sym == :post ? Net::HTTP::Post : Net::HTTP::Get
       req = req_class.new(uri.request_uri)
@@ -617,6 +618,7 @@ module DosLawRails
 
       http.start do |conn|
         conn.request(req) do |res|
+          raw_body.clear
           status_code = res.code.to_i
           if status_code >= 300 && status_code < 400
             return {

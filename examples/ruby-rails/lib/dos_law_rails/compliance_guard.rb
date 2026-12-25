@@ -185,22 +185,22 @@ module DosLawRails
       warnings.concat(cashless["warnings"])
 
       response_hash = api_response.is_a?(Hash) ? api_response : {}
-      if response_hash.key?("tax_code") && response_hash["tax_code"].to_s.strip != tax_code.strip
+      if response_hash["tax_code"].to_s.strip != tax_code.strip
         return hold_invoice_result(
           tax_code: tax_code.strip,
           invoice_date: clean_date,
           execution_gate_blocked: false,
           reasons: ["INVOICE_RESPONSE_MISMATCH"],
-          warnings: ["Upstream api_response tax_code '#{response_hash['tax_code']}' does not match requested tax_code '#{tax_code.strip}'; fail-closed HOLD_PAYMENT."]
+          warnings: ["Upstream api_response tax_code '#{response_hash['tax_code']}' is missing or does not match requested tax_code '#{tax_code.strip}'; fail-closed HOLD_PAYMENT."]
         )
       end
-      if response_hash.key?("invoice_date") && Security.normalize_iso_date(response_hash["invoice_date"].to_s) != clean_date
+      if Security.normalize_iso_date(response_hash["invoice_date"].to_s) != clean_date
         return hold_invoice_result(
           tax_code: tax_code.strip,
           invoice_date: clean_date,
           execution_gate_blocked: false,
           reasons: ["INVOICE_RESPONSE_MISMATCH"],
-          warnings: ["Upstream api_response invoice_date '#{response_hash['invoice_date']}' does not match requested invoice_date '#{clean_date}'; fail-closed HOLD_PAYMENT."]
+          warnings: ["Upstream api_response invoice_date '#{response_hash['invoice_date']}' is missing or does not match requested invoice_date '#{clean_date}'; fail-closed HOLD_PAYMENT."]
         )
       end
 
@@ -215,6 +215,14 @@ module DosLawRails
         )
       end
       triggering_notices = response_hash["triggering_notices"]
+
+      applicable_regime = response_hash["applicable_regime"]
+      unless applicable_regime.is_a?(Hash) && applicable_regime["gate4_approved"] == true
+        execution_gate_blocked = true
+        decision = raise_decision(decision, "HOLD")
+        reasons << "EXECUTION_GATE_BLOCKED"
+        warnings << "applicable_regime is missing, null, or gate4_approved is not true; fail-closed HOLD_PAYMENT."
+      end
 
       if verdict == "verification_required_unapproved_rule"
         execution_gate_blocked = true
@@ -827,7 +835,7 @@ module DosLawRails
       end
 
       resp = hs_response.is_a?(Hash) ? hs_response : {}
-      if resp.key?("code") && Security.normalize_hs_code_input(resp["code"].to_s) != normalized
+      if Security.normalize_hs_code_input(resp["code"].to_s) != normalized
         return {
           "decision" => "HOLD",
           "allowed" => false,
@@ -839,7 +847,7 @@ module DosLawRails
           "source_url" => nil,
           "source_url_verified" => false,
           "reasons" => ["HS_CODE_MISMATCH"],
-          "warnings" => ["Upstream HS response code '#{resp['code']}' does not match requested HS code '#{normalized}'; fail-closed HOLD."],
+          "warnings" => ["Upstream HS response code '#{resp['code']}' is missing or does not match requested HS code '#{normalized}'; fail-closed HOLD."],
           "disclaimer" => DosLawRails::BILINGUAL_DISCLAIMER
         }
       end

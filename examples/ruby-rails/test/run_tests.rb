@@ -334,6 +334,21 @@ class DosLawRailsTest < Minitest::Test
     assert_equal "HOLD_PAYMENT", blocked["payment_action"]
     assert_equal true, blocked["execution_gate_blocked"]
 
+    clean_resp_2025 = {
+      "tax_code" => "0101234567",
+      "invoice_date" => "2025-07-01",
+      "temporal_verdict" => "no_notice_recorded_verify_directly",
+      "triggering_notices" => [],
+      "applicable_regime" => { "gate4_approved" => true }
+    }
+    clean_resp_2026 = {
+      "tax_code" => "0101234567",
+      "invoice_date" => "2026-07-15",
+      "temporal_verdict" => "no_notice_recorded_verify_directly",
+      "triggering_notices" => [],
+      "applicable_regime" => { "gate4_approved" => true }
+    }
+
     # Law 48/2024/QH15 >= 5,000,000 VND paid in cash or VN cash aliases -> HOLD
     ["cash", "TM", "Tiền mặt", "tien_mat", "TM/CK", "petty_cash"].each do |cash_method|
       cash_hold = guard.evaluate_invoice_vendor_risk(
@@ -341,7 +356,7 @@ class DosLawRailsTest < Minitest::Test
         invoice_date: "2025-07-01",
         invoice_amount_vnd: 5_000_000,
         payment_method: cash_method,
-        api_response: { "temporal_verdict" => "no_notice_recorded_verify_directly", "triggering_notices" => [] }
+        api_response: clean_resp_2025
       )
       assert_equal "HOLD", cash_hold["decision"], "Expected HOLD for payment_method=#{cash_method.inspect}"
       assert_includes cash_hold["reasons"], "CASHLESS_PROOF_REQUIRED_LAW_48_2024"
@@ -355,7 +370,7 @@ class DosLawRailsTest < Minitest::Test
       invoice_date: "2026-07-15",
       invoice_amount_vnd: 5_000_000,
       payment_method: "unknown",
-      api_response: { "temporal_verdict" => "no_notice_recorded_verify_directly", "triggering_notices" => [] }
+      api_response: clean_resp_2026
     )
     assert_equal "HOLD", unknown_pm["decision"]
     assert_includes unknown_pm["reasons"], "UNVERIFIED_CASHLESS_PAYMENT_METHOD"
@@ -369,13 +384,13 @@ class DosLawRailsTest < Minitest::Test
     assert_equal "HOLD", malformed_err["decision"]
     assert_includes malformed_err["reasons"], "INVALID_PAYLOAD"
 
-    # Mismatched tax_code or invoice_date in api_response -> fail-closed HOLD
+    # Mismatched or missing tax_code / invoice_date in api_response -> fail-closed HOLD
     mismatch_tax = guard.evaluate_invoice_vendor_risk(
       tax_code: "0101234567",
       invoice_date: "2026-07-15",
       invoice_amount_vnd: 6_000_000,
       payment_method: "bank_transfer",
-      api_response: { "tax_code" => "0309999999", "invoice_date" => "2026-07-15", "temporal_verdict" => "no_notice_recorded_verify_directly", "triggering_notices" => [] }
+      api_response: clean_resp_2026.merge("tax_code" => "0309999999")
     )
     assert_equal "HOLD", mismatch_tax["decision"]
     assert_includes mismatch_tax["reasons"], "INVOICE_RESPONSE_MISMATCH"
@@ -385,10 +400,20 @@ class DosLawRailsTest < Minitest::Test
       invoice_date: "2026-07-15",
       invoice_amount_vnd: 6_000_000,
       payment_method: "bank_transfer",
-      api_response: { "tax_code" => "0101234567", "invoice_date" => "2026-07-14", "temporal_verdict" => "no_notice_recorded_verify_directly", "triggering_notices" => [] }
+      api_response: clean_resp_2026.merge("invoice_date" => "2026-07-14")
     )
     assert_equal "HOLD", mismatch_date["decision"]
     assert_includes mismatch_date["reasons"], "INVOICE_RESPONSE_MISMATCH"
+
+    missing_keys_resp = guard.evaluate_invoice_vendor_risk(
+      tax_code: "0101234567",
+      invoice_date: "2026-07-15",
+      invoice_amount_vnd: 6_000_000,
+      payment_method: "bank_transfer",
+      api_response: { "temporal_verdict" => "no_notice_recorded_verify_directly", "triggering_notices" => [], "applicable_regime" => { "gate4_approved" => true } }
+    )
+    assert_equal "HOLD", missing_keys_resp["decision"]
+    assert_includes missing_keys_resp["reasons"], "INVOICE_RESPONSE_MISMATCH"
 
     # Missing or non-Array triggering_notices -> fail-closed HOLD
     missing_notices = guard.evaluate_invoice_vendor_risk(
@@ -396,10 +421,28 @@ class DosLawRailsTest < Minitest::Test
       invoice_date: "2026-07-15",
       invoice_amount_vnd: 6_000_000,
       payment_method: "bank_transfer",
-      api_response: { "temporal_verdict" => "no_notice_recorded_verify_directly" }
+      api_response: { "tax_code" => "0101234567", "invoice_date" => "2026-07-15", "temporal_verdict" => "no_notice_recorded_verify_directly", "applicable_regime" => { "gate4_approved" => true } }
     )
     assert_equal "HOLD", missing_notices["decision"]
     assert_includes missing_notices["reasons"], "INVALID_PAYLOAD"
+
+    # applicable_regime missing, nil, or gate4_approved: false -> fail-closed HOLD (EXECUTION_GATE_BLOCKED)
+    [
+      clean_resp_2026.reject { |k, _| k == "applicable_regime" },
+      clean_resp_2026.merge("applicable_regime" => nil),
+      clean_resp_2026.merge("applicable_regime" => { "gate4_approved" => false })
+    ].each do |unapproved_resp|
+      gate4_hold = guard.evaluate_invoice_vendor_risk(
+        tax_code: "0101234567",
+        invoice_date: "2026-07-15",
+        invoice_amount_vnd: 6_000_000,
+        payment_method: "bank_transfer",
+        api_response: unapproved_resp
+      )
+      assert_equal "HOLD", gate4_hold["decision"]
+      assert_equal true, gate4_hold["execution_gate_blocked"]
+      assert_includes gate4_hold["reasons"], "EXECUTION_GATE_BLOCKED"
+    end
 
     # >= 5,000,000 VND with nil payment_method -> WARN
     unverified_pm = guard.evaluate_invoice_vendor_risk(
@@ -407,7 +450,7 @@ class DosLawRailsTest < Minitest::Test
       invoice_date: "2026-07-15",
       invoice_amount_vnd: 7_500_000,
       payment_method: nil,
-      api_response: { "temporal_verdict" => "no_notice_recorded_verify_directly", "triggering_notices" => [] }
+      api_response: clean_resp_2026
     )
     assert_equal "WARN", unverified_pm["decision"]
 
@@ -417,21 +460,20 @@ class DosLawRailsTest < Minitest::Test
       invoice_date: "2026-07-15",
       invoice_amount_vnd: 12_000_000,
       payment_method: "bank_transfer",
-      api_response: { "temporal_verdict" => "no_notice_recorded_verify_directly", "triggering_notices" => [] }
+      api_response: clean_resp_2026
     )
     assert_equal "ALLOW", clean_bank["decision"]
     refute clean_bank["fail_closed"]
 
     # Missing invoice_amount_vnd NEVER fails open to ALLOW!
     # nil amount + nil/bank_transfer -> WARN (INVOICE_AMOUNT_REQUIRED); nil amount + cash -> HOLD
-    clean_resp = { "temporal_verdict" => "no_notice_recorded_verify_directly", "triggering_notices" => [] }
     [nil, "bank_transfer"].each do |pm|
       missing_amt = guard.evaluate_invoice_vendor_risk(
         tax_code: "0101234567",
         invoice_date: "2026-07-15",
         invoice_amount_vnd: nil,
         payment_method: pm,
-        api_response: clean_resp
+        api_response: clean_resp_2026
       )
       assert_equal "WARN", missing_amt["decision"], "Missing amount with payment_method=#{pm.inspect} must WARN"
       assert_includes missing_amt["reasons"], "INVOICE_AMOUNT_REQUIRED"
@@ -443,7 +485,7 @@ class DosLawRailsTest < Minitest::Test
       invoice_date: "2026-07-15",
       invoice_amount_vnd: nil,
       payment_method: "TM",
-      api_response: clean_resp
+      api_response: clean_resp_2026
     )
     assert_equal "HOLD", missing_amt_cash["decision"]
     assert_includes missing_amt_cash["reasons"], "CASHLESS_PROOF_REQUIRED_LAW_48_2024"
@@ -454,7 +496,7 @@ class DosLawRailsTest < Minitest::Test
       invoice_date: "2026-07-15",
       invoice_amount_vnd: 6_000_000,
       payment_method: 123,
-      api_response: clean_resp
+      api_response: clean_resp_2026
     )
     assert_equal "HOLD", non_str_pm["decision"]
     assert_includes non_str_pm["reasons"], "UNVERIFIED_CASHLESS_PAYMENT_METHOD"
@@ -465,7 +507,7 @@ class DosLawRailsTest < Minitest::Test
       invoice_date: "2026-07-15",
       invoice_amount_vnd: Float::INFINITY,
       payment_method: "bank_transfer",
-      api_response: { "temporal_verdict" => "no_notice_recorded_verify_directly", "triggering_notices" => [] }
+      api_response: clean_resp_2026
     )
     assert_equal "HOLD", inf_amount["decision"]
     assert_includes inf_amount["reasons"], "INVALID_INVOICE_AMOUNT"
@@ -641,6 +683,7 @@ class DosLawRailsTest < Minitest::Test
       hs_code: "8471.30.20",
       regime: "EVFTA",
       hs_response: {
+        "code" => "84713020",
         "source_url" => "https://customs.gov.vn/tariff/84713020",
         "rates" => [{ "regime" => "EVFTA", "rate" => "0%" }]
       }
@@ -648,6 +691,18 @@ class DosLawRailsTest < Minitest::Test
     assert_equal "WARN", hs_evfta["decision"]
     assert_equal true, hs_evfta["fta_co_verification_required"]
     assert_equal "84713020", hs_evfta["normalized_hs_code"]
+
+    # Missing HS code in response -> fail-closed HOLD
+    hs_missing_code = guard.evaluate_hs_tariff(
+      hs_code: "8471.30.20",
+      regime: "EVFTA",
+      hs_response: {
+        "source_url" => "https://customs.gov.vn/tariff/84713020",
+        "rates" => [{ "regime" => "EVFTA", "rate" => "0%" }]
+      }
+    )
+    assert_equal "HOLD", hs_missing_code["decision"]
+    assert_includes hs_missing_code["reasons"], "HS_CODE_MISMATCH"
 
     # Malformed non-String HS regime fails closed -> HOLD
     bad_regime_type = guard.evaluate_hs_tariff(
@@ -894,7 +949,13 @@ class DosLawRailsTest < Minitest::Test
         "invoice_date" => "2026-07-15",
         "invoice_amount_vnd" => 5_500_000,
         "payment_method" => "cash",
-        "api_response" => { "temporal_verdict" => "no_notice_recorded_verify_directly", "triggering_notices" => [] }
+        "api_response" => {
+          "tax_code" => "0101234567",
+          "invoice_date" => "2026-07-15",
+          "temporal_verdict" => "no_notice_recorded_verify_directly",
+          "triggering_notices" => [],
+          "applicable_regime" => { "gate4_approved" => true }
+        }
       })
       res5 = Net::HTTP.start(uri.host, uri.port) { |http| http.request(eval_req) }
       assert_equal "200", res5.code
