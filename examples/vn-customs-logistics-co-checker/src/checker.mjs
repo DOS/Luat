@@ -53,6 +53,10 @@ import {
 export * from "./security.mjs";
 export * from "./parser.mjs";
 
+const SCT_LIABLE_HEADINGS = Object.freeze(
+  new Set(["8703", "2203", "2204", "2205", "2206", "2207", "2208", "2402", "2403"]),
+);
+
 const DECISION_RANK = Object.freeze({
   ALLOW: 0,
   WARN: 1,
@@ -1981,6 +1985,13 @@ export class VnCustomsCoChecker {
             `TẠM DỪNG (HOLD) — Mã HS ${hsDetail.code_formatted} có thuế suất TTĐB chưa xác định (${String(sctEntry.rate_text ?? "null")}). Cần cung cấp sct_rate_pct hợp lệ hoặc xác minh biểu thuế TTĐB.`,
           );
         }
+      } else if (SCT_LIABLE_HEADINGS.has(hsDigits.slice(0, 4))) {
+        addFinding(
+          "WARN",
+          "SCT_RATE_MISSING_EXCISABLE_HEADING",
+          `WARN — HS ${hsDetail.code_formatted} falls under excisable heading ${hsDigits.slice(0, 4)} but no SCT rate was returned; verify Special Consumption Tax applicability.`,
+          `CẢNH BÁO (WARN) — Mã HS ${hsDetail.code_formatted} thuộc nhóm hàng chịu thuế TTĐB (${hsDigits.slice(0, 4)}) nhưng chưa có dữ liệu thuế suất TTĐB; cần kiểm tra nghĩa vụ thuế TTĐB.`,
+        );
       }
 
       if (taxRatesResolved && mfnRatePct !== null && vatRatePct !== null) {
@@ -2043,9 +2054,14 @@ export class VnCustomsCoChecker {
         });
 
         const bestFta = ftaComparison.best_eligible_fta;
-        if (bestFta && claimedCalc) {
-          const potentialDelta = claimedCalc.total_tax_vnd - bestFta.total_tax_vnd;
-          if (potentialDelta > 0 && bestFta.regime !== ftaRegime) {
+        const baselineCalc =
+          coValidation.ok &&
+          !findings.some((f) => f.severity === "HOLD" && f.code === "TARIFF_QUOTA_UNRESOLVED")
+            ? claimedCalc
+            : mfnCalc;
+        if (bestFta && baselineCalc) {
+          const potentialDelta = baselineCalc.total_tax_vnd - bestFta.total_tax_vnd;
+          if (potentialDelta > 0 && (bestFta.regime !== ftaRegime || !coValidation.ok)) {
             additionalPotentialSavingsVnd = potentialDelta;
             addFinding(
               "WARN",
@@ -2117,7 +2133,7 @@ export class VnCustomsCoChecker {
         citRes = await this.verifyCitation(
           {
             cited_doc_number: docToVerify,
-            claim_text: `Verify statutory citation ${docToVerify} for HS ${hsDigits ?? rawHs}`,
+            claim_text: `Verify statutory citation ${docToVerify} effective on ${declarationDate ?? "declaration_date"}`,
             as_of_date: declarationDate ?? undefined,
           },
           { nowMs },
@@ -2181,7 +2197,7 @@ export class VnCustomsCoChecker {
             `HOLD — Cited legal document "${docToVerify}" failed verification (verdict=${verdict || "unknown"}, exists=${String(citRes.data.citation_exists)}, effective=${String(citRes.data.effective_on_date)}) on ${declarationDate}.`,
             `TẠM DỪNG (HOLD) — Văn bản pháp lý viện dẫn "${docToVerify}" không đạt xác minh (verdict=${verdict || "unknown"}, exists=${String(citRes.data.citation_exists)}, effective=${String(citRes.data.effective_on_date)}) vào ngày ${declarationDate}.`,
           );
-        } else if (verdict === "partially_supported" || citRes.data.effective_on_date === null) {
+        } else if (verdict === "partially_supported" || citRes.data.effective_on_date !== true) {
           if (!citRes.data.vbhn?.is_vbhn) {
             addFinding(
               "WARN",

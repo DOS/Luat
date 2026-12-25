@@ -66,15 +66,20 @@ describe("1. VNACCS / Commercial Invoice CSV & JSON Parser + Formula Injection D
     assert.equal(parsed.lines[1].origin_country, "DE");
   });
 
-  it("supports Vietnamese VNACCS column aliases and blocks prototype-pollution keys", () => {
+  it("supports accented & ASCII Vietnamese VNACCS column aliases and blocks prototype-pollution keys", () => {
     const csv =
-      "stt,ma_hs,ten_hang,nuoc_xuat_xu,tri_gia_cif_vnd,bieu_thue,mau_co,so_co,ngay_to_khai,__proto__\n" +
-      "1,3304.99.30,Kem duong da,KR,100000000,AKFTA,Form AK,AK-01,2026-07-15,polluted\n";
+      "STT,Mã HS,Tên hàng,Nước xuất xứ,Trị giá CIF VNĐ,Biểu thuế,Mẫu C/O,Số C/O,Ngày tờ khai,__proto__\n" +
+      "1,3304.99.30,Kem dưỡng da,KR,100000000,AKFTA,Form AK,AK-01,2026-07-15,polluted\n";
     const parsed = parseShipmentFeed(csv);
     assert.equal(parsed.lines.length, 1);
     assert.equal(parsed.lines[0].line_id, "1");
     assert.equal(parsed.lines[0].hs_code, "3304.99.30");
+    assert.equal(parsed.lines[0].origin_country, "KR");
     assert.equal(parsed.lines[0].cif_value_vnd, 100_000_000);
+    assert.equal(parsed.lines[0].fta_claimed, "AKFTA");
+    assert.equal(parsed.lines[0].co_form, "Form AK");
+    assert.equal(parsed.lines[0].co_number, "AK-01");
+    assert.equal(parsed.lines[0].declaration_date, "2026-07-15");
     assert.equal(({}).polluted, undefined);
   });
 

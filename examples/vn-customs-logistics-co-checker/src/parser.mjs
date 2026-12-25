@@ -97,6 +97,9 @@ function normalizeHeaderName(rawHeader) {
     .replace(/^\uFEFF/, "")
     .trim()
     .toLowerCase()
+    .replace(/đ/g, "d")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/[\s-]+/g, "_")
     .replace(/[^a-z0-9_]/g, "");
   if (!key || FORBIDDEN_KEYS.has(key)) {
