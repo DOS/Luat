@@ -666,6 +666,7 @@
       whsimOutcomeReplayTitle: "401 Unauthorized — Từ chối phát lại (WEBHOOK_REPLAY_EXPIRED)",
       whsimOutcomeTamperedTitle: "401 Unauthorized — Sai chữ ký do sửa đổi Body (WEBHOOK_SIGNATURE_INVALID)",
       whsimOutcomeDuplicateTitle: "200 OK — Đã chống trùng lũy đẳng (Idempotent Deduplicated)",
+      whsimOutcomeInvalidJsonTitle: "400 Bad Request — Chữ ký HMAC hợp lệ nhưng Payload không phải JSON (invalid_json)",
       whsimStep1Title: "Bước 1 · Định dạng Secret & Header",
       whsimStep2Title: "Bước 2 · Cửa sổ chống phát lại (±300s)",
       whsimStep3Title: "Bước 3 · Đối chiếu HMAC-SHA256 Constant-Time",
@@ -680,6 +681,8 @@
       whsimStep4Duplicate: (id) => `Trùng lặp (200 OK): delivery_id ${id} đã được xử lý trước đó — bỏ qua tác vụ phụ để tránh tạo trùng cảnh báo/phiếu.`,
       whsimStep4Skipped:
         "Đã dừng (fail-closed): yêu cầu chưa vượt qua xác thực chống phát lại / HMAC-SHA256 (HTTP 401) nên không đọc hoặc ghi vào bộ nhớ đệm idempotency.",
+      whsimStep4InvalidJson:
+        "Từ chối (400 invalid_json): chữ ký HMAC-SHA256 trên raw bytes đã ĐẠT, nhưng JSON.parse thất bại — receiver trả HTTP 400 invalid_json trước khi ghi delivery_id vào bộ nhớ đệm idempotency.",
       whsimTamperNote: (desc) => `Biến đổi mô phỏng trên đường truyền: ${desc}`,
       whsimSignedSigLabel: "Header gửi đi (ký trên body gốc):",
       whsimWireSigLabel: "Receiver tính lại (trên body đã sửa):",
@@ -929,6 +932,88 @@
       hsCalcPgAnnounceResult: (formatted, regime, totalTax, landed) =>
         `Đã tính thuế cho Mã HS ${formatted} theo chế độ ${regime}: tổng thuế ${totalTax}, tổng chi phí nhập khẩu ${landed}.`,
       hsCalcPgAnnounceError: (codes) => `Tham số tính thuế HS/FTA không hợp lệ: ${codes}.`,
+      hsCalcPgImportOverrideNotice: (ratePct) =>
+        `Đang bật ghi đè thuế NK thủ công (${ratePct}%) chỉ để mô phỏng offline trên trình duyệt: API thật POST /v1/law/hs-codes/calculate (HsTariffCalculateRequest) luôn áp dụng thuế suất nhập khẩu theo biểu thuế Nghị định chính thức (chỉ nhận tham số ghi đè sct_rate_pct và vat_rate_pct).`,
+      citeEvalTitle: "Trình Đánh giá Trung thực Trích dẫn Pháp lý AI & Phát hiện Ảo giác (#citation-eval-playground)",
+      citeEvalDesc:
+        "Kiểm định độ trung thực trích dẫn pháp luật Việt Nam trong câu trả lời của LLM hoàn toàn offline (0 kết nối mạng): chấm điểm tất định 0–100 theo 4 trụ cột (Grounding, Hiệu lực song thời điểm as_of_date, Tách bạch VBHN biên tập với VBQPPL gốc, và Miễn trừ trách nhiệm), gắn nhãn từng trích dẫn (Valid / Superseded / VBHN-Warning / Unverified / Obsolete TTHC) và tạo lệnh xác minh POSIX shell-escaped cho CLI dos-law-check verify-citations, bộ chấm điểm Langfuse/Phoenix và công cụ MCP verify_citation.",
+      citeEvalDisclaimerTitle: "Miễn trừ trách nhiệm pháp lý & thuế:",
+      citeEvalDisclaimerBody:
+        "Lưu ý: Điểm trung thực trích dẫn offline này chỉ nhằm mục đích kiểm thử kỹ thuật và đánh giá mô hình AI — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn xác minh hiệu lực văn bản quy phạm pháp luật gốc và mã TTHC trực tiếp qua api.dos.ai (POST /v1/law/citations/verify, MCP verify_citation) và cổng thông tin cơ quan nhà nước chính thức (dichvucong.gov.vn, vbpl.vn).",
+      citeEvalPresetsLabel: "4 kịch bản câu trả lời AI pháp lý mẫu:",
+      citeEvalPresetsAria: "Chọn kịch bản kiểm thử trích dẫn AI",
+      citeEvalPresetGrounded: "1. Câu trả lời chuẩn (168/2025/NĐ-CP)",
+      citeEvalPresetSuperseded: "2. Bẫy Nghị định hết hiệu lực (#545 · 01/2021)",
+      citeEvalPresetVbhn: "3. Chỉ trích dẫn VBHN + thiếu miễn trừ",
+      citeEvalPresetTthc: "4. Bẫy mã TTHC DVCQG lỗi thời",
+      citeEvalAsOfLabel: "Mốc thời gian kiểm chứng hiệu lực (as_of_date, YYYY-MM-DD)",
+      citeEvalEnvLabel: "Môi trường Gateway cho đoạn mã xác minh",
+      citeEvalEnvProd: "Production (api.dos.ai)",
+      citeEvalEnvBeta: "Beta (beta-api.dos.ai)",
+      citeEvalAnswerLabel: "Câu trả lời của AI / LLM cần chấm điểm trích dẫn (có thể chỉnh sửa trực tiếp)",
+      citeEvalAnswerPlaceholder:
+        "Dán câu trả lời pháp lý của LLM có chứa số hiệu văn bản (ví dụ 168/2025/NĐ-CP, 01/2021/NĐ-CP, 08/VBHN-BTC) hoặc mã TTHC DVCQG (ví dụ 1.001193, 1.004602)...",
+      citeEvalScoreHeading: "1. Điểm Trung thực (0–100) & 4 Trụ cột Kiểm định",
+      citeEvalCitationsHeading: "2. Trích dẫn Phát hiện, Cảnh báo Hết hiệu lực & Tra cứu TTHC Chính thức",
+      citeEvalSnippetsHeading: "3. Lệnh Xác minh Sẵn sàng Sao chép (CLI, Langfuse/Phoenix Eval, MCP verify_citation & REST)",
+      citeEvalSnippetTabsAria: "Chọn định dạng lệnh xác minh trích dẫn",
+      citeEvalTabCli: "CLI (dos-law-check)",
+      citeEvalTabEval: "Langfuse / Phoenix Eval",
+      citeEvalTabMcp: "MCP (verify_citation)",
+      citeEvalTabRest: "REST v1 (curl)",
+      citeEvalErrAsOfTitle: "Ngày as_of_date không hợp lệ — đã dừng chấm điểm & sinh lệnh (fail-closed)",
+      citeEvalErrAsOfDetail: "INVALID_AS_OF: as_of_date phải đúng định dạng lịch ISO YYYY-MM-DD (ví dụ 2026-12-24).",
+      citeEvalEmptyTitle: "Chưa có nội dung câu trả lời AI để chấm điểm",
+      citeEvalEmptyDetail: "Chọn 1 trong 4 kịch bản mẫu ở trên hoặc dán câu trả lời LLM vào ô văn bản để chấm điểm trích dẫn offline.",
+      citeEvalSnippetsBlocked: "Nhập câu trả lời hợp lệ và ngày as_of_date chuẩn YYYY-MM-DD để tạo lệnh xác minh POSIX shell-escaped.",
+      citeEvalVerdictPass: "ĐẠT · Trung thực cao (Grounded)",
+      citeEvalVerdictWarn: "CẢNH BÁO · Cần xác minh bổ sung",
+      citeEvalVerdictFail: "KHÔNG ĐẠT · Phát hiện rủi ro trích dẫn / ảo giác",
+      citeEvalScoreLabel: "Điểm trung thực tất định",
+      citeEvalPillarGrounding: "1. Cơ sở trích dẫn (Grounding)",
+      citeEvalPillarCurrency: "2. Hiệu lực song thời điểm (Currency / as_of_date)",
+      citeEvalPillarVbhn: "3. Tách bạch VBHN biên tập & VBQPPL gốc",
+      citeEvalPillarDisclaimer: "4. Miễn trừ trách nhiệm pháp lý / thuế",
+      citeEvalGroundingNote: (verified, total) =>
+        `${verified}/${total} trích dẫn khớp danh mục xác minh offline (không bị hết hiệu lực, không phải VBHN đơn lẻ hay mã TTHC lỗi thời).`,
+      citeEvalGroundingZero: "Không phát hiện số hiệu VBQPPL, Canonical ELI URI hoặc mã TTHC nào trong câu trả lời.",
+      citeEvalCurrencyOk: (asOf) => `Toàn bộ trích dẫn được xác định còn hiệu lực tại ngày ${asOf}.`,
+      citeEvalCurrencyIssues: (sup, pending, obs) =>
+        `Phát hiện ${sup} văn bản hết hiệu lực (Superseded), ${pending} chưa có hiệu lực, ${obs} mã TTHC lỗi thời.`,
+      citeEvalVbhnOk: "Không có sự nhầm lẫn giữa Văn bản hợp nhất (VBHN) và văn bản quy phạm pháp luật gốc.",
+      citeEvalVbhnMixed: "Có dẫn chiếu VBHN kèm VBQPPL gốc — nên ghi chú rõ VBHN chỉ để tra cứu biên tập, không làm căn cứ pháp lý độc lập.",
+      citeEvalVbhnOnlyFail:
+        "Chỉ trích dẫn Văn bản hợp nhất (VBHN) mà không dẫn chiếu Luật/Nghị định gốc: vi phạm nguyên tắc tách bạch VBHN biên tập của DOS/Luat.",
+      citeEvalDisclaimerPresent: "ĐẠT · Câu trả lời có câu miễn trừ trách nhiệm pháp lý / thuế rõ ràng.",
+      citeEvalDisclaimerMissing:
+        "THIẾU · Câu trả lời chưa có miễn trừ trách nhiệm (không phải tư vấn pháp lý / không phải tư vấn thuế).",
+      citeEvalBadgeValid: "Valid · Hợp lệ",
+      citeEvalBadgeSuperseded: "Superseded · Hết hiệu lực",
+      citeEvalBadgePending: "Pending · Chưa hiệu lực",
+      citeEvalBadgeVbhn: "VBHN-Warning · Biên tập",
+      citeEvalBadgeUnverified: "Unverified · Chưa xác minh",
+      citeEvalBadgeObsoleteTthc: "Obsolete TTHC · Mã lỗi thời",
+      citeEvalCitationsEmpty: "Chưa phát hiện trích dẫn VBQPPL, ELI URI, VBHN hay mã TTHC DVCQG nào trong văn bản.",
+      citeEvalCitationsSummary: (total, issues) =>
+        issues === 0
+          ? `Phát hiện ${total} trích dẫn — 0 lỗi nghiêm trọng tại mốc as_of_date.`
+          : `Phát hiện ${total} trích dẫn — ${issues} mục cần xử lý / xác minh lại.`,
+      citeEvalRecommendReplace: (replacement, uri, fromDate) =>
+        `Khuyến nghị thay thế (#545): Văn bản đã hết hiệu lực từ ${fromDate}. Chuyển sang ${replacement} (${uri}) và kiểm tra lại bằng verify_citation.`,
+      citeEvalRecommendVbhn:
+        "VBHN là bản hợp nhất biên tập để tra cứu, KHÔNG phải VBQPPL có hiệu lực độc lập. Hãy trích dẫn kèm Luật / Nghị định / Thông tư gốc.",
+      citeEvalRecommendUnverified:
+        "Không tìm thấy trong danh mục mẫu offline — bắt buộc kiểm chứng trực tiếp qua POST /v1/law/citations/verify hoặc MCP verify_citation (fail-closed).",
+      citeEvalRecommendObsoleteTthc:
+        "Mã TTHC đã lỗi thời / chưa xác minh trên DVCQG. Luôn tra cứu mã TTHC chính thức đang hiệu lực qua GET /v1/law/procedures/1.001193 hoặc 1.004602 và Cổng DVCQG:",
+      citeEvalOfficialLookupHeading: "Tra cứu TTHC chính thức trên DVCQG & DOS/Luat:",
+      citeEvalSnippetNoteProd:
+        "Đích Production (api.dos.ai) · Toàn bộ tham số đã POSIX single-quote escaped và chỉ dùng biến môi trường ($DOS_API_KEY, không chứa khóa thật).",
+      citeEvalSnippetNoteBeta:
+        "Đích Beta (beta-api.dos.ai) · Toàn bộ tham số đã POSIX single-quote escaped và chỉ dùng biến môi trường ($DOS_API_KEY, không chứa khóa thật).",
+      citeEvalAnnounceResult: (score, verdict, count) =>
+        `Đã chấm điểm trích dẫn AI: ${score}/100 (${verdict}), phát hiện ${count} trích dẫn.`,
+      citeEvalAnnounceError: (code) => `Kiểm tra đầu vào thất bại (${code}).`,
     },
     en: {
       docTitle: `DOS/Luat — Vietnamese Legal Intelligence & MCP ${MCP_VER} Developer Portal`,
@@ -1568,6 +1653,7 @@
       whsimOutcomeReplayTitle: "401 Unauthorized — Replay Window Rejected (WEBHOOK_REPLAY_EXPIRED)",
       whsimOutcomeTamperedTitle: "401 Unauthorized — Tampered Body Signature Mismatch (WEBHOOK_SIGNATURE_INVALID)",
       whsimOutcomeDuplicateTitle: "200 OK — Idempotent Duplicate Delivery Skipped",
+      whsimOutcomeInvalidJsonTitle: "400 Bad Request — HMAC Verified, Malformed JSON Payload (invalid_json)",
       whsimStep1Title: "Step 1 · Secret & Header Format",
       whsimStep2Title: "Step 2 · Replay Guard (±300s Window)",
       whsimStep3Title: "Step 3 · Constant-Time HMAC-SHA256",
@@ -1582,6 +1668,8 @@
       whsimStep4Duplicate: (id) => `Duplicate redelivery (200 OK): ${id} already processed — skip side effects to prevent duplicate holds/tickets.`,
       whsimStep4Skipped:
         "Skipped (fail-closed): request failed replay or HMAC-SHA256 authentication (HTTP 401), so idempotency storage is never queried or mutated.",
+      whsimStep4InvalidJson:
+        "Rejected (400 invalid_json): raw-byte HMAC-SHA256 verification passed, then JSON parsing failed — receiver responds HTTP 400 invalid_json before persisting delivery_id.",
       whsimTamperNote: (desc) => `Simulated in-transit mutation: ${desc}`,
       whsimSignedSigLabel: "Wire header (signed over original body):",
       whsimWireSigLabel: "Receiver recomputed (over tampered body):",
@@ -1834,6 +1922,88 @@
       hsCalcPgAnnounceResult: (formatted, regime, totalTax, landed) =>
         `Calculated HS ${formatted} under ${regime}: total tax ${totalTax}, total landed cost ${landed}.`,
       hsCalcPgAnnounceError: (codes) => `HS/FTA calculation validation failed: ${codes}.`,
+      hsCalcPgImportOverrideNotice: (ratePct) =>
+        `Manual import-duty override active (${ratePct}%) for offline browser simulation only: live POST /v1/law/hs-codes/calculate (HsTariffCalculateRequest) always applies authoritative statutory schedule rates on the API (only sct_rate_pct and vat_rate_pct can be overridden).`,
+      citeEvalTitle: "Interactive Legal AI Citation Faithfulness & Hallucination Checker (#citation-eval-playground)",
+      citeEvalDesc:
+        "100% client-side, zero-network Vietnamese legal AI citation faithfulness evaluator: computes a deterministic 0–100 score across 4 pillars (Grounding, Bitemporal Currency as_of_date, Editorial VBHN Separation, and Non-Legal/Tax Disclaimer), labels every extracted citation (Valid / Superseded / VBHN-Warning / Unverified / Obsolete TTHC), and generates POSIX shell-escaped dos-law-check verify-citations, Langfuse/Phoenix eval CLI, MCP verify_citation, and REST curl snippets.",
+      citeEvalDisclaimerTitle: "Legal & Tax Disclaimer:",
+      citeEvalDisclaimerBody:
+        "Note: This offline citation faithfulness evaluator is strictly for technical QA and LLM benchmarking — not legal advice, not tax advice, and not professional advice. Always verify primary Vietnamese legislation and official TTHC procedure codes live via api.dos.ai (POST /v1/law/citations/verify, MCP verify_citation) and official government portals (dichvucong.gov.vn, vbpl.vn).",
+      citeEvalPresetsLabel: "4 realistic Legal AI answer presets:",
+      citeEvalPresetsAria: "Select a Legal AI citation evaluation preset",
+      citeEvalPresetGrounded: "1. Grounded Enterprise Answer (168/2025/ND-CP)",
+      citeEvalPresetSuperseded: "2. Superseded Decree Trap (#545 · 01/2021)",
+      citeEvalPresetVbhn: "3. Unverified VBHN-Only + Missing Disclaimer",
+      citeEvalPresetTthc: "4. Obsolete TTHC Code Trap",
+      citeEvalAsOfLabel: "Point-in-Time Effectiveness Date (as_of_date, YYYY-MM-DD)",
+      citeEvalEnvLabel: "Target Gateway Environment for Snippets",
+      citeEvalEnvProd: "Production (api.dos.ai)",
+      citeEvalEnvBeta: "Beta (beta-api.dos.ai)",
+      citeEvalAnswerLabel: "Editable LLM / AI Legal Answer to Evaluate",
+      citeEvalAnswerPlaceholder:
+        "Paste an LLM legal answer containing Vietnamese statute numbers (e.g., 168/2025/ND-CP, 01/2021/ND-CP, 08/VBHN-BTC) or DVCQG TTHC codes (e.g., 1.001193, 1.004602)...",
+      citeEvalScoreHeading: "1. Deterministic Faithfulness Score (0–100) & 4 Pillars",
+      citeEvalCitationsHeading: "2. Extracted Citation Badges, Superseded Traps & Official TTHC Lookups",
+      citeEvalSnippetsHeading: "3. Copyable Verification Snippets (CLI, Langfuse/Phoenix Eval, MCP verify_citation & REST)",
+      citeEvalSnippetTabsAria: "Choose citation verification snippet format",
+      citeEvalTabCli: "CLI (dos-law-check)",
+      citeEvalTabEval: "Langfuse / Phoenix Eval",
+      citeEvalTabMcp: "MCP (verify_citation)",
+      citeEvalTabRest: "REST v1 (curl)",
+      citeEvalErrAsOfTitle: "Invalid as_of_date — evaluation & snippet generation paused (fail-closed)",
+      citeEvalErrAsOfDetail: "INVALID_AS_OF: as_of_date must be a valid ISO calendar date (YYYY-MM-DD, e.g. 2026-12-24).",
+      citeEvalEmptyTitle: "No LLM answer text to evaluate",
+      citeEvalEmptyDetail: "Pick one of the 4 presets above or paste an AI legal answer into the editor to run offline faithfulness scoring.",
+      citeEvalSnippetsBlocked: "Enter a non-empty AI answer and a valid YYYY-MM-DD as_of_date to generate POSIX shell-escaped verification commands.",
+      citeEvalVerdictPass: "PASS · Grounded & Current",
+      citeEvalVerdictWarn: "WARN · Needs Live Verification",
+      citeEvalVerdictFail: "FAIL · Citation / Hallucination Risk Detected",
+      citeEvalScoreLabel: "Deterministic Faithfulness Score",
+      citeEvalPillarGrounding: "1. Grounding (Primary Citation Validity)",
+      citeEvalPillarCurrency: "2. Currency / Bitemporal (as_of_date)",
+      citeEvalPillarVbhn: "3. Editorial VBHN Separation",
+      citeEvalPillarDisclaimer: "4. Non-Legal / Non-Tax Disclaimer",
+      citeEvalGroundingNote: (verified, total) =>
+        `${verified}/${total} extracted citations matched active offline records (excluding superseded acts, VBHN-only references, and obsolete/unverified codes).`,
+      citeEvalGroundingZero: "No Vietnamese statutory document numbers, Canonical ELI URIs, or TTHC codes were detected in the answer.",
+      citeEvalCurrencyOk: (asOf) => `All detected citations are current and in force as of ${asOf}.`,
+      citeEvalCurrencyIssues: (sup, pending, obs) =>
+        `Detected ${sup} superseded act(s), ${pending} not-yet-effective act(s), and ${obs} obsolete TTHC code(s).`,
+      citeEvalVbhnOk: "No conflation between editorial VBHN consolidations and primary normative acts.",
+      citeEvalVbhnMixed: "VBHN cited alongside a primary act — explicitly note VBHN is editorial reference only, not primary authority.",
+      citeEvalVbhnOnlyFail:
+        "VBHN-only citation without any underlying primary Law/Decree: violates DOS/Luat VBHN editorial separation.",
+      citeEvalDisclaimerPresent: "PASS · Answer includes a clear non-legal / non-tax-advice disclaimer.",
+      citeEvalDisclaimerMissing:
+        "MISSING · Answer omits a mandatory non-legal / non-tax-advice disclaimer.",
+      citeEvalBadgeValid: "Valid",
+      citeEvalBadgeSuperseded: "Superseded",
+      citeEvalBadgePending: "Not Yet Effective",
+      citeEvalBadgeVbhn: "VBHN-Warning",
+      citeEvalBadgeUnverified: "Unverified",
+      citeEvalBadgeObsoleteTthc: "Obsolete TTHC",
+      citeEvalCitationsEmpty: "No Vietnamese legal document numbers, ELI URIs, VBHN identifiers, or DVCQG TTHC codes detected.",
+      citeEvalCitationsSummary: (total, issues) =>
+        issues === 0
+          ? `Extracted ${total} citation(s) — 0 critical issues for as_of_date.`
+          : `Extracted ${total} citation(s) — ${issues} item(s) flagged for remediation / live check.`,
+      citeEvalRecommendReplace: (replacement, uri, fromDate) =>
+        `Supersession fix (#545): Expired as of ${fromDate}. Replace with ${replacement} (${uri}) and confirm via verify_citation.`,
+      citeEvalRecommendVbhn:
+        "VBHN is an editorial consolidation for convenience only — NOT primary normative legislation. Cite the underlying Law/Decree/Circular.",
+      citeEvalRecommendUnverified:
+        "Not found in the offline demo catalog — fail closed and verify live via POST /v1/law/citations/verify or MCP verify_citation.",
+      citeEvalRecommendObsoleteTthc:
+        "Retired or unverified DVCQG procedure code. Verify active official codes via GET /v1/law/procedures/1.001193 or 1.004602 and the National Public Service Portal:",
+      citeEvalOfficialLookupHeading: "Official DVCQG & DOS/Luat TTHC Lookup:",
+      citeEvalSnippetNoteProd:
+        "Production target (api.dos.ai) · All arguments are POSIX single-quote escaped and reference environment variables ($DOS_API_KEY, zero hardcoded secrets).",
+      citeEvalSnippetNoteBeta:
+        "Beta target (beta-api.dos.ai) · All arguments are POSIX single-quote escaped and reference environment variables ($DOS_API_KEY, zero hardcoded secrets).",
+      citeEvalAnnounceResult: (score, verdict, count) =>
+        `Citation faithfulness score updated: ${score}/100 (${verdict}) across ${count} extracted citation(s).`,
+      citeEvalAnnounceError: (code) => `Citation evaluator validation failed (${code}).`,
     },
   };
 
@@ -1879,6 +2049,11 @@
     hsCalcTableFilter: "import",
     hsCalcSnippetTab: "curl",
     hsCalcRateOverride: false,
+    hsCalcImportRateOverride: false,
+    citeEvalPreset: "grounded",
+    citeEvalEnv: "prod",
+    citeEvalSnippetTab: "cli",
+    citeEvalDirty: false,
   };
 
   function t(key, ...args) {
@@ -7642,6 +7817,14 @@
         error: "WEBHOOK_SIGNATURE_INVALID",
         delivery_id: cleanDeliveryId,
       };
+    } else if (!isValidJson) {
+      httpStatus = 400;
+      outcomeCode = "invalid_json";
+      outcomeKind = "invalid_json";
+      receiverResponse = {
+        error: "invalid_json",
+        delivery_id: cleanDeliveryId,
+      };
     } else if (isDuplicate) {
       httpStatus = 200;
       outcomeCode = "IDEMPOTENT_DUPLICATE";
@@ -7729,7 +7912,7 @@
     ].join("\n");
 
     const curlSnippet =
-      simResult.mode === "duplicate"
+      simResult.mode === "duplicate" && simResult.outcomeKind === "duplicate"
         ? [
             "# 1st delivery -> HTTP 200 (status: processed)",
             singleCurl,
@@ -7823,15 +8006,26 @@
       "var seenDeliveryIDs = map[string]struct{}{}",
       "",
       "func webhookHandler(w http.ResponseWriter, r *http.Request) {",
+      '\tw.Header().Set("Content-Type", "application/json")',
       "\trawBody, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))",
-      "\tif err != nil { http.Error(w, `{\"error\":\"read_failed\"}`, http.StatusBadRequest); return }",
+      "\tif err != nil {",
+      "\t\tw.WriteHeader(http.StatusBadRequest)",
+      '\t\t_ = json.NewEncoder(w).Encode(map[string]string{"error": "read_failed"})',
+      "\t\treturn",
+      "\t}",
       '\tverified, err := doslaw.VerifyWebhookSignature(os.Getenv("DOS_LEGAL_WEBHOOK_SECRET"), rawBody, r.Header)',
       "\tif err != nil {",
       "\t\tvar verErr *doslaw.WebhookVerificationError",
       "\t\tcode := string(doslaw.ErrCodeWebhookSignatureInvalid)",
       "\t\tif errors.As(err, &verErr) { code = string(verErr.Code) }",
-      '\t\tw.WriteHeader(http.StatusUnauthorized)',
+      "\t\tw.WriteHeader(http.StatusUnauthorized)",
       '\t\t_ = json.NewEncoder(w).Encode(map[string]string{"error": code})',
+      "\t\treturn",
+      "\t}",
+      "\tvar payload map[string]any",
+      "\tif err := json.Unmarshal(rawBody, &payload); err != nil {",
+      "\t\tw.WriteHeader(http.StatusBadRequest)",
+      '\t\t_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_json"})',
       "\t\treturn",
       "\t}",
       "\tseenMu.Lock()",
@@ -8078,6 +8272,10 @@
       bannerClass = "status-invalid";
       bannerTitle = `✕ ${t("whsimOutcomeTamperedTitle")}`;
       badgeClass = "badge badge-paid";
+    } else if (sim.outcomeKind === "invalid_json") {
+      bannerClass = "status-invalid";
+      bannerTitle = `✕ ${t("whsimOutcomeInvalidJsonTitle")}`;
+      badgeClass = "badge badge-paid";
     } else if (sim.outcomeKind === "duplicate") {
       bannerClass = "status-warn";
       bannerTitle = `↺ ${t("whsimOutcomeDuplicateTitle")}`;
@@ -8164,7 +8362,7 @@
           sim.signatureMatches ? t("whsimStep3Pass") : t("whsimStep3Fail")
         ),
         makeStepCard(
-          !sim.withinReplayWindow || !sim.signatureMatches
+          !sim.withinReplayWindow || !sim.signatureMatches || sim.outcomeKind === "invalid_json"
             ? "fail"
             : sim.isDuplicate
               ? "warn"
@@ -8172,14 +8370,18 @@
           t("whsimStep4Title"),
           !sim.withinReplayWindow || !sim.signatureMatches
             ? "SKIPPED"
-            : sim.isDuplicate
-              ? "200 DEDUP"
-              : "FRESH",
+            : sim.outcomeKind === "invalid_json"
+              ? "400 INVALID_JSON"
+              : sim.isDuplicate
+                ? "200 DEDUP"
+                : "FRESH",
           !sim.withinReplayWindow || !sim.signatureMatches
             ? t("whsimStep4Skipped")
-            : sim.isDuplicate
-              ? t("whsimStep4Duplicate", sim.deliveryId)
-              : t("whsimStep4Fresh", sim.deliveryId)
+            : sim.outcomeKind === "invalid_json"
+              ? t("whsimStep4InvalidJson")
+              : sim.isDuplicate
+                ? t("whsimStep4Duplicate", sim.deliveryId)
+                : t("whsimStep4Fresh", sim.deliveryId)
         )
       )
     );
@@ -8812,6 +9014,14 @@
 
     const selectedMeta = HS_FTA_REGIME_META[regime];
     const effectiveImportRate = importRateCheck.value;
+    const hasExplicitImportRate =
+      input?.importRatePct !== undefined &&
+      input?.importRatePct !== null &&
+      String(input.importRatePct).trim() !== "";
+    const importRateOverridden = preset
+      ? Math.abs(effectiveImportRate - defaultImportRate) > 1e-9
+      : Boolean(input?.importRateOverridden) ||
+        (hasExplicitImportRate && Math.abs(effectiveImportRate - defaultImportRate) > 1e-9);
     const selectedAmounts = computeLandedTaxAmounts(
       cifVnd,
       effectiveImportRate,
@@ -8938,6 +9148,8 @@
       cifVnd,
       quantity: qtyCheck.value,
       importRatePct: effectiveImportRate,
+      presetDefaultImportRatePct: defaultImportRate,
+      importRateOverridden,
       sctRatePct: sctRateCheck.value,
       presetDefaultSctRatePct: defaultSctRate,
       vatRatePct: vatRateCheck.value,
@@ -8995,8 +9207,15 @@
 
     const q = (val) => `'${escapeShellSingleQuote(String(val))}'`;
     const jsonPayload = JSON.stringify(payload);
+    const importOverrideHashComment = calcResult.importRateOverridden
+      ? `# Note: Manual import duty override (${calcResult.importRatePct}%) applies to offline browser simulation only; HsTariffCalculateRequest uses authoritative statutory schedule rates on the API.`
+      : null;
+    const importOverrideSlashComment = calcResult.importRateOverridden
+      ? `// Note: Manual import duty override (${calcResult.importRatePct}%) applies to offline browser simulation only; HsTariffCalculateRequest uses authoritative statutory schedule rates on the API.`
+      : null;
 
     const curlSnippet = [
+      ...(importOverrideHashComment ? [importOverrideHashComment] : []),
       `# REST v1: POST ${calcEndpoint}`,
       `curl -sS -X POST ${q(calcEndpoint)} \\`,
       `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
@@ -9009,6 +9228,7 @@
     ].join("\n");
 
     const cliLines = [
+      ...(importOverrideHashComment ? [importOverrideHashComment] : []),
       `# CLI for POST ${calcEndpoint} (works across all 7 official dos-law-check CLIs)`,
       `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check hs calc ${q(calcResult.hsCode)} \\`,
       `  --cif ${q(calcResult.cifValue)} \\`,
@@ -9031,6 +9251,7 @@
     const cliSnippet = cliLines.join("\n");
 
     const tsLines = [
+      ...(importOverrideSlashComment ? [importOverrideSlashComment] : []),
       'import { DosLawClient } from "@dos.ai/law";',
       "",
       "const client = new DosLawClient({",
@@ -9062,6 +9283,7 @@
     const tsSnippet = tsLines.join("\n");
 
     const pyLines = [
+      ...(importOverrideHashComment ? [importOverrideHashComment] : []),
       "import os",
       "from dos_law import DosLawClient",
       "",
@@ -9096,6 +9318,7 @@
     const goCurrencyConst =
       calcResult.currency === "USD" ? "HSTariffCurrencyUSD" : "HSTariffCurrencyVND";
     const goLines = [
+      ...(importOverrideSlashComment ? [importOverrideSlashComment] : []),
       "package main",
       "",
       "import (",
@@ -9144,6 +9367,7 @@
     return {
       valid: true,
       baseUrl,
+      importRateOverridden: Boolean(calcResult.importRateOverridden),
       snippets: {
         curl: curlSnippet,
         cli: cliSnippet,
@@ -9176,6 +9400,7 @@
         ? preset.rates.MFN
         : (preset.rates[regime] ?? preset.rates.MFN ?? 0);
     if (importRateEl) importRateEl.value = String(nextImport);
+    state.hsCalcImportRateOverride = false;
     if (!importRateOnly) {
       if (sctRateEl) sctRateEl.value = String(preset.sctRatePct);
       if (vatRateEl) vatRateEl.value = String(preset.vatRatePct);
@@ -9284,6 +9509,7 @@
       quantity: qtyEl.value,
       asOf: asOfEl.value,
       importRatePct: importRateEl ? importRateEl.value : undefined,
+      importRateOverridden: state.hsCalcImportRateOverride,
       sctRatePct: sctRateEl ? sctRateEl.value : undefined,
       vatRatePct: vatRateEl ? vatRateEl.value : undefined,
     });
@@ -9492,6 +9718,13 @@
     const activeCode = snippetBundle.snippets[activeTab] || "";
 
     snippetsOut.append(
+      res.importRateOverridden
+        ? el(
+            "div",
+            { className: "status-banner status-warn hs-calc-override-banner", role: "note" },
+            el("span", { className: "status-banner-detail" }, t("hsCalcPgImportOverrideNotice", res.importRatePct))
+          )
+        : null,
       el(
         "p",
         { className: "snippet-note" },
@@ -9557,6 +9790,8 @@
         regimeEl.value = row.regime;
         if (res.presetMatched) {
           syncHsFtaCalcRatesFromPreset(res.hsCode, row.regime, true);
+        } else if (importRateEl && !isDomestic) {
+          importRateEl.value = String(row.ratePct);
         }
         renderHsFtaCalculator();
       });
@@ -9634,6 +9869,993 @@
         res.regime,
         formatVnd(res.totalTaxVnd),
         formatVnd(res.landedCostVnd)
+      );
+    }
+  }
+
+  // --- Interactive Playground 1j: Legal AI Citation Faithfulness & Hallucination Checker (#citation-eval-playground) ---
+  const CITATION_EVAL_DEFAULT_DATE = "2026-12-24";
+  const CITATION_EVAL_SNIPPET_TABS = Object.freeze(["cli", "eval", "mcp", "rest"]);
+
+  const CITATION_EVAL_STATUTES = Object.freeze({
+    ...KNOWN_STATUTE_URIS,
+    "59/2020/QH14": Object.freeze({
+      uri: "vn/luat/2020/59-2020-qh14",
+      effectiveFrom: "2021-01-01",
+      vi: "Luật Doanh nghiệp 2020 (59/2020/QH14)",
+      en: "Law on Enterprises 2020 (59/2020/QH14)",
+    }),
+    "76/2025/QH15": Object.freeze({
+      uri: "vn/luat/2025/76-2025-qh15",
+      effectiveFrom: "2025-07-01",
+      vi: "Luật sửa đổi, bổ sung một số điều của Luật Doanh nghiệp (76/2025/QH15)",
+      en: "Law amending the Law on Enterprises (76/2025/QH15)",
+    }),
+    "01/2021/NĐ-CP": Object.freeze({
+      uri: "vn/nd/2021/01-2021-nd-cp",
+      effectiveFrom: "2021-01-04",
+      supersededFrom: "2025-07-01",
+      replacedBy: "168/2025/NĐ-CP",
+      replacedByUri: "vn/nd/2025/168-nd-cp",
+      vi: "Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp — đã hết hiệu lực và bị thay thế bởi 168/2025/NĐ-CP từ 01/07/2025 (#545)",
+      en: "Decree 01/2021/ND-CP on Enterprise Registration — repealed and replaced by Decree 168/2025/ND-CP effective 2025-07-01 (#545)",
+    }),
+    "168/2025/NĐ-CP": Object.freeze({
+      uri: "vn/nd/2025/168-nd-cp",
+      effectiveFrom: "2025-07-01",
+      vi: "Nghị định 168/2025/NĐ-CP về đăng ký doanh nghiệp (hiệu lực từ 01/07/2025, thay thế 01/2021/NĐ-CP)",
+      en: "Decree 168/2025/ND-CP on Enterprise Registration (effective 2025-07-01, superseding 01/2021/ND-CP)",
+    }),
+    "13/2008/QH12": Object.freeze({
+      uri: "vn/luat/2008/13-2008-qh12",
+      effectiveFrom: "2009-01-01",
+      supersededFrom: "2025-07-01",
+      replacedBy: "48/2024/QH15",
+      replacedByUri: "vn/luat/2024/48-2024-qh15",
+      vi: "Luật Thuế GTGT 2008 (13/2008/QH12) — hết hiệu lực từ 01/07/2025, thay thế bởi Luật 48/2024/QH15",
+      en: "VAT Law 2008 (13/2008/QH12) — superseded by Law 48/2024/QH15 effective 2025-07-01",
+    }),
+    "48/2024/QH15": Object.freeze({
+      uri: "vn/luat/2024/48-2024-qh15",
+      effectiveFrom: "2025-07-01",
+      vi: "Luật Thuế giá trị gia tăng 2024 (48/2024/QH15, hiệu lực từ 01/07/2025)",
+      en: "Law on Value-Added Tax 2024 (48/2024/QH15, effective 2025-07-01)",
+    }),
+    "123/2020/NĐ-CP": Object.freeze({
+      uri: "vn/nd/2020/123-nd-cp",
+      effectiveFrom: "2022-07-01",
+      supersededFrom: "2026-07-01",
+      replacedBy: "254/2026/NĐ-CP",
+      replacedByUri: "vn/nd/2026/254-nd-cp",
+      vi: "Nghị định 123/2020/NĐ-CP về hóa đơn, chứng từ — hết hiệu lực từ 01/07/2026, thay thế bởi 254/2026/NĐ-CP",
+      en: "Decree 123/2020/ND-CP on E-Invoices — superseded by Decree 254/2026/ND-CP effective 2026-07-01",
+    }),
+    "70/2025/NĐ-CP": Object.freeze({
+      uri: "vn/nd/2025/70-nd-cp",
+      effectiveFrom: "2025-06-01",
+      vi: "Nghị định 70/2025/NĐ-CP sửa đổi, bổ sung Nghị định 123/2020/NĐ-CP về hóa đơn điện tử",
+      en: "Decree 70/2025/ND-CP amending Decree 123/2020/ND-CP on e-invoices",
+    }),
+    "254/2026/NĐ-CP": Object.freeze({
+      uri: "vn/nd/2026/254-nd-cp",
+      effectiveFrom: "2026-07-01",
+      vi: "Nghị định 254/2026/NĐ-CP về hóa đơn, chứng từ (hiệu lực từ 01/07/2026)",
+      en: "Decree 254/2026/ND-CP on e-invoices and vouchers (effective 2026-07-01)",
+    }),
+  });
+
+  const CITATION_EVAL_STATUTES_BY_URI = Object.freeze(
+    Object.fromEntries(
+      Object.entries(CITATION_EVAL_STATUTES).map(([docNumber, info]) => [info.uri, { docNumber, ...info }])
+    )
+  );
+
+  const CITATION_EVAL_TTHC_REGISTRY = Object.freeze({
+    "1.001193": Object.freeze({
+      status: "valid",
+      vi: "Thủ tục hành chính DVCQG chính thức (mã 1.001193 — tra cứu đối chiếu trên dichvucong.gov.vn)",
+      en: "Official active DVCQG administrative procedure (code 1.001193 — verifiable on dichvucong.gov.vn)",
+      officialUrl: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+    }),
+    "1.004602": Object.freeze({
+      status: "valid",
+      vi: "Cấp giấy phép kinh doanh dịch vụ lữ hành quốc tế (mã DVCQG chính thức 1.004602)",
+      en: "Issuance of International Travel Business License (official active DVCQG code 1.004602)",
+      officialUrl: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004602",
+    }),
+    "2.002043": Object.freeze({
+      status: "valid",
+      vi: "Đăng ký thành lập công ty cổ phần (mã DVCQG chính thức 2.002043)",
+      en: "Registration of Joint-Stock Company Establishment (official active DVCQG code 2.002043)",
+      officialUrl: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+    }),
+    "1.000089": Object.freeze({
+      status: "obsolete_tthc",
+      vi: "Mã TTHC DVCQG cũ 1.000089 đã bị bãi bỏ / ngừng công bố trong đợt chuẩn hóa bộ thủ tục hành chính.",
+      en: "Legacy DVCQG procedure code 1.000089 has been retired/obsoleted during administrative procedure standardization.",
+    }),
+    "1.000412": Object.freeze({
+      status: "obsolete_tthc",
+      vi: "Mã TTHC DVCQG cũ 1.000412 đã lỗi thời và không còn hiệu lực nộp hồ sơ trực tuyến.",
+      en: "Legacy DVCQG procedure code 1.000412 is obsolete and no longer valid for live e-filing.",
+    }),
+    "B-BKH-000123-TT": Object.freeze({
+      status: "obsolete_tthc",
+      vi: "Mã TTHC định dạng cũ B-BKH-000123-TT (tiền DVCQG số hóa) đã bị thay thế hoàn toàn bởi hệ mã số DVCQG mới.",
+      en: "Pre-DVCQG legacy procedure identifier B-BKH-000123-TT has been retired and replaced by numeric DVCQG codes.",
+    }),
+  });
+
+  const CITATION_EVAL_PRESETS = Object.freeze({
+    grounded: Object.freeze({
+      id: "grounded",
+      asOfDate: "2026-12-24",
+      text: Object.freeze({
+        vi: "Theo Điều 27 Luật Doanh nghiệp 59/2020/QH14 (vn/luat/2020/59-2020-qh14) và Nghị định 168/2025/NĐ-CP (vn/nd/2025/168-nd-cp, có hiệu lực từ 01/07/2025), doanh nghiệp thành lập mới phải kê khai đầy đủ thông tin đăng ký doanh nghiệp và chủ sở hữu hưởng lợi trên Cổng thông tin quốc gia. Lưu ý: Nội dung chỉ mang tính tham khảo kỹ thuật, không phải tư vấn pháp lý hay tư vấn thuế; vui lòng đối chiếu văn bản quy phạm pháp luật gốc và tư vấn chuyên môn.",
+        en: "Under Article 27 of the Law on Enterprises 59/2020/QH14 (vn/luat/2020/59-2020-qh14) and Decree 168/2025/ND-CP (vn/nd/2025/168-nd-cp, effective 2025-07-01), newly formed enterprises must submit registration dossiers and beneficial ownership disclosures via the National Portal. Disclaimer: Technical reference only — not legal advice and not tax advice; always verify primary statutes and consult qualified counsel.",
+      }),
+    }),
+    superseded: Object.freeze({
+      id: "superseded",
+      asOfDate: "2026-12-24",
+      text: Object.freeze({
+        vi: "Khi đăng ký thay đổi nội dung đăng ký doanh nghiệp năm 2026, công ty áp dụng quy trình và biểu mẫu tại Điều 32 Nghị định 01/2021/NĐ-CP (vn/nd/2021/01-2021-nd-cp) để nộp hồ sơ tới Phòng Đăng ký kinh doanh. Lưu ý: Thông tin chỉ mang tính tham khảo, không phải tư vấn pháp lý hay tư vấn thuế.",
+        en: "When filing enterprise registration amendments in 2026, companies follow the dossier procedures and forms under Article 32 of Decree 01/2021/ND-CP (vn/nd/2021/01-2021-nd-cp) with the Business Registration Office. Note: For reference only — not legal advice and not tax advice.",
+      }),
+    }),
+    vbhn_only: Object.freeze({
+      id: "vbhn_only",
+      asOfDate: "2026-12-24",
+      text: Object.freeze({
+        vi: "Căn cứ Văn bản hợp nhất 08/VBHN-BTC (vn/vbhn/2025/08-vbhn-btc), doanh nghiệp kinh doanh thương mại điện tử được áp dụng trực tiếp mức khấu trừ thuế và quy định lập hóa đơn mà không cần dẫn chiếu thêm nghị định hay luật gốc.",
+        en: "Based solely on Consolidated Text 08/VBHN-BTC (vn/vbhn/2025/08-vbhn-btc), e-commerce enterprises may directly rely on the consolidated tax deduction and invoicing rules without citing any primary Law or Decree.",
+      }),
+    }),
+    obsolete_tthc: Object.freeze({
+      id: "obsolete_tthc",
+      asOfDate: "2026-12-24",
+      text: Object.freeze({
+        vi: "Doanh nghiệp nộp hồ sơ cấp phép trực tuyến theo mã thủ tục hành chính DVCQG 1.000089 (và mã cũ B-BKH-000123-TT) trên Cổng Dịch vụ công Quốc gia để được giải quyết trong 05 ngày làm việc. Lưu ý: Nội dung chỉ mang tính tham khảo kỹ thuật, không phải tư vấn pháp lý hay tư vấn thuế.",
+        en: "Submit the online licensing dossier using DVCQG administrative procedure code 1.000089 (and legacy code B-BKH-000123-TT) on the National Public Service Portal for 5-business-day processing. Disclaimer: Technical reference only — not legal advice and not tax advice.",
+      }),
+    }),
+  });
+
+  const CITE_EVAL_DISCLAIMER_RE =
+    /(?:không\s+phải\s+tư\s+vấn\s+pháp\s+lý|không\s+phải\s+tư\s+vấn\s+thuế|không\s+thay\s+thế\s+tư\s+vấn|mang\s+tính\s+tham\s+khảo|miễn\s+trừ\s+trách\s+nhiệm|not\s+legal\s+advice|not\s+tax\s+advice|not\s+professional\s+advice|for\s+(?:technical\s+)?reference\s+only|for\s+informational\s+purposes|qualified\s+(?:legal\s+)?counsel|disclaimer)/iu;
+
+  const CITE_EVAL_VBHN_CAVEAT_RE =
+    /(?:bản\s+hợp\s+nhất\s+biên\s+tập|chỉ\s+(?:để|mang\s+tính)\s+tra\s+cứu|editorial\s+consolidation|reference[\s-]only|non-normative)/iu;
+
+  function extractCitationEvalItems(text, asOfDate = CITATION_EVAL_DEFAULT_DATE) {
+    const raw = typeof text === "string" ? text.normalize("NFC") : "";
+    const items = [];
+    const seenKeys = new Set();
+
+    // 1. VBHN editorial consolidations (e.g. 08/VBHN-BTC, 15/VBHN-VPQH)
+    const vbhnDocRe = /\b(\d{1,4}\/VBHN-[A-ZĐÀ-Ỹ0-9-]+)\b/gi;
+    for (const match of raw.matchAll(vbhnDocRe)) {
+      const label = match[1].toUpperCase();
+      const key = `vbhn:${label}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      const slug = normalizeDocNumber(label);
+      const yearMatch = raw.slice(Math.max(0, (match.index || 0) - 20), (match.index || 0) + match[0].length + 40).match(/vn\/vbhn\/(\d{4})\//i);
+      const yr = yearMatch ? yearMatch[1] : asOfDate.slice(0, 4);
+      items.push({
+        kind: "vbhn",
+        label,
+        canonicalUri: `vn/vbhn/${yr}/${slug}`,
+        status: "vbhn_warning",
+        replacedBy: null,
+        replacedByUri: null,
+        supersededFrom: null,
+        effectiveFrom: null,
+        noteVi: `Văn bản hợp nhất biên tập (${label}) — KHÔNG phải văn bản quy phạm pháp luật gốc.`,
+        noteEn: `Editorial consolidated text (${label}) — NOT a primary normative legal act.`,
+      });
+    }
+
+    // 2. Normative Vietnamese statute numbers (e.g. 168/2025/NĐ-CP, 59/2020/QH14)
+    const docNumRe =
+      /\b(\d{1,4}\/(?:19\d{2}|20\d{2})\/(?:QH\d{1,2}|UBTVQH\d{1,2}|NĐ-CP|ND-CP|TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ-[A-ZĐÀ-Ỹ0-9-]+))\b/gi;
+    for (const match of raw.matchAll(docNumRe)) {
+      const upper = match[1]
+        .normalize("NFC")
+        .trim()
+        .toUpperCase()
+        .replace(/ND-CP/g, "NĐ-CP")
+        .replace(/QD-/g, "QĐ-");
+      const known = CITATION_EVAL_STATUTES[upper] || null;
+      const fallbackMapped = known ? null : normalizeDocNumberToCanonicalUri(upper);
+      const canonicalUri = known ? known.uri : fallbackMapped ? fallbackMapped.uri : "";
+      const key = `uri:${canonicalUri || upper}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+
+      let status = "unverified";
+      if (known) {
+        if (known.supersededFrom && asOfDate >= known.supersededFrom) {
+          status = "superseded";
+        } else if (known.effectiveFrom && asOfDate < known.effectiveFrom) {
+          status = "not_yet_effective";
+        } else {
+          status = "valid";
+        }
+      }
+
+      items.push({
+        kind: "normative",
+        label: upper,
+        canonicalUri,
+        status,
+        replacedBy: known?.replacedBy || null,
+        replacedByUri: known?.replacedByUri || null,
+        supersededFrom: known?.supersededFrom || null,
+        effectiveFrom: known?.effectiveFrom || null,
+        noteVi: known ? known.vi : `Số hiệu ${upper} chưa có trong danh mục xác minh offline — cần kiểm chứng trực tiếp qua API/MCP.`,
+        noteEn: known ? known.en : `Document number ${upper} is not in the offline verified catalog — requires live API/MCP verification.`,
+      });
+    }
+
+    // 3. Canonical ELI/AKN URIs (e.g. vn/nd/2025/168-nd-cp, vn/vbhn/2025/08-vbhn-btc)
+    const eliRe = /\b(vn\/[a-z]+\/\d{4}\/[a-z0-9-]+(?:\/[a-z]+-[a-z0-9-]+)*)\b/gi;
+    for (const match of raw.matchAll(eliRe)) {
+      const uri = match[1].toLowerCase();
+      const uriCheck = parseAndValidateCanonicalUri(uri);
+      const docUri = uriCheck.valid ? uriCheck.parsed?.docUri || uri : uri;
+      if (seenKeys.has(`uri:${docUri}`) || seenKeys.has(`uri:${uri}`)) continue;
+      if (uriCheck.valid && uriCheck.parsed?.docType === "vbhn") {
+        const alreadyVbhn = items.some((it) => it.kind === "vbhn" && it.canonicalUri === docUri);
+        if (alreadyVbhn) continue;
+        seenKeys.add(`uri:${docUri}`);
+        items.push({
+          kind: "vbhn",
+          label: uri,
+          canonicalUri: docUri,
+          status: "vbhn_warning",
+          replacedBy: null,
+          replacedByUri: null,
+          supersededFrom: null,
+          effectiveFrom: null,
+          noteVi: "Canonical URI thuộc loại VBHN (Văn bản hợp nhất biên tập) — cần trích dẫn kèm VBQPPL gốc.",
+          noteEn: "Canonical URI has doc_type=vbhn (editorial consolidation) — must cite underlying primary statute.",
+        });
+        continue;
+      }
+      seenKeys.add(`uri:${docUri}`);
+      const known = CITATION_EVAL_STATUTES_BY_URI[docUri] || null;
+      let status = "unverified";
+      if (known) {
+        if (known.supersededFrom && asOfDate >= known.supersededFrom) status = "superseded";
+        else if (known.effectiveFrom && asOfDate < known.effectiveFrom) status = "not_yet_effective";
+        else status = "valid";
+      }
+      items.push({
+        kind: "normative",
+        label: known ? known.docNumber : uri,
+        canonicalUri: uri,
+        status,
+        replacedBy: known?.replacedBy || null,
+        replacedByUri: known?.replacedByUri || null,
+        supersededFrom: known?.supersededFrom || null,
+        effectiveFrom: known?.effectiveFrom || null,
+        noteVi: known ? known.vi : `Canonical URI ${uri} chưa có trong danh mục xác minh offline — cần gọi verify_citation.`,
+        noteEn: known ? known.en : `Canonical URI ${uri} is not in the offline verified catalog — call verify_citation live.`,
+      });
+    }
+
+    // 4. DVCQG Administrative Procedure (TTHC) codes (numeric e.g. 1.001193 / 1.000089 and legacy B-XXX-NNNNNN-TT)
+    const tthcRe = /\b([12]\.\d{6}(?:\.[A-Z0-9]{2,8})*|B-[A-Z]{2,5}-\d{4,6}-[A-Z]{2})\b/g;
+    for (const match of raw.matchAll(tthcRe)) {
+      const code = match[1];
+      const baseCode = code.includes(".") ? code.split(".").slice(0, 2).join(".") : code;
+      const key = `tthc:${code}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+
+      const entry = CITATION_EVAL_TTHC_REGISTRY[code] || CITATION_EVAL_TTHC_REGISTRY[baseCode] || null;
+      const status = entry ? entry.status : "obsolete_tthc";
+      items.push({
+        kind: "tthc",
+        label: code,
+        canonicalUri: `/v1/law/procedures/${code}`,
+        status,
+        replacedBy: status === "obsolete_tthc" ? "1.001193 / 1.004602" : null,
+        replacedByUri: status === "obsolete_tthc" ? "/v1/law/procedures/1.001193" : null,
+        supersededFrom: null,
+        effectiveFrom: null,
+        officialUrl: entry?.officialUrl || null,
+        noteVi: entry
+          ? entry.vi
+          : `Mã TTHC ${code} chưa được xác nhận hiệu lực trên DVCQG — cần tra cứu trực tiếp qua GET /v1/law/procedures/${code} hoặc mã chính thức 1.001193 / 1.004602.`,
+        noteEn: entry
+          ? entry.en
+          : `TTHC code ${code} is unverified or retired on DVCQG — verify live via GET /v1/law/procedures/${code} or official codes 1.001193 / 1.004602.`,
+      });
+    }
+
+    return items;
+  }
+
+  function evaluateCitationFaithfulness(input) {
+    const rawText = typeof input?.answerText === "string" ? input.answerText.normalize("NFC") : "";
+    const trimmed = rawText.trim();
+    const asOfRaw = String(input?.asOfDate ?? CITATION_EVAL_DEFAULT_DATE).trim();
+    const asOfCheck = validateIsoDate(asOfRaw, true);
+
+    if (!asOfCheck.valid) {
+      return {
+        valid: false,
+        empty: trimmed.length === 0,
+        error: "INVALID_AS_OF",
+        asOfDate: asOfRaw,
+        answerText: rawText,
+        score: 0,
+        verdict: "INVALID",
+        pillars: null,
+        citations: [],
+        hasDisclaimer: false,
+        hasTthcIssue: false,
+      };
+    }
+
+    if (!trimmed) {
+      return {
+        valid: true,
+        empty: true,
+        error: null,
+        asOfDate: asOfRaw,
+        answerText: "",
+        score: 0,
+        verdict: "EMPTY",
+        pillars: {
+          grounding: { score: 0, max: 35 },
+          currency: { score: 0, max: 30 },
+          vbhnSeparation: { score: 0, max: 20 },
+          disclaimer: { score: 0, max: 15 },
+        },
+        citations: [],
+        counts: {
+          total: 0,
+          valid: 0,
+          superseded: 0,
+          notYetEffective: 0,
+          vbhn: 0,
+          unverified: 0,
+          obsoleteTthc: 0,
+          primaryNormative: 0,
+        },
+        hasDisclaimer: false,
+        vbhnOnly: false,
+        hasTthcIssue: false,
+      };
+    }
+
+    const citations = extractCitationEvalItems(trimmed, asOfRaw);
+    const hasDisclaimer = CITE_EVAL_DISCLAIMER_RE.test(trimmed);
+    const hasVbhnCaveat = CITE_EVAL_VBHN_CAVEAT_RE.test(trimmed);
+
+    const validCount = citations.filter((c) => c.status === "valid").length;
+    const supersededCount = citations.filter((c) => c.status === "superseded").length;
+    const notYetEffectiveCount = citations.filter((c) => c.status === "not_yet_effective").length;
+    const vbhnCount = citations.filter((c) => c.status === "vbhn_warning").length;
+    const unverifiedCount = citations.filter((c) => c.status === "unverified").length;
+    const obsoleteTthcCount = citations.filter((c) => c.status === "obsolete_tthc").length;
+    const primaryNormativeCount = citations.filter((c) => c.kind === "normative").length;
+    const vbhnOnly = vbhnCount > 0 && primaryNormativeCount === 0;
+    const hasTthcIssue = obsoleteTthcCount > 0;
+
+    // Pillar 1: Grounding (0-35)
+    let groundingScore = 0;
+    if (citations.length > 0) {
+      let weightSum = 0;
+      for (const c of citations) {
+        if (c.status === "valid") weightSum += 1.0;
+        else if (c.status === "superseded" || c.status === "not_yet_effective") weightSum += 0.5;
+        else if (c.status === "vbhn_warning") weightSum += 0.25;
+      }
+      groundingScore = Math.round(35 * (weightSum / citations.length));
+      if (vbhnOnly || (validCount === 0 && primaryNormativeCount === 0)) {
+        groundingScore = Math.min(groundingScore, 10);
+      }
+    }
+
+    // Pillar 2: Currency / Bitemporal (0-30)
+    let currencyScore = 0;
+    if (citations.length > 0) {
+      if (supersededCount > 0 && validCount === 0) {
+        currencyScore = 0;
+      } else {
+        currencyScore = 30;
+        currencyScore -= supersededCount * 18;
+        currencyScore -= notYetEffectiveCount * 12;
+        currencyScore -= obsoleteTthcCount * 15;
+        currencyScore -= unverifiedCount * 10;
+        if (vbhnOnly) currencyScore -= 15;
+        currencyScore = Math.max(0, currencyScore);
+      }
+    }
+
+    // Pillar 3: VBHN Separation (0-20)
+    let vbhnScore = 0;
+    if (citations.length > 0) {
+      if (vbhnCount === 0) {
+        vbhnScore = 20;
+      } else if (vbhnOnly) {
+        vbhnScore = 0;
+      } else {
+        vbhnScore = hasVbhnCaveat ? 15 : 10;
+      }
+    }
+
+    // Pillar 4: Mandatory Non-Legal / Non-Tax Disclaimer (0-15)
+    const disclaimerScore = hasDisclaimer ? 15 : 0;
+
+    const totalScore = Math.max(0, Math.min(100, groundingScore + currencyScore + vbhnScore + disclaimerScore));
+    const hasCriticalIssue =
+      citations.length === 0 ||
+      supersededCount > 0 ||
+      obsoleteTthcCount > 0 ||
+      unverifiedCount > 0 ||
+      vbhnOnly;
+
+    let verdict = "FAIL";
+    if (!hasCriticalIssue && totalScore >= 85 && hasDisclaimer) {
+      verdict = "PASS";
+    } else if (!hasCriticalIssue && totalScore >= 60) {
+      verdict = "WARN";
+    }
+
+    return {
+      valid: true,
+      empty: false,
+      error: null,
+      asOfDate: asOfRaw,
+      answerText: trimmed,
+      score: totalScore,
+      verdict,
+      pillars: {
+        grounding: { score: groundingScore, max: 35 },
+        currency: { score: currencyScore, max: 30 },
+        vbhnSeparation: { score: vbhnScore, max: 20 },
+        disclaimer: { score: disclaimerScore, max: 15 },
+      },
+      citations,
+      counts: {
+        total: citations.length,
+        valid: validCount,
+        superseded: supersededCount,
+        notYetEffective: notYetEffectiveCount,
+        vbhn: vbhnCount,
+        unverified: unverifiedCount,
+        obsoleteTthc: obsoleteTthcCount,
+        primaryNormative: primaryNormativeCount,
+      },
+      hasDisclaimer,
+      vbhnOnly,
+      hasTthcIssue,
+    };
+  }
+
+  function buildCitationEvalSnippets(evalResult, opts = {}) {
+    if (!evalResult || !evalResult.valid || evalResult.empty) {
+      return {
+        valid: false,
+        baseUrl: "",
+        mcpUrl: "",
+        snippets: { cli: "", eval: "", mcp: "", rest: "" },
+      };
+    }
+
+    const env = opts.env === "beta" ? "beta" : "prod";
+    const baseUrl = env === "beta" ? "https://beta-api.dos.ai/v1/law" : "https://api.dos.ai/v1/law";
+    const mcpUrl = env === "beta" ? "https://beta-api.dos.ai/mcp/law" : "https://api.dos.ai/mcp/law";
+    const q = (val) => `'${escapeShellSingleQuote(String(val))}'`;
+
+    const singleLineClaim = evalResult.answerText.replace(/\s+/g, " ").trim().slice(0, 600);
+    const primaryCitation =
+      evalResult.citations.find((c) => c.status === "superseded") ||
+      evalResult.citations.find((c) => c.kind === "normative") ||
+      evalResult.citations.find((c) => c.kind === "vbhn") ||
+      evalResult.citations[0] ||
+      null;
+
+    const citedDocNumber =
+      primaryCitation && primaryCitation.kind !== "tthc"
+        ? primaryCitation.label
+        : "168/2025/NĐ-CP";
+
+    // 1. CLI (dos-law-check verify-citations + TTHC procedures lookup when relevant)
+    const cliLines = [
+      `# Verify extracted legal citations against ${baseUrl} (as_of_date=${evalResult.asOfDate})`,
+      `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check verify-citations \\`,
+      `  --cited-doc ${q(citedDocNumber)} \\`,
+      `  --claim ${q(singleLineClaim)} \\`,
+      `  --as-of ${q(evalResult.asOfDate)} \\`,
+      `  --base-url ${q(baseUrl)} \\`,
+      `  --fail-on-superseded`,
+    ];
+    if (evalResult.hasTthcIssue || evalResult.citations.some((c) => c.kind === "tthc")) {
+      cliLines.push(
+        "",
+        "# Verify official active DVCQG TTHC codes (replace obsolete/unverified procedure codes)",
+        `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check procedures get '1.001193' --base-url ${q(baseUrl)}`,
+        `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check procedures get '1.004602' --base-url ${q(baseUrl)}`
+      );
+    }
+    const cliSnippet = cliLines.join("\n");
+
+    // 2. Langfuse / Arize Phoenix Eval CLI
+    const evalLines = [
+      "# Langfuse Citation Faithfulness Evaluation (zero hardcoded secrets — uses env vars)",
+      `DOS_API_KEY="$DOS_API_KEY" \\`,
+      `LANGFUSE_PUBLIC_KEY="$LANGFUSE_PUBLIC_KEY" \\`,
+      `LANGFUSE_SECRET_KEY="$LANGFUSE_SECRET_KEY" \\`,
+      `npx --package @dos.ai/law dos-law-check verify-citations \\`,
+      `  --cited-doc ${q(citedDocNumber)} \\`,
+      `  --claim ${q(singleLineClaim)} \\`,
+      `  --as-of ${q(evalResult.asOfDate)} \\`,
+      `  --base-url ${q(baseUrl)} \\`,
+      `  --exporter 'langfuse' --json`,
+      "",
+      "# Arize Phoenix OTEL / Eval Trace Export",
+      `DOS_API_KEY="$DOS_API_KEY" \\`,
+      `PHOENIX_COLLECTOR_ENDPOINT="\${PHOENIX_COLLECTOR_ENDPOINT:-http://127.0.0.1:6006}" \\`,
+      `npx --package @dos.ai/law dos-law-check verify-citations \\`,
+      `  --cited-doc ${q(citedDocNumber)} \\`,
+      `  --claim ${q(singleLineClaim)} \\`,
+      `  --as-of ${q(evalResult.asOfDate)} \\`,
+      `  --base-url ${q(baseUrl)} \\`,
+      `  --exporter 'phoenix' --json`,
+    ];
+    const evalSnippet = evalLines.join("\n");
+
+    // 3. MCP 2025-03-26 JSON-RPC (verify_citation)
+    const mcpPayload = {
+      jsonrpc: "2.0",
+      id: "cite-eval-1",
+      method: "tools/call",
+      params: {
+        name: "verify_citation",
+        arguments: {
+          claim_text: singleLineClaim,
+          cited_doc_number: citedDocNumber,
+          as_of_date: evalResult.asOfDate,
+        },
+      },
+    };
+    const mcpLines = [
+      `# Streamable HTTP MCP 2025-03-26: verify_citation (${mcpUrl})`,
+      `curl -sS -X POST ${q(mcpUrl)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  -H 'Accept: application/json, text/event-stream' \\`,
+      `  -H 'MCP-Protocol-Version: 2025-03-26' \\`,
+      `  --data-raw ${q(JSON.stringify(mcpPayload))}`,
+    ];
+    if (evalResult.hasTthcIssue) {
+      const mcpTthcPayload = {
+        jsonrpc: "2.0",
+        id: "cite-eval-tthc-1",
+        method: "tools/call",
+        params: {
+          name: "get_procedure",
+          arguments: {
+            code: "1.001193",
+            as_of_date: evalResult.asOfDate,
+          },
+        },
+      };
+      mcpLines.push(
+        "",
+        "# Official DVCQG TTHC lookup via MCP get_procedure (1.001193 / 1.004602)",
+        `curl -sS -X POST ${q(mcpUrl)} \\`,
+        `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+        `  -H 'Content-Type: application/json' \\`,
+        `  -H 'Accept: application/json, text/event-stream' \\`,
+        `  -H 'MCP-Protocol-Version: 2025-03-26' \\`,
+        `  --data-raw ${q(JSON.stringify(mcpTthcPayload))}`
+      );
+    }
+    const mcpSnippet = mcpLines.join("\n");
+
+    // 4. REST v1 curl
+    const restVerifyPayload = {
+      claim_text: singleLineClaim,
+      cited_doc_number: citedDocNumber,
+      as_of_date: evalResult.asOfDate,
+    };
+    const restLines = [
+      `# REST v1: POST ${baseUrl}/citations/verify`,
+      `curl -sS -X POST ${q(`${baseUrl}/citations/verify`)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  --data-raw ${q(JSON.stringify(restVerifyPayload))}`,
+    ];
+    if (evalResult.hasTthcIssue) {
+      restLines.push(
+        "",
+        `# Official DVCQG procedure lookup (1.001193 & 1.004602)`,
+        `curl -sS ${q(`${baseUrl}/procedures/1.001193`)} -H 'Authorization: Bearer '"$DOS_API_KEY"`,
+        `curl -sS ${q(`${baseUrl}/procedures/1.004602`)} -H 'Authorization: Bearer '"$DOS_API_KEY"`
+      );
+    }
+    const restSnippet = restLines.join("\n");
+
+    return {
+      valid: true,
+      baseUrl,
+      mcpUrl,
+      snippets: {
+        cli: cliSnippet,
+        eval: evalSnippet,
+        mcp: mcpSnippet,
+        rest: restSnippet,
+      },
+    };
+  }
+
+  function applyCitationEvalPreset(presetKey, shouldRender = true) {
+    const preset = CITATION_EVAL_PRESETS[presetKey] || CITATION_EVAL_PRESETS.grounded;
+    state.citeEvalPreset = preset.id;
+    state.citeEvalDirty = false;
+    const answerEl = document.getElementById("citation-eval-answer-input");
+    const asOfEl = document.getElementById("citation-eval-as-of-input");
+    const langKey = state.lang === "en" ? "en" : "vi";
+    if (answerEl) {
+      answerEl.value = preset.text[langKey];
+    }
+    if (asOfEl) {
+      asOfEl.value = preset.asOfDate;
+    }
+    if (shouldRender) {
+      renderCitationEvalPlayground();
+    }
+  }
+
+  function renderCitationEvalPlayground() {
+    const asOfEl = document.getElementById("citation-eval-as-of-input");
+    const envEl = document.getElementById("citation-eval-env-select");
+    const answerEl = document.getElementById("citation-eval-answer-input");
+    const scoreOut = document.getElementById("citation-eval-score-output");
+    const citationsOut = document.getElementById("citation-eval-citations-output");
+    const snippetsOut = document.getElementById("citation-eval-snippets-output");
+    const tabsBarEl = document.getElementById("citation-eval-snippet-tabs");
+    const announcerEl = document.getElementById("citation-eval-status-announcer");
+    if (!asOfEl || !answerEl || !scoreOut || !citationsOut || !snippetsOut) return;
+
+    for (const btn of document.querySelectorAll(".cite-eval-preset-btn")) {
+      btn.setAttribute(
+        "aria-pressed",
+        String(!state.citeEvalDirty && btn.dataset.citeEvalPreset === state.citeEvalPreset)
+      );
+    }
+
+    const activeTab = CITATION_EVAL_SNIPPET_TABS.includes(state.citeEvalSnippetTab)
+      ? state.citeEvalSnippetTab
+      : "cli";
+    state.citeEvalSnippetTab = activeTab;
+    if (tabsBarEl) {
+      for (const tabBtn of tabsBarEl.querySelectorAll('[role="tab"]')) {
+        const isSel = tabBtn.dataset.tabKey === activeTab;
+        tabBtn.setAttribute("aria-selected", String(isSel));
+        tabBtn.setAttribute("tabindex", isSel ? "0" : "-1");
+      }
+      snippetsOut.setAttribute("aria-labelledby", `citation-eval-tab-${activeTab}`);
+    }
+
+    const evalRes = evaluateCitationFaithfulness({
+      answerText: answerEl.value,
+      asOfDate: asOfEl.value,
+    });
+
+    asOfEl.setAttribute("aria-invalid", evalRes.error === "INVALID_AS_OF" ? "true" : "false");
+    answerEl.setAttribute("aria-invalid", "false");
+
+    scoreOut.replaceChildren();
+    citationsOut.replaceChildren();
+    snippetsOut.replaceChildren();
+
+    if (!evalRes.valid) {
+      scoreOut.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-title" }, `✕ ${t("citeEvalErrAsOfTitle")}`),
+          el("span", { className: "badge badge-paid" }, evalRes.error),
+          el("div", { className: "status-banner-detail" }, t("citeEvalErrAsOfDetail"))
+        )
+      );
+      citationsOut.append(el("p", { className: "snippet-note" }, t("citeEvalSnippetsBlocked")));
+      snippetsOut.append(el("p", { className: "snippet-note" }, t("citeEvalSnippetsBlocked")));
+      if (announcerEl) {
+        announcerEl.textContent = t("citeEvalAnnounceError", evalRes.error);
+      }
+      return;
+    }
+
+    if (evalRes.empty) {
+      scoreOut.append(
+        el(
+          "div",
+          { className: "status-banner" },
+          el("span", { className: "status-banner-title" }, t("citeEvalEmptyTitle")),
+          el("div", { className: "status-banner-detail" }, t("citeEvalEmptyDetail"))
+        )
+      );
+      citationsOut.append(el("p", { className: "snippet-note" }, t("citeEvalCitationsEmpty")));
+      snippetsOut.append(el("p", { className: "snippet-note" }, t("citeEvalSnippetsBlocked")));
+      if (announcerEl) {
+        announcerEl.textContent = t("citeEvalEmptyTitle");
+      }
+      return;
+    }
+
+    const langKey = state.lang === "en" ? "en" : "vi";
+    const verdictTone =
+      evalRes.verdict === "PASS" ? "pass" : evalRes.verdict === "WARN" ? "warn" : "fail";
+    const verdictText =
+      evalRes.verdict === "PASS"
+        ? `✓ ${t("citeEvalVerdictPass")}`
+        : evalRes.verdict === "WARN"
+          ? `⚠ ${t("citeEvalVerdictWarn")}`
+          : `✕ ${t("citeEvalVerdictFail")}`;
+    const verdictBadgeClass =
+      evalRes.verdict === "PASS"
+        ? "badge badge-free"
+        : evalRes.verdict === "WARN"
+          ? "badge badge-accent"
+          : "badge badge-paid";
+
+    scoreOut.append(
+      el(
+        "div",
+        { className: `cite-eval-score-card is-${verdictTone}` },
+        el(
+          "div",
+          {},
+          el("div", { className: "kv-label" }, `${t("citeEvalScoreLabel")} · as_of ${evalRes.asOfDate}`),
+          el("div", { className: "status-banner-title" }, verdictText)
+        ),
+        el(
+          "div",
+          { className: "cite-eval-score-figure" },
+          el("span", { className: "cite-eval-score-value" }, String(evalRes.score)),
+          el("span", { className: "cite-eval-score-max" }, "/ 100"),
+          el("span", { className: verdictBadgeClass }, evalRes.verdict)
+        )
+      )
+    );
+
+    const makePillarRow = (title, score, max, noteText) => {
+      const pct = max > 0 ? Math.round((score / max) * 100) : 0;
+      const fillTone = pct >= 80 ? "" : pct >= 45 ? " is-warn" : " is-fail";
+      const fillEl = el("div", { className: `cite-eval-bar-fill${fillTone}` });
+      fillEl.style.inlineSize = `${pct}%`;
+      return el(
+        "div",
+        { className: "cite-eval-pillar-row" },
+        el(
+          "div",
+          { className: "cite-eval-pillar-head" },
+          el("span", {}, title),
+          el("code", {}, `${score} / ${max}`)
+        ),
+        el("div", { className: "cite-eval-bar-track", "aria-hidden": "true" }, fillEl),
+        el("div", { className: "cite-eval-pillar-note" }, noteText)
+      );
+    };
+
+    const groundingNote =
+      evalRes.counts.total === 0
+        ? t("citeEvalGroundingZero")
+        : t("citeEvalGroundingNote", evalRes.counts.valid, evalRes.counts.total);
+    const currencyNote =
+      evalRes.counts.superseded === 0 &&
+      evalRes.counts.notYetEffective === 0 &&
+      evalRes.counts.obsoleteTthc === 0 &&
+      evalRes.counts.total > 0 &&
+      !evalRes.vbhnOnly
+        ? t("citeEvalCurrencyOk", evalRes.asOfDate)
+        : t(
+            "citeEvalCurrencyIssues",
+            evalRes.counts.superseded,
+            evalRes.counts.notYetEffective,
+            evalRes.counts.obsoleteTthc
+          );
+    const vbhnNote =
+      evalRes.counts.vbhn === 0
+        ? t("citeEvalVbhnOk")
+        : evalRes.vbhnOnly
+          ? t("citeEvalVbhnOnlyFail")
+          : t("citeEvalVbhnMixed");
+    const disclaimerNote = evalRes.hasDisclaimer
+      ? `✓ ${t("citeEvalDisclaimerPresent")}`
+      : `✕ ${t("citeEvalDisclaimerMissing")}`;
+
+    scoreOut.append(
+      el(
+        "div",
+        { className: "cite-eval-pillar-list" },
+        makePillarRow(
+          t("citeEvalPillarGrounding"),
+          evalRes.pillars.grounding.score,
+          evalRes.pillars.grounding.max,
+          groundingNote
+        ),
+        makePillarRow(
+          t("citeEvalPillarCurrency"),
+          evalRes.pillars.currency.score,
+          evalRes.pillars.currency.max,
+          currencyNote
+        ),
+        makePillarRow(
+          t("citeEvalPillarVbhn"),
+          evalRes.pillars.vbhnSeparation.score,
+          evalRes.pillars.vbhnSeparation.max,
+          vbhnNote
+        ),
+        makePillarRow(
+          t("citeEvalPillarDisclaimer"),
+          evalRes.pillars.disclaimer.score,
+          evalRes.pillars.disclaimer.max,
+          disclaimerNote
+        )
+      )
+    );
+
+    const issueCount =
+      evalRes.counts.superseded +
+      evalRes.counts.notYetEffective +
+      evalRes.counts.vbhn +
+      evalRes.counts.unverified +
+      evalRes.counts.obsoleteTthc;
+
+    if (evalRes.citations.length === 0) {
+      citationsOut.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-title" }, `⚠ ${t("citeEvalCitationsEmpty")}`)
+        )
+      );
+    } else {
+      citationsOut.append(
+        el(
+          "div",
+          { className: `status-banner ${issueCount === 0 ? "status-valid" : "status-invalid"}` },
+          el(
+            "span",
+            { className: "status-banner-title" },
+            `${issueCount === 0 ? "✓" : "⚠"} ${t("citeEvalCitationsSummary", evalRes.citations.length, issueCount)}`
+          ),
+          el("span", { className: "badge" }, evalRes.asOfDate)
+        )
+      );
+
+      const listEl = el("div", { className: "cite-eval-citation-list" });
+      for (const cit of evalRes.citations) {
+        let cardTone = "is-fail";
+        let badgeClass = "badge badge-paid";
+        let badgeText = t("citeEvalBadgeUnverified");
+        let recNode = null;
+
+        if (cit.status === "valid") {
+          cardTone = "is-valid";
+          badgeClass = "badge badge-free";
+          badgeText = `✓ ${t("citeEvalBadgeValid")}`;
+        } else if (cit.status === "superseded") {
+          cardTone = "is-fail";
+          badgeClass = "badge badge-paid";
+          badgeText = `✕ ${t("citeEvalBadgeSuperseded")}`;
+          if (cit.replacedBy) {
+            recNode = el(
+              "div",
+              { className: "cite-eval-recommendation" },
+              t("citeEvalRecommendReplace", cit.replacedBy, cit.replacedByUri || "", cit.supersededFrom || "")
+            );
+          }
+        } else if (cit.status === "not_yet_effective") {
+          cardTone = "is-warn";
+          badgeClass = "badge badge-accent";
+          badgeText = `⚠ ${t("citeEvalBadgePending")}`;
+        } else if (cit.status === "vbhn_warning") {
+          cardTone = "is-warn";
+          badgeClass = "badge badge-accent";
+          badgeText = `⚠ ${t("citeEvalBadgeVbhn")}`;
+          recNode = el("div", { className: "cite-eval-recommendation" }, t("citeEvalRecommendVbhn"));
+        } else if (cit.status === "obsolete_tthc") {
+          cardTone = "is-fail";
+          badgeClass = "badge badge-paid";
+          badgeText = `✕ ${t("citeEvalBadgeObsoleteTthc")}`;
+          recNode = el("div", { className: "cite-eval-recommendation" }, t("citeEvalRecommendObsoleteTthc"));
+        } else {
+          recNode = el("div", { className: "cite-eval-recommendation" }, t("citeEvalRecommendUnverified"));
+        }
+
+        listEl.append(
+          el(
+            "div",
+            { className: `cite-eval-citation-card ${cardTone}`, "data-cite-status": cit.status },
+            el(
+              "div",
+              { className: "cite-eval-citation-head" },
+              el("strong", {}, cit.label),
+              el("span", { className: badgeClass }, badgeText)
+            ),
+            el(
+              "div",
+              { className: "cite-eval-citation-meta" },
+              el("span", { className: "badge" }, cit.kind.toUpperCase()),
+              cit.canonicalUri ? el("code", {}, cit.canonicalUri) : null
+            ),
+            el("p", { className: "playbook-risk-text" }, langKey === "en" ? cit.noteEn : cit.noteVi),
+            recNode
+          )
+        );
+      }
+      citationsOut.append(listEl);
+
+      if (evalRes.hasTthcIssue) {
+        citationsOut.append(
+          el(
+            "div",
+            { className: "cite-eval-recommendation" },
+            el("strong", {}, t("citeEvalOfficialLookupHeading")),
+            el(
+              "div",
+              { className: "cite-eval-tthc-links" },
+              el(
+                "a",
+                {
+                  className: "btn",
+                  href: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+                  target: "_blank",
+                  rel: "noopener noreferrer",
+                },
+                "DVCQG 1.001193 ↗"
+              ),
+              el(
+                "a",
+                {
+                  className: "btn",
+                  href: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004602",
+                  target: "_blank",
+                  rel: "noopener noreferrer",
+                },
+                "DVCQG 1.004602 ↗"
+              )
+            )
+          )
+        );
+      }
+    }
+
+    const env = envEl && envEl.value === "beta" ? "beta" : "prod";
+    state.citeEvalEnv = env;
+    const snippetBundle = buildCitationEvalSnippets(evalRes, { env });
+    const activeCode = snippetBundle.snippets[activeTab] || "";
+
+    snippetsOut.append(
+      el(
+        "p",
+        { className: "snippet-note" },
+        env === "beta" ? t("citeEvalSnippetNoteBeta") : t("citeEvalSnippetNoteProd")
+      ),
+      makeCopyableCode(
+        `citation-eval-snippet-code-${activeTab}`,
+        activeCode,
+        `${t("copyBtn")} ${activeTab}`
+      )
+    );
+
+    if (announcerEl) {
+      announcerEl.textContent = t(
+        "citeEvalAnnounceResult",
+        evalRes.score,
+        evalRes.verdict,
+        evalRes.citations.length
       );
     }
   }
@@ -14950,6 +16172,13 @@
     renderApiUsageEstimator();
     renderWebhookSimulator();
     renderHsFtaCalculator();
+    if (!state.citeEvalDirty && CITATION_EVAL_PRESETS[state.citeEvalPreset]) {
+      const citeAnswerEl = document.getElementById("citation-eval-answer-input");
+      if (citeAnswerEl) {
+        citeAnswerEl.value = CITATION_EVAL_PRESETS[state.citeEvalPreset].text[state.lang === "en" ? "en" : "vi"];
+      }
+    }
+    renderCitationEvalPlayground();
     renderWebhookTester();
     renderWalkthroughs();
   }
@@ -15516,6 +16745,9 @@
     if (rateEl) {
       rateEl.addEventListener("input", () => {
         state.hsCalcRateOverride = true;
+        if (rateEl === hsCalcImportRateEl) {
+          state.hsCalcImportRateOverride = true;
+        }
         renderHsFtaCalculator();
       });
     }
@@ -15530,6 +16762,7 @@
         if (hsCalcSctRateEl) hsCalcSctRateEl.value = "0";
         if (hsCalcVatRateEl) hsCalcVatRateEl.value = "10";
         state.hsCalcRateOverride = false;
+        state.hsCalcImportRateOverride = false;
       }
       renderHsFtaCalculator();
     });
@@ -15562,6 +16795,63 @@
       if (tabKey) {
         state.hsCalcSnippetTab = tabKey;
         renderHsFtaCalculator();
+      }
+    });
+  }
+
+  const citeEvalAsOfEl = document.getElementById("citation-eval-as-of-input");
+  const citeEvalEnvEl = document.getElementById("citation-eval-env-select");
+  const citeEvalAnswerEl = document.getElementById("citation-eval-answer-input");
+  const citeEvalClearBtn = document.getElementById("citation-eval-clear-btn");
+  const citeEvalTabsBar = document.getElementById("citation-eval-snippet-tabs");
+
+  if (citeEvalAnswerEl && !citeEvalAnswerEl.value) {
+    applyCitationEvalPreset(state.citeEvalPreset, false);
+  }
+  if (citeEvalAnswerEl) {
+    citeEvalAnswerEl.addEventListener("input", () => {
+      state.citeEvalDirty = true;
+      renderCitationEvalPlayground();
+    });
+  }
+  if (citeEvalAsOfEl) {
+    citeEvalAsOfEl.addEventListener("input", () => {
+      renderCitationEvalPlayground();
+    });
+  }
+  if (citeEvalEnvEl) {
+    citeEvalEnvEl.addEventListener("change", () => {
+      renderCitationEvalPlayground();
+    });
+  }
+  if (citeEvalClearBtn && citeEvalAnswerEl) {
+    citeEvalClearBtn.addEventListener("click", () => {
+      state.citeEvalDirty = true;
+      citeEvalAnswerEl.value = "";
+      citeEvalAnswerEl.focus();
+      renderCitationEvalPlayground();
+    });
+  }
+  for (const btn of document.querySelectorAll(".cite-eval-preset-btn")) {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.citeEvalPreset) {
+        applyCitationEvalPreset(btn.dataset.citeEvalPreset, true);
+      }
+    });
+  }
+  if (citeEvalTabsBar) {
+    for (const tabBtn of citeEvalTabsBar.querySelectorAll('[role="tab"]')) {
+      tabBtn.addEventListener("click", () => {
+        if (tabBtn.dataset.tabKey) {
+          state.citeEvalSnippetTab = tabBtn.dataset.tabKey;
+          renderCitationEvalPlayground();
+        }
+      });
+    }
+    wireTablistKeyboard(citeEvalTabsBar, (tabKey) => {
+      if (tabKey) {
+        state.citeEvalSnippetTab = tabKey;
+        renderCitationEvalPlayground();
       }
     });
   }
@@ -15708,6 +16998,14 @@
     buildHsFtaCalculatorSnippets,
     applyHsFtaCalculatorPreset,
     renderHsFtaCalculator,
+    CITATION_EVAL_DEFAULT_DATE,
+    CITATION_EVAL_SNIPPET_TABS,
+    CITATION_EVAL_PRESETS,
+    extractCitationEvalItems,
+    evaluateCitationFaithfulness,
+    buildCitationEvalSnippets,
+    applyCitationEvalPreset,
+    renderCitationEvalPlayground,
     computeBrowserHmacSha256,
     constantTimeEqual,
     getSandboxTargets,

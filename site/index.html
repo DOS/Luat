@@ -1723,6 +1723,156 @@
               </div>
             </article>
 
+            <article id="citation-eval-playground" class="track-card">
+              <div class="track-header">
+                <h3 data-i18n="citeEvalTitle">Trình Đánh giá Trung thực Trích dẫn Pháp lý AI &amp; Phát hiện Ảo giác (#citation-eval-playground)</h3>
+                <span class="badge badge-free" data-i18n="badgeClientOnly">● 100% Trình duyệt</span>
+              </div>
+              <p class="track-desc" data-i18n="citeEvalDesc">
+                Kiểm định độ trung thực trích dẫn pháp luật Việt Nam trong câu trả lời của LLM hoàn toàn offline (0 kết nối mạng): chấm điểm tất định 0–100 theo 4 trụ cột (Grounding, Hiệu lực song thời điểm as_of_date, Tách bạch VBHN biên tập với VBQPPL gốc, và Miễn trừ trách nhiệm), gắn nhãn từng trích dẫn (Valid / Superseded / VBHN-Warning / Unverified / Obsolete TTHC) và tạo lệnh xác minh POSIX shell-escaped cho CLI <code>dos-law-check verify-citations</code>, bộ chấm điểm Langfuse/Phoenix và công cụ MCP <code>verify_citation</code>.
+              </p>
+
+              <div id="citation-eval-disclaimer" class="callout callout-warn" role="note">
+                <strong data-i18n="citeEvalDisclaimerTitle">Miễn trừ trách nhiệm pháp lý &amp; thuế:</strong>
+                <span data-i18n="citeEvalDisclaimerBody">
+                  Lưu ý: Điểm trung thực trích dẫn offline này chỉ nhằm mục đích kiểm thử kỹ thuật và đánh giá mô hình AI — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn xác minh hiệu lực văn bản quy phạm pháp luật gốc và mã TTHC trực tiếp qua api.dos.ai (POST /v1/law/citations/verify, MCP verify_citation) và cổng thông tin cơ quan nhà nước chính thức (dichvucong.gov.vn, vbpl.vn).
+                </span>
+              </div>
+
+              <div class="playground-presets">
+                <span class="preset-label" data-i18n="citeEvalPresetsLabel">4 kịch bản câu trả lời AI pháp lý mẫu:</span>
+                <div class="filter-pills" role="group" aria-label="Chọn kịch bản kiểm thử trích dẫn AI" data-i18n-aria="citeEvalPresetsAria">
+                  <button type="button" class="pill-btn cite-eval-preset-btn" data-cite-eval-preset="grounded" aria-pressed="true" data-i18n="citeEvalPresetGrounded">1. Câu trả lời chuẩn (168/2025/NĐ-CP)</button>
+                  <button type="button" class="pill-btn cite-eval-preset-btn" data-cite-eval-preset="superseded" aria-pressed="false" data-i18n="citeEvalPresetSuperseded">2. Bẫy Nghị định hết hiệu lực (#545 · 01/2021)</button>
+                  <button type="button" class="pill-btn cite-eval-preset-btn" data-cite-eval-preset="vbhn_only" aria-pressed="false" data-i18n="citeEvalPresetVbhn">3. Chỉ trích dẫn VBHN + thiếu miễn trừ</button>
+                  <button type="button" class="pill-btn cite-eval-preset-btn" data-cite-eval-preset="obsolete_tthc" aria-pressed="false" data-i18n="citeEvalPresetTthc">4. Bẫy mã TTHC DVCQG lỗi thời</button>
+                </div>
+              </div>
+
+              <div class="composer-grid cite-eval-controls-grid">
+                <div class="playground-field">
+                  <label for="citation-eval-as-of-input" data-i18n="citeEvalAsOfLabel">Mốc thời gian kiểm chứng hiệu lực (as_of_date, YYYY-MM-DD)</label>
+                  <input
+                    id="citation-eval-as-of-input"
+                    class="search-input mono-input"
+                    type="text"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-invalid="false"
+                    value="2026-12-24"
+                    placeholder="2026-12-24"
+                  />
+                </div>
+                <div class="playground-field">
+                  <label for="citation-eval-env-select" data-i18n="citeEvalEnvLabel">Môi trường Gateway cho đoạn mã xác minh</label>
+                  <select id="citation-eval-env-select" class="search-input mono-input">
+                    <option value="prod" data-i18n="citeEvalEnvProd">Production (api.dos.ai)</option>
+                    <option value="beta" data-i18n="citeEvalEnvBeta">Beta (beta-api.dos.ai)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="playground-field">
+                <div class="cite-eval-textarea-head">
+                  <label for="citation-eval-answer-input" data-i18n="citeEvalAnswerLabel">Câu trả lời của AI / LLM cần chấm điểm trích dẫn (có thể chỉnh sửa trực tiếp)</label>
+                  <button type="button" id="citation-eval-clear-btn" class="btn" data-i18n="clearBtn">Xóa</button>
+                </div>
+                <textarea
+                  id="citation-eval-answer-input"
+                  class="search-input cite-eval-textarea"
+                  rows="5"
+                  spellcheck="false"
+                  aria-invalid="false"
+                  placeholder="Dán câu trả lời pháp lý của LLM có chứa số hiệu văn bản (ví dụ 168/2025/NĐ-CP, 01/2021/NĐ-CP, 08/VBHN-BTC) hoặc mã TTHC DVCQG (ví dụ 1.001193, 1.004602)..."
+                  data-i18n-placeholder="citeEvalAnswerPlaceholder"
+                ></textarea>
+              </div>
+
+              <p id="citation-eval-status-announcer" class="visually-hidden" role="status" aria-live="polite"></p>
+
+              <div class="playground-split">
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="citeEvalScoreHeading">1. Điểm Trung thực (0–100) &amp; 4 Trụ cột Kiểm định</h4>
+                  <div id="citation-eval-score-output" class="playground-output"></div>
+                </div>
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="citeEvalCitationsHeading">2. Trích dẫn Phát hiện, Cảnh báo Hết hiệu lực &amp; Tra cứu TTHC Chính thức</h4>
+                  <div id="citation-eval-citations-output" class="playground-output"></div>
+                </div>
+              </div>
+
+              <div class="inspector-subpanel cite-eval-snippets-panel">
+                <h4 data-i18n="citeEvalSnippetsHeading">3. Lệnh Xác minh Sẵn sàng Sao chép (CLI, Langfuse/Phoenix Eval, MCP verify_citation &amp; REST)</h4>
+                <div
+                  id="citation-eval-snippet-tabs"
+                  class="tabs-bar cite-eval-tabs-bar"
+                  role="tablist"
+                  aria-label="Chọn định dạng lệnh xác minh trích dẫn"
+                  data-i18n-aria="citeEvalSnippetTabsAria"
+                >
+                  <button
+                    type="button"
+                    id="citation-eval-tab-cli"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="true"
+                    aria-controls="citation-eval-snippets-output"
+                    tabindex="0"
+                    data-tab-key="cli"
+                    data-i18n="citeEvalTabCli"
+                  >
+                    CLI (dos-law-check)
+                  </button>
+                  <button
+                    type="button"
+                    id="citation-eval-tab-eval"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="false"
+                    aria-controls="citation-eval-snippets-output"
+                    tabindex="-1"
+                    data-tab-key="eval"
+                    data-i18n="citeEvalTabEval"
+                  >
+                    Langfuse / Phoenix Eval
+                  </button>
+                  <button
+                    type="button"
+                    id="citation-eval-tab-mcp"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="false"
+                    aria-controls="citation-eval-snippets-output"
+                    tabindex="-1"
+                    data-tab-key="mcp"
+                    data-i18n="citeEvalTabMcp"
+                  >
+                    MCP (verify_citation)
+                  </button>
+                  <button
+                    type="button"
+                    id="citation-eval-tab-rest"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="false"
+                    aria-controls="citation-eval-snippets-output"
+                    tabindex="-1"
+                    data-tab-key="rest"
+                    data-i18n="citeEvalTabRest"
+                  >
+                    REST v1 (curl)
+                  </button>
+                </div>
+                <div
+                  id="citation-eval-snippets-output"
+                  class="playground-output"
+                  role="tabpanel"
+                  aria-labelledby="citation-eval-tab-cli"
+                  tabindex="0"
+                ></div>
+              </div>
+            </article>
+
             <article id="webhook-playground" class="track-card">
               <div class="track-header">
                 <h3 data-i18n="whToolTitle">Trình ký &amp; kiểm chứng Webhook HMAC-SHA256 (Web Crypto)</h3>

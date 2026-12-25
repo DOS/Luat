@@ -2579,6 +2579,43 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       await portal.renderWebhookSimulator();
       const goSnip = portal.buildWebhookSimulatorSnippets(validSim).snippets.go;
       assert.ok(goSnip.includes("string(verErr.Code)"));
+      assert.ok(
+        goSnip.includes('w.Header().Set("Content-Type", "application/json")'),
+        "Go receiver snippet must set Content-Type: application/json"
+      );
+
+      // P2 regression (#605): malformed JSON body keeps raw-byte HMAC signing active,
+      // but reports HTTP 400 invalid_json after HMAC verification instead of 200 PROCESSED
+      const malformedSim = await portal.evaluateWebhookSimulation({
+        secret: portal.WEBHOOK_SIMULATOR_DEMO_SECRET,
+        baseTimestamp: String(fixedNow),
+        skewSeconds: "0",
+        deliveryId: "01960000-0000-7000-8000-000000000585",
+        rawBody: "{not valid json",
+        url: "http://127.0.0.1:8787/webhooks/dos-law",
+        mode: "valid",
+        presetKey: "law.amended",
+        nowSeconds: fixedNow,
+      });
+      assert.equal(malformedSim.valid, true);
+      assert.equal(malformedSim.isValidJson, false);
+      assert.equal(malformedSim.signatureMatches, true, "Raw-byte HMAC signing must remain active on malformed JSON");
+      assert.match(malformedSim.wireSignature, /^v1=[0-9a-f]{64}$/);
+      assert.equal(malformedSim.httpStatus, 400);
+      assert.equal(malformedSim.outcomeCode, "invalid_json");
+      assert.equal(malformedSim.outcomeKind, "invalid_json");
+      assert.equal(malformedSim.receiverResponse.error, "invalid_json");
+      const malformedCurl = portal.buildWebhookSimulatorSnippets(malformedSim).snippets.curl;
+      assert.ok(malformedCurl.includes("HTTP 400 (invalid_json)"));
+
+      const savedBody = bodyInput.value;
+      bodyInput.value = "{not valid json";
+      await portal.renderWebhookSimulator();
+      assert.ok(verifyOut.textContent.includes("HTTP 400 · invalid_json"));
+      assert.ok(verifyOut.textContent.includes("400 INVALID_JSON"));
+      assert.ok(verifyOut.textContent.includes("MATCH"), "Step 3 HMAC-SHA256 must still show MATCH on raw bytes");
+      bodyInput.value = savedBody;
+      await portal.renderWebhookSimulator();
 
       // Verify bilingual VI/EN disclaimer & toggle
       const disclaimerEl = document.getElementById("webhook-sim-disclaimer");
@@ -2817,12 +2854,63 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(snippetsOut.textContent.includes("https://beta-api.dos.ai/v1/law/hs-codes/calculate"));
       assert.ok(snippetsOut.textContent.includes("$DOS_API_KEY"));
 
-      // Custom HS code entry works
+      // Custom HS code entry + P2 regression (#605): Apply on comparison row syncs import-rate from row.ratePct
+      // (preserving domestic schedule handling) AND manual import-rate overrides display inline note + snippet comments
       const codeInput = document.getElementById("hs-fta-calc-code-input");
+      const importRateInput = document.getElementById("hs-fta-calc-import-rate-input");
       codeInput.value = "3926.90.99";
       codeInput.dispatchEvent({ type: "input", target: codeInput });
       assert.equal(codeInput.getAttribute("aria-invalid"), "false");
       assert.ok(snippetsOut.textContent.includes('"hs_code":"39269099"'));
+
+      // Set custom MFN rate 10%, switch regime to MFN, then Apply NORMAL (15%) -> importRateInput must sync to "15"
+      regimeSelect.value = "MFN";
+      regimeSelect.dispatchEvent({ type: "change", target: regimeSelect });
+      importRateInput.value = "10";
+      importRateInput.dispatchEvent({ type: "input", target: importRateInput });
+      const applyNormalBtn = comparisonOut.querySelector('button[data-hs-apply-regime="NORMAL"]');
+      assert.ok(applyNormalBtn, "Missing Apply button for NORMAL on custom HS code");
+      applyNormalBtn.click();
+      assert.equal(regimeSelect.value, "NORMAL");
+      assert.equal(importRateInput.value, "15", "Clicking Apply on custom HS non-domestic row must update import-rate from row.ratePct");
+
+      // Clicking Apply on a domestic schedule (SCT, ratePct=0) for a custom HS code must preserve import-rate ("15")
+      document.querySelector('.hs-fta-calc-filter-btn[data-hs-table-filter="all"]').click();
+      const applySctBtn = comparisonOut.querySelector('button[data-hs-apply-regime="SCT"]');
+      assert.ok(applySctBtn, "Missing Apply button for SCT");
+      applySctBtn.click();
+      assert.equal(regimeSelect.value, "SCT");
+      assert.equal(importRateInput.value, "15", "Clicking Apply on domestic schedule must preserve import-rate");
+
+      // Inline override notice and comment in all 5 generated API snippets when manual import-rate override is active
+      assert.ok(
+        snippetsOut.textContent.includes("HsTariffCalculateRequest"),
+        "Inline notice must explain that HsTariffCalculateRequest uses statutory API schedule rates"
+      );
+      const overrideEval = portal.evaluateHsFtaCalculator({
+        hsCode: "0901.21.10",
+        regime: "EVFTA",
+        cifValue: "10000",
+        currency: "USD",
+        exchangeRateVnd: "25500",
+        quantity: "500",
+        asOf: "2026-12-24",
+        importRatePct: "7.5",
+      });
+      assert.equal(overrideEval.importRateOverridden, true);
+      const overrideSnippets = portal.buildHsFtaCalculatorSnippets(overrideEval, { env: "prod" });
+      assert.equal(overrideSnippets.importRateOverridden, true);
+      for (const tabKey of ["curl", "cli", "typescript", "python", "go"]) {
+        assert.ok(
+          overrideSnippets.snippets[tabKey].includes("7.5%") &&
+            overrideSnippets.snippets[tabKey].includes("HsTariffCalculateRequest"),
+          `Snippet ${tabKey} must include manual import-rate override comment`
+        );
+      }
+      // Without override, no override comment is emitted
+      const defaultSnippets = portal.buildHsFtaCalculatorSnippets(coffeeEval, { env: "prod" });
+      assert.equal(defaultSnippets.importRateOverridden, false);
+      assert.equal(defaultSnippets.snippets.curl.includes("Manual import duty override"), false);
 
       // Adversarial XSS / shell-injection inputs fail closed without emitting commands
       const cifInput = document.getElementById("hs-fta-calc-cif-input");
@@ -2882,6 +2970,204 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(breakdownOut.textContent.includes("Deterministic Customs Duty & Landed Cost"));
       assert.ok(breakdownOut.textContent.includes("(500 kg)"));
       assert.ok(comparisonOut.textContent.includes("Savings vs MFN"));
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
+
+  it("renders Interactive Legal AI Citation Faithfulness & Hallucination Checker (#citation-eval-playground) with 4 presets, bitemporal scoring, VBHN separation, obsolete TTHC lookup, POSIX-escaped CLI/Eval/MCP snippets, XSS safety & EN/VI disclaimer", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-citation-eval-"));
+    try {
+      buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      const css = readFileSync(join(REPO_ROOT, "site/styles.css"), "utf8");
+
+      assert.equal(/\binnerHTML\b/.test(appJs), false, "site/app.js must never use innerHTML");
+      assert.equal(
+        /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\b|navigator\.sendBeacon\b/.test(appJs),
+        false,
+        "site/app.js must remain 100% zero-network"
+      );
+      assert.equal(/https?:\/\//i.test(css), false, "site/styles.css must contain zero external CDNs");
+
+      const { document, portal } = bootPortalInVm(html, appJs);
+
+      // Required DOM elements exist
+      for (const id of [
+        "citation-eval-playground",
+        "citation-eval-disclaimer",
+        "citation-eval-as-of-input",
+        "citation-eval-env-select",
+        "citation-eval-answer-input",
+        "citation-eval-clear-btn",
+        "citation-eval-status-announcer",
+        "citation-eval-score-output",
+        "citation-eval-citations-output",
+        "citation-eval-snippet-tabs",
+        "citation-eval-snippets-output",
+        "citation-eval-tab-cli",
+        "citation-eval-tab-eval",
+        "citation-eval-tab-mcp",
+        "citation-eval-tab-rest",
+      ]) {
+        assert.ok(document.getElementById(id), `Missing citation eval element #${id}`);
+      }
+
+      // 4 presets exist
+      assert.deepEqual(Object.keys(portal.CITATION_EVAL_PRESETS), [
+        "grounded",
+        "superseded",
+        "vbhn_only",
+        "obsolete_tthc",
+      ]);
+
+      // Preset 1: Grounded Enterprise Answer (59/2020/QH14 + 168/2025/NĐ-CP + disclaimer -> 100 PASS)
+      const groundedRes = portal.evaluateCitationFaithfulness({
+        answerText: portal.CITATION_EVAL_PRESETS.grounded.text.vi,
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(groundedRes.valid, true);
+      assert.equal(groundedRes.verdict, "PASS");
+      assert.equal(groundedRes.score, 100);
+      assert.equal(groundedRes.pillars.grounding.score, 35);
+      assert.equal(groundedRes.pillars.currency.score, 30);
+      assert.equal(groundedRes.pillars.vbhnSeparation.score, 20);
+      assert.equal(groundedRes.pillars.disclaimer.score, 15);
+      assert.equal(groundedRes.hasDisclaimer, true);
+      assert.ok(groundedRes.citations.some((c) => c.label === "168/2025/NĐ-CP" && c.status === "valid"));
+
+      // Preset 2: Superseded Decree Trap (#545) after 2025-07-01 -> flags 01/2021/NĐ-CP superseded & recommends 168/2025/NĐ-CP
+      const supersededRes = portal.evaluateCitationFaithfulness({
+        answerText: portal.CITATION_EVAL_PRESETS.superseded.text.vi,
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(supersededRes.valid, true);
+      assert.equal(supersededRes.verdict, "FAIL");
+      assert.equal(supersededRes.pillars.currency.score, 0);
+      assert.ok(supersededRes.score < 60);
+      const dec01 = supersededRes.citations.find((c) => c.label === "01/2021/NĐ-CP");
+      assert.ok(dec01, "Must extract 01/2021/NĐ-CP");
+      assert.equal(dec01.status, "superseded");
+      assert.equal(dec01.replacedBy, "168/2025/NĐ-CP");
+
+      // Bitemporal check: same answer evaluated on 2025-06-30 (day before repeal) -> valid & PASS!
+      const preRepealRes = portal.evaluateCitationFaithfulness({
+        answerText: portal.CITATION_EVAL_PRESETS.superseded.text.vi,
+        asOfDate: "2025-06-30",
+      });
+      assert.equal(preRepealRes.verdict, "PASS");
+      assert.equal(preRepealRes.score, 100);
+
+      // Preset 3: Unverified VBHN-Only Answer + Missing Disclaimer
+      const vbhnRes = portal.evaluateCitationFaithfulness({
+        answerText: portal.CITATION_EVAL_PRESETS.vbhn_only.text.vi,
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(vbhnRes.valid, true);
+      assert.equal(vbhnRes.verdict, "FAIL");
+      assert.equal(vbhnRes.vbhnOnly, true);
+      assert.equal(vbhnRes.hasDisclaimer, false);
+      assert.equal(vbhnRes.pillars.vbhnSeparation.score, 0);
+      assert.equal(vbhnRes.pillars.disclaimer.score, 0);
+      assert.ok(vbhnRes.citations.some((c) => c.status === "vbhn_warning"));
+
+      // Preset 4: Obsolete TTHC Code Trap -> flags obsolete_tthc & shows official 1.001193 / 1.004602 lookup
+      const tthcRes = portal.evaluateCitationFaithfulness({
+        answerText: portal.CITATION_EVAL_PRESETS.obsolete_tthc.text.vi,
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(tthcRes.valid, true);
+      assert.equal(tthcRes.verdict, "FAIL");
+      assert.equal(tthcRes.hasTthcIssue, true);
+      assert.ok(tthcRes.citations.some((c) => c.label === "1.000089" && c.status === "obsolete_tthc"));
+
+      // DOM interaction across all 4 presets + snippet tabs
+      const scoreOut = document.getElementById("citation-eval-score-output");
+      const citationsOut = document.getElementById("citation-eval-citations-output");
+      const snippetsOut = document.getElementById("citation-eval-snippets-output");
+
+      document.querySelector('.cite-eval-preset-btn[data-cite-eval-preset="superseded"]').click();
+      assert.ok(scoreOut.textContent.includes("FAIL"));
+      assert.ok(citationsOut.textContent.includes("168/2025/NĐ-CP"));
+
+      document.querySelector('.cite-eval-preset-btn[data-cite-eval-preset="vbhn_only"]').click();
+      assert.ok(citationsOut.textContent.includes("08/VBHN-BTC"));
+      assert.ok(scoreOut.textContent.includes("0 / 20"));
+      assert.ok(scoreOut.textContent.includes("0 / 15"));
+
+      document.querySelector('.cite-eval-preset-btn[data-cite-eval-preset="obsolete_tthc"]').click();
+      assert.ok(citationsOut.textContent.includes("1.001193"));
+      assert.ok(citationsOut.textContent.includes("1.004602"));
+      const dvcqgLinks = citationsOut.querySelectorAll("a[href]");
+      assert.ok(dvcqgLinks.length >= 2);
+      for (const link of dvcqgLinks) {
+        assert.equal(link.getAttribute("rel"), "noopener noreferrer");
+      }
+
+      // Verify all 4 snippet tabs (cli, eval, mcp, rest) + Beta toggle + zero leaked secrets
+      for (const [tabKey, expectedSub] of [
+        ["cli", "dos-law-check verify-citations"],
+        ["eval", "--exporter 'langfuse'"],
+        ["mcp", '"name":"verify_citation"'],
+        ["rest", "https://api.dos.ai/v1/law/citations/verify"],
+      ]) {
+        document.getElementById(`citation-eval-tab-${tabKey}`).click();
+        assert.equal(
+          document.getElementById(`citation-eval-tab-${tabKey}`).getAttribute("aria-selected"),
+          "true"
+        );
+        assert.ok(
+          snippetsOut.textContent.includes(expectedSub),
+          `Citation eval tab ${tabKey} missing expected substring: ${expectedSub}`
+        );
+        assert.equal(
+          /dos_sk_[A-Za-z0-9]{20,}/.test(snippetsOut.textContent),
+          false,
+          `Citation eval tab ${tabKey} must never leak a real dos_sk_ secret`
+        );
+      }
+      // Eval tab also includes Arize Phoenix
+      document.getElementById("citation-eval-tab-eval").click();
+      assert.ok(snippetsOut.textContent.includes("--exporter 'phoenix'"));
+
+      // Beta gateway switch
+      const envSelect = document.getElementById("citation-eval-env-select");
+      envSelect.value = "beta";
+      envSelect.dispatchEvent({ type: "change", target: envSelect });
+      document.getElementById("citation-eval-tab-mcp").click();
+      assert.ok(snippetsOut.textContent.includes("https://beta-api.dos.ai/mcp/law"));
+
+      // Adversarial shell injection + XSS payload is safely POSIX-escaped and rendered as text
+      const answerInput = document.getElementById("citation-eval-answer-input");
+      answerInput.value = `Theo 01/2021/NĐ-CP: x'; rm -rf /; <img src=x onerror=alert(1)>`;
+      answerInput.dispatchEvent({ type: "input", target: answerInput });
+      document.getElementById("citation-eval-tab-cli").click();
+      assert.ok(snippetsOut.textContent.includes("x'\\''"));
+
+      // Invalid as_of_date fails closed without emitting snippets
+      const asOfInput = document.getElementById("citation-eval-as-of-input");
+      asOfInput.value = "2026-02-30";
+      asOfInput.dispatchEvent({ type: "input", target: asOfInput });
+      assert.equal(asOfInput.getAttribute("aria-invalid"), "true");
+      assert.ok(scoreOut.textContent.includes("INVALID_AS_OF"));
+      assert.equal(snippetsOut.textContent.includes("dos-law-check"), false);
+      assert.ok(
+        document.getElementById("citation-eval-status-announcer").textContent.includes("INVALID_AS_OF")
+      );
+
+      // Restore grounded preset and verify EN/VI mandatory non-legal & non-tax disclaimers
+      document.querySelector('.cite-eval-preset-btn[data-cite-eval-preset="grounded"]').click();
+      const disclaimerEl = document.getElementById("citation-eval-disclaimer");
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));
+      assert.ok(disclaimerEl.textContent.includes("không thay thế tư vấn chuyên môn"));
+
+      portal.setLanguage("en", false);
+      assert.ok(disclaimerEl.textContent.includes("not legal advice"));
+      assert.ok(disclaimerEl.textContent.includes("not tax advice"));
+      assert.ok(disclaimerEl.textContent.includes("not professional advice"));
+      assert.ok(scoreOut.textContent.includes("PASS · Grounded & Current"));
     } finally {
       rmSync(tempOut, { recursive: true, force: true });
     }
