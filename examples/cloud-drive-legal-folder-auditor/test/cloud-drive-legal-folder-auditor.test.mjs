@@ -1738,6 +1738,25 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
       mdTableAndPaths.canonicalUris.map((u) => u.canonicalUri),
       ["vn/nd/2021/01-nd-cp", "vn/luat/2014/58-2014-qh13", "vn/nd/2020/123-nd-cp"]
     );
+
+    // 12. Explicitly labeled & 8-digit dotted HS codes followed by Vietnamese product descriptions
+    //     starting with unit words (`Bộ`, `Hộp`, `Cái`), scheme-less `luat.app/law/...`, and numeric cell without TTHC context
+    const descAndCells = extractLegalEntities([
+      "Mã HS: 8517.62.51 Bộ định tuyến",
+      "HS 4819.10.00 Hộp carton",
+      "HS 3926.90.99 Cái móc",
+      "Link luat.app/law/vn/nd/2021/01-nd-cp and http://luat.app/law/vn/luat/2014/58-2014-qh13",
+      "1.234567",
+    ]);
+    assert.deepEqual(
+      descAndCells.hsCodes.map((h) => h.hsCode),
+      ["85176251", "48191000", "39269099"]
+    );
+    assert.deepEqual(
+      descAndCells.canonicalUris.map((u) => u.canonicalUri),
+      ["vn/nd/2021/01-nd-cp", "vn/luat/2014/58-2014-qh13"]
+    );
+    assert.equal(descAndCells.procedureCodes.length, 0, "Standalone numeric cell `1.234567` without TTHC context must NOT match");
   });
 
   it("flags SharePoint remoteItem shortcuts as document-not-audited and refuses to overwrite non-cache --cache files", async () => {

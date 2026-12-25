@@ -479,8 +479,8 @@ function isInsideNonLuatUrl(line, matchIndex) {
   }
   if (!prefix) return false;
   // When `vn/` is preceded by any host or relative path (e.g. `www.pwc.com/`, `assets/`, `https://evil/`),
-  // accept ONLY if the enclosing URL is strictly `https://luat.app/...`.
-  return !/^https:\/\/luat\.app\/(?:law\/)?$/i.test(prefix);
+  // accept ONLY if the enclosing host is strictly `luat.app`.
+  return !/^(?:https?:\/\/)?luat\.app\/(?:law\/)?$/i.test(prefix);
 }
 
 function normalizeLineForLegalMatch(line) {
@@ -693,7 +693,6 @@ export function extractLegalEntities(input) {
       if (
         !hasTthcContextOnLine &&
         !inCarriedContext &&
-        !isStandaloneCell &&
         !OFFLINE_PROCEDURE_FIXTURES[baseCode]
       ) {
         continue;
@@ -713,7 +712,7 @@ export function extractLegalEntities(input) {
     }
 
     // 4. Vietnam HS tariff codes
-    //    - Dotted loop accepts only unambiguous 8-digit non-date HS codes without unit/currency suffix.
+    //    - Dotted loop accepts unambiguous 8-digit non-date HS codes (`dddd.dd.dd`).
     //    - 6-digit dotted (e.g. 8471.30) and undotted lists are matched ONLY directly after an explicit HS label.
     HS_DOTTED_RE.lastIndex = 0;
     let hMatch;
@@ -722,7 +721,6 @@ export function extractLegalEntities(input) {
       const digits = normalizeHsCodeInput(token);
       if (!digits || digits.length !== 8) continue;
       if (looksLikeDottedCalendarDate(token)) continue;
-      if (QUANTITY_OR_CURRENCY_SUFFIX_RE.test(rawLine.slice(hMatch.index + token.length))) continue;
       const key = `${digits}@${lineNum}`;
       if (seenHs.has(key)) continue;
       seenHs.add(key);
@@ -740,11 +738,13 @@ export function extractLegalEntities(input) {
 
     HS_CONTEXTUAL_RE.lastIndex = 0;
     while ((hMatch = HS_CONTEXTUAL_RE.exec(hsLine)) !== null) {
-      const recordHs = (rawToken, matchStart, matchLen) => {
+      const recordHs = (rawToken, matchStart, matchLen, { checkUnitSuffix = false } = {}) => {
         const digits = normalizeHsCodeInput(rawToken);
         if (!digits || digits.length < 6) return;
-        const trailing = hsLine.slice(matchStart + matchLen);
-        if (QUANTITY_OR_CURRENCY_SUFFIX_RE.test(trailing)) return;
+        if (checkUnitSuffix && !rawToken.includes(".")) {
+          const trailing = hsLine.slice(matchStart + matchLen);
+          if (QUANTITY_OR_CURRENCY_SUFFIX_RE.test(trailing)) return;
+        }
         const key = `${digits}@${lineNum}`;
         if (seenHs.has(key)) return;
         seenHs.add(key);
@@ -759,14 +759,14 @@ export function extractLegalEntities(input) {
         });
       };
 
-      recordHs(hMatch[1], hMatch.index, hMatch[0].length);
+      recordHs(hMatch[1], hMatch.index, hMatch[0].length, { checkUnitSuffix: false });
 
       // Follow contiguous HS list items (e.g. `Mã HS: 84713020, 19011020 và 85171300`)
       let listCursor = hMatch.index + hMatch[0].length;
       while (listCursor < hsLine.length) {
         const cont = HS_LIST_CONTINUATION_RE.exec(hsLine.slice(listCursor));
         if (!cont) break;
-        recordHs(cont[1], listCursor, cont[0].length);
+        recordHs(cont[1], listCursor, cont[0].length, { checkUnitSuffix: true });
         listCursor += cont[0].length;
       }
     }
