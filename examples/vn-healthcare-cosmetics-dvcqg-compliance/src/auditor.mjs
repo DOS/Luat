@@ -235,34 +235,98 @@ const BLOCK_HTML_TAGS = new Set([
   "h6",
 ]);
 
-function parseRealHtmlTagName(text, start, end) {
+/**
+ * Strict linear-time HTML tag validator over `text[start..end]` (where `text[start] === "<"`
+ * and `text[end] === ">"`). Returns lowercase tag name ONLY when the entire span is valid
+ * HTML tag syntax (`</tag>` or `<tag attr="val" ... />`); returns `null` for natural prose
+ * like `<mg/ngày ...>`, `<a 100%, chữa bệnh ...>`, or `<chữa bệnh>`.
+ */
+function parseValidHtmlTag(text, start, end) {
   let i = start + 1;
-  if (text[i] === "/") i += 1;
+  const isClosing = text[i] === "/";
+  if (isClosing) i += 1;
   const nameStart = i;
   if (i >= end || !/[a-zA-Z]/.test(text[i])) return null;
   i += 1;
   while (i < end && /[a-zA-Z0-9:-]/.test(text[i])) {
     i += 1;
   }
-  if (i === end) return text.slice(nameStart, i).toLowerCase();
-  const delim = text[i];
-  if (
-    delim === " " ||
-    delim === "\t" ||
-    delim === "\n" ||
-    delim === "\r" ||
-    delim === "/" ||
-    delim === ">"
-  ) {
-    return text.slice(nameStart, i).toLowerCase();
+  const tagName = text.slice(nameStart, i).toLowerCase();
+
+  if (isClosing) {
+    while (i < end && (text[i] === " " || text[i] === "\t" || text[i] === "\n" || text[i] === "\r")) {
+      i += 1;
+    }
+    return i === end ? tagName : null;
   }
-  return null;
+
+  // Opening or self-closing tag: must be followed only by whitespace, valid ASCII attributes, and optional '/'
+  while (i < end) {
+    const wsStart = i;
+    while (i < end && (text[i] === " " || text[i] === "\t" || text[i] === "\n" || text[i] === "\r")) {
+      i += 1;
+    }
+    if (i === end) return tagName;
+    if (text[i] === "/" && i + 1 === end) return tagName;
+    if (i === wsStart) return null; // missing whitespace before attribute
+
+    // Attribute name must start with ASCII letter / '_' / ':'
+    if (!/[a-zA-Z_:]/.test(text[i])) return null;
+    i += 1;
+    while (i < end && /[a-zA-Z0-9_.:-]/.test(text[i])) {
+      i += 1;
+    }
+
+    // Optional whitespace + '=' + value
+    const afterName = i;
+    while (i < end && (text[i] === " " || text[i] === "\t" || text[i] === "\n" || text[i] === "\r")) {
+      i += 1;
+    }
+    if (i < end && text[i] === "=") {
+      i += 1;
+      while (i < end && (text[i] === " " || text[i] === "\t" || text[i] === "\n" || text[i] === "\r")) {
+        i += 1;
+      }
+      if (i >= end) return null;
+      if (text[i] === '"' || text[i] === "'") {
+        const quote = text[i];
+        i += 1;
+        while (i < end && text[i] !== quote) {
+          i += 1;
+        }
+        if (i >= end) return null; // unclosed quote inside tag
+        i += 1;
+      } else {
+        const valStart = i;
+        while (
+          i < end &&
+          text[i] !== " " &&
+          text[i] !== "\t" &&
+          text[i] !== "\n" &&
+          text[i] !== "\r" &&
+          text[i] !== '"' &&
+          text[i] !== "'" &&
+          text[i] !== "=" &&
+          text[i] !== "<" &&
+          text[i] !== "`"
+        ) {
+          i += 1;
+        }
+        if (i === valStart) return null;
+      }
+    } else {
+      i = afterName;
+    }
+  }
+  return tagName;
 }
 
 /**
  * Single-pass O(n) HTML tag stripper supporting multi-line tags (`<span\nclass="x">`),
- * stray `<` characters (`Chỉ < 7 ngày chữa <b>bệnh</b>`), and non-HTML angle brackets
- * (`<chữa bệnh>`), while preserving every newline.
+ * stray `<` characters (`Chỉ < 7 ngày chữa <b>bệnh</b>`), and non-HTML angle expressions
+ * (`<mg/ngày ...>`, `<a 100%, chữa bệnh ... >`, `<chữa bệnh>`), while preserving every newline.
+ * Because `nextLt < nextGt` skips every stray `<` in O(1), `parseValidHtmlTag` inspects each
+ * character in `text` at most once across the entire pass.
  */
 function stripHtmlTagsLinear(text, collapseInline) {
   if (!text.includes("<")) return text;
@@ -286,14 +350,14 @@ function stripHtmlTagsLinear(text, collapseInline) {
     if (nextLt <= start) {
       nextLt = text.indexOf("<", start + 1);
     }
-    // Stray '<' before another '<' (e.g. "Chỉ < 7 ngày chữa <b>bệnh</b>") -> replace only this '<' with space
+    // Stray '<' before another '<' -> replace only this '<' with space
     if (nextLt !== -1 && nextLt < nextGt) {
       out += text.slice(pos, start);
       out += " ";
       pos = start + 1;
       continue;
     }
-    const tagName = parseRealHtmlTagName(text, start, nextGt);
+    const tagName = parseValidHtmlTag(text, start, nextGt);
     if (tagName !== null) {
       out += text.slice(pos, start);
       const rawTag = text.slice(start, nextGt + 1);
@@ -304,15 +368,13 @@ function stripHtmlTagsLinear(text, collapseInline) {
       }
       pos = nextGt + 1;
     } else {
-      // Non-HTML angle brackets (e.g. "<chữa bệnh>") — unwrap only '<' and '>' to spaces, keeping inner text
+      // Not a valid HTML tag: replace ONLY '<' with space and resume at start + 1 (never discard prose)
       out += text.slice(pos, start);
       out += " ";
-      out += text.slice(start + 1, nextGt);
-      out += " ";
-      pos = nextGt + 1;
+      pos = start + 1;
     }
   }
-  return out;
+  return out.replace(/>/g, " ");
 }
 
 function decodeHtmlEntitiesLinear(text) {
@@ -338,6 +400,9 @@ function decodeHtmlEntitiesLinear(text) {
     }
   });
 }
+
+const VALID_MARKDOWN_LINK_DEST_RE =
+  /^(?:[^\s()<>]+|<[^<>\r\n]+>)(?:\s+(?:"[^"\r\n]*"|'[^'\r\n]*'))?$/;
 
 function unwrapMarkdownLinksLineLinear(line) {
   let out = "";
@@ -366,6 +431,13 @@ function unwrapMarkdownLinksLineLinear(line) {
     if (closeParen === -1) {
       out += line.slice(pos);
       break;
+    }
+    const rawDest = line.slice(mid + 2, closeParen).trim();
+    if (!VALID_MARKDOWN_LINK_DEST_RE.test(rawDest)) {
+      // Non-link prose inside `(...)` (e.g. "[chi tiết]( chữa bệnh ung thư )") — NEVER drop it!
+      out += line.slice(pos, mid + 2);
+      pos = mid + 2;
+      continue;
     }
     out += line.slice(pos, open);
     out += line.slice(open + 1, mid);
@@ -413,7 +485,12 @@ function normalizeVietnameseOrthography(nfcText) {
 function stripMarkupPreservingLines(nfcText, { collapseInline = false } = {}) {
   const inlineReplacement = collapseInline ? "" : " ";
   const withoutZw = nfcText.replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "");
-  const withoutComments = stripHtmlCommentsLinear(withoutZw, collapseInline);
+  // Strip Markdown blockquote markers BEFORE HTML tag stripping so a blockquote `>` can never close an earlier stray `<`
+  const withoutBlockquotes = withoutZw.replace(
+    /(^|\n)([ \t]*>+[ \t]*)/g,
+    (_, nl, prefix) => `${nl}${" ".repeat(prefix.length)}`,
+  );
+  const withoutComments = stripHtmlCommentsLinear(withoutBlockquotes, collapseInline);
   const withoutTags = stripHtmlTagsLinear(withoutComments, collapseInline);
   const decoded = normalizeVietnameseOrthography(
     decodeHtmlEntitiesLinear(withoutTags)
@@ -421,9 +498,7 @@ function stripMarkupPreservingLines(nfcText, { collapseInline = false } = {}) {
       .normalize("NFC"),
   );
   const unwrapped = unwrapMarkdownLinksLinear(decoded);
-  return unwrapped
-    .replace(/(^|\n)([ \t]*>+[ \t]*)/g, (_, nl, prefix) => `${nl}${" ".repeat(prefix.length)}`)
-    .replace(/[*_~`]/g, inlineReplacement);
+  return unwrapped.replace(/[*_~`]/g, inlineReplacement);
 }
 
 const PATIENT_CONSULT_CAUTION_RE =

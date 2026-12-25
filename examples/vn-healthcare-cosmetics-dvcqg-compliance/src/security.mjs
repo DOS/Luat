@@ -876,6 +876,18 @@ export async function fetchJsonStrict(
   const bareHost = host.replace(/^\[|\]$/g, "");
   const loopback = isLoopbackHost(host);
 
+  if (loopback && !allowLoopbackHttp) {
+    return {
+      ok: false,
+      status: null,
+      error: {
+        code: "SSRF_BLOCKED",
+        status: null,
+        message: `SSRF guard blocked loopback host "${host}" unless allowLoopbackHttp is enabled.`,
+      },
+      data: null,
+    };
+  }
   if (parsed.protocol !== "https:" && !(allowLoopbackHttp && parsed.protocol === "http:" && loopback)) {
     return {
       ok: false,
@@ -897,7 +909,8 @@ export async function fetchJsonStrict(
       bareHost.endsWith(".internal") ||
       bareHost.endsWith(".local") ||
       bareHost.endsWith(".localhost") ||
-      !ALLOWED_DOS_HOSTS.has(host)
+      !ALLOWED_DOS_HOSTS.has(host) ||
+      (parsed.port && parsed.port !== "443")
     ) {
       return {
         ok: false,

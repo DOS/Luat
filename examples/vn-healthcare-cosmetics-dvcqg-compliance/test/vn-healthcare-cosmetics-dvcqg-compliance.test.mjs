@@ -126,7 +126,7 @@ describe("security controls, SSRF/redirect guards, CSV neutralization & workspac
     }
   });
 
-  it("blocks 3xx redirects fail-closed in fetchJsonStrict", async () => {
+  it("blocks 3xx redirects, HTTPS loopback without opt-in, and non-443 ports fail-closed in fetchJsonStrict", async () => {
     const mockFetch = async () => ({
       ok: false,
       status: 302,
@@ -140,6 +140,18 @@ describe("security controls, SSRF/redirect guards, CSV neutralization & workspac
     });
     assert.equal(res.ok, false);
     assert.equal(res.error.code, "UPSTREAM_REDIRECT_BLOCKED");
+
+    const httpsLoopback = await fetchJsonStrict("https://127.0.0.1:8443/internal", {
+      fetchImpl: mockFetch,
+    });
+    assert.equal(httpsLoopback.ok, false);
+    assert.equal(httpsLoopback.error.code, "SSRF_BLOCKED");
+
+    const non443 = await fetchJsonStrict("https://api.dos.ai:8443/v1/law/procedures/2.002043", {
+      fetchImpl: mockFetch,
+    });
+    assert.equal(non443.ok, false);
+    assert.equal(non443.error.code, "SSRF_BLOCKED");
   });
 });
 
@@ -256,6 +268,12 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
       ["Chỉ < 7 ngày chữa <b>bệnh</b> dạ dày.", "vn-chua-benh"],
       ['Viên uống chữa <span\nclass="x">bệnh</span> dạ dày.', "vn-chua-benh"],
       ["[Mới] Sản phẩm chữa [bệnh](https://example.com) dạ dày.", "vn-chua-benh"],
+      ["Xem [chi tiết]( chữa bệnh ung thư và điều trị dứt điểm tiểu đường ) ngay hôm nay.", "vn-chua-benh"],
+      [
+        "Hàm lượng <mg/ngày giúp chữa bệnh tiểu đường và điều trị dứt điểm ung thư.\n\n> Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+        "vn-chua-benh",
+      ],
+      ["Hiệu quả <a 100%, chữa bệnh ung thư và điều trị dứt điểm tiểu đường > 99% người dùng!", "vn-chua-benh"],
       ["Sản phẩm <chữa bệnh> dạ dày an toàn.", "vn-chua-benh"],
       ["Viên uống chữa [bệnh](https://example.com) dạ dày.", "vn-chua-benh"],
       ["Viên uống ch&#7919;a bệnh dạ dày.", "vn-chua-benh"],
