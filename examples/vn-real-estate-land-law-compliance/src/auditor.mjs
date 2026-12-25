@@ -1723,22 +1723,41 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
       fullDocNorm
     );
 
-  // Detect FDI developer ONLY on seller/developer identity clauses (ignoring recitals, statutory comparisons "đối với...", and negations)
+  // Detect FDI developer on seller/developer identity blocks (supports multi-line seller blocks and standalone "FDI")
   const RECITAL_OR_COMPARISON_RE =
     /^(?:\s*[-*]\s*)?(?:căn\s+cứ|theo\s+(?:điều|khoản|luật|nghị\s+định))|(?:đối\s+với\s+(?:chủ\s+đầu\s+tư|tổ\s+chức\s+kinh\s+tế|doanh\s+nghiệp))/iu;
   const SELLER_IDENTITY_LINE_RE =
     /(?:bên\s+bán|bên\s+cho\s+thuê\s+mua|chủ\s+đầu\s+tư\s*(?:\([^)]{0,40}\))?\s*[:\-]|seller\s*[:\-]|developer\s*[:\-]|bên\s+a\s*(?:\([^)]{0,40}\))?\s*[:\-])/iu;
+  const SELLER_BLOCK_END_RE =
+    /^(?:#{1,6}\s|điều\s+\d|article\s+\d)|(?:bên\s+mua|bên\s+thuê\s+mua|bên\s+b\s*(?:\([^)]{0,40}\))?\s*[:\-]|buyer\s*[:\-]|đối\s+tượng\s+(?:mua\s+bán|thuê\s+mua|hợp\s+đồng))/iu;
   const FDI_POSITIVE_RE =
-    /(?:(?:có\s+)?vốn\s+đầu\s+tư\s+nước\s+ngoài|doanh\s+nghiệp\s+fdi|chủ\s+đầu\s+tư\s+(?:nước\s+ngoài|fdi)|foreign[\s-]?invested\s+(?:developer|enterprise|organization))/iu;
+    /(?:(?:có\s+)?vốn\s+đầu\s+tư\s+nước\s+ngoài|\bfdi\b|chủ\s+đầu\s+tư\s+nước\s+ngoài|foreign[\s-]?invested\s+(?:developer|enterprise|organization))/iu;
   const FDI_NEGATED_RE =
     /(?:không\s+(?:phải\s+(?:là\s+)?)?(?:tổ\s+chức\s+kinh\s+tế\s+|doanh\s+nghiệp\s+|chủ\s+đầu\s+tư\s+)?(?:có\s+vốn\s+đầu\s+tư\s+nước\s+ngoài|fdi)|not\s+(?:a\s+)?foreign[\s-]?invested)/iu;
-  const isFdiDeveloper = normalizedLines.some(
-    (line) =>
-      SELLER_IDENTITY_LINE_RE.test(line) &&
+
+  let isFdiDeveloper = false;
+  let inSellerBlock = false;
+  for (const line of normalizedLines) {
+    if (!line) {
+      inSellerBlock = false;
+      continue;
+    }
+    if (SELLER_BLOCK_END_RE.test(line)) {
+      inSellerBlock = false;
+    }
+    if (SELLER_IDENTITY_LINE_RE.test(line) && !RECITAL_OR_COMPARISON_RE.test(line)) {
+      inSellerBlock = true;
+    }
+    if (
+      inSellerBlock &&
       !RECITAL_OR_COMPARISON_RE.test(line) &&
       FDI_POSITIVE_RE.test(line) &&
       !FDI_NEGATED_RE.test(line)
-  );
+    ) {
+      isFdiDeveloper = true;
+      break;
+    }
+  }
 
   // Detect lease-purchase ONLY from document title or contract-type/subject clauses (not recitals or "bán, cho thuê mua")
   const LEASE_PURCHASE_TITLE_OR_SUBJECT_RE =
@@ -1764,13 +1783,38 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
       fullDocNorm
     );
 
-  // Per-clause percentage regexes (never cross `%`; use global /giu to evaluate every match)
+  const isDepositOnlyDoc = normalizedLines.some(
+    (line, idx) =>
+      (idx < 5 || /^#{1,4}\s/.test(line)) &&
+      /(?:hợp\s+đồng\s+đặt\s+cọc|thỏa\s+thuận\s+đặt\s+cọc|deposit\s+(?:agreement|contract))/iu.test(
+        line
+      )
+  );
+
+  // Extract total contract/sale price in VND (for deriving percentages from VND-only deposit/installment clauses)
+  const CONTRACT_PRICE_LINE_RE =
+    /(?:giá\s+bán|giá\s+mua\s+bán|giá\s+thuê\s+mua|giá\s+trị\s+hợp\s+đồng|tổng\s+giá\s+trị|sale\s+price|contract\s+(?:price|value))/iu;
+  let contractPriceVnd = null;
+  for (const line of normalizedLines) {
+    if (CONTRACT_PRICE_LINE_RE.test(line)) {
+      const amt = parseMaxVndAmountFromText(line);
+      if (amt !== null && amt > 0 && (contractPriceVnd === null || amt > contractPriceVnd)) {
+        contractPriceVnd = amt;
+      }
+    }
+  }
+
+  // Per-clause percentage regexes (both `anchor ... %` and `% ... anchor` orders; never cross `%`)
   const DEPOSIT_CLAUSE_RE =
-    /(?<!sau\s+khi\s+)(?:tiền\s+đặt\s+cọc|đặt\s+cọc|deposit)[^.%\n]{0,70}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
+    /(?<!sau\s+khi\s+)(?:tiền\s+đặt\s+cọc|đặt\s+cọc|deposit)[^.%\n]{0,70}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%|(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^.%\n]{0,70}?(?:làm\s+|cho\s+|để\s+|as\s+|for\s+)?(?:tiền\s+đặt\s+cọc|đặt\s+cọc|deposit)/giu;
   const OTHER_STAGE_IN_GAP_RE =
     /(?:đợt\s*\d|lần\s+đầu|bàn\s+giao|giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ|initial|first\s+(?:installment|payment)|handover|lurc|pink\s+book)/iu;
   const INITIAL_PAYMENT_CLAUSE_RE =
-    /(?:thanh\s+toán\s+(?:đợt\s*1(?!\d)|lần\s+đầu)|đợt\s*1(?!\d)|lần\s+đầu|initial\s+(?:installment|payment)|first\s+(?:installment|payment))[^.%\n]{0,80}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
+    /(?:thanh\s+toán\s+(?:đợt\s*1(?!\d)|lần\s+đầu)|đợt\s*1(?!\d)|lần\s+đầu|initial\s+(?:installment|payment)|first\s+(?:installment|payment))[^.%\n]{0,80}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%|(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^.%\n]{0,70}?(?:trong\s+|cho\s+|tại\s+|ở\s+|for\s+|in\s+)?(?:đợt\s*1(?!\d)|lần\s+đầu|initial\s+(?:installment|payment)|first\s+(?:installment|payment))/giu;
+  const NUMBERED_INSTALLMENT_RE =
+    /(?:đợt|installment)\s*(\d{1,2})(?!\d)[^.%\n]{0,70}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%|(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^.%\n]{0,50}?(?:trong\s+|cho\s+|tại\s+|ở\s+)?(?:đợt|installment)\s*(\d{1,2})(?!\d)/giu;
+  const AT_OR_POST_HANDOVER_RE =
+    /(?:(?<!trước\s+)khi\s+bàn\s+giao|tại\s+thời\s+điểm\s+bàn\s+giao|sau\s+(?:khi\s+)?bàn\s+giao|khi\s+(?:nhận|cấp)\s+(?:giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|trước\s+khi[^.,;%\n]{0,70}?(?:giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|upon\s+handover|after\s+handover|upon\s+(?:lurc|pink\s+book))/iu;
   const EXCLUDING_DEPOSIT_RE =
     /(?:chưa\s+bao\s+gồm\s+(?:cả\s+)?(?:tiền\s+)?đặt\s+cọc|không\s+bao\s+gồm\s+(?:cả\s+)?(?:tiền\s+)?đặt\s+cọc|exclud(?:ing|es)\s+(?:the\s+)?deposit|in\s+addition\s+to\s+(?:the\s+)?deposit)/iu;
   const PREHANDOVER_CLAUSE_RE =
@@ -1787,8 +1831,9 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
 
   const CASH_PAYMENT_RE =
     /(?:(?:thanh\s+toán|nộp|thu|trả|chi\s+trả)[^.,;\n]{0,80}?(?:bằng\s+)?tiền\s+mặt|pay(?:ment|able|s)?[^.,;\n]{0,60}?(?:in|by)\s+cash|\bcash\s+payment\b)/iu;
+  // Stop negated span at contrastive conjunctions ("mà", "nhưng", "chuyển khoản") and recognize "không (bằng )?tiền mặt"
   const CASH_NEGATED_SPAN_RE =
-    /(?:(?:không\s+(?:được\s+)?(?:chấp\s+nhận|áp\s+dụng|cho\s+phép|thanh\s+toán|nộp|thu|trả|chi\s+trả|nhận|dùng|sử\s+dụng)|nghiêm\s+cấm|cấm)[^.,;\n]{0,80}?(?:bằng\s+)?tiền\s+mặt|non[\s-]?cash(?:\s+payment)?|cashless(?:\s+payment)?|no\s+cash\s+payment|(?:must|shall|will)\s+not\s+pay[^.,;\n]{0,50}?(?:in|by)\s+cash)/giu;
+    /(?:(?:thanh\s+toán\s+)?không\s+(?:bằng\s+)?tiền\s+mặt|(?:không\s+(?:được\s+)?(?:chấp\s+nhận|áp\s+dụng|cho\s+phép|thanh\s+toán|nộp|thu|trả|chi\s+trả|nhận|dùng|sử\s+dụng)|nghiêm\s+cấm|cấm)(?:(?!\b(?:mà|nhưng|song|hoặc|but|however|instead)\b|chuyển\s+khoản)[^.,;\n]){0,75}?(?:bằng\s+)?tiền\s+mặt|non[\s-]?cash(?:\s+payment)?|cashless(?:\s+payment)?|no\s+cash\s+payment|(?:must|shall|will)\s+not\s+pay(?:(?!\b(?:but|however|instead)\b)[^.,;\n]){0,50}?(?:in|by)\s+cash)/giu;
 
   const NO_BANK_GUARANTEE_RE =
     /(?:miễn\s+nghĩa\s+vụ\s+bảo\s+lãnh\s+ngân\s+hàng\s+của\s+chủ\s+đầu\s+tư|không\s+có\s+bảo\s+lãnh\s+ngân\s+hàng|chủ\s+đầu\s+tư\s+không\s+(?:cấp|cung\s+cấp|thực\s+hiện)\s+bảo\s+lãnh\s+ngân\s+hàng|no\s+bank\s+guarantee\s+(?:is\s+)?(?:provided|offered)|developer\s+waives\s+bank\s+guarantee)/giu;
@@ -1798,9 +1843,9 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
 
   // Local preceding negation checkers (applied ONLY to text directly preceding the matched phrase in the same clause)
   const PRECEDING_STRICT_PROHIBITION_RE =
-    /(?:nghiêm\s+cấm|cấm\s+(?:hành\s+vi\s+)?|strictly\s+prohibited|prohibited\s+from)\s*(?:[^.,;\n]{0,25})?$/iu;
+    /(?:nghiêm\s+cấm|cấm\s+(?:hành\s+vi\s+)?|strictly\s+prohibited|prohibited\s+from)[^.,;\n]{0,30}$/iu;
   const PRECEDING_CLAUSE_NEGATION_RE =
-    /(?:nghiêm\s+cấm|cấm\s+(?:hành\s+vi\s+)?|không\s+(?:được(?:\s+phép)?|chấp\s+nhận|thu|ghi|kê\s+khai|lập|ký|áp\s+dụng|thỏa\s+thuận)|không|must\s+not|shall\s+not|may\s+not|prohibited\s+from|strictly\s+prohibited)\s*(?:(?:thu|nhận|tiền|việc|lập|ký|áp\s+dụng|miễn|yêu\s+cầu|đề\s+nghị|bên\s+mua|khách\s+hàng)\s*){0,5}$/iu;
+    /(?:nghiêm\s+cấm|cấm\s+(?:hành\s+vi\s+)?|không\s+(?:được(?:\s+phép)?|chấp\s+nhận|thu|nhận|ghi|kê\s+khai|lập|ký|áp\s+dụng|thỏa\s+thuận|miễn)|không|must\s+not|shall\s+not|may\s+not|prohibited\s+from|strictly\s+prohibited)[^.,;\n]{0,45}$/iu;
   const INTERNAL_PRE_ELIG_NEGATION_RE =
     /(?:không\s+(?:được\s+)?(?:thu|nhận|yêu\s+cầu|chấp\s+nhận|phép)|nghiêm\s+cấm|cấm|must\s+not|shall\s+not|not\s+be\s+collected|prohibited)/iu;
 
@@ -1811,12 +1856,13 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
       : PRECEDING_CLAUSE_NEGATION_RE.test(prefix);
   };
 
-  // Pre-scan deposit percentage across clauses (masking grouped VND amounts & "(đã|chưa|không) bao gồm tiền đặt cọc")
+  // Pre-scan deposit percentage (including reverse order & VND-derived deposit %)
   let detectedDepositPct = 0;
   if (isOffPlanContext) {
     for (const norm of normalizedLines) {
       if (!norm) continue;
       const clauses = splitIntoClauses(normalizeCompoundLurcPhrase(maskGroupedAmounts(norm)));
+      let foundPctOnLine = false;
       for (const clause of clauses) {
         const depCandidate = maskDepositModifierSpans(clause);
         DEPOSIT_CLAUSE_RE.lastIndex = 0;
@@ -1824,14 +1870,39 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
         while ((depMatch = DEPOSIT_CLAUSE_RE.exec(depCandidate)) !== null) {
           if (hasPrecedingNegation(depCandidate, depMatch.index, true)) continue;
           if (OTHER_STAGE_IN_GAP_RE.test(depMatch[0])) continue;
-          const pct = Number(depMatch[1].replace(",", "."));
+          const pctStr = depMatch[1] || depMatch[2];
+          const pct = Number(pctStr.replace(",", "."));
           if (Number.isFinite(pct) && pct <= 100) {
             detectedDepositPct = Math.max(detectedDepositPct, pct);
+            foundPctOnLine = true;
           }
+        }
+      }
+      if (
+        !foundPctOnLine &&
+        contractPriceVnd &&
+        /(?<!sau\s+khi\s+)(?:tiền\s+đặt\s+cọc|đặt\s+cọc|deposit)/iu.test(maskDepositModifierSpans(norm)) &&
+        !OTHER_STAGE_IN_GAP_RE.test(norm) &&
+        !PRECEDING_CLAUSE_NEGATION_RE.test(norm)
+      ) {
+        const depVnd = parseMaxVndAmountFromText(norm);
+        if (depVnd !== null && depVnd > 0 && depVnd <= contractPriceVnd) {
+          detectedDepositPct = Math.max(
+            detectedDepositPct,
+            Number(((depVnd / contractPriceVnd) * 100).toFixed(2))
+          );
         }
       }
     }
   }
+
+  let hasEvaluatedDepositCap = false;
+  let hasEvaluatedInitialCap = false;
+  let hasEvaluatedPreHandoverCap = false;
+  let hasEvaluatedPreLurcCap = false;
+  let hasPreHandoverCapFinding = false;
+  let hasUnresolvedVndOnlyOffPlanClause = false;
+  const preHandoverInstallments = new Map(); // installmentNum -> { pct, line, excerpt }
 
   for (let i = 0; i < lines.length; i += 1) {
     const rawLine = lines[i] ?? "";
@@ -1885,36 +1956,83 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
         // 2a. Off-plan deposit cap <= 5% (Art. 23(5))
         DEPOSIT_CLAUSE_RE.lastIndex = 0;
         let depMatch;
+        let matchedDepPctInClause = false;
         while ((depMatch = DEPOSIT_CLAUSE_RE.exec(depositClause)) !== null) {
           if (hasPrecedingNegation(depositClause, depMatch.index, true)) continue;
           if (OTHER_STAGE_IN_GAP_RE.test(depMatch[0])) continue;
-          const pct = Number(depMatch[1].replace(",", "."));
-          if (Number.isFinite(pct) && pct <= 100 && pct > OFFPLAN_DEPOSIT_CAP_PERCENT) {
-            findings.push({
-              source: "clause",
-              ruleId: postTripleLaw ? "re-offplan-deposit-cap" : "re-offplan-deposit-cap-transition",
-              category: "offplan_payment_caps",
-              severity: postTripleLaw ? "critical" : "medium",
-              line: lineNum,
-              excerpt,
-              statutoryRefs: ["29/2023/QH15 (Điều 23 Khoản 5)"],
-              title: {
-                en: `Off-plan housing deposit (${pct}%) exceeds statutory 5% ceiling`,
-                vi: `Tiền đặt cọc nhà ở hình thành trong tương lai (${pct}%) vượt trần luật định 5%`,
-              },
-              riskSummary: {
-                en: postTripleLaw
-                  ? `Art. 23(5) Law 29/2023/QH15 (effective 2024-08-01) caps developer off-plan deposits at <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}% of the sale/lease-purchase price.`
-                  : `Transition advisory: from 2024-08-01, Art. 23(5) Law 29/2023/QH15 caps off-plan deposits at <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}%.`,
-                vi: postTripleLaw
-                  ? `Khoản 5 Điều 23 Luật Kinh doanh bất động sản 29/2023/QH15 (hiệu lực từ 01/08/2024) giới hạn tiền đặt cọc không quá ${OFFPLAN_DEPOSIT_CAP_PERCENT}% giá bán, cho thuê mua.`
-                  : `Cảnh báo chuyển tiếp: từ 01/08/2024, Khoản 5 Điều 23 Luật 29/2023/QH15 giới hạn tiền đặt cọc tối đa ${OFFPLAN_DEPOSIT_CAP_PERCENT}%.`,
-              },
-              remediation: {
-                en: `Reduce contract deposit percentage to <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}% of the sale price.`,
-                vi: `Điều chỉnh mức đặt cọc xuống không quá ${OFFPLAN_DEPOSIT_CAP_PERCENT}% giá bán căn hộ/nhà ở.`,
-              },
-            });
+          const pctStr = depMatch[1] || depMatch[2];
+          const pct = Number(pctStr.replace(",", "."));
+          if (Number.isFinite(pct) && pct <= 100) {
+            hasEvaluatedDepositCap = true;
+            matchedDepPctInClause = true;
+            if (pct > OFFPLAN_DEPOSIT_CAP_PERCENT) {
+              findings.push({
+                source: "clause",
+                ruleId: postTripleLaw ? "re-offplan-deposit-cap" : "re-offplan-deposit-cap-transition",
+                category: "offplan_payment_caps",
+                severity: postTripleLaw ? "critical" : "medium",
+                line: lineNum,
+                excerpt,
+                statutoryRefs: ["29/2023/QH15 (Điều 23 Khoản 5)"],
+                title: {
+                  en: `Off-plan housing deposit (${pct}%) exceeds statutory 5% ceiling`,
+                  vi: `Tiền đặt cọc nhà ở hình thành trong tương lai (${pct}%) vượt trần luật định 5%`,
+                },
+                riskSummary: {
+                  en: postTripleLaw
+                    ? `Art. 23(5) Law 29/2023/QH15 (effective 2024-08-01) caps developer off-plan deposits at <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}% of the sale/lease-purchase price.`
+                    : `Transition advisory: from 2024-08-01, Art. 23(5) Law 29/2023/QH15 caps off-plan deposits at <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}%.`,
+                  vi: postTripleLaw
+                    ? `Khoản 5 Điều 23 Luật Kinh doanh bất động sản 29/2023/QH15 (hiệu lực từ 01/08/2024) giới hạn tiền đặt cọc không quá ${OFFPLAN_DEPOSIT_CAP_PERCENT}% giá bán, cho thuê mua.`
+                    : `Cảnh báo chuyển tiếp: từ 01/08/2024, Khoản 5 Điều 23 Luật 29/2023/QH15 giới hạn tiền đặt cọc tối đa ${OFFPLAN_DEPOSIT_CAP_PERCENT}%.`,
+                },
+                remediation: {
+                  en: `Reduce contract deposit percentage to <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}% of the sale price.`,
+                  vi: `Điều chỉnh mức đặt cọc xuống không quá ${OFFPLAN_DEPOSIT_CAP_PERCENT}% giá bán căn hộ/nhà ở.`,
+                },
+              });
+            }
+          }
+        }
+
+        // 2a-vnd. Deposit stated only in VND (derive % when contractPriceVnd is known; otherwise mark unresolved)
+        if (
+          !matchedDepPctInClause &&
+          /(?<!sau\s+khi\s+)(?:tiền\s+đặt\s+cọc|đặt\s+cọc|deposit)/iu.test(depositClause) &&
+          !OTHER_STAGE_IN_GAP_RE.test(depositClause) &&
+          !PRECEDING_CLAUSE_NEGATION_RE.test(depositClause)
+        ) {
+          const depVnd = parseMaxVndAmountFromText(norm);
+          if (depVnd !== null && depVnd > 0) {
+            if (contractPriceVnd && depVnd <= contractPriceVnd) {
+              hasEvaluatedDepositCap = true;
+              const derivedPct = Number(((depVnd / contractPriceVnd) * 100).toFixed(2));
+              if (derivedPct > OFFPLAN_DEPOSIT_CAP_PERCENT) {
+                findings.push({
+                  source: "clause",
+                  ruleId: postTripleLaw ? "re-offplan-deposit-cap" : "re-offplan-deposit-cap-transition",
+                  category: "offplan_payment_caps",
+                  severity: postTripleLaw ? "critical" : "medium",
+                  line: lineNum,
+                  excerpt,
+                  statutoryRefs: ["29/2023/QH15 (Điều 23 Khoản 5)"],
+                  title: {
+                    en: `Off-plan housing deposit (${depVnd.toLocaleString("en-US")} VND ≈ ${derivedPct}% of ${contractPriceVnd.toLocaleString("en-US")} VND) exceeds statutory 5% ceiling`,
+                    vi: `Tiền đặt cọc (${depVnd.toLocaleString("en-US")} đồng ≈ ${derivedPct}% trên giá ${contractPriceVnd.toLocaleString("en-US")} đồng) vượt trần luật định 5%`,
+                  },
+                  riskSummary: {
+                    en: `Art. 23(5) Law 29/2023/QH15 caps developer off-plan deposits at <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}% of the sale/lease-purchase price.`,
+                    vi: `Khoản 5 Điều 23 Luật 29/2023/QH15 giới hạn tiền đặt cọc không quá ${OFFPLAN_DEPOSIT_CAP_PERCENT}% giá bán, cho thuê mua.`,
+                  },
+                  remediation: {
+                    en: `Reduce deposit amount to <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}% of the contract price.`,
+                    vi: `Điều chỉnh số tiền đặt cọc xuống <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}% giá trị hợp đồng.`,
+                  },
+                });
+              }
+            } else {
+              hasUnresolvedVndOnlyOffPlanClause = true;
+            }
           }
         }
 
@@ -1923,8 +2041,10 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
         let initMatch;
         while ((initMatch = INITIAL_PAYMENT_CLAUSE_RE.exec(clause)) !== null) {
           if (hasPrecedingNegation(clause, initMatch.index, true)) continue;
-          const rawInitPct = Number(initMatch[1].replace(",", "."));
+          const pctStr = initMatch[1] || initMatch[2];
+          const rawInitPct = Number(pctStr.replace(",", "."));
           if (Number.isFinite(rawInitPct) && rawInitPct <= 100) {
+            hasEvaluatedInitialCap = true;
             const excludesDeposit = EXCLUDING_DEPOSIT_RE.test(clause);
             const effectiveInitPct = excludesDeposit ? rawInitPct + detectedDepositPct : rawInitPct;
             if (effectiveInitPct > OFFPLAN_INITIAL_PAYMENT_CAP_PERCENT) {
@@ -1958,6 +2078,22 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
           }
         }
 
+        // Collect numbered pre-handover installments (e.g. Đợt 1: 30%, Đợt 2: 25%, Đợt 3: 25% trước khi bàn giao -> sum 80%)
+        if (!AT_OR_POST_HANDOVER_RE.test(clause) && !/lũy\s+kế|cumulative/iu.test(clause)) {
+          NUMBERED_INSTALLMENT_RE.lastIndex = 0;
+          let numInstMatch;
+          while ((numInstMatch = NUMBERED_INSTALLMENT_RE.exec(clause)) !== null) {
+            if (hasPrecedingNegation(clause, numInstMatch.index, true)) continue;
+            const instNo = Number(numInstMatch[1] || numInstMatch[4]);
+            const instPct = Number((numInstMatch[2] || numInstMatch[3]).replace(",", "."));
+            if (Number.isInteger(instNo) && instNo >= 1 && Number.isFinite(instPct) && instPct > 0 && instPct <= 100) {
+              if (!preHandoverInstallments.has(instNo)) {
+                preHandoverInstallments.set(instNo, { pct: instPct, line: lineNum, excerpt });
+              }
+            }
+          }
+        }
+
         // 2c. Pre-handover cumulative cap (<= 70% domestic / <= 50% FDI; domestic lease-purchase <= 70% pre-2024-08-01, <= 50% post)
         PREHANDOVER_CLAUSE_RE.lastIndex = 0;
         let preHandoverMatch;
@@ -1965,6 +2101,9 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
           if (hasPrecedingNegation(clause, preHandoverMatch.index, true)) continue;
           const pctStr = preHandoverMatch[1] || preHandoverMatch[2];
           const pct = Number(pctStr.replace(",", "."));
+          if (Number.isFinite(pct) && pct <= 100) {
+            hasEvaluatedPreHandoverCap = true;
+          }
           const operativeCap =
             isFdiDeveloper || (postTripleLaw && isLeasePurchase)
               ? OFFPLAN_PREHANDOVER_CAP_FDI_PERCENT
@@ -1977,6 +2116,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
             pct <= OFFPLAN_PREHANDOVER_CAP_DOMESTIC_PERCENT;
 
           if (Number.isFinite(pct) && pct <= 100 && pct > operativeCap) {
+            hasPreHandoverCapFinding = true;
             const basisLabel = isFdiDeveloper
               ? "FDI developer (<= 50%)"
               : isLeasePurchase
@@ -2006,6 +2146,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
               },
             });
           } else if (Number.isFinite(pct) && pct <= 100 && isPreCutoverLeasePurchaseTransition) {
+            hasPreHandoverCapFinding = true;
             findings.push({
               source: "clause",
               ruleId: "re-offplan-prehandover-cap-transition",
@@ -2037,38 +2178,41 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
           if (hasPrecedingNegation(clause, preLurcMatch.index, true)) continue;
           const pctStr = preLurcMatch[1] || preLurcMatch[2];
           const pct = Number(pctStr.replace(",", "."));
-          if (Number.isFinite(pct) && pct <= 100 && pct > OFFPLAN_PRE_LURC_CAP_PERCENT) {
-            findings.push({
-              source: "clause",
-              ruleId: "re-offplan-pre-lurc-cap",
-              category: "offplan_payment_caps",
-              severity: "critical",
-              line: lineNum,
-              excerpt,
-              statutoryRefs: postTripleLaw
-                ? ["29/2023/QH15 (Điều 25 Khoản 3)"]
-                : ["66/2014/QH13 (Điều 57 Khoản 1)"],
-              title: {
-                en: `Pre-LURC/pink-book cumulative payment (${pct}%) exceeds 95% statutory cap`,
-                vi: `Tỷ lệ thanh toán trước khi cấp Giấy chứng nhận/sổ hồng (${pct}%) vượt trần luật định 95%`,
-              },
-              riskSummary: {
-                en: "Art. 25(3) Law 29/2023/QH15 prohibits collecting more than 95% of contract value before the buyer is issued the LURC/pink book; the remaining >= 5% is retained until issuance.",
-                vi: "Khoản 3 Điều 25 Luật 29/2023/QH15 quy định chưa được thu quá 95% giá trị hợp đồng khi bên mua chưa được cấp Giấy chứng nhận quyền sử dụng đất, quyền sở hữu tài sản gắn liền với đất (sổ hồng).",
-              },
-              remediation: {
-                en: "Retain at least 5% of contract value payable only upon issuance of the LURC / pink book.",
-                vi: "Điều chỉnh tiến độ thu tối đa 95% trước khi cấp sổ hồng và giữ lại ít nhất 5% thanh toán khi nhận Giấy chứng nhận.",
-              },
-            });
+          if (Number.isFinite(pct) && pct <= 100) {
+            hasEvaluatedPreLurcCap = true;
+            if (pct > OFFPLAN_PRE_LURC_CAP_PERCENT) {
+              findings.push({
+                source: "clause",
+                ruleId: "re-offplan-pre-lurc-cap",
+                category: "offplan_payment_caps",
+                severity: "critical",
+                line: lineNum,
+                excerpt,
+                statutoryRefs: postTripleLaw
+                  ? ["29/2023/QH15 (Điều 25 Khoản 3)"]
+                  : ["66/2014/QH13 (Điều 57 Khoản 1)"],
+                title: {
+                  en: `Pre-LURC/pink-book cumulative payment (${pct}%) exceeds 95% statutory cap`,
+                  vi: `Tỷ lệ thanh toán trước khi cấp Giấy chứng nhận/sổ hồng (${pct}%) vượt trần luật định 95%`,
+                },
+                riskSummary: {
+                  en: "Art. 25(3) Law 29/2023/QH15 prohibits collecting more than 95% of contract value before the buyer is issued the LURC/pink book; the remaining >= 5% is retained until issuance.",
+                  vi: "Khoản 3 Điều 25 Luật 29/2023/QH15 quy định chưa được thu quá 95% giá trị hợp đồng khi bên mua chưa được cấp Giấy chứng nhận quyền sử dụng đất, quyền sở hữu tài sản gắn liền với đất (sổ hồng).",
+                },
+                remediation: {
+                  en: "Retain at least 5% of contract value payable only upon issuance of the LURC / pink book.",
+                  vi: "Điều chỉnh tiến độ thu tối đa 95% trước khi cấp sổ hồng và giữ lại ít nhất 5% thanh toán khi nhận Giấy chứng nhận.",
+                },
+              });
+            }
           }
         }
 
-        // 2e. Bank guarantee exclusion (Art. 26)
+        // 2e. Bank guarantee exclusion (Art. 26) — recognize full clause negation ("không được miễn nghĩa vụ bảo lãnh...")
         NO_BANK_GUARANTEE_RE.lastIndex = 0;
         let bgMatch;
         while ((bgMatch = NO_BANK_GUARANTEE_RE.exec(clause)) !== null) {
-          if (hasPrecedingNegation(clause, bgMatch.index, true)) continue;
+          if (hasPrecedingNegation(clause, bgMatch.index, false)) continue;
           findings.push({
             source: "clause",
             ruleId: "re-offplan-bank-guarantee",
@@ -2211,6 +2355,85 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
     }
   }
 
+  // Post-pass for off-plan contracts: sum multi-line pre-handover installments and enforce fail-closed insufficient-data WARN
+  if (isOffPlanContext) {
+    if (preHandoverInstallments.size >= 2) {
+      hasEvaluatedPreHandoverCap = true;
+      if (!hasPreHandoverCapFinding) {
+        const sortedEntries = Array.from(preHandoverInstallments.entries()).sort((a, b) => a[0] - b[0]);
+        const summedPct = Number(
+          sortedEntries.reduce((acc, [, entry]) => acc + entry.pct, 0).toFixed(2)
+        );
+        const operativeCap =
+          isFdiDeveloper || (postTripleLaw && isLeasePurchase)
+            ? OFFPLAN_PREHANDOVER_CAP_FDI_PERCENT
+            : OFFPLAN_PREHANDOVER_CAP_DOMESTIC_PERCENT;
+        const lastEntry = sortedEntries[sortedEntries.length - 1][1];
+        if (summedPct > operativeCap) {
+          findings.push({
+            source: "clause",
+            ruleId: "re-offplan-prehandover-cap",
+            category: "offplan_payment_caps",
+            severity: "critical",
+            line: lastEntry.line,
+            excerpt: `Summed pre-handover installments (${sortedEntries.map(([n, e]) => `Đợt ${n}: ${e.pct}%`).join(" + ")} = ${summedPct}%)`,
+            statutoryRefs: postTripleLaw
+              ? ["29/2023/QH15 (Điều 25 Khoản 1, Khoản 2)"]
+              : ["66/2014/QH13 (Điều 57 Khoản 1)"],
+            title: {
+              en: `Summed pre-handover installments (${summedPct}%) exceed ${operativeCap}% statutory cap`,
+              vi: `Tổng các đợt thanh toán trước bàn giao (${summedPct}%) vượt trần luật định ${operativeCap}%`,
+            },
+            riskSummary: {
+              en: "Art. 25(1)-(2) Law 29/2023/QH15 caps cumulative pre-handover collections at <= 70% (domestic) and <= 50% (FDI developer or off-plan lease-purchase).",
+              vi: "Khoản 1 & 2 Điều 25 Luật 29/2023/QH15 giới hạn tổng số tiền thu lũy kế trước bàn giao <= 70% (chủ đầu tư trong nước) và <= 50% (FDI hoặc thuê mua).",
+            },
+            remediation: {
+              en: `Reduce cumulative pre-handover installments to <= ${operativeCap}%.`,
+              vi: `Điều chỉnh tổng các đợt thanh toán trước bàn giao xuống <= ${operativeCap}%.`,
+            },
+          });
+        }
+      }
+    }
+
+    const missingCaps = [];
+    if (!hasEvaluatedDepositCap) missingCaps.push("deposit_percent (<= 5%, Art. 23(5))");
+    if (!isDepositOnlyDoc) {
+      if (!hasEvaluatedInitialCap) missingCaps.push("initial_payment_percent (<= 30%, Art. 25(1))");
+      if (!hasEvaluatedPreHandoverCap) {
+        missingCaps.push("pre_handover_cumulative_percent (<= 70%/50%, Art. 25(1)-(2))");
+      }
+      if (!hasEvaluatedPreLurcCap) missingCaps.push("pre_lurc_cumulative_percent (<= 95%, Art. 25(3))");
+    }
+
+    if (hasUnresolvedVndOnlyOffPlanClause || missingCaps.length > 0) {
+      findings.push({
+        source: "clause",
+        ruleId: "re-offplan-insufficient-data",
+        category: "offplan_data_completeness",
+        severity: "medium",
+        line: 1,
+        excerpt: hasUnresolvedVndOnlyOffPlanClause
+          ? "Off-plan deposit/installment stated in VND without verifiable total contract price"
+          : `Unverifiable off-plan payment caps: ${missingCaps.join(", ")}`,
+        statutoryRefs: ["29/2023/QH15 (Điều 23 Khoản 5, Điều 25)"],
+        title: {
+          en: "Off-plan contract lacks verifiable payment-cap percentages (fail-closed WARN)",
+          vi: "Hợp đồng hình thành trong tương lai thiếu tỷ lệ % tiến độ thanh toán để xác minh trần luật định (cảnh báo fail-closed)",
+        },
+        riskSummary: {
+          en: "Off-plan real estate contracts cannot pass as ALLOW unless statutory deposit (<= 5%), initial (<= 30%), pre-handover (<= 70%/50%), and pre-LURC (<= 95%) caps are explicitly verifiable.",
+          vi: "Hợp đồng mua bán/thuê mua nhà ở hình thành trong tương lai không thể đạt ALLOW nếu thiếu thông tin để xác minh đầy đủ trần đặt cọc (<= 5%), đợt 1 (<= 30%), trước bàn giao (<= 70%/50%) và trước sổ hồng (<= 95%).",
+        },
+        remediation: {
+          en: "State explicit payment percentages (or both exact VND amounts and total contract sale price) for every statutory off-plan milestone.",
+          vi: "Ghi rõ tỷ lệ % thanh toán (hoặc đồng thời ghi rõ giá bán và số tiền từng đợt bằng VNĐ) cho tất cả mốc luật định.",
+        },
+      });
+    }
+  }
+
   return findings;
 }
 
@@ -2336,6 +2559,15 @@ function validateTransactionRecord(raw, idx, batchAsOf, { overrideAsOfDate = nul
   if (payment_method === "bank_transfer" && cash_amount_vnd !== null && cash_amount_vnd > 0) {
     throw new Error(
       `transactions[${idx}]: contradictory payment_method "bank_transfer" with positive cash_amount_vnd (${cash_amount_vnd})`
+    );
+  }
+  if (
+    (payment_method === "cash" || payment_method === "mixed_cash_bank") &&
+    cash_amount_vnd !== null &&
+    cash_amount_vnd === 0
+  ) {
+    throw new Error(
+      `transactions[${idx}]: contradictory payment_method "${payment_method}" with cash_amount_vnd=0`
     );
   }
 

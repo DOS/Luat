@@ -432,23 +432,27 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
       "Both pre-LURC phrasings with subjects between 'trước khi' and 'cấp Giấy chứng nhận' must be detected"
     );
 
-    // 2. Cash payment without "bằng", bounded gap with amount ("thanh toán 500.000.000 đồng bằng tiền mặt"), and mixed line
+    // 2. Cash payment without "bằng", bounded gap with amount ("thanh toán 500.000.000 đồng bằng tiền mặt"),
+    //    contrastive negation ("không sử dụng chuyển khoản mà thanh toán bằng tiền mặt"), and compliant negated forms
     const cashEdgeFindings = evaluateRealEstateContractClauses(
       [
         "Bên Mua thanh toán tiền mặt tại văn phòng bán hàng.",
         "Bên Mua thanh toán 500.000.000 đồng bằng tiền mặt.",
         "Thanh toán không dùng tiền mặt hoặc nộp tiền mặt tại văn phòng.",
+        "Bên Mua không sử dụng chuyển khoản mà thanh toán bằng tiền mặt.",
         "Bên Mua không được thanh toán 500.000.000 đồng bằng tiền mặt.",
+        "Các đợt thanh toán thực hiện thanh toán không bằng tiền mặt.",
+        "Mọi giao dịch áp dụng thanh toán không tiền mặt.",
       ],
       "2026-07-01"
     );
     assert.equal(
       cashEdgeFindings.filter((f) => f.ruleId === "re-non-cash-bank-payment-required").length,
-      3
+      4
     );
     assert.equal(
       cashEdgeFindings.filter((f) => f.ruleId === "vat-48-2024-cashless-threshold").length,
-      3
+      4
     );
 
     // 2b. Multi-percentage lines, trailing unrelated negation, and lease-purchase title / FDI recital accuracy
@@ -499,15 +503,75 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
     assert.equal(commaAndDecimalFindings.filter((f) => f.ruleId === "re-offplan-pre-lurc-cap").length, 2);
     assert.equal(commaAndDecimalFindings.filter((f) => f.ruleId === "vat-48-2024-cashless-threshold").length, 1);
 
+    // 2d. Reverse %...anchor order, multi-line/bare FDI seller detection, summed installments, VND-derived %, and off-plan fail-closed WARN
+    const reverseOrderFindings = evaluateRealEstateContractClauses(
+      [
+        "Đối tượng: Căn hộ hình thành trong tương lai.",
+        "Bên Mua thanh toán 10% giá bán làm tiền đặt cọc.",
+        "Bên Mua thanh toán 35% giá trị hợp đồng trong đợt 1.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(reverseOrderFindings.some((f) => f.ruleId === "re-offplan-deposit-cap"));
+    assert.ok(reverseOrderFindings.some((f) => f.ruleId === "re-offplan-initial-payment-cap"));
+
+    const bareFdiFindings = evaluateRealEstateContractClauses(
+      [
+        "Bên Bán: Công ty TNHH X (FDI)",
+        "Đối tượng: Căn hộ hình thành trong tương lai.",
+        "Tổng thanh toán trước khi bàn giao là 60% giá trị hợp đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(bareFdiFindings.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"));
+
+    const multiLineFdiFindings = evaluateRealEstateContractClauses(
+      [
+        "Bên Bán:",
+        "Công ty TNHH Đô Thị X là tổ chức kinh tế có vốn đầu tư nước ngoài.",
+        "Đối tượng: Căn hộ hình thành trong tương lai.",
+        "Tổng thanh toán trước khi bàn giao là 60% giá trị hợp đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      multiLineFdiFindings.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical")
+    );
+
+    const summedInstallmentFindings = evaluateRealEstateContractClauses(
+      [
+        "Đối tượng: Căn hộ hình thành trong tương lai.",
+        "Đợt 1: 30% giá trị hợp đồng.",
+        "Đợt 2: 25% giá trị hợp đồng.",
+        "Đợt 3: 25% giá trị hợp đồng trước khi bàn giao.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      summedInstallmentFindings.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical")
+    );
+
+    const vndDerivedDepositFindings = evaluateRealEstateContractClauses(
+      [
+        "Đối tượng: Căn hộ hình thành trong tương lai, giá bán 4.500.000.000 đồng.",
+        "Tiền đặt cọc: 500.000.000 đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(vndDerivedDepositFindings.some((f) => f.ruleId === "re-offplan-deposit-cap" && f.severity === "critical"));
+
+    const opaqueOffPlanFindings = evaluateRealEstateContractClauses(
+      [
+        "Hợp đồng mua bán căn hộ hình thành trong tương lai.",
+        "Tiền đặt cọc: 500.000.000 đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      opaqueOffPlanFindings.some((f) => f.ruleId === "re-offplan-insufficient-data" && f.severity === "medium")
+    );
+
     // 3. Compliant phrasing must NOT false-HOLD:
-    //    - "(đã bao gồm tiền đặt cọc): 30%"
-    //    - "(chưa bao gồm tiền đặt cọc): 25%" with 5% deposit (total 30%)
-    //    - "Sau khi đặt cọc, Bên Mua thanh toán đợt 1 là 25%"
-    //    - "Đợt 10: thanh toán lũy kế đến 70%" (must not match đợt 1)
-    //    - Internal & indirect early-deposit prohibitions ("Tiền đặt cọc không được thu trước khi...", "Chủ đầu tư không được yêu cầu Bên Mua đặt cọc...")
-    //    - Statutory comparison mentioning FDI ("70% đối với chủ đầu tư trong nước, 50% đối với chủ đầu tư có vốn đầu tư nước ngoài")
-    //    - Statutory recital mentioning "bán, cho thuê mua nhà ở" on a regular domestic sale contract
-    //    - Ordinary Vietnamese prohibitions ("không được thu...", "không ghi giá...", "Không chấp nhận thanh toán bằng tiền mặt")
     const compliantEdgeFindings = evaluateRealEstateContractClauses(
       [
         "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
@@ -519,9 +583,12 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
         "Hoặc phương án B: Thanh toán lần đầu (chưa bao gồm tiền đặt cọc): 25% giá trị hợp đồng.",
         "Đợt 10: thanh toán lũy kế đến 70% giá trị hợp đồng.",
         "Tổng số tiền thanh toán trước khi bàn giao không quá 70% đối với chủ đầu tư trong nước, 50% đối với chủ đầu tư có vốn đầu tư nước ngoài.",
+        "Tổng thanh toán trước khi cấp sổ hồng không vượt quá 95% giá trị hợp đồng.",
         "Chủ đầu tư không được thu tiền đặt cọc trước khi dự án đủ điều kiện đưa vào kinh doanh.",
         "Tiền đặt cọc không được thu trước khi dự án đủ điều kiện đưa vào kinh doanh.",
         "Chủ đầu tư không được yêu cầu Bên Mua đặt cọc trước khi dự án đủ điều kiện.",
+        "Chủ đầu tư không được thu bất kỳ khoản tiền đặt cọc nào trước khi dự án đủ điều kiện.",
+        "Các bên không được miễn nghĩa vụ bảo lãnh ngân hàng của chủ đầu tư.",
         "Hai bên cam kết không ghi giá thấp hơn thực tế.",
         "Không chấp nhận thanh toán bằng tiền mặt.",
       ],
@@ -607,6 +674,29 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
                 contract_value_vnd: 500_000_000,
                 payment_method: "bank_transfer",
                 cash_amount_vnd: 500_000_000,
+              },
+            ],
+          },
+          offline: true,
+        }),
+      /contradictory payment_method/
+    );
+
+    // Contradictory cash + cash_amount_vnd: 0 rejected fail-closed
+    await assert.rejects(
+      () =>
+        auditProjectBatch({
+          batch: {
+            as_of_date: "2026-07-01",
+            transactions: [
+              {
+                transaction_id: "RE-CONTRADICT-ZERO",
+                transaction_type: "commercial_lease",
+                developer_type: "individual",
+                is_real_estate_enterprise: false,
+                contract_value_vnd: 600_000_000,
+                payment_method: "cash",
+                cash_amount_vnd: 0,
               },
             ],
           },
@@ -1045,6 +1135,7 @@ describe("vn-real-estate-land-law-compliance: hardened HTTP server, reporters & 
 
   it("runs CLI modes, SARIF/Markdown/JSON formatting, --fail-on-severity exit code 2, and workspace --out", async () => {
     assert.equal(parseCliArgs(["--offline", "--format=sarif"]).format, "sarif");
+    assert.throws(() => parseCliArgs(["contract.md", "--out", "--offline"]), /Missing value for --out/);
     assert.equal(shouldFailOnSeverity([{ severity: "high" }], "high"), true);
     assert.equal(shouldFailOnSeverity([{ severity: "medium" }], "high"), false);
 

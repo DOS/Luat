@@ -82,7 +82,7 @@ export function parseCliArgs(argv, env = process.env) {
   };
 
   const nextValue = (idx, flag) => {
-    if (idx + 1 >= argv.length) {
+    if (idx + 1 >= argv.length || argv[idx + 1].startsWith("--")) {
       throw new Error(`Missing value for ${flag}`);
     }
     return argv[idx + 1];
