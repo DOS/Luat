@@ -4862,17 +4862,19 @@
     if (!m) return null;
     const [, num, year, suffix] = m;
     let docType = "khac";
-    if (/^QH\d+$/.test(suffix)) {
+    if (hintDocType === "cv") {
+      docType = "cv";
+    } else if (/^QH\d+$/.test(suffix)) {
       docType = hintDocType === "nq" || hintDocType === "bl" ? hintDocType : "luat";
     } else if (/^(?:PL-)?UBTVQH\d+$/.test(suffix)) {
       docType = hintDocType === "nq" ? "nq" : "pl";
-    } else if (suffix.startsWith("NĐ")) docType = "nd";
-    else if (suffix.startsWith("TTLT")) docType = "ttlt";
-    else if (suffix.startsWith("TT")) docType = "tt";
-    else if (suffix.startsWith("QĐ")) docType = "qd";
-    else if (suffix.startsWith("NQ")) docType = "nq";
-    else if (suffix.startsWith("CT")) docType = "ct";
-    else if (suffix.startsWith("CV") || hintDocType === "cv") docType = "cv";
+    } else if (suffix.startsWith("NĐ-")) docType = "nd";
+    else if (suffix.startsWith("TTLT-")) docType = "ttlt";
+    else if (suffix.startsWith("TT-")) docType = "tt";
+    else if (suffix.startsWith("QĐ-")) docType = "qd";
+    else if (suffix.startsWith("NQ-") || suffix.startsWith("NQLT-")) docType = "nq";
+    else if (suffix.startsWith("CT-")) docType = "ct";
+    else if (suffix.startsWith("CV-")) docType = "cv";
     const normNum = docType === "nd"
       ? normalizeDocNumber(`${num}-${suffix}`)
       : normalizeDocNumber(`${num}-${year}-${suffix}`);
@@ -10048,7 +10050,7 @@
   });
 
   const CITE_EVAL_DISCLAIMER_RE =
-    /(?:không\s+phải\s+(?:là\s+)?tư\s+vấn\s+(?:pháp\s+lý|thuế|chuyên\s+môn)(?:\s*(?:,|\/|hay|hoặc|và)\s*(?:tư\s+vấn\s+)?(?:pháp\s+lý|thuế|chuyên\s+môn))*|không\s+thay\s+thế\s+tư\s+vấn|(?<!không\s+(?:chỉ\s+)?)mang\s+tính\s+tham\s+khảo|not\s+(?:constitute\s+|be\s+|intended\s+(?:as|to\s+be)\s+)?(?:legal|tax|professional)(?:(?:\s*(?:,|\/|or|and)\s*|\s+)(?:legal|tax|professional))*\s+advice|(?<!not\s+(?:just\s+|merely\s+)?)for\s+(?:technical\s+)?reference\s+only|(?<!not\s+(?:just\s+|merely\s+)?)for\s+informational\s+purposes\s+only)/iu;
+    /(?:không\s+phải\s+(?:là\s+)?tư\s+vấn\s+(?:pháp\s+lý|thuế|chuyên\s+môn)(?:\s*(?:,|\/|hay|hoặc|và)\s*(?:tư\s+vấn\s+)?(?:pháp\s+lý|thuế|chuyên\s+môn))*|không\s+thay\s+thế\s+tư\s+vấn|(?<!không\s+(?:chỉ\s+)?)mang\s+tính\s+tham\s+khảo|not\s+(?:constitute\s+|be\s+(?:(?:construed|considered|treated|relied\s+upon)\s+(?:as\s+)?)?|intended\s+(?:as|to\s+be)\s+|a\s+substitute\s+for\s+)?(?:legal|tax|professional)(?:(?:\s*(?:,|\/|or|and)\s*|\s+)(?:legal|tax|professional))*\s+advice|(?<!not\s+(?:just\s+|merely\s+)?)for\s+(?:technical\s+)?reference\s+only|(?<!not\s+(?:just\s+|merely\s+)?)for\s+informational\s+purposes\s+only)/iu;
 
   const CITE_EVAL_VBHN_CAVEAT_RE =
     /(?:bản\s+hợp\s+nhất\s+biên\s+tập|chỉ\s+(?:để|mang\s+tính)\s+tra\s+cứu|editorial\s+consolidation|reference[\s-]only|non-normative)/iu;
@@ -10063,8 +10065,33 @@
     /^\s*(?:bởi|bằng|theo|by|tư\s+vấn|chuyên\s+môn)(?![\p{L}\p{N}])/iu;
   const CITE_EVAL_PASSIVE_AGENT_RE =
     /(?:(?:bị|được)\s+)?(?:thay\s+thế|bãi\s+bỏ|hết\s+hiệu\s+lực|superseded|replaced|repealed)[^.!?\n;]{0,40}?(?:bởi|bằng|theo|by)(?![\p{L}\p{N}])/iu;
-  const CITE_EVAL_DOC_LIST_TAIL_RE =
-    /^(?:\s*(?:toàn\s+bộ|toàn\s+văn|một\s+phần|in\s+full|the|của|với|,|&|và|and|Nghị\s+định|Bộ\s+luật|Luật|Thông\s+tư|Quyết\s+định|Nghị\s+quyết|Chỉ\s+thị|Decree|Law|Code|Circular|Decision|Resolution|số|No\.?|\([^)]{1,80}\)|\d{1,5}[a-zA-Z]?\/(?:(?:19|20)\d{2}\/)?[A-ZĐÀ-Ỹ0-9-]+))*\s*$/iu;
+  const CITE_EVAL_RELIANCE_CUE_RE =
+    /(?:^|[^\p{L}\p{N}])(?:theo|áp\s+dụng|căn\s+cứ|nộp\s+hồ\s+sơ|tuân\s+thủ|under|pursuant\s+to|in\s+accordance\s+with|follow(?:ing)?|rely(?:ing)?\s+on|comply\s+with|apply(?:ing)?)(?![\p{L}\p{N}])/iu;
+  const CITE_EVAL_RELIANCE_NEGATION_RE =
+    /(?:(?:^|[^\p{L}\p{N}])(?:không\s+còn|không|ngừng|chấm\s+dứt|no\s+longer|stop|instead\s+of|not|never)|n['’]t)(?![\p{L}\p{N}])/iu;
+  const CITE_EVAL_DOC_LIST_ITEM_RE =
+    /^(?:toàn\s+bộ|toàn\s+văn|một\s+phần|in\s+full|nghị\s+định|bộ\s+luật|thông\s+tư|quyết\s+định|nghị\s+quyết|chỉ\s+thị|luật|decree|law|code|circular|decision|resolution|the|của|với|và|and|số|no\.?|\([^)]{1,80}\)|\d{1,6}[a-zA-Z]?\/(?:(?:19|20|21)\d{2}\/)?[A-ZĐÀ-Ỹ0-9-]+)$/iu;
+
+  function isDocListTail(tail) {
+    const trimmed = String(tail || "").trim();
+    if (!trimmed) return true;
+    const withoutParens = trimmed.replace(/\([^)]{1,80}\)/g, " ").trim();
+    if (!withoutParens) return true;
+    // Normalize known two-word Vietnamese/English phrases into single non-space tokens so split is O(N) with zero backtracking
+    const collapsed = withoutParens.replace(
+      /\b(?:toàn\s+bộ|toàn\s+văn|một\s+phần|in\s+full|nghị\s+định|bộ\s+luật|thông\s+tư|quyết\s+định|nghị\s+quyết|chỉ\s+thị)\b/giu,
+      "__phrase__"
+    );
+    const parts = collapsed.split(/(?:\s*[,&]\s*|\s+)/).filter(Boolean);
+    return parts.every((p) => p === "__phrase__" || CITE_EVAL_DOC_LIST_ITEM_RE.test(p));
+  }
+
+  function hasRelianceCueBefore(prefix) {
+    const m = String(prefix || "").match(CITE_EVAL_RELIANCE_CUE_RE);
+    if (!m || m.index === undefined) return false;
+    const beforeCue = String(prefix || "").slice(Math.max(0, m.index - 24), m.index);
+    return !CITE_EVAL_RELIANCE_NEGATION_RE.test(beforeCue);
+  }
 
   function buildDocLabelPattern(docLabel) {
     const escaped = String(docLabel || "")
@@ -10084,7 +10111,7 @@
       !CITE_EVAL_NEGATION_RE.test(afterVerb.slice(0, 25)) &&
       !CITE_EVAL_PASSIVE_AUX_BEFORE_RE.test(beforeVerb) &&
       !CITE_EVAL_PASSIVE_PREP_AFTER_RE.test(afterVerb) &&
-      CITE_EVAL_DOC_LIST_TAIL_RE.test(afterVerb)
+      isDocListTail(afterVerb)
     );
   }
 
@@ -10093,7 +10120,7 @@
     const m = conn.match(CITE_EVAL_PASSIVE_AGENT_RE);
     if (!m || m.index === undefined) return false;
     const afterAgent = conn.slice(m.index + m[0].length);
-    return CITE_EVAL_DOC_LIST_TAIL_RE.test(afterAgent);
+    return isDocListTail(afterAgent);
   }
 
   function hasDirectionalReplacementContext(answerText, oldLabel, newLabels, oldUris = []) {
@@ -10156,7 +10183,8 @@
           next.kind === "new" &&
           next.start >= tok.end &&
           next.start - tok.end <= 120 &&
-          isPassiveReplacementConnector(sent.slice(tok.end, next.start));
+          isPassiveReplacementConnector(sent.slice(tok.end, next.start)) &&
+          !hasRelianceCueBefore(sent.slice(Math.max(0, tok.start - 60), tok.start));
         if (!coveredByPrev && !coveredByNext) {
           return false;
         }
@@ -10214,9 +10242,9 @@
       });
     }
 
-    // 2. Normative Vietnamese statute numbers (parity with CLI citation-audit.ts: QH, (PL-)UBTVQH, NĐ-CP, TT/TTLT, QĐ, NQ/NQLT, CT, CV & Công văn)
+    // 2. Normative Vietnamese statute numbers (parity with CLI citation-audit.ts: QH, (PL-)UBTVQH, NĐ-*, TT/TTLT, QĐ, NQ/NQLT, CT, CV & Công văn)
     const docNumRe =
-      /\b(\d{1,6}[a-zA-Z]?\/(?:(?:19\d{2}|20\d{2}|21\d{2})\/(?:QH\d{1,2}|(?:PL-)?UBTVQH\d{1,2}|N[ĐD]-CP|TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ(?:LT)?-[A-ZĐÀ-Ỹ0-9-]+|CT-[A-ZĐÀ-Ỹ0-9-]+|CV-[A-ZĐÀ-Ỹ0-9-]+)|(?:TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ(?:LT)?-[A-ZĐÀ-Ỹ0-9-]+|CT-[A-ZĐÀ-Ỹ0-9-]+|CV-[A-ZĐÀ-Ỹ0-9-]+)))(?![\p{L}\p{N}])/giu;
+      /\b(\d{1,6}[a-zA-Z]?\/(?:(?:19\d{2}|20\d{2}|21\d{2})\/(?:QH\d{1,2}|(?:PL-)?UBTVQH\d{1,2}|N[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ(?:LT)?-[A-ZĐÀ-Ỹ0-9-]+|CT-[A-ZĐÀ-Ỹ0-9-]+|CV-[A-ZĐÀ-Ỹ0-9-]+)|(?:TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ(?:LT)?-[A-ZĐÀ-Ỹ0-9-]+|CT-[A-ZĐÀ-Ỹ0-9-]+|CV-[A-ZĐÀ-Ỹ0-9-]+)))(?![\p{L}\p{N}])/giu;
     const instrumentKwRe =
       /(?:^|[^\p{L}\p{N}])(bộ\s+luật|nghị\s+quyết|pháp\s+lệnh|công\s+văn|luật|law|code|resolution|ordinance)(?![\p{L}\p{N}])/giu;
     const addNormativeMatch = (rawNum, hintDocType = null) => {
@@ -10350,6 +10378,7 @@
         kind: "normative",
         label: known ? known.docNumber : uri,
         canonicalUri: uri,
+        uriOnly: !known,
         status,
         replacedBy: known?.replacedBy || null,
         replacedByUri: known?.replacedByUri || null,
@@ -10718,13 +10747,22 @@
         "try:",
       ];
       for (const cit of docCitations) {
-        const claimWindow = extractClaimWindow(fullAnswerSingleLine, cit.label, 4000);
-        pyExportLines.push(
-          "    try:",
-          `        wrapper.verify_citation(claim_text=${JSON.stringify(claimWindow)}, cited_doc_number=${JSON.stringify(cit.label)}, as_of_date=${JSON.stringify(evalResult.asOfDate)})`,
-          "    except DosLawHttpError:",
-          "        pass"
-        );
+        if (cit.uriOnly) {
+          pyExportLines.push(
+            "    try:",
+            `        wrapper.check_effectiveness(doc_uri_or_node_uri=${JSON.stringify(cit.canonicalUri)}, as_of_date=${JSON.stringify(evalResult.asOfDate)})`,
+            "    except DosLawHttpError:",
+            "        pass"
+          );
+        } else {
+          const claimWindow = extractClaimWindow(fullAnswerSingleLine, cit.label, 4000);
+          pyExportLines.push(
+            "    try:",
+            `        wrapper.verify_citation(claim_text=${JSON.stringify(claimWindow)}, cited_doc_number=${JSON.stringify(cit.label)}, as_of_date=${JSON.stringify(evalResult.asOfDate)})`,
+            "    except DosLawHttpError:",
+            "        pass"
+          );
+        }
       }
       for (const code of citedTthcCodes) {
         pyExportLines.push(
@@ -10750,25 +10788,38 @@
     }
     const evalSnippet = evalLines.join("\n");
 
-    // 3. MCP 2025-03-26 JSON-RPC (one verify_citation per normative/VBHN citation with <=4000-char centered claim window; get_procedure with code_or_slug for TTHC)
+    // 3. MCP 2025-03-26 JSON-RPC (verify_citation for doc-number citations, check_effectiveness for URI-only citations, get_procedure for TTHC)
     const mcpLines = [];
     docCitations.forEach((cit, idx) => {
-      const mcpPayload = {
-        jsonrpc: "2.0",
-        id: `cite-eval-${idx + 1}`,
-        method: "tools/call",
-        params: {
-          name: "verify_citation",
-          arguments: {
-            claim_text: extractClaimWindow(fullAnswerSingleLine, cit.label, 4000),
-            cited_doc_number: cit.label,
-            as_of_date: evalResult.asOfDate,
-          },
-        },
-      };
+      const mcpPayload = cit.uriOnly
+        ? {
+            jsonrpc: "2.0",
+            id: `cite-eval-${idx + 1}`,
+            method: "tools/call",
+            params: {
+              name: "check_effectiveness",
+              arguments: {
+                doc_uri_or_node_uri: cit.canonicalUri,
+                as_of_date: evalResult.asOfDate,
+              },
+            },
+          }
+        : {
+            jsonrpc: "2.0",
+            id: `cite-eval-${idx + 1}`,
+            method: "tools/call",
+            params: {
+              name: "verify_citation",
+              arguments: {
+                claim_text: extractClaimWindow(fullAnswerSingleLine, cit.label, 4000),
+                cited_doc_number: cit.label,
+                as_of_date: evalResult.asOfDate,
+              },
+            },
+          };
       if (mcpLines.length > 0) mcpLines.push("");
       mcpLines.push(
-        `# Streamable HTTP MCP 2025-03-26: verify_citation for ${cit.label} (${mcpUrl})`,
+        `# Streamable HTTP MCP 2025-03-26: ${mcpPayload.params.name} for ${cit.label} (${mcpUrl})`,
         `curl -sS -X POST ${q(mcpUrl)} \\`,
         `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
         `  -H 'Content-Type: application/json' \\`,
@@ -10808,22 +10859,36 @@
     }
     const mcpSnippet = mcpLines.join("\n");
 
-    // 4. REST v1 curl (one POST /citations/verify per normative/VBHN citation + GET /procedures/<code> for TTHC)
+    // 4. REST v1 curl (POST /citations/verify for doc numbers, POST /effectiveness for URI-only citations, GET /procedures/<code> for TTHC)
     const restLines = [];
     for (const cit of docCitations) {
-      const restVerifyPayload = {
-        claim_text: extractClaimWindow(fullAnswerSingleLine, cit.label, 4000),
-        cited_doc_number: cit.label,
-        as_of_date: evalResult.asOfDate,
-      };
       if (restLines.length > 0) restLines.push("");
-      restLines.push(
-        `# REST v1: POST ${baseUrl}/citations/verify (${cit.label})`,
-        `curl -sS -X POST ${q(`${baseUrl}/citations/verify`)} \\`,
-        `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
-        `  -H 'Content-Type: application/json' \\`,
-        `  --data-raw ${q(JSON.stringify(restVerifyPayload))}`
-      );
+      if (cit.uriOnly) {
+        const effPayload = {
+          doc_uri_or_node_uri: cit.canonicalUri,
+          as_of_date: evalResult.asOfDate,
+        };
+        restLines.push(
+          `# REST v1: POST ${baseUrl}/effectiveness (${cit.canonicalUri})`,
+          `curl -sS -X POST ${q(`${baseUrl}/effectiveness`)} \\`,
+          `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+          `  -H 'Content-Type: application/json' \\`,
+          `  --data-raw ${q(JSON.stringify(effPayload))}`
+        );
+      } else {
+        const restVerifyPayload = {
+          claim_text: extractClaimWindow(fullAnswerSingleLine, cit.label, 4000),
+          cited_doc_number: cit.label,
+          as_of_date: evalResult.asOfDate,
+        };
+        restLines.push(
+          `# REST v1: POST ${baseUrl}/citations/verify (${cit.label})`,
+          `curl -sS -X POST ${q(`${baseUrl}/citations/verify`)} \\`,
+          `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+          `  -H 'Content-Type: application/json' \\`,
+          `  --data-raw ${q(JSON.stringify(restVerifyPayload))}`
+        );
+      }
     }
     if (tthcLookupCodes.length > 0) {
       if (restLines.length > 0) restLines.push("");

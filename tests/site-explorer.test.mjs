@@ -3365,18 +3365,34 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(mixedUnknownStatute.citations.some((c) => c.label === "17/CT-TTG" && c.status === "unverified"));
       assert.ok(mixedUnknownStatute.citations.some((c) => c.label === "1908/QĐ-TLĐ" && c.status === "unverified"));
 
-      // Regression: mixed valid statute + unknown PL-UBTVQH ordinance, Công văn (CV), or malformed node URI on superseded doc MUST FAIL
+      // Regression: mixed valid statute + unknown PL-UBTVQH, NĐ-HĐBT, Công văn (CTHN-TTHT -> vn/cv/), URI-only check_effectiveness, or malformed node URI
       const mixedPlAndCv = portal.evaluateCitationFaithfulness({
-        answerText: "Theo 168/2025/NĐ-CP, Pháp lệnh 999/2025/PL-UBTVQH15 và Công văn 1234/TCT-CS. Lưu ý: không phải tư vấn pháp lý.",
+        answerText: "Theo 168/2025/NĐ-CP, Pháp lệnh 999/2025/PL-UBTVQH15, Nghị định 221/1991/NĐ-HĐBT và Công văn 1234/2025/CTHN-TTHT. Lưu ý: không phải tư vấn pháp lý.",
         asOfDate: "2026-12-24",
       });
       assert.equal(mixedPlAndCv.verdict, "FAIL");
-      assert.equal(mixedPlAndCv.counts.unverified, 2);
+      assert.equal(mixedPlAndCv.counts.unverified, 3);
       assert.equal(
         mixedPlAndCv.citations.find((c) => c.label === "999/2025/PL-UBTVQH15")?.canonicalUri,
         "vn/pl/2025/999-2025-pl-ubtvqh15"
       );
-      assert.ok(mixedPlAndCv.citations.some((c) => c.label === "1234/TCT-CS" && c.status === "unverified"));
+      assert.ok(mixedPlAndCv.citations.some((c) => c.label === "221/1991/NĐ-HĐBT" && c.status === "unverified"));
+      assert.equal(
+        mixedPlAndCv.citations.find((c) => c.label === "1234/2025/CTHN-TTHT")?.canonicalUri,
+        "vn/cv/2025/1234-2025-cthn-ttht"
+      );
+
+      // Unknown URI-only citation routes to check_effectiveness (not verify_citation with URI as cited_doc_number)
+      const uriOnlyRes = portal.evaluateCitationFaithfulness({
+        answerText: "Tham khảo vn/nd/2025/999-nd-cp. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(uriOnlyRes.verdict, "FAIL");
+      const uriOnlySnips = portal.buildCitationEvalSnippets(uriOnlyRes, { env: "prod" });
+      assertMcpPayloadsMatchSchema(uriOnlySnips.snippets.mcp, ["check_effectiveness"]);
+      assert.ok(uriOnlySnips.snippets.mcp.includes('"doc_uri_or_node_uri":"vn/nd/2025/999-nd-cp"'));
+      assert.ok(uriOnlySnips.snippets.rest.includes("https://api.dos.ai/v1/law/effectiveness"));
+      assert.ok(uriOnlySnips.snippets.eval.includes("wrapper.check_effectiveness("));
 
       const malformedNodeUriSuperseded = portal.evaluateCitationFaithfulness({
         answerText: "Theo 168/2025/NĐ-CP và áp dụng vn/nd/2021/01-2021-nd-cp/dieu-32. Lưu ý: không phải tư vấn pháp lý.",
@@ -3458,6 +3474,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Nghị định 254/2026/NĐ-CP thay thế Nghị định 123/2020/NĐ-CP, doanh nghiệp vẫn áp dụng Nghị định 70/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "01/2021/NĐ-CP đã bị thay thế nhưng doanh nghiệp vẫn áp dụng cùng 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Nộp theo 01/2021/NĐ-CP dù 01/2021/NĐ-CP đã bị thay thế bởi 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Doanh nghiệp nộp hồ sơ theo Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP). Lưu ý: không phải tư vấn pháp lý.",
+        "Companies must follow Decree 01/2021/ND-CP (superseded by Decree 168/2025/ND-CP). Not legal advice.",
         "Decree 168/2025/ND-CP replaces Decree 01/2021/ND-CP. For reference only, companies should still file under Article 32 of Decree 01/2021/ND-CP.",
       ]) {
         const resBad = portal.evaluateCitationFaithfulness({
@@ -3506,6 +3524,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Under Decree 168/2025/ND-CP. This summary does not constitute legal or tax advice.",
         "Under Decree 168/2025/ND-CP. This summary does not constitute professional legal advice.",
         "Under Decree 168/2025/ND-CP. Not intended as legal advice.",
+        "Under Decree 168/2025/ND-CP. This should not be construed as legal advice.",
+        "Under Decree 168/2025/ND-CP. This should not be considered legal advice.",
+        "Under Decree 168/2025/ND-CP. This is not a substitute for legal advice.",
       ]) {
         const discRes = portal.evaluateCitationFaithfulness({ answerText: discText, asOfDate: "2026-12-24" });
         assert.equal(discRes.hasDisclaimer, true, `Must recognize disclaimer in: ${discText}`);
