@@ -135,20 +135,25 @@
             <input type="date" id="audit-as-of" name="as_of_date">
           </div>
           <div class="field-group">
-            <label for="invoice-amount" data-i18n="invoiceAmountLabel">Giá trị hóa đơn (VNĐ, tùy chọn)</label>
-            <span id="invoice-amount-hint" class="field-hint" data-i18n="invoiceAmountHint">Để trống để tự tách từ email</span>
-            <input
-              type="text"
-              id="invoice-amount"
-              name="invoice_amount_vnd"
-              inputmode="numeric"
-              autocorrect="off"
-              autocapitalize="none"
-              spellcheck="false"
-              enterkeyhint="done"
-              aria-describedby="invoice-amount-hint"
-            >
+            <label for="invoice-date" data-i18n="invoiceDateLabel">Ngày lập hóa đơn (tùy chọn)</label>
+            <input type="date" id="invoice-date" name="invoice_date">
           </div>
+        </div>
+
+        <div class="field-group">
+          <label for="invoice-amount" data-i18n="invoiceAmountLabel">Giá trị hóa đơn (VNĐ, tùy chọn)</label>
+          <span id="invoice-amount-hint" class="field-hint" data-i18n="invoiceAmountHint">Để trống để tự tách từ email</span>
+          <input
+            type="text"
+            id="invoice-amount"
+            name="invoice_amount_vnd"
+            inputmode="numeric"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            enterkeyhint="done"
+            aria-describedby="invoice-amount-hint"
+          >
         </div>
 
         <div class="button-row">

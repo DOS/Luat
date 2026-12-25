@@ -552,13 +552,24 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     const allowReport = await auditEmailCompliance(SAMPLE_EMAILS.allow_compliant_contract, {
       offline: true,
       asOfDate: "2026-02-01",
+      invoiceDate: "2026-02-01",
     });
     assert.equal(allowReport.overall_verdict, "ALLOW");
     assert.equal(allowReport.invoice_results[0].decision, "ALLOW");
+    assert.equal(allowReport.invoice_date_warning, null);
     assert.equal(
       allowReport.invoice_results[0].cashless_gate.cashless_proof_required,
       "conditional_on_same_day_total"
     );
+
+    // Regression: omitting invoiceDate when an invoice check runs fails closed to WARN with invoice_date_warning
+    const assumedDateReport = await auditEmailCompliance(SAMPLE_EMAILS.allow_compliant_contract, {
+      offline: true,
+      asOfDate: "2026-02-01",
+    });
+    assert.equal(assumedDateReport.overall_verdict, "WARN");
+    assert.equal(assumedDateReport.invoice_date_provided, false);
+    assert.equal(assumedDateReport.invoice_date_warning?.assumed_invoice_date, "2026-02-01");
 
     // Regression: invoice >= 5,000,000 VND with NO recognized Supplier MST must NOT return ALLOW
     const missingMstReport = await auditEmailCompliance(
@@ -707,7 +718,7 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
 
     const noFalseFxAddress = await auditEmailCompliance(
       { subject: "Giao hàng", body: "MST: 0101234567. Địa chỉ: Số 68 Đông Các, Hà Nội — 10 đôi giày, giá 2.000.000 VNĐ." },
-      { offline: true, asOfDate: "2026-02-01" }
+      { offline: true, asOfDate: "2026-02-01", invoiceDate: "2026-02-01" }
     );
     assert.equal(noFalseFxAddress.overall_verdict, "ALLOW");
     assert.equal(noFalseFxAddress.foreign_currency_warning, null);
@@ -2277,7 +2288,7 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     // Lowercase `m` (meters) must NOT be parsed as millions of VND
     const metersAudit = await auditEmailCompliance(
       { subject: "Hóa đơn", body: "MST: 0101234567. Hóa đơn cáp mạng 305 m, Tổng: 25 m, giá 3.200.000 VNĐ." },
-      { offline: true, asOfDate: "2026-07-01" }
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
     );
     assert.equal(metersAudit.overall_verdict, "ALLOW");
     assert.equal(metersAudit.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 3_200_000);
@@ -2378,5 +2389,56 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     );
     assert.deepEqual(realTinAudit.extracted.tax_codes, ["0309998888"]);
     assert.equal(realTinAudit.overall_verdict, "HOLD");
+
+    // 54. Foreign totals written as words (`12,000 US dollars`, `12.000 Euro`) or trailing `US$` trigger FX WARN with ZERO VND amounts
+    for (const fxWordBody of [
+      "MST: 0101234567. Invoice total: 12,000 US dollars",
+      "MST: 0101234567. Tổng cộng: 12.000 Euro",
+      "MST: 0101234567. Total: 12,000 US$",
+    ]) {
+      const ext = extractEmailEntities({ subject: "Invoice", body: fxWordBody });
+      assert.deepEqual(ext.invoiceAmountsVnd, [], `Expected zero VND amounts for: ${fxWordBody}`);
+      assert.equal(ext.hasForeignCurrencyAmount, true, `Expected FX detection for: ${fxWordBody}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Invoice", body: fxWordBody },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN", `Expected FX WARN for: ${fxWordBody}`);
+      assert.ok(audit.foreign_currency_warning);
+    }
+
+    // 55. buildAuditRequestPayload forwards invoice_date & extracted `Ngày hóa đơn: 15/06/2021` triggers OUT_OF_MODERN_EINVOICE_WINDOW HOLD
+    const payloadWithInvDate = buildAuditRequestPayload(
+      { subject: "Hóa đơn", sender: "a@b.example", body: "MST: 0101234567" },
+      { asOfDate: "2026-07-01", invoiceDate: "2021-06-15", invoiceAmountVnd: 3_200_000, lang: "vi" }
+    );
+    assert.equal(payloadWithInvDate.invoice_date, "2021-06-15");
+    assert.equal(payloadWithInvDate.as_of_date, "2026-07-01");
+
+    const preModernInvAudit = await auditEmailCompliance(
+      {
+        subject: "Hóa đơn cũ",
+        body: "MST: 0101234567. Ngày hóa đơn: 15/06/2021. Giá trị hóa đơn: 3.200.000 VNĐ.",
+      },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(preModernInvAudit.invoice_date, "2021-06-15");
+    assert.equal(preModernInvAudit.invoice_date_provided, true);
+    assert.equal(preModernInvAudit.overall_verdict, "HOLD");
+
+    // 56. Ungrouped 10-digit amount after MST (`MST: 0101234567, 1200000000 VND`) is parsed as VND amount, NOT a second supplier MST
+    const mstThenAmountExt = extractEmailEntities({
+      subject: "Thanh toán",
+      body: "MST: 0101234567, 1200000000 VND",
+    });
+    assert.deepEqual(mstThenAmountExt.taxCodes, ["0101234567"]);
+    assert.equal(mstThenAmountExt.maxInvoiceAmountVnd, 1_200_000_000);
+    const mstThenAmountAudit = await auditEmailCompliance(
+      { subject: "Thanh toán", body: "MST: 0101234567, 1200000000 VND" },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(mstThenAmountAudit.overall_verdict, "WARN");
+    assert.equal(mstThenAmountAudit.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 1_200_000_000);
+    assert.equal(mstThenAmountAudit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
   });
 });

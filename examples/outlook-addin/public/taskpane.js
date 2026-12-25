@@ -50,6 +50,7 @@ export const SAMPLE_EMAILS = Object.freeze({
       "Nhà cung cấp MST: 0101234567, mã TTHC đăng ký thuế lần đầu 1.001193, mã HS 0901.21.10 (EVFTA), giá trị đơn hàng mẫu 3.200.000 VNĐ.",
     ].join("\n"),
     invoiceAmountVnd: "3200000",
+    invoiceDate: "2026-02-01",
   },
 });
 
@@ -72,6 +73,7 @@ export const TRANSLATIONS = Object.freeze({
     bodyHint:
       "Chỉ gửi văn bản thuần đã làm sạch tới BFF nội bộ. Không bao giờ nhập hoặc gửi khóa dos_sk_.",
     asOfDateLabel: "Ngày hiệu lực (VN)",
+    invoiceDateLabel: "Ngày lập hóa đơn (tùy chọn)",
     invoiceAmountLabel: "Giá trị hóa đơn (VNĐ, tùy chọn)",
     invoiceAmountHint: "Để trống để tự tách từ email",
     readOutlookBtn: "Đọc email Outlook",
@@ -102,6 +104,7 @@ export const TRANSLATIONS = Object.freeze({
     bodyHint:
       "Posts only sanitized plain text to your enterprise BFF. Never paste or send dos_sk_ API keys.",
     asOfDateLabel: "Effective Date (VN)",
+    invoiceDateLabel: "Invoice Date (optional)",
     invoiceAmountLabel: "Invoice Amount (VND, optional)",
     invoiceAmountHint: "Leave empty to auto-extract from email",
     readOutlookBtn: "Read Outlook Email",
@@ -199,16 +202,19 @@ export function buildAuditRequestPayload(
   { subject = "", sender = "", body = "" } = {},
   {
     asOfDate = "",
+    invoiceDate = "",
     invoiceAmountVnd = undefined,
     lang = "vi",
     previouslyTruncated = false,
   } = {}
 ) {
   const sanitized = sanitizeEmailPayload({ subject, sender, body });
+  const trimmedInvoiceDate = String(invoiceDate || "").trim();
   const payload = {
     ...sanitized,
     ...(previouslyTruncated || sanitized.client_truncated ? { client_truncated: true } : {}),
     as_of_date: String(asOfDate || "").trim() || undefined,
+    ...(trimmedInvoiceDate ? { invoice_date: trimmedInvoiceDate } : {}),
     ...(invoiceAmountVnd !== undefined ? { invoice_amount_vnd: invoiceAmountVnd } : {}),
     lang: lang === "en" ? "en" : "vi",
   };
@@ -542,8 +548,10 @@ export function renderAuditReportInto(container, report, currentLang = "vi", doc
   const invoiceNodes = (report.invoice_results || []).map((inv) => {
     const gate = inv.cashless_gate || {};
     const mstLabel = inv.tax_code ? `MST ${inv.tax_code}` : currentLang === "vi" ? "Thiếu MST" : "Missing MST";
+    const invDateText = inv.invoice_date || report.invoice_date || "N/A";
     const detail = [
       mstLabel,
+      `${currentLang === "vi" ? "Ngày HĐ" : "Invoice Date"}: ${invDateText}`,
       currentLang === "vi" ? inv.reason_vi : inv.reason_en,
       `${currentLang === "vi" ? "Ngưỡng không tiền mặt" : "Cashless Threshold"}: ${formatVnd(gate.threshold_vnd, currentLang)} (${gate.cashless_proof_required || "N/A"})`,
     ].join(" · ");
@@ -630,6 +638,16 @@ export function renderAuditReportInto(container, report, currentLang = "vi", doc
         )
       : null;
 
+  const invoiceDateBanner =
+    report.invoice_date_warning && report.invoice_date_warning[currentLang]
+      ? el(
+          "div",
+          { className: "verdict-banner tone-warn", text: report.invoice_date_warning[currentLang] },
+          [],
+          doc
+        )
+      : null;
+
   const emptyNotice =
     sections.length === 0
       ? el(
@@ -652,6 +670,7 @@ export function renderAuditReportInto(container, report, currentLang = "vi", doc
     ...(fxBanner ? [fxBanner] : []),
     ...(unclassifiedAmountBanner ? [unclassifiedAmountBanner] : []),
     ...(unparsedTaxCodeBanner ? [unparsedTaxCodeBanner] : []),
+    ...(invoiceDateBanner ? [invoiceDateBanner] : []),
     ...sections,
     ...(emptyNotice ? [emptyNotice] : []),
   ];
@@ -687,6 +706,7 @@ function initTaskpaneUi() {
   const senderInput = document.getElementById("email-sender");
   const bodyInput = document.getElementById("email-body");
   const asOfInput = document.getElementById("audit-as-of");
+  const invoiceDateInput = document.getElementById("invoice-date");
   const invoiceAmountInput = document.getElementById("invoice-amount");
   const auditResult = document.getElementById("audit-result");
   const statusAnnouncer = document.getElementById("status-announcer");
@@ -776,6 +796,7 @@ function initTaskpaneUi() {
     senderInput.value = sample.sender;
     bodyInput.value = sample.body;
     invoiceAmountInput.value = sample.invoiceAmountVnd || "";
+    if (invoiceDateInput) invoiceDateInput.value = sample.invoiceDate || "";
     announceStatus(
       currentLang === "vi" ? "Đã nạp email mẫu để kiểm tra ngoại tuyến." : "Sample email loaded for preview."
     );
@@ -900,6 +921,7 @@ function initTaskpaneUi() {
         },
         {
           asOfDate: asOfInput.value,
+          invoiceDate: invoiceDateInput ? invoiceDateInput.value : "",
           invoiceAmountVnd,
           lang: currentLang,
           previouslyTruncated: loadedEmailTruncated,

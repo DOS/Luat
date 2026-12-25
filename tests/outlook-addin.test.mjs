@@ -214,6 +214,7 @@ describe("examples/outlook-addin repo-level contract (Issue #614)", () => {
         body: JSON.stringify({
           ...SAMPLE_EMAILS.allow_compliant_contract,
           as_of_date: "2026-02-01",
+          invoice_date: "2026-02-01",
         }),
       });
       assert.equal(allowResp.status, 200);

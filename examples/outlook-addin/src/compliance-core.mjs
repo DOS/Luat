@@ -162,9 +162,9 @@ function parseUnitScaleMultiplier(unitNote) {
     .trim();
   if (!raw) return { recognized: false, fx: false, multiplier: 1, isEnglish: false };
 
-  // Strict whole-note FX unit grammar (e.g. `USD`, `thousand USD`, `EUR`, `US$`, `đô la Mỹ`)
+  // Strict whole-note FX unit grammar (e.g. `USD`, `thousand USD`, `EUR`, `Euro`, `US dollars`, `US$`, `đô la Mỹ`)
   if (
-    /^(?:(?:thousand|million|mn|billion|bn|nghìn|ngàn|nghin|ngan|triệu|trieu|tỷ|tỉ|ty|ti)[ \t]{1,4})?(?:(?:US|A|C|S|HK|NZ)?\$|€|£|¥|USD|EUR|JPY|CNY|RMB|GBP|SGD|KRW|AUD|CAD|CHF|THB|MYR|TWD|HKD|NZD|đô(?:[ \t]{1,4}(?:la|Mỹ))?)$/i.test(
+    /^(?:(?:thousand|million|mn|billion|bn|nghìn|ngàn|nghin|ngan|triệu|trieu|tỷ|tỉ|ty|ti)[ \t]{1,4})?(?:(?:US|A|C|S|HK|NZ)?\$|€|£|¥|USD|EUR|JPY|CNY|RMB|GBP|SGD|KRW|AUD|CAD|CHF|THB|MYR|TWD|HKD|NZD|euros?|(?:(?:US|U\.S\.|Australian|Canadian|Singapore|Hong[ \t]+Kong)[ \t]+)?dollars?|pounds?|yen|yuan|đô(?:[ \t]{1,4}(?:la|Mỹ))?)$/i.test(
       raw
     )
   ) {
@@ -406,6 +406,9 @@ export function extractEmailEntities(email, options = {}) {
     return /(?:thông|nhắn|bản|đưa|báo|nhận|gửi|tổng|cổng|mẩu|nguồn)[ \t]+$/i.test(beforeTin);
   };
 
+  const mstContinuationAmountFollowRe =
+    /^[ \t]{0,4}(?:VNĐ|VND|₫|đ(?!\/c(?![A-Za-zÀ-ỹĐđ]))|đồng|dong|k|thousand|nghìn|ngàn|nghin|ngan|triệu|trieu|tr|million|mn|m|tỷ|tỉ|ty|ti|billion|bn|b|USD|EUR|euros?|(?:US[ \t]+)?dollars?|(?:US|A|C|S|HK|NZ)?\$|€|£|¥)(?![A-Za-z0-9À-ỹĐđ])/i;
+
   let m;
   while ((m = labeledMstRe.exec(combined)) !== null) {
     if (isFalseVietnameseTinMatch(m.index, m[0])) continue;
@@ -413,12 +416,21 @@ export function extractEmailEntities(email, options = {}) {
     const postRole = (m[2] || "").trim().toLowerCase();
     const rawCodeTokens = m[3].match(mstSingleTokenRe) || [];
     const validCodes = [];
+    let searchCursor = m.index + m[0].indexOf(m[3]);
+    let effectiveMatchEnd = m.index;
     for (let ti = 0; ti < rawCodeTokens.length; ti += 1) {
       const rawCode = rawCodeTokens[ti];
-      // For continuation tokens after the first MST (e.g. across a newline/comma in a signature block):
+      const tokPos = combined.indexOf(rawCode, searchCursor);
+      const tokEnd = tokPos >= 0 ? tokPos + rawCode.length : m.index + m[0].length;
+      if (tokPos >= 0) searchCursor = tokEnd;
+      // For continuation tokens after the first MST (e.g. across a newline/comma):
+      // - Token followed immediately by a currency/scale suffix (`MST: 0101234567, 1200000000 VND`) is a monetary amount, NOT a second MST
       // - `07x`/`08x`/`09x` are strictly Vietnamese phone numbers (province MST prefixes stop at 64) -> ignore
       // - `03[2-9]`/`05[2689]` (10 digits = 3-digit prefix + 7 digits) overlap mobile & province 03/05 MST -> route to `hasUnparsedTaxCode` WARN (never false HOLD)
       if (ti > 0) {
+        if (tokPos >= 0 && mstContinuationAmountFollowRe.test(combined.slice(tokEnd, tokEnd + 32))) {
+          continue;
+        }
         if (/^0[789]\d{8}$/.test(rawCode)) continue;
         if (/^0(?:3[2-9]|5[2689])\d{7}$/.test(rawCode)) {
           hasAmbiguousMstContinuation = true;
@@ -432,12 +444,13 @@ export function extractEmailEntities(email, options = {}) {
         const validCode = validateTaxCode(normalizedRawCode);
         validCodes.push(validCode);
         matchedTaxDigitSpans.add(validCode.replace(/\D/g, ""));
+        if (tokEnd > effectiveMatchEnd) effectiveMatchEnd = tokEnd;
       } catch {
         // skip invalid token
       }
     }
     if (validCodes.length === 0) continue;
-    matchedTaxRanges.push([m.index, m.index + m[0].length]);
+    matchedTaxRanges.push([m.index, Math.max(effectiveMatchEnd, m.index + 1)]);
 
     const isExplicitSeller =
       /^(?:seller|supplier|vendor)$/.test(preRole) ||
@@ -775,7 +788,7 @@ export function extractEmailEntities(email, options = {}) {
   };
 
   const fxCodePat =
-    "(?:(?:USD|EUR|JPY|CNY|RMB|GBP|SGD|KRW|AUD|CAD|CHF|THB|MYR|TWD|HKD|NZD)(?![A-Za-z0-9À-ỹĐđ])|\\$|€|£|¥|đô(?:[ \\t]{1,4}(?:la|Mỹ)|(?![ \\t]{1,4}(?:thị|đốc|vật|hộ|thành|sát|lương)))(?![A-Za-zÀ-ỹĐđ]))";
+    "(?:(?:USD|EUR|JPY|CNY|RMB|GBP|SGD|KRW|AUD|CAD|CHF|THB|MYR|TWD|HKD|NZD|euros?|(?:(?:US|U\\.S\\.|Australian|Canadian|Singapore|Hong[ \\t]+Kong)[ \\t]+)?dollars?|pounds?|yen|yuan)(?![A-Za-z0-9À-ỹĐđ])|(?:US|A|C|S|HK|NZ)?\\$|€|£|¥|đô(?:[ \\t]{1,4}(?:la|Mỹ)|(?![ \\t]{1,4}(?:thị|đốc|vật|hộ|thành|sát|lương)))(?![A-Za-zÀ-ỹĐđ]))";
   const fxPrefixPat =
     "(?:(?:US|A|C|S|HK|NZ)?\\$|€|£|¥|(?:USD|EUR|JPY|CNY|RMB|GBP|SGD|KRW|AUD|CAD|CHF|THB|MYR|TWD|NZD)(?![A-Za-zÀ-ỹĐđ])|HKD(?![A-Za-zÀ-ỹĐđ])(?![ \\t]{0,4}\\)?[ \\t]{0,4}(?::[ \\t]{0,4})?\\d{10,12}(?!\\d)))";
   const fxLookahead = `(?![ \\t]{0,4}${fxCodePat})`;
@@ -1260,6 +1273,25 @@ export function extractEmailEntities(email, options = {}) {
     }
   }
 
+  // 8. Labeled invoice issue date (`Ngày hóa đơn: 15/06/2021`, `Ngày lập hóa đơn: 2021-06-15`, `Invoice date: 2026-02-01`)
+  let extractedInvoiceDate = null;
+  const labeledInvDateRe =
+    /(?:^|[\s([,;:|])(?:Ngày[ \t]{1,4}(?:lập[ \t]{1,4}|phát[ \t]{1,4}hành[ \t]{1,4})?(?:hóa[ \t]{1,4}đơn|HĐ)|Invoice[ \t]{1,4}(?:issue[ \t]{1,4})?date)[ \t]{0,4}(?::[ \t]{0,4}|[ \t]{1,4})(?:(\d{4}-\d{2}-\d{2})|(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4}))(?!\d)/i;
+  const invDateMatch = labeledInvDateRe.exec(combined);
+  if (invDateMatch) {
+    let candidateIso = null;
+    if (invDateMatch[1]) {
+      candidateIso = invDateMatch[1];
+    } else if (invDateMatch[2] && invDateMatch[3] && invDateMatch[4]) {
+      const dd = invDateMatch[2].padStart(2, "0");
+      const mm = invDateMatch[3].padStart(2, "0");
+      candidateIso = `${invDateMatch[4]}-${mm}-${dd}`;
+    }
+    if (candidateIso && isValidIsoDate(candidateIso)) {
+      extractedInvoiceDate = candidateIso;
+    }
+  }
+
   return {
     taxCodes,
     buyerTaxCodes,
@@ -1272,6 +1304,7 @@ export function extractEmailEntities(email, options = {}) {
     maxInvoiceAmountVnd: runningMaxAmountVnd,
     maxUnclassifiedGroupedAmountVnd,
     maxAmbiguousScaledAmountVnd,
+    extractedInvoiceDate,
     ambiguousTableUnitScale,
     hasUnparsedTaxCode,
     hasInvoiceContext,
@@ -2903,9 +2936,12 @@ export async function auditEmailCompliance(emailInput, options = {}) {
   const asOfDate = options.asOfDate
     ? validateIsoDate(options.asOfDate, "as_of_date")
     : formatVietnamIsoDate(options.now ? options.now() : new Date());
-  const invoiceDate = options.invoiceDate
+  const extracted = extractEmailEntities(emailInput);
+  const explicitInvoiceDate = options.invoiceDate
     ? validateIsoDate(options.invoiceDate, "invoice_date")
-    : asOfDate;
+    : extracted.extractedInvoiceDate || null;
+  const invoiceDate = explicitInvoiceDate || asOfDate;
+  const invoiceDateProvided = explicitInvoiceDate !== null;
 
   const client = offline
     ? null
@@ -2925,7 +2961,6 @@ export async function auditEmailCompliance(emailInput, options = {}) {
     ...(Array.isArray(options.secretsToRedact) ? options.secretsToRedact : []),
   ];
 
-  const extracted = extractEmailEntities(emailInput);
   const inputTruncated = Boolean(extracted.truncated || options.inputTruncated === true);
   const entitiesTruncated = Boolean(extracted.entitiesTruncated);
   const effectiveAmountVnd =
@@ -3341,6 +3376,19 @@ export async function auditEmailCompliance(emailInput, options = {}) {
     });
   }
 
+  const invoiceDateAssumed = invoiceResults.length > 0 && !invoiceDateProvided;
+  if (invoiceDateAssumed) {
+    overallVerdict = maxVerdict(overallVerdict, "WARN");
+  }
+
+  const invoiceDateWarning = invoiceDateAssumed
+    ? {
+        assumed_invoice_date: invoiceDate,
+        en: `Invoice issue date was not provided or detected in the email; point-in-time invoice screening used ${invoiceDate} (as_of_date). Enter the exact Invoice Date to verify Law 48/2024/QH15 temporal windows and historical GDT notices.`,
+        vi: `Chưa cung cấp hoặc trích xuất được ngày lập hóa đơn từ email; kiểm tra hóa đơn tạm dùng ngày ${invoiceDate} (ngày hiệu lực). Cần nhập đúng Ngày lập hóa đơn để đối chiếu mốc Luật 48/2024/QH15 và lịch sử cảnh báo Tổng cục Thuế tại thời điểm xuất hóa đơn.`,
+      }
+    : null;
+
   const truncationWarning =
     inputTruncated || entitiesTruncated
       ? {
@@ -3397,6 +3445,8 @@ export async function auditEmailCompliance(emailInput, options = {}) {
       foreign_currency_warning: foreignCurrencyWarning,
       unclassified_amount_warning: unclassifiedAmountWarning,
       unparsed_tax_code_warning: unparsedTaxCodeWarning,
+      invoice_date_warning: invoiceDateWarning,
+      invoice_date_provided: invoiceDateProvided,
       extracted: {
         tax_codes: extracted.taxCodes,
         buyer_tax_codes: extracted.buyerTaxCodes,
