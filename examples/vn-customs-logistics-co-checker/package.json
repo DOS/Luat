@@ -1,0 +1,44 @@
+{
+  "name": "vn-customs-logistics-co-checker",
+  "version": "0.49.0",
+  "private": true,
+  "description": "Zero-dependency Node.js 20+ ESM Vietnam Customs, Logistics HS & 21-FTA C/O Batch Compliance Checker starter calling DOS Legal Core (https://api.dos.ai/v1/law).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "src/checker.mjs",
+  "bin": {
+    "dos-vn-customs-co-checker": "./src/cli.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/cli.mjs --serve",
+    "start:env": "node --env-file=.env src/cli.mjs --serve",
+    "start:offline": "node src/cli.mjs --serve --offline",
+    "demo:offline": "node src/cli.mjs --offline",
+    "demo:json": "node src/cli.mjs --offline --format json",
+    "demo:md": "node src/cli.mjs --offline --format markdown",
+    "demo:csv": "node src/cli.mjs --offline --format csv",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "vietnam",
+    "vietnamese-law",
+    "customs",
+    "vnaccs",
+    "vcis",
+    "hs-code",
+    "fta",
+    "certificate-of-origin",
+    "evfta",
+    "atiga",
+    "cptpp",
+    "rcep",
+    "tthc",
+    "dvcqg",
+    "logistics",
+    "compliance",
+    "dos-ai"
+  ]
+}

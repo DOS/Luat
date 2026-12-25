@@ -1,0 +1,6 @@
+line_id,hs_code,description,origin_country,cif_value_usd,cif_value_vnd,fx_rate_vnd,fta_claimed,co_form,co_number,declaration_date,procedure_code,cited_doc_number
+VNACCS-001,8517.13.00,"Smartphones, 5G dual-SIM, 256GB",CN,40000,,25500,ACFTA,Form E,E26CN-001234,2026-07-15,,48/2024/QH15
+VNACCS-002,0901.21.10,"Roasted coffee beans, unground, Arabica",DE,10000,,25500,MFN,,,2026-07-15,,26/2023/NĐ-CP
+VNACCS-003,3304.99.30,"Hydrating facial skin cream, 50ml jars",KR,,500000000,,AKFTA,Form AK,AK26KR-88412,2026-07-15,2.002043,
+VNACCS-004,8703.23.63,"Passenger sedan, 1,998cc petrol, CBU",TH,30000,,25500,ATIGA,Form D,D26TH-009876,2026-07-15,,126/2022/NĐ-CP
+VNACCS-005,3304.99.30,"Cosmetic night lotion, 100ml",DE,12000,,25500,EVFTA,Form D,D26DE-INVALID,2026-07-15,,116/2022/NĐ-CP

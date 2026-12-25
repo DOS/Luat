@@ -1,0 +1,50 @@
+{
+  "declaration_id": "VNACCS-INV-2026-0715-01",
+  "declaration_date": "2026-07-15",
+  "fx_rate_vnd": 25500,
+  "items": [
+    {
+      "line_id": "CI-01",
+      "hs_code": "0901.21.10",
+      "description": "Specialty roasted Arabica coffee, unground",
+      "origin_country": "DE",
+      "cif_value_usd": 15000,
+      "fta_claimed": "EVFTA",
+      "co_form": "REX",
+      "co_number": "DEREX202600441",
+      "cited_doc_number": "48/2024/QH15"
+    },
+    {
+      "line_id": "CI-02",
+      "hs_code": "8703.23.63",
+      "description": "Passenger sedan 1,998cc (spark-ignition, CBU)",
+      "origin_country": "TH",
+      "cif_value_usd": 28000,
+      "fta_claimed": "ATIGA",
+      "co_form": "Form D",
+      "co_number": "D26TH-551209",
+      "procedure_code": "1.004602"
+    },
+    {
+      "line_id": "CI-03",
+      "hs_code": "8517.13.00",
+      "description": "5G Smartphones (enterprise lot)",
+      "origin_country": "VN",
+      "cif_value_vnd": 255000000,
+      "fta_claimed": "MFN",
+      "procedure_code": "1.001193",
+      "cited_doc_number": "08/VBHN-BTC"
+    },
+    {
+      "line_id": "CI-04",
+      "hs_code": "3304.99.30",
+      "description": "K-beauty facial skin cream",
+      "origin_country": "KR",
+      "cif_value_usd": 8000,
+      "fta_claimed": "AKFTA",
+      "co_form": "Form AK",
+      "co_number": "AK26KR-00912",
+      "procedure_code": "2.002043"
+    }
+  ]
+}
