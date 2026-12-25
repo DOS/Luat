@@ -10050,7 +10050,7 @@
   });
 
   const CITE_EVAL_DISCLAIMER_RE =
-    /(?:không\s+phải\s+(?:là\s+)?tư\s+vấn\s+(?:pháp\s+lý|thuế|chuyên\s+môn)(?:\s*(?:,|\/|hay|hoặc|và)\s*(?:tư\s+vấn\s+)?(?:pháp\s+lý|thuế|chuyên\s+môn))*|không\s+thay\s+thế\s+tư\s+vấn|(?<!không\s+(?:chỉ\s+)?)mang\s+tính\s+tham\s+khảo|not\s+(?:constitute\s+|be\s+(?:(?:construed|considered|treated|relied\s+upon)\s+(?:as\s+)?)?|intended\s+(?:as|to\s+be)\s+|a\s+substitute\s+for\s+)?(?:legal|tax|professional)(?:(?:\s*(?:,|\/|or|and)\s*|\s+)(?:legal|tax|professional))*\s+advice|(?<!not\s+(?:just\s+|merely\s+)?)for\s+(?:technical\s+)?reference\s+only|(?<!not\s+(?:just\s+|merely\s+)?)for\s+informational\s+purposes\s+only)/iu;
+    /(?:không\s+phải\s+(?:là\s+)?tư\s+vấn\s+(?:pháp\s+lý|thuế|chuyên\s+môn)(?:(?:\s*,\s*(?:(?:hay|hoặc|và)\s+)?|\s*(?:\/|hay|hoặc|và)\s*)(?:tư\s+vấn\s+)?(?:pháp\s+lý|thuế|chuyên\s+môn))*|không\s+thay\s+thế\s+tư\s+vấn|(?<!không\s+(?:chỉ\s+)?)mang\s+tính\s+tham\s+khảo|not\s+(?:constitute\s+|be\s+(?:(?:construed|considered|treated|relied\s+upon)\s+(?:as\s+)?)?|intended\s+(?:as|to\s+be)\s+|a\s+substitute\s+for\s+)?(?:legal|tax|professional)(?:(?:\s*,\s*(?:(?:or|and)\s+)?|\s*(?:\/|or|and)\s*|\s+)(?:legal|tax|professional))*\s+advice|(?<!not\s+(?:just\s+|merely\s+)?)for\s+(?:technical\s+)?reference\s+only|(?<!not\s+(?:just\s+|merely\s+)?)for\s+informational\s+purposes\s+only)/iu;
 
   const CITE_EVAL_VBHN_CAVEAT_RE =
     /(?:bản\s+hợp\s+nhất\s+biên\s+tập|chỉ\s+(?:để|mang\s+tính)\s+tra\s+cứu|editorial\s+consolidation|reference[\s-]only|non-normative)/iu;
@@ -10058,7 +10058,7 @@
   const CITE_EVAL_NEGATION_RE =
     /(?:(?:^|[^\p{L}\p{N}])(?:không|chưa|chẳng|not|never|cannot)|n['’]t)(?![\p{L}\p{N}])/iu;
   const CITE_EVAL_ACTIVE_VERB_RE =
-    /(?:thay\s+thế|bãi\s+bỏ|supersedes?|replaces?|repeals?)/iu;
+    /(?:thay\s+thế|bãi\s+bỏ|supersed(?:e[sd]?|ing)|replac(?:e[sd]?|ing)|repeal(?:s|ed|ing)?)(?![\p{L}\p{N}])/iu;
   const CITE_EVAL_PASSIVE_AUX_BEFORE_RE =
     /(?:^|[^\p{L}\p{N}])(?:bị|được|was|were|been|being|is|are)\s+(?:đã\s+)?$/iu;
   const CITE_EVAL_PASSIVE_PREP_AFTER_RE =
@@ -10066,7 +10066,9 @@
   const CITE_EVAL_PASSIVE_AGENT_RE =
     /(?:(?:bị|được)\s+)?(?:thay\s+thế|bãi\s+bỏ|hết\s+hiệu\s+lực|superseded|replaced|repealed)[^.!?\n;]{0,40}?(?:bởi|bằng|theo|by)(?![\p{L}\p{N}])/iu;
   const CITE_EVAL_RELIANCE_CUE_RE =
-    /(?:^|[^\p{L}\p{N}])(?:theo|áp\s+dụng|căn\s+cứ|nộp\s+hồ\s+sơ|tuân\s+thủ|under|pursuant\s+to|in\s+accordance\s+with|follow(?:ing)?|rely(?:ing)?\s+on|comply\s+with|apply(?:ing)?)(?![\p{L}\p{N}])/iu;
+    /(?:^|[^\p{L}\p{N}])(?:theo|áp\s+dụng|căn\s+cứ|nộp\s+hồ\s+sơ|tuân\s+thủ|under|pursuant\s+to|in\s+accordance\s+with|follow(?:ing)?|rely(?:ing)?\s+on|comply\s+with|apply(?:ing)?)(?![\p{L}\p{N}])/giu;
+  const CITE_EVAL_CONTINUED_RELIANCE_RE =
+    /(?:^|[^\p{L}\p{N}])(?:vẫn\s+(?:được\s+|còn\s+)?(?:áp\s+dụng|có\s+hiệu\s+lực|nộp\s+hồ\s+sơ|tuân\s+thủ)|tiếp\s+tục\s+áp\s+dụng|still\s+(?:applies?|in\s+force|valid|applicable|governs?)|remains?\s+(?:applicable|in\s+force|valid))(?![\p{L}\p{N}])/giu;
   const CITE_EVAL_RELIANCE_NEGATION_RE =
     /(?:(?:^|[^\p{L}\p{N}])(?:không\s+còn|không|ngừng|chấm\s+dứt|no\s+longer|stop|instead\s+of|not|never)|n['’]t)(?![\p{L}\p{N}])/iu;
   const CITE_EVAL_DOC_LIST_ITEM_RE =
@@ -10077,20 +10079,41 @@
     if (!trimmed) return true;
     const withoutParens = trimmed.replace(/\([^)]{1,80}\)/g, " ").trim();
     if (!withoutParens) return true;
-    // Normalize known two-word Vietnamese/English phrases into single non-space tokens so split is O(N) with zero backtracking
+    // Normalize known two-word Vietnamese/English phrases with Unicode-safe boundaries (never ASCII \b) so split is O(N)
     const collapsed = withoutParens.replace(
-      /\b(?:toàn\s+bộ|toàn\s+văn|một\s+phần|in\s+full|nghị\s+định|bộ\s+luật|thông\s+tư|quyết\s+định|nghị\s+quyết|chỉ\s+thị)\b/giu,
+      /(?<![\p{L}\p{N}])(?:toàn\s+bộ|toàn\s+văn|một\s+phần|in\s+full|nghị\s+định|bộ\s+luật|thông\s+tư|quyết\s+định|nghị\s+quyết|chỉ\s+thị)(?![\p{L}\p{N}])/giu,
       "__phrase__"
     );
     const parts = collapsed.split(/(?:\s*[,&]\s*|\s+)/).filter(Boolean);
     return parts.every((p) => p === "__phrase__" || CITE_EVAL_DOC_LIST_ITEM_RE.test(p));
   }
 
+  function hasUnnegatedCue(text, cueRe) {
+    const src = String(text || "");
+    for (const m of src.matchAll(cueRe)) {
+      const idx = m.index || 0;
+      const rawBefore = src.slice(Math.max(0, idx - 24), idx);
+      const lastBoundary = Math.max(
+        rawBefore.lastIndexOf(","),
+        rawBefore.lastIndexOf(";"),
+        rawBefore.lastIndexOf(":"),
+        rawBefore.lastIndexOf("("),
+        rawBefore.lastIndexOf(")")
+      );
+      const sameClauseBefore = lastBoundary >= 0 ? rawBefore.slice(lastBoundary + 1) : rawBefore;
+      if (!CITE_EVAL_RELIANCE_NEGATION_RE.test(sameClauseBefore)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function hasRelianceCueBefore(prefix) {
-    const m = String(prefix || "").match(CITE_EVAL_RELIANCE_CUE_RE);
-    if (!m || m.index === undefined) return false;
-    const beforeCue = String(prefix || "").slice(Math.max(0, m.index - 24), m.index);
-    return !CITE_EVAL_RELIANCE_NEGATION_RE.test(beforeCue);
+    return hasUnnegatedCue(prefix, CITE_EVAL_RELIANCE_CUE_RE);
+  }
+
+  function hasContinuedRelianceAfter(suffix) {
+    return hasUnnegatedCue(suffix, CITE_EVAL_CONTINUED_RELIANCE_RE);
   }
 
   function buildDocLabelPattern(docLabel) {
@@ -10177,14 +10200,16 @@
           prev.kind === "new" &&
           tok.start >= prev.end &&
           tok.start - prev.end <= 120 &&
-          isActiveReplacementConnector(sent.slice(prev.end, tok.start));
+          isActiveReplacementConnector(sent.slice(prev.end, tok.start)) &&
+          !hasContinuedRelianceAfter(sent.slice(tok.end));
         const coveredByNext =
           next &&
           next.kind === "new" &&
           next.start >= tok.end &&
           next.start - tok.end <= 120 &&
           isPassiveReplacementConnector(sent.slice(tok.end, next.start)) &&
-          !hasRelianceCueBefore(sent.slice(Math.max(0, tok.start - 60), tok.start));
+          !hasRelianceCueBefore(sent.slice(Math.max(0, tok.start - 60), tok.start)) &&
+          !hasContinuedRelianceAfter(sent.slice(next.end));
         if (!coveredByPrev && !coveredByNext) {
           return false;
         }
@@ -10348,6 +10373,7 @@
           kind: "vbhn",
           label: uri,
           canonicalUri: docUri,
+          uriOnly: true,
           status: "vbhn_warning",
           replacedBy: null,
           replacedByUri: null,

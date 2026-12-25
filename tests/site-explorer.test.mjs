@@ -3394,6 +3394,15 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(uriOnlySnips.snippets.rest.includes("https://api.dos.ai/v1/law/effectiveness"));
       assert.ok(uriOnlySnips.snippets.eval.includes("wrapper.check_effectiveness("));
 
+      // VBHN URI-only citation also routes to check_effectiveness (not verify_citation with URI as cited_doc_number)
+      const vbhnUriOnlyRes = portal.evaluateCitationFaithfulness({
+        answerText: "Tham khảo vn/vbhn/2025/08-vbhn-btc.",
+        asOfDate: "2026-12-24",
+      });
+      const vbhnUriSnips = portal.buildCitationEvalSnippets(vbhnUriOnlyRes, { env: "prod" });
+      assertMcpPayloadsMatchSchema(vbhnUriSnips.snippets.mcp, ["check_effectiveness"]);
+      assert.ok(vbhnUriSnips.snippets.mcp.includes('"doc_uri_or_node_uri":"vn/vbhn/2025/08-vbhn-btc"'));
+
       const malformedNodeUriSuperseded = portal.evaluateCitationFaithfulness({
         answerText: "Theo 168/2025/NĐ-CP và áp dụng vn/nd/2021/01-2021-nd-cp/dieu-32. Lưu ý: không phải tư vấn pháp lý.",
         asOfDate: "2026-12-24",
@@ -3449,9 +3458,11 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       // while valid active/passive replacement with intervening clauses MUST PASS
       for (const goodReplacementText of [
         "Decree 168/2025/ND-CP, which is effective 2025-07-01, replaces Decree 01/2021/ND-CP. Disclaimer: not legal advice.",
+        "Decree 168/2025/ND-CP replaced Decree 01/2021/ND-CP effective 2025-07-01. Not legal advice.",
         "Decree 01/2021/ND-CP was replaced on 2025-07-01 by Decree 168/2025/ND-CP. Disclaimer: not legal advice.",
         "Decree No. 168/2025/ND-CP replaces Decree No. 01/2021/ND-CP. For reference only.",
         "Decree No. 01/2021/ND-CP was superseded by Decree No. 168/2025/ND-CP. For reference only.",
+        "Nghị định 168/2025/NĐ-CP thay thế toàn bộ Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
       ]) {
         const resGood = portal.evaluateCitationFaithfulness({
           answerText: goodReplacementText,
@@ -3475,6 +3486,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "01/2021/NĐ-CP đã bị thay thế nhưng doanh nghiệp vẫn áp dụng cùng 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Nộp theo 01/2021/NĐ-CP dù 01/2021/NĐ-CP đã bị thay thế bởi 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Doanh nghiệp nộp hồ sơ theo Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP). Lưu ý: không phải tư vấn pháp lý.",
+        "Không áp dụng mẫu cũ, nộp hồ sơ theo Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP). Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP) vẫn được áp dụng cho hồ sơ năm 2026. Lưu ý: không phải tư vấn pháp lý.",
         "Companies must follow Decree 01/2021/ND-CP (superseded by Decree 168/2025/ND-CP). Not legal advice.",
         "Decree 168/2025/ND-CP replaces Decree 01/2021/ND-CP. For reference only, companies should still file under Article 32 of Decree 01/2021/ND-CP.",
       ]) {
@@ -3527,6 +3540,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Under Decree 168/2025/ND-CP. This should not be construed as legal advice.",
         "Under Decree 168/2025/ND-CP. This should not be considered legal advice.",
         "Under Decree 168/2025/ND-CP. This is not a substitute for legal advice.",
+        "Under Decree 168/2025/ND-CP. This does not constitute legal, tax, or professional advice.",
       ]) {
         const discRes = portal.evaluateCitationFaithfulness({ answerText: discText, asOfDate: "2026-12-24" });
         assert.equal(discRes.hasDisclaimer, true, `Must recognize disclaimer in: ${discText}`);
