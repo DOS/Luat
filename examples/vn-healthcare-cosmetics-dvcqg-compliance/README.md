@@ -54,11 +54,14 @@ node examples/vn-healthcare-cosmetics-dvcqg-compliance/src/cli.mjs \
 node examples/vn-healthcare-cosmetics-dvcqg-compliance/src/cli.mjs \
   examples/vn-healthcare-cosmetics-dvcqg-compliance/samples/ad-copy-violations.md \
   --offline \
+  --advertising \
   --as-of 2026-07-01 \
   --format sarif \
   --fail-on-severity critical \
   --out healthcare-compliance.sarif
 ```
+
+Pass `--advertising` to additionally enforce Advertising Content Confirmation (`XNQC`) / MOH portal disclosure checks on `.md`/`.txt` marketing copy.
 
 ### 4. Start the Hardened Loopback HTTP Compliance Server
 

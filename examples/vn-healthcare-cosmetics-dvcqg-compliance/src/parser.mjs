@@ -238,7 +238,7 @@ export function normalizeDeviceClass(rawClass) {
   return MEDICAL_DEVICE_CLASSES.includes(cleaned) ? cleaned : null;
 }
 
-function parseOptionalBoolean(raw, fieldName, defaultValue = false) {
+export function parseOptionalBoolean(raw, fieldName, defaultValue = false) {
   if (raw === undefined || raw === null) return defaultValue;
   if (typeof raw === "boolean") return raw;
   const s = String(raw).trim().toLowerCase();

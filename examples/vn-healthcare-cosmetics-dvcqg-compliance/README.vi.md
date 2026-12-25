@@ -54,11 +54,14 @@ node examples/vn-healthcare-cosmetics-dvcqg-compliance/src/cli.mjs \
 node examples/vn-healthcare-cosmetics-dvcqg-compliance/src/cli.mjs \
   examples/vn-healthcare-cosmetics-dvcqg-compliance/samples/ad-copy-violations.md \
   --offline \
+  --advertising \
   --as-of 2026-07-01 \
   --format sarif \
   --fail-on-severity critical \
   --out healthcare-compliance.sarif
 ```
+
+Truyền thêm cờ `--advertising` để bắt buộc kiểm tra số Giấy xác nhận nội dung quảng cáo (`XNQC`) / công khai quảng cáo Bộ Y tế trên tệp `.md`/`.txt`.
 
 ### 4. Khởi động HTTP Server kiểm tra tuân thủ
 

@@ -69,6 +69,7 @@ export function parseCliArgs(argv, env = process.env) {
     lang: "bilingual",
     asOfDate: env.COMPLIANCE_AS_OF_DATE || null,
     category: null,
+    advertising: false,
     offline: env.COMPLIANCE_OFFLINE === "true",
     serve: false,
     host: env.COMPLIANCE_HOST || "127.0.0.1",
@@ -102,6 +103,7 @@ export function parseCliArgs(argv, env = process.env) {
     else if (arg === "--offline") opts.offline = true;
     else if (arg === "--serve") opts.serve = true;
     else if (arg === "--allow-loopback") opts.allowLoopbackHttp = true;
+    else if (arg === "--advertising") opts.advertising = true;
     else if (arg === "--fail-on-hold") opts.failOnHold = true;
     else if (arg === "--json") opts.format = "json";
     else if (arg === "--markdown" || arg === "--md") opts.format = "markdown";
@@ -207,6 +209,7 @@ export function getHelpText() {
     "  --lang bilingual|en|vi                   Output language (default: bilingual)",
     "  --as-of YYYY-MM-DD                       Point-in-time date (default: today in Asia/Ho_Chi_Minh)",
     "  --category <category>                    Override category for .md/.txt copy audits",
+    "  --advertising                            Enforce advertising confirmation (XNQC) / disclosure checks on .md/.txt copy",
     "  --fail-on-severity <level>               Exit 2 if findings >= critical|high|medium|low (default: none)",
     "  --fail-on-hold                           Exit 2 when gate decision is HOLD",
     "  --workspace <dir>                        Allowed workspace root for input/output paths (default: cwd)",
@@ -347,8 +350,16 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
       } else if (opts.format === "csv") {
         renderedDemo = formatCsvReport(dossiersReport, { secretsToRedact: secrets });
       } else if (opts.format === "sarif") {
-        const s1 = buildSarifReport(dossiersReport, { lang: opts.lang, secretsToRedact: secrets });
-        const s2 = buildSarifReport(copyReport, { lang: opts.lang, secretsToRedact: secrets });
+        const s1 = buildSarifReport(dossiersReport, {
+          lang: opts.lang,
+          secretsToRedact: secrets,
+          automationId: `${TOOL_NAME}/demo-dossiers`,
+        });
+        const s2 = buildSarifReport(copyReport, {
+          lang: opts.lang,
+          secretsToRedact: secrets,
+          automationId: `${TOOL_NAME}/demo-copy`,
+        });
         renderedDemo = `${JSON.stringify(
           { $schema: s1.$schema, version: s1.version, runs: [...s1.runs, ...s2.runs] },
           null,
@@ -391,6 +402,7 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
       filePath: opts.filePath,
       workspaceRoot: opts.workspaceRoot,
       category: opts.category,
+      hasAdvertising: opts.advertising,
       asOfDate: opts.asOfDate,
       offline: opts.offline,
       apiKey,

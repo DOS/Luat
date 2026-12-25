@@ -147,8 +147,8 @@ export const PROHIBITED_CURATIVE_CLAIM_PATTERNS = Object.freeze([
   }),
   Object.freeze({
     id: "vn-tri-khoi",
-    label: "trị khỏi / trị dứt điểm / trị triệt để",
-    regex: buildUnicodeBoundaryRegex("trị\\s+(?:khỏi|dứt\\s+điểm|tận\\s+gốc|triệt\\s+để)"),
+    label: "trị khỏi / trị dứt điểm / trị ung thư / trị bệnh / chữa trị ...",
+    regex: buildUnicodeBoundaryRegex(`(?:chữa\\s+)?trị\\s+${VN_CURATIVE_TARGETS}`),
     basis: ["15/2018/NĐ-CP", "16/2012/QH13", "06/2011/TT-BYT"],
   }),
   Object.freeze({
@@ -197,13 +197,19 @@ function stripMarkdownFormattingPreservingOffsets(nfcText) {
     .replace(/[*_~`]/g, " ");
 }
 
+const PATIENT_SAFETY_CAUTION_RE =
+  /(?:người|bệnh\s+nhân)\s+đang\s+(?:được\s+)?(?:điều\s+trị|chữa\s+trị)(?:\s+bệnh)?/giu;
+
 /**
- * Strip the exact negated mandatory disclaimer phrase while preserving newline positions
- * so compliant health-supplement disclaimers never false-positive as curative claims.
+ * Strip the exact negated mandatory disclaimer phrase and standard patient safety cautions
+ * ("Người đang điều trị bệnh cần hỏi ý kiến bác sĩ") while preserving newline positions
+ * so compliant health-supplement warnings never false-positive as curative claims.
  */
 function maskMandatoryDisclaimerPreservingLines(rawText) {
   const plain = stripMarkdownFormattingPreservingOffsets(String(rawText ?? "").normalize("NFC"));
-  return plain.replace(NEGATED_DISCLAIMER_RE, (match) => match.replace(/[^\r\n]/g, " "));
+  return plain
+    .replace(NEGATED_DISCLAIMER_RE, (match) => match.replace(/[^\r\n]/g, " "))
+    .replace(PATIENT_SAFETY_CAUTION_RE, (match) => match.replace(/[^\r\n]/g, " "));
 }
 
 function lineNumberAtOffset(text, offset) {
@@ -1112,9 +1118,29 @@ export class VnHealthcareDvcqgAuditor {
     });
     if (!res.ok) return res;
 
+    if (
+      !res.data ||
+      typeof res.data !== "object" ||
+      Array.isArray(res.data) ||
+      typeof res.data.procedure_code !== "string" ||
+      !res.data.procedure_code.trim() ||
+      typeof res.data.has_drift_alert !== "boolean" ||
+      !Array.isArray(res.data.legal_bases)
+    ) {
+      return {
+        ok: false,
+        status: 502,
+        error: {
+          code: "MALFORMED_PROCEDURE_RESPONSE",
+          message: `Malformed /v1/law/procedures/${cleanCode} response (missing procedure_code, has_drift_alert, or legal_bases[]).`,
+        },
+        data: null,
+      };
+    }
+
     const sanitized = {
       ...res.data,
-      source_url: sanitizeDvcqgSourceUrl(res.data?.source_url),
+      source_url: sanitizeDvcqgSourceUrl(res.data.source_url),
     };
     this.cache.set(cacheKey, sanitized);
     return { ok: true, status: res.status, error: null, data: sanitized };
@@ -2913,36 +2939,119 @@ export class VnHealthcareDvcqgAuditor {
       });
     }
 
-    // 2b. When explicitly audited as advertising copy, verify Advertising Content Confirmation reference (XNQC)
-    if (
-      hasAdvertising &&
-      (inferredCategory === "health_supplement" || inferredCategory === "cosmetics") &&
-      !/\bXNQC\b|giấy\s+xác\s+nhận\s+nội\s+dung\s+quảng\s+cáo/iu.test(
-        String(rawText ?? "").normalize("NFC"),
-      )
-    ) {
-      allFindings.push({
-        source: "copy_rule",
-        ruleId: "advertising-missing-confirmation",
-        category: "advertising_gate",
-        severity: "high",
-        line: 1,
-        productId: null,
-        excerpt: "(no XNQC / Giấy xác nhận nội dung quảng cáo reference found in ad copy)",
-        title: {
-          en: `Advertising copy for ${inferredCategory} omits MOH/DOH Advertising Content Confirmation (XNQC) reference`,
-          vi: `Nội dung quảng cáo ${inferredCategory} không ghi nhận số Giấy xác nhận nội dung quảng cáo (XNQC)`,
-        },
-        riskSummary: {
-          en: "Publishing ads for health supplements or cosmetics without prior Giấy xác nhận nội dung quảng cáo violates Decree 15/2018/NĐ-CP Art. 26–27, Circular 09/2015/TT-BYT, and Advertising Law 16/2012/QH13.",
-          vi: "Phát hành quảng cáo thực phẩm bảo vệ sức khỏe hoặc mỹ phẩm khi chưa có Giấy xác nhận nội dung quảng cáo vi phạm NĐ 15/2018/NĐ-CP, TT 09/2015/TT-BYT và Luật Quảng cáo 16/2012/QH13.",
-        },
-        remediation: {
-          en: "Include the approved Giấy xác nhận nội dung quảng cáo (XNQC) number and align copy with the confirmed script.",
-          vi: "Bổ sung số Giấy xác nhận nội dung quảng cáo (XNQC) đã được cấp và đảm bảo nội dung đúng kịch bản được duyệt.",
-        },
-        statutoryRefs: ["15/2018/NĐ-CP", "09/2015/TT-BYT", "16/2012/QH13"],
-      });
+    // 2b. When explicitly audited as advertising copy, enforce category-specific advertising gates
+    if (hasAdvertising) {
+      const nfcCopy = String(rawText ?? "").normalize("NFC");
+      const hasXnqcRef = /\bXNQC\b|giấy\s+xác\s+nhận\s+nội\s+dung\s+quảng\s+cáo/iu.test(nfcCopy);
+
+      if (
+        (inferredCategory === "health_supplement" || inferredCategory === "cosmetics") &&
+        !hasXnqcRef
+      ) {
+        allFindings.push({
+          source: "copy_rule",
+          ruleId: "advertising-missing-confirmation",
+          category: "advertising_gate",
+          severity: "high",
+          line: 1,
+          productId: null,
+          excerpt: "(no XNQC / Giấy xác nhận nội dung quảng cáo reference found in ad copy)",
+          title: {
+            en: `Advertising copy for ${inferredCategory} omits MOH/DOH Advertising Content Confirmation (XNQC) reference`,
+            vi: `Nội dung quảng cáo ${inferredCategory} không ghi nhận số Giấy xác nhận nội dung quảng cáo (XNQC)`,
+          },
+          riskSummary: {
+            en: "Publishing ads for health supplements or cosmetics without prior Giấy xác nhận nội dung quảng cáo violates Decree 15/2018/NĐ-CP Art. 26–27, Circular 09/2015/TT-BYT, and Advertising Law 16/2012/QH13.",
+            vi: "Phát hành quảng cáo thực phẩm bảo vệ sức khỏe hoặc mỹ phẩm khi chưa có Giấy xác nhận nội dung quảng cáo vi phạm NĐ 15/2018/NĐ-CP, TT 09/2015/TT-BYT và Luật Quảng cáo 16/2012/QH13.",
+          },
+          remediation: {
+            en: "Include the approved Giấy xác nhận nội dung quảng cáo (XNQC) number and align copy with the confirmed script.",
+            vi: "Bổ sung số Giấy xác nhận nội dung quảng cáo (XNQC) đã được cấp và đảm bảo nội dung đúng kịch bản được duyệt.",
+          },
+          statutoryRefs: ["15/2018/NĐ-CP", "09/2015/TT-BYT", "16/2012/QH13"],
+        });
+      } else if (
+        inferredCategory === "medical_device" &&
+        !hasXnqcRef &&
+        !/dmec\.moh\.gov\.vn|công\s+khai\s+nội\s+dung\s+quảng\s+cáo/iu.test(nfcCopy)
+      ) {
+        allFindings.push({
+          source: "copy_rule",
+          ruleId: "medical-device-advertising-disclosure-missing",
+          category: "advertising_gate",
+          severity: "medium",
+          line: 1,
+          productId: null,
+          excerpt: "(no MOH Medical Device Portal disclosure reference found in ad copy)",
+          title: {
+            en: "Medical device advertising copy omits MOH Portal disclosure reference (Decree 98/2021/NĐ-CP Art. 62)",
+            vi: "Nội dung quảng cáo TTBYT thiếu thông tin công khai quảng cáo trên Cổng TTBYT Bộ Y tế (NĐ 98/2021/NĐ-CP Điều 62)",
+          },
+          riskSummary: {
+            en: "Decree 98/2021/NĐ-CP Art. 62 (amended by 07/2023/NĐ-CP) requires prior disclosure on dmec.moh.gov.vn before advertising medical devices.",
+            vi: "Điều 62 NĐ 98/2021/NĐ-CP yêu cầu công khai nội dung quảng cáo trên dmec.moh.gov.vn trước khi phát hành.",
+          },
+          remediation: {
+            en: "Publish medical device advertising disclosure on dmec.moh.gov.vn and include the reference.",
+            vi: "Công khai nội dung quảng cáo trên dmec.moh.gov.vn và ghi nhận mã hồ sơ.",
+          },
+          statutoryRefs: ["98/2021/NĐ-CP", "07/2023/NĐ-CP", "16/2012/QH13"],
+        });
+      } else if (inferredCategory === "pharmacy") {
+        const isOtcNegated = /thuốc\s+không\s+kê\s+đơn|không\s+phải\s+thuốc\s+kê\s+đơn|\bOTC\b/iu.test(
+          nfcCopy,
+        );
+        const mentionsRx =
+          !isOtcNegated &&
+          /(?:thuốc\s+kê\s+đơn|bán\s+theo\s+đơn|prescription\s+drug)/iu.test(nfcCopy);
+        if (mentionsRx) {
+          allFindings.push({
+            source: "copy_rule",
+            ruleId: "pharmacy-prescription-advertising-prohibited",
+            category: "advertising_gate",
+            severity: "critical",
+            line: 1,
+            productId: null,
+            excerpt: "(prescription drug advertising copy)",
+            title: {
+              en: "Advertising prescription drugs to the public is strictly prohibited (Advertising Law 16/2012/QH13 Art. 7)",
+              vi: "Nghiêm cấm quảng cáo thuốc kê đơn tới công chúng (Điều 7 Luật Quảng cáo 16/2012/QH13)",
+            },
+            riskSummary: {
+              en: "Advertising Law 16/2012/QH13 Art. 7(5) bans public advertising of prescription drugs.",
+              vi: "Khoản 5 Điều 7 Luật Quảng cáo 16/2012/QH13 cấm quảng cáo thuốc kê đơn ra công chúng.",
+            },
+            remediation: {
+              en: "Remove public advertising copy for prescription drugs.",
+              vi: "Gỡ bỏ nội dung quảng cáo công khai đối với thuốc kê đơn.",
+            },
+            statutoryRefs: ["16/2012/QH13", "105/2016/QH13", "44/2024/QH15"],
+          });
+        } else if (!hasXnqcRef) {
+          allFindings.push({
+            source: "copy_rule",
+            ruleId: "advertising-missing-confirmation",
+            category: "advertising_gate",
+            severity: "high",
+            line: 1,
+            productId: null,
+            excerpt: "(no DAV XNQC / Giấy xác nhận nội dung quảng cáo thuốc reference found)",
+            title: {
+              en: "OTC pharmaceutical advertising copy omits MOH/DAV Advertising Content Confirmation (XNQC)",
+              vi: "Nội dung quảng cáo thuốc không kê đơn thiếu số Giấy xác nhận nội dung quảng cáo thuốc (XNQC)",
+            },
+            riskSummary: {
+              en: "Pharmacy Law 105/2016/QH13 Art. 79 and Advertising Law 16/2012/QH13 require DAV Advertising Content Confirmation before advertising OTC drugs.",
+              vi: "Điều 79 Luật Dược 105/2016/QH13 và Luật Quảng cáo 16/2012/QH13 bắt buộc có Giấy xác nhận nội dung quảng cáo thuốc trước khi quảng cáo thuốc OTC.",
+            },
+            remediation: {
+              en: "Obtain and cite the DAV Giấy xác nhận nội dung quảng cáo thuốc (XNQC).",
+              vi: "Xin cấp và ghi nhận số Giấy xác nhận nội dung quảng cáo thuốc (XNQC) tại Cục Quản lý Dược.",
+            },
+            statutoryRefs: ["105/2016/QH13", "16/2012/QH13", "09/2015/TT-BYT"],
+          });
+        }
+      }
     }
 
     // 3. Extract & verify statutory citations (including VBHN separation & #545 01->168 drift)

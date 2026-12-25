@@ -16,7 +16,7 @@
  */
 
 import http from "node:http";
-import { PRODUCT_CATEGORIES, VnHealthcareDvcqgAuditor } from "./auditor.mjs";
+import { PRODUCT_CATEGORIES, VnHealthcareDvcqgAuditor, parseOptionalBoolean } from "./auditor.mjs";
 import {
   buildSarifReport,
   formatCsvReport,
@@ -442,7 +442,20 @@ export async function handleHealthcareHttpRequest(
     let text = cleanText;
     let filename = "inline-ad-copy.md";
     let category = parsedUrl.searchParams.get("category") ?? null;
-    let hasAdvertising = parsedUrl.searchParams.get("has_advertising") === "true";
+    let hasAdvertising = false;
+    try {
+      const qAd = parsedUrl.searchParams.get("has_advertising");
+      if (qAd !== null) {
+        hasAdvertising = parseOptionalBoolean(qAd, "has_advertising", false);
+      }
+    } catch (err) {
+      sendJson(400, {
+        ok: false,
+        error: { code: "INVALID_COPY_AUDIT_REQUEST", message: err.message },
+        disclaimer: BILINGUAL_DISCLAIMER,
+      });
+      return;
+    }
     let bodyAsOfDate = null;
 
     if (contentType.includes("application/json")) {
@@ -487,7 +500,18 @@ export async function handleHealthcareHttpRequest(
       text = body.text;
       filename = sanitizeInlineFilename(body.filename);
       if (body.category !== undefined) category = body.category;
-      if (typeof body.has_advertising === "boolean") hasAdvertising = body.has_advertising;
+      if (body.has_advertising !== undefined && body.has_advertising !== null) {
+        try {
+          hasAdvertising = parseOptionalBoolean(body.has_advertising, "has_advertising", false);
+        } catch (err) {
+          sendJson(400, {
+            ok: false,
+            error: { code: "INVALID_COPY_AUDIT_REQUEST", message: err.message },
+            disclaimer: BILINGUAL_DISCLAIMER,
+          });
+          return;
+        }
+      }
       if (body.as_of_date) bodyAsOfDate = body.as_of_date;
     }
 

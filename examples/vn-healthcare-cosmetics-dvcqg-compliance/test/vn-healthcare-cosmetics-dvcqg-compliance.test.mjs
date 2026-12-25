@@ -231,6 +231,9 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
       ["Viên uống chữa ung thư tự nhiên.", "vn-chua-benh"],
       ["Sản phẩm chữa triệt để tiểu đường.", "vn-chua-benh"],
       ["Kem bôi trị triệt để nám tàn nhang.", "vn-tri-khoi"],
+      ["Viên uống trị ung thư hiệu quả.", "vn-tri-khoi"],
+      ["Sản phẩm trị bệnh tiểu đường an toàn.", "vn-tri-khoi"],
+      ["Công thức chữa trị ung thư giai đoạn cuối.", "vn-tri-khoi"],
       ["Viên uống chữa\nbệnh đau đầu mãn tính.", "vn-chua-benh"],
       ["Viên uống **chữa** bệnh dạ dày.", "vn-chua-benh"],
       ["Sản phẩm giúp điều trị bệnh đau dạ dày.".normalize("NFD"), "vn-dieu-tri"],
@@ -242,6 +245,10 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
         `Expected patternId="${expectedPatternId}" for text: ${JSON.stringify(text)} (got: ${JSON.stringify(hits)})`,
       );
     }
+
+    // Standard patient safety warnings must NOT false-positive as curative claims
+    const patientCaution = "Người đang điều trị bệnh cần hỏi ý kiến bác sĩ trước khi sử dụng.";
+    assert.deepEqual(scanProhibitedClaims(patientCaution), []);
 
     // Markdown blockquote + emphasis wrapped mandatory disclaimer must still be recognized with zero false positives
     const mdBlockquoteDisclaimer =
@@ -468,13 +475,63 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
     assert.equal(aliasUriCheck.status, "EXPIRED_SUPERSEDED");
     assert.equal(aliasUriCheck.finding.severity, "critical");
 
-    // auditCopyText with hasAdvertising: true requires XNQC reference
+    // auditCopyText with hasAdvertising: true enforces category-specific gates for supplements, medical_device, and pharmacy
     const adCopyNoXnqc = await auditor.auditCopyText(
       `Hỗ trợ bổ sung Vitamin D3. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
       { category: "health_supplement", hasAdvertising: true, asOfDate: "2026-07-01" },
     );
     assert.equal(adCopyNoXnqc.decision, "HOLD");
     assert.ok(adCopyNoXnqc.allFindings.some((f) => f.ruleId === "advertising-missing-confirmation"));
+
+    const mdAdCopy = await auditor.auditCopyText("Quảng cáo máy đo huyết áp điện tử.", {
+      category: "medical_device",
+      hasAdvertising: true,
+      asOfDate: "2026-07-01",
+    });
+    assert.equal(mdAdCopy.decision, "WARN");
+    assert.ok(
+      mdAdCopy.allFindings.some((f) => f.ruleId === "medical-device-advertising-disclosure-missing"),
+    );
+
+    const rxAdCopy = await auditor.auditCopyText("Quảng cáo thuốc kê đơn kháng sinh Amox 500mg.", {
+      category: "pharmacy",
+      hasAdvertising: true,
+      asOfDate: "2026-07-01",
+    });
+    assert.equal(rxAdCopy.decision, "HOLD");
+    assert.ok(
+      rxAdCopy.allFindings.some(
+        (f) => f.ruleId === "pharmacy-prescription-advertising-prohibited" && f.severity === "critical",
+      ),
+    );
+
+    const otcAdCopy = await auditor.auditCopyText("Quảng cáo thuốc không kê đơn hạ sốt.", {
+      category: "pharmacy",
+      hasAdvertising: true,
+      asOfDate: "2026-07-01",
+    });
+    assert.equal(otcAdCopy.decision, "HOLD");
+    assert.ok(otcAdCopy.allFindings.some((f) => f.ruleId === "advertising-missing-confirmation"));
+
+    // Markdown cell escaping blocks live links & unescaped backslashes/pipes
+    const mdLinkBatch = await auditor.auditDossierBatch(
+      {
+        as_of_date: "2026-07-01",
+        products: [
+          {
+            product_id: "ESC-1",
+            product_name: "[Approved](https://evil.example) \\| fake",
+            category: "ordinary_food",
+            registration_number: "01/FOOD/2025",
+            registration_type: "self_declaration",
+          },
+        ],
+      },
+      { asOfDate: "2026-07-01" },
+    );
+    const mdEscaped = formatMarkdownReport(mdLinkBatch);
+    assert.ok(mdEscaped.includes("\\[Approved\\](https://evil.example)"));
+    assert.ok(mdEscaped.includes("\\\\\\| fake"));
 
     // Invalid explicit --category must throw instead of silently falling back
     await assert.rejects(
@@ -650,6 +707,11 @@ describe("Live mode against loopback mock DOS Legal Core API (procedures, hs-cod
           res.end(JSON.stringify(getOfflineProcedure("2.002043", "2026-07-01")));
           return;
         }
+        if (req.url.startsWith("/v1/law/procedures/9.999999")) {
+          // Malformed empty 200 payload -> must fail closed with 502 MALFORMED_PROCEDURE_RESPONSE
+          res.end(JSON.stringify({}));
+          return;
+        }
         if (req.url.startsWith("/v1/law/hs-codes/33049930")) {
           // Canonical OpenAPI HsCodeDetail schema (code_formatted + rates[])
           res.end(
@@ -806,6 +868,12 @@ describe("Live mode against loopback mock DOS Legal Core API (procedures, hs-cod
       const insuffRes = await auditor.verifyCitation("88/2025/NĐ-CP", "2026-07-01");
       assert.ok(insuffRes.finding);
       assert.equal(insuffRes.finding.ruleId, "citation-insufficient-evidence");
+
+      // Malformed 200 {} on /v1/law/procedures/{code} must fail closed with 502
+      const badProc = await auditor.getProcedure("9.999999", { asOfDate: "2026-07-01" });
+      assert.equal(badProc.ok, false);
+      assert.equal(badProc.status, 502);
+      assert.equal(badProc.error.code, "MALFORMED_PROCEDURE_RESPONSE");
     } finally {
       await new Promise((r) => mockServer.close(r));
     }
@@ -1057,6 +1125,32 @@ describe("Hardened Loopback HTTP Server & CLI Integration", () => {
       const dataFallback = await resFallback.json();
       assert.equal(dataFallback.asOfDate, "2025-06-30");
       assert.equal(dataFallback.decision, "WARN");
+
+      // 12. POST /v1/healthcare/audit/copy parses string "true" for has_advertising and rejects invalid "maybe" with 400
+      const adTrueRes = await fetch(`${baseDef}/v1/healthcare/audit/copy`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: `Hỗ trợ bổ sung Vitamin D3. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
+          category: "health_supplement",
+          has_advertising: "true",
+        }),
+      });
+      assert.equal(adTrueRes.status, 200);
+      const adTrueData = await adTrueRes.json();
+      assert.equal(adTrueData.decision, "HOLD");
+      assert.ok(adTrueData.allFindings.some((f) => f.ruleId === "advertising-missing-confirmation"));
+
+      const adBadRes = await fetch(`${baseDef}/v1/healthcare/audit/copy`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: "Nội dung quảng cáo.",
+          category: "cosmetics",
+          has_advertising: "maybe",
+        }),
+      });
+      assert.equal(adBadRes.status, 400);
     } finally {
       await new Promise((r) => serverWithDefault.close(r));
     }
@@ -1124,5 +1218,38 @@ describe("Hardened Loopback HTTP Server & CLI Integration", () => {
     ]);
     assert.equal(passRun.exitCode, 0);
     assert.equal(BILINGUAL_DISCLAIMER.en.includes("not medical advice"), true);
+
+    // Demo SARIF must emit distinct automationDetails.id per run for GitHub Code Scanning
+    const demoSarif = await runCli(["--offline", "--as-of", "2026-07-01", "--format", "sarif"]);
+    assert.equal(demoSarif.exitCode, 0);
+    const parsedDemoSarif = JSON.parse(demoSarif.stdout);
+    assert.equal(parsedDemoSarif.runs.length, 2);
+    assert.notEqual(
+      parsedDemoSarif.runs[0].automationDetails.id,
+      parsedDemoSarif.runs[1].automationDetails.id,
+    );
+
+    // CLI --advertising flag enforces XNQC gate and exits 2 under --fail-on-hold
+    const tmpWs = mkdtempSync(join(tmpdir(), "vn-hc-cli-ad-"));
+    try {
+      writeFileSync(
+        join(tmpWs, "ad-no-xnqc.md"),
+        `Thực phẩm bảo vệ sức khỏe bổ sung Vitamin D3.\n${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.\n`,
+        "utf8",
+      );
+      const cliAdFail = await runCli([
+        "ad-no-xnqc.md",
+        "--workspace",
+        tmpWs,
+        "--offline",
+        "--advertising",
+        "--as-of",
+        "2026-07-01",
+        "--fail-on-hold",
+      ]);
+      assert.equal(cliAdFail.exitCode, 2);
+    } finally {
+      rmSync(tmpWs, { recursive: true, force: true });
+    }
   });
 });

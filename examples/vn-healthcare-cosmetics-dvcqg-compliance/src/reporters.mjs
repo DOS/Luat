@@ -57,10 +57,11 @@ function encodeSarifArtifactUri(relPath) {
 function escapeMdCell(raw) {
   return String(raw ?? "")
     .replace(/[\r\n]+/g, " ")
+    .replace(/\\/g, "\\\\")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/\|/g, "\\|")
+    .replace(/([[\]|])/g, "\\$1")
     .replace(/`/g, "'");
 }
 
@@ -154,7 +155,10 @@ const RULE_METADATA = Object.freeze({
 /**
  * Build a valid SARIF 2.1.0 report object (compatible with GitHub Code Scanning).
  */
-export function buildSarifReport(report, { lang = "en", secretsToRedact = [] } = {}) {
+export function buildSarifReport(
+  report,
+  { lang = "en", secretsToRedact = [], automationId = null } = {},
+) {
   const safeReport = redactObjectDeep(report, secretsToRedact);
   const rulesById = new Map();
   const results = [];
@@ -246,6 +250,9 @@ export function buildSarifReport(report, { lang = "en", secretsToRedact = [] } =
       version: "2.1.0",
       runs: [
         {
+          automationDetails: {
+            id: automationId || `${TOOL_NAME}/${safeReport.kind || "audit"}`,
+          },
           tool: {
             driver: {
               name: TOOL_NAME,
