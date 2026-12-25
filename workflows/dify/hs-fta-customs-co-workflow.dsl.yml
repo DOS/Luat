@@ -202,17 +202,37 @@ workflow:
                         found.append(iso)
                 return found, ""
 
-            def extract_query_hs(q_str: str) -> str:
-                m = QUERY_EXPLICIT_LABEL_HS_RE.search(q_str) or QUERY_SHORT_HS_RE.search(q_str)
-                if m:
-                    candidate = re.sub(r"[.\s]+", "", m.group(1))
-                    if HS_DIGITS_RE.fullmatch(candidate):
-                        return candidate
+            def extract_query_hs(q_str: str):
+                matches = []
+                used_spans = []
+                def overlaps(s: int, e: int) -> bool:
+                    return any(not (e <= us or s >= ue) for us, ue in used_spans)
+
+                for pat in (QUERY_EXPLICIT_LABEL_HS_RE, QUERY_SHORT_HS_RE):
+                    for m in pat.finditer(q_str):
+                        if overlaps(m.start(), m.end()):
+                            continue
+                        candidate = re.sub(r"[.\s]+", "", m.group(1))
+                        if HS_DIGITS_RE.fullmatch(candidate):
+                            used_spans.append((m.start(), m.end()))
+                            matches.append((m.start(), candidate))
+
                 for dm in QUERY_DOTTED_8_RE.finditer(q_str):
+                    if overlaps(dm.start(), dm.end()):
+                        continue
                     token = dm.group(1)
                     if not is_dotted_calendar_date(token):
-                        return token.replace(".", "")
-                return ""
+                        used_spans.append((dm.start(), dm.end()))
+                        matches.append((dm.start(), token.replace(".", "")))
+
+                matches.sort(key=lambda x: x[0])
+                distinct_codes = list(dict.fromkeys(c for _, c in matches))
+                chars = list(q_str)
+                for s, e in used_spans:
+                    for idx in range(s, e):
+                        chars[idx] = " "
+                cleaned_q = "".join(chars)
+                return distinct_codes, cleaned_q
 
             def fail_hs(msg: str, eff_date: str = "") -> dict:
                 return {
@@ -227,7 +247,10 @@ workflow:
             def main(query: str, hs_code: str, as_of: str, cif_value_vnd: str) -> dict:
                 q_str = (query or "").strip()
                 field_hs = (hs_code or "").strip()
-                query_hs = extract_query_hs(q_str)
+                query_hs_list, q_without_hs = extract_query_hs(q_str)
+                if len(query_hs_list) > 1:
+                    return fail_hs(f"Phát hiện nhiều mã HS ({', '.join(query_hs_list)}). Mỗi lượt đối chiếu chỉ hỗ trợ 01 mã HS.")
+                query_hs = query_hs_list[0] if query_hs_list else ""
 
                 explicit_hs = ""
                 if field_hs:
@@ -241,7 +264,7 @@ workflow:
                     explicit_hs = query_hs
 
                 field_date = (as_of or "").strip()
-                raw_q_dates, date_err = extract_query_dates(q_str)
+                raw_q_dates, date_err = extract_query_dates(q_without_hs)
                 if date_err:
                     return fail_hs(date_err)
                 if len(raw_q_dates) > 1:
@@ -550,8 +573,8 @@ workflow:
                             parts.append(str(found["rate_text"]))
                         if isinstance(found.get("in_quota_rate_pct"), (int, float)):
                             parts.append(f"trong hạn ngạch {found['in_quota_rate_pct']}%")
-                        if isinstance(found.get("out_of_quota_rate_pct"), (int, float)):
-                            parts.append(f"ngoài hạn ngạch {found['out_of_quota_rate_pct']}%")
+                        if isinstance(found.get("out_quota_rate_pct"), (int, float)):
+                            parts.append(f"ngoài hạn ngạch {found['out_quota_rate_pct']}%")
                         rate_display = " / ".join(parts) if parts else "N/A"
                     else:
                         rate_display = "N/A"

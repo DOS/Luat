@@ -187,20 +187,20 @@ workflow:
                     return False
 
             def extract_query_dates(q_str: str):
-                found = []
+                positioned = []
                 for m in QUERY_ISO_DATE_RE.finditer(q_str):
                     iso = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
                     if not is_valid_date(iso):
                         return None, f"Ngày trong câu hỏi không hợp lệ: {m.group(0)}."
-                    if iso not in found:
-                        found.append(iso)
+                    positioned.append((m.start(), iso))
                 for m in QUERY_DMY_DATE_RE.finditer(q_str):
                     d_i, mo_i, y_i = int(m.group(1)), int(m.group(2)), int(m.group(3))
                     iso = f"{y_i:04d}-{mo_i:02d}-{d_i:02d}"
                     if not is_valid_date(iso):
                         return None, f"Ngày trong câu hỏi không hợp lệ: {m.group(0)}."
-                    if iso not in found:
-                        found.append(iso)
+                    positioned.append((m.start(), iso))
+                positioned.sort(key=lambda x: x[0])
+                found = list(dict.fromkeys(iso for _, iso in positioned))
                 return found, ""
 
             def fail_input(msg: str) -> dict:

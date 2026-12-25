@@ -471,7 +471,7 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           body: {
             code: "84713020",
             rates: [
-              { regime: "MFN", rate_pct: null },
+              { regime: "MFN", rate_pct: null, rate_text: "Theo hạn ngạch", in_quota_rate_pct: 5, out_quota_rate_pct: 40 },
               { regime: "EVFTA", rate_pct: 5, co_form: "EUR.1 / REX" },
             ],
           },
@@ -482,6 +482,9 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(mfnMissing.json.mfn_rate_pct, null);
     assert.equal(mfnMissing.json.best_fta_option, null);
     assert.ok(String(mfnMissing.json.best_fta_note).includes("MFN"));
+    const mfnMissingRow = mfnMissing.json.regime_comparison.find((r) => r.regime === "MFN");
+    assert.equal(mfnMissingRow.in_quota_rate_pct, 5);
+    assert.equal(mfnMissingRow.out_quota_rate_pct, 40);
   });
 
   it("executes DVCQG TTHC & #545 Drift Monitor Code nodes (2.002043 drift + 1.001193 no false drift)", async () => {
@@ -502,6 +505,13 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
       inputItem: { json: { body: { code_or_slug: "../etc/passwd" } } },
     });
     assert.equal(badCode.json.valid_input, false);
+
+    // Missing code_or_slug fails closed with MISSING_PROCEDURE_CODE (never silently defaults to 2.002043)
+    const [missingCode] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: {} } },
+    });
+    assert.equal(missingCode.json.valid_input, false);
+    assert.equal(missingCode.json.error_code, "MISSING_PROCEDURE_CODE");
 
     // Omitted as_of_date resolves dynamically to current Asia/Ho_Chi_Minh date (never stale hardcoded 2026-07-01)
     const todayVn = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
@@ -1550,6 +1560,19 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     const hsConflictCode = runPythonFunction(hsNormCode, ["thuế mã HS 84713020", "09012110", "", "1000000000"]);
     assert.equal(hsConflictCode.valid_input, false);
 
+    // Chapter 19/20 dotted HS codes (1905.90.90, 1901.10.20) are NOT mistaken for YYYY.MM.DD dates, and multi-HS queries are refused
+    const hsCh19 = runPythonFunction(hsNormCode, ["mã HS 1905.90.90", "", "", "1000000000"]);
+    assert.equal(hsCh19.valid_input, true);
+    assert.equal(hsCh19.hs_code, "19059090");
+
+    const hsCh19WithDate = runPythonFunction(hsNormCode, ["mã HS 1901.10.20 tại ngày 2026-07-01", "", "", "1000000000"]);
+    assert.equal(hsCh19WithDate.valid_input, true);
+    assert.equal(hsCh19WithDate.hs_code, "19011020");
+    assert.equal(hsCh19WithDate.as_of, "2026-07-01");
+
+    const hsMultiCode = runPythonFunction(hsNormCode, ["so sánh mã HS 84713020 và mã HS 09012110", "", "", "1000000000"]);
+    assert.equal(hsMultiCode.valid_input, false);
+
     const badHsNorm = runPythonFunction(hsNormCode, ["", "ABC-999", "2026-07-01", "1000000000"]);
     assert.equal(badHsNorm.valid_input, false);
 
@@ -1609,7 +1632,7 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     const hsMfnNull = runPythonFunction(hsCompareCode, [
       JSON.stringify({
         rates: [
-          { regime: "MFN", rate_pct: null, rate_text: "Theo hạn ngạch", in_quota_rate_pct: 5, out_of_quota_rate_pct: 40 },
+          { regime: "MFN", rate_pct: null, rate_text: "Theo hạn ngạch", in_quota_rate_pct: 5, out_quota_rate_pct: 40 },
           { regime: "EVFTA", rate_pct: 5, co_form: "EUR.1 / REX" },
         ],
       }),
@@ -1620,6 +1643,7 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.ok(hsMfnNull.best_fta_note.includes("MFN"));
     assert.ok(hsMfnNull.comparison_markdown.includes("Theo hạn ngạch"));
     assert.ok(hsMfnNull.comparison_markdown.includes("trong hạn ngạch 5%"));
+    assert.ok(hsMfnNull.comparison_markdown.includes("ngoài hạn ngạch 40%"));
 
     // 2. TTHC #545 drift monitor (2.002043 drift, 1.001193 no drift, amended severity, expired check_effectiveness, invalid date)
     const tthcRaw = readFileSync(join(DIFY_DIR, "tthc-dvcqg-drift-monitor.dsl.yml"), "utf8");
@@ -2019,6 +2043,20 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       "",
     ]);
     assert.equal(threeDatesImp.valid_input, false);
+
+    // Mixed date formats (dd/mm/yyyy before YYYY-MM-DD) preserve text order when assigning date_a and date_b
+    const mixedOrderImp = runPythonFunction(impNormCode, [
+      "Đánh giá vn/nd/2020/123-2020-nd-cp từ 01/05/2025 đến 2025-07-01",
+      "",
+      "",
+      "",
+      "sme",
+      "",
+      "",
+    ]);
+    assert.equal(mixedOrderImp.valid_input, true);
+    assert.equal(mixedOrderImp.date_a, "2025-05-01");
+    assert.equal(mixedOrderImp.date_b, "2025-07-01");
 
     const validImp = runPythonFunction(impNormCode, [
       "",
