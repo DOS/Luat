@@ -151,7 +151,34 @@ async function parseJsonRequestBody(req, res, { maxBodyBytes, sendJson }) {
     return null;
   }
 
+  // Re-check decoded JSON values to block \uXXXX unicode-escape dos_sk_ bypasses
+  if (containsDosApiKey(parsed)) {
+    sendJson(400, {
+      ok: false,
+      error: {
+        code: "CLIENT_API_KEY_FORBIDDEN",
+        message:
+          "Request payload must never carry a dos_sk_ API key (raw or escaped); DOS_API_KEY stays strictly server-side.",
+      },
+      disclaimer: BILINGUAL_DISCLAIMER,
+    });
+    return null;
+  }
+
   return parsed;
+}
+
+function sanitizeInlineFilename(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return "inline-contract.md";
+  const cleaned = raw
+    .trim()
+    .replace(/[\u0000-\u001F\u007F`\\]/g, "")
+    .replace(/^\/+/, "")
+    .split("/")
+    .filter((seg) => seg && seg !== "." && seg !== "..")
+    .join("/")
+    .slice(0, 128);
+  return cleaned || "inline-contract.md";
 }
 
 /**
@@ -265,7 +292,7 @@ export async function handleHrHttpRequest(
     try {
       const report = await auditHrDocument({
         content: body.content,
-        filename: typeof body.filename === "string" && body.filename.trim() ? body.filename.trim().slice(0, 128) : "inline-contract.md",
+        filename: sanitizeInlineFilename(body.filename),
         asOfDate: body.as_of_date ?? null,
         includeImpact: Boolean(body.include_impact),
         includeTemplates: Boolean(body.include_templates),
@@ -373,24 +400,45 @@ export async function handleHrHttpRequest(
     }
     const body = await parseJsonRequestBody(req, res, { maxBodyBytes, sendJson });
     if (!body) return;
-    if (typeof body.cited_doc_number !== "string" || !body.cited_doc_number.trim()) {
+    if (typeof body.cited_doc_number !== "string" || !body.cited_doc_number.trim() || body.cited_doc_number.trim().length > 128) {
       sendJson(400, {
         ok: false,
-        error: { code: "INVALID_CITATION", message: "cited_doc_number is required." },
+        error: { code: "INVALID_CITATION", message: "cited_doc_number must be a 1..128 character string." },
+        disclaimer: BILINGUAL_DISCLAIMER,
+      });
+      return;
+    }
+    if (body.claim_text !== undefined && (typeof body.claim_text !== "string" || !body.claim_text.trim())) {
+      sendJson(400, {
+        ok: false,
+        error: { code: "INVALID_CLAIM_TEXT", message: "claim_text must be a non-empty string when provided." },
+        disclaimer: BILINGUAL_DISCLAIMER,
+      });
+      return;
+    }
+    let asOfDate;
+    try {
+      asOfDate = body.as_of_date
+        ? validateIsoDate(body.as_of_date, "as_of_date")
+        : formatVietnamIsoDate(nowImpl());
+    } catch (err) {
+      sendJson(400, {
+        ok: false,
+        error: {
+          code: "INVALID_AS_OF_DATE",
+          message: redactSecrets(err?.message || String(err), secrets),
+        },
         disclaimer: BILINGUAL_DISCLAIMER,
       });
       return;
     }
     try {
-      const asOfDate = body.as_of_date
-        ? validateIsoDate(body.as_of_date, "as_of_date")
-        : formatVietnamIsoDate(nowImpl());
       const citation = {
         kind: "doc_number",
         raw: body.cited_doc_number.trim(),
         citedDocNumber: body.cited_doc_number.trim(),
         citedArticle: typeof body.cited_article === "string" ? body.cited_article.trim() : null,
-        claimText: typeof body.claim_text === "string" ? body.claim_text : body.cited_doc_number.trim(),
+        claimText: typeof body.claim_text === "string" ? body.claim_text.trim() : body.cited_doc_number.trim(),
         line: 1,
       };
       const result = offline
@@ -435,10 +483,23 @@ export async function handleHrHttpRequest(
       });
       return;
     }
+    let asOfDate;
     try {
-      const asOfDate = body.as_of_date
+      asOfDate = body.as_of_date
         ? validateIsoDate(body.as_of_date, "as_of_date")
         : formatVietnamIsoDate(nowImpl());
+    } catch (err) {
+      sendJson(400, {
+        ok: false,
+        error: {
+          code: "INVALID_AS_OF_DATE",
+          message: redactSecrets(err?.message || String(err), secrets),
+        },
+        disclaimer: BILINGUAL_DISCLAIMER,
+      });
+      return;
+    }
+    try {
       const citation = {
         kind: "canonical_uri",
         raw: rawUri.trim(),
@@ -479,11 +540,31 @@ export async function handleHrHttpRequest(
     }
     const body = await parseJsonRequestBody(req, res, { maxBodyBytes, sendJson });
     if (!body) return;
+    let dateA;
+    let dateB;
+    const docUri = body.doc_uri || "vn/luat/2024/41-2024-qh15";
     try {
-      const dateA = body.date_a ? validateIsoDate(body.date_a, "date_a") : "2025-06-30";
-      const dateB = body.date_b
-        ? validateIsoDate(body.date_b, "date_b")
-        : formatVietnamIsoDate(nowImpl());
+      dateA = body.date_a ? validateIsoDate(body.date_a, "date_a") : "2025-06-30";
+      dateB = body.date_b ? validateIsoDate(body.date_b, "date_b") : formatVietnamIsoDate(nowImpl());
+      if (dateA > dateB) {
+        throw new Error(`date_a (${dateA}) must be <= date_b (${dateB})`);
+      }
+      const uriErr = validateCanonicalUriSyntax(docUri);
+      if (uriErr) {
+        throw new Error(uriErr);
+      }
+    } catch (err) {
+      sendJson(400, {
+        ok: false,
+        error: {
+          code: "INVALID_COMPLIANCE_IMPACT_PARAMS",
+          message: redactSecrets(err?.message || String(err), secrets),
+        },
+        disclaimer: BILINGUAL_DISCLAIMER,
+      });
+      return;
+    }
+    try {
       const impact = offline
         ? buildOfflineBhxhImpact({
             dateA,
@@ -491,7 +572,7 @@ export async function handleHrHttpRequest(
             entityProfile: body.entity_profile,
           })
         : await new DosLawHrClient({ apiKey, baseUrl, allowLoopback, fetchImpl }).assessComplianceImpact({
-            docUri: body.doc_uri || "vn/luat/2024/41-2024-qh15",
+            docUri,
             dateA,
             dateB,
             entityProfile: body.entity_profile,
@@ -499,7 +580,7 @@ export async function handleHrHttpRequest(
           });
       sendJson(200, { ok: true, impact, disclaimer: BILINGUAL_DISCLAIMER });
     } catch (err) {
-      sendJson(400, {
+      sendJson(502, {
         ok: false,
         error: {
           code: "COMPLIANCE_IMPACT_FAILED",
@@ -521,12 +602,25 @@ export async function handleHrHttpRequest(
       );
       return;
     }
+    const q = parsedUrl.searchParams.get("q") || "hợp đồng lao động";
+    const domain = parsedUrl.searchParams.get("domain") || "labor";
+    let asOfDate;
     try {
-      const q = parsedUrl.searchParams.get("q") || "hợp đồng lao động";
-      const domain = parsedUrl.searchParams.get("domain") || "labor";
-      const asOfDate = parsedUrl.searchParams.get("as_of_date")
+      asOfDate = parsedUrl.searchParams.get("as_of_date")
         ? validateIsoDate(parsedUrl.searchParams.get("as_of_date"), "as_of_date")
         : formatVietnamIsoDate(nowImpl());
+    } catch (err) {
+      sendJson(400, {
+        ok: false,
+        error: {
+          code: "INVALID_AS_OF_DATE",
+          message: redactSecrets(err?.message || String(err), secrets),
+        },
+        disclaimer: BILINGUAL_DISCLAIMER,
+      });
+      return;
+    }
+    try {
       const templates = offline
         ? { mode: "offline_dry_run", as_of_date: asOfDate, items: OFFLINE_HR_TEMPLATES }
         : await new DosLawHrClient({ apiKey, baseUrl, allowLoopback, fetchImpl }).listTemplates({
@@ -536,7 +630,7 @@ export async function handleHrHttpRequest(
           });
       sendJson(200, { ok: true, ...templates, disclaimer: BILINGUAL_DISCLAIMER });
     } catch (err) {
-      sendJson(400, {
+      sendJson(502, {
         ok: false,
         error: {
           code: "TEMPLATES_QUERY_FAILED",

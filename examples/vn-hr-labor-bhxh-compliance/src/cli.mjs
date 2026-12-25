@@ -27,6 +27,7 @@ import {
   SEVERITY_RANK,
 } from "./auditor.mjs";
 import {
+  buildSarifReport,
   formatJsonReport,
   formatMarkdownReport,
   formatSarifReport,
@@ -304,24 +305,46 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
         disclaimer: BILINGUAL_DISCLAIMER,
       };
 
-      const stdout =
-        opts.format === "json"
-          ? formatJsonReport(combined, { secretsToRedact: secrets })
-          : [
-              `[offline_demo] ${TOOL_NAME} v${PACKAGE_VERSION} (as_of=${demoDate})`,
-              `- Sample Legacy Contract: decision=${contractReport.decision} | findings=${contractReport.summary.totalFindings} (critical=${contractReport.summary.critical}, high=${contractReport.summary.high}, medium=${contractReport.summary.medium})`,
-              `- Sample Onboarding Batch (${batchReport.batch.batchId}): decision=${batchReport.decision} | employees=${batchReport.batch.employeeCount} (HOLD=${batchReport.batch.decisionCounts.hold}, WARN=${batchReport.batch.decisionCounts.warn}, ALLOW=${batchReport.batch.decisionCounts.allow})`,
-              `- BHXH 41/2024/QH15 Impact Delta: level=${batchReport.complianceImpact?.impact_level} | human_review_required=${batchReport.complianceImpact?.human_review_required}`,
-              `Disclaimer (EN): ${BILINGUAL_DISCLAIMER.en}`,
-              `Miễn trừ (VI): ${BILINGUAL_DISCLAIMER.vi}`,
-              "",
-            ].join("\n");
+      let renderedDemo;
+      if (opts.format === "json") {
+        renderedDemo = formatJsonReport(combined, { secretsToRedact: secrets });
+      } else if (opts.format === "sarif") {
+        const contractSarif = buildSarifReport(contractReport, { lang: opts.lang, secretsToRedact: secrets });
+        const batchSarif = buildSarifReport(batchReport, { lang: opts.lang, secretsToRedact: secrets });
+        renderedDemo = `${JSON.stringify(
+          {
+            $schema: contractSarif.$schema,
+            version: contractSarif.version,
+            runs: [...contractSarif.runs, ...batchSarif.runs],
+          },
+          null,
+          2
+        )}\n`;
+      } else {
+        renderedDemo = [
+          `[offline_demo] ${TOOL_NAME} v${PACKAGE_VERSION} (as_of=${demoDate})`,
+          `- Sample Legacy Contract: decision=${contractReport.decision} | findings=${contractReport.summary.totalFindings} (critical=${contractReport.summary.critical}, high=${contractReport.summary.high}, medium=${contractReport.summary.medium})`,
+          `- Sample Onboarding Batch (${batchReport.batch.batchId}): decision=${batchReport.decision} | employees=${batchReport.batch.employeeCount} (HOLD=${batchReport.batch.decisionCounts.hold}, WARN=${batchReport.batch.decisionCounts.warn}, ALLOW=${batchReport.batch.decisionCounts.allow})`,
+          `- BHXH 41/2024/QH15 Impact Delta: level=${batchReport.complianceImpact?.impact_level} | human_review_required=${batchReport.complianceImpact?.human_review_required}`,
+          `Disclaimer (EN): ${BILINGUAL_DISCLAIMER.en}`,
+          `Miễn trừ (VI): ${BILINGUAL_DISCLAIMER.vi}`,
+          "",
+        ].join("\n");
+      }
+
+      if (opts.outPath) {
+        const safeOut = resolveSafeWorkspacePath(opts.workspaceRoot, opts.outPath, {
+          mustExist: false,
+        });
+        mkdirSync(dirname(safeOut.absPath), { recursive: true });
+        writeFileSync(safeOut.absPath, renderedDemo, "utf8");
+      }
 
       const allDemoFindings = [...contractReport.allFindings, ...batchReport.allFindings];
       const failed = shouldFailOnSeverity(allDemoFindings, opts.failOnSeverity);
       return {
         exitCode: failed ? 2 : 0,
-        stdout,
+        stdout: opts.outPath ? "" : renderedDemo,
         stderr: "",
         report: combined,
       };

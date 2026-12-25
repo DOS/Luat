@@ -11,7 +11,7 @@ English guide: [README.md](./README.md)
     - Cảnh báo mức `critical` (`HOLD`) khi hợp đồng/hồ sơ từ ngày `2025-07-01` trở đi còn viện dẫn `58/2014/QH13` (`vn/luat/2014/58-2014-qh13`) và đề xuất thay bằng **`41/2024/QH15`** (`vn/luat/2024/41-2024-qh15`).
     - Kiểm tra diện đóng BHXH bắt buộc cho cả 4 nhóm `worker_type`:
       - `full_time` (HĐLĐ từ 01 tháng trở lên hoặc không xác định thời hạn)
-      - `part_time` (lao động không trọn thời gian HĐLĐ >= 1 tháng có lương tháng >= mức tham chiếu `2.340.000 đồng/tháng` theo Điểm a Khoản 1 Điều 2, Điều 7 & Điều 141 Luật `41/2024/QH15` và Nghị định `73/2024/NĐ-CP`, tùy chỉnh qua `--reference-level`)
+      - `part_time` (lao động không trọn thời gian HĐLĐ >= 1 tháng có lương tháng >= mức tham chiếu `2.340.000 đồng/tháng` theo Điểm l Khoản 1 Điều 2, Điều 7 & Điều 141 Luật `41/2024/QH15` và Nghị định `73/2024/NĐ-CP`, tùy chỉnh qua `--reference-level`)
       - `enterprise_manager_no_salary` (người quản lý doanh nghiệp, kiểm soát viên không hưởng tiền lương theo Điểm n Khoản 1 Điều 2 Luật `41/2024/QH15`)
       - `household_business_owner` (chủ hộ kinh doanh có đăng ký kinh doanh theo Điểm m Khoản 1 Điều 2 Luật `41/2024/QH15` & Nghị định `158/2025/NĐ-CP`)
     - Trước ngày `2025-07-01`, các nhóm mở rộng theo `41/2024/QH15` nhận cảnh báo chuyển tiếp `WARN` (không chặn `HOLD`).

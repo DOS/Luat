@@ -11,7 +11,7 @@ Vietnamese guide: [README.vi.md](./README.vi.md)
     - Flags expired `58/2014/QH13` (`vn/luat/2014/58-2014-qh13`) citations on/after `2025-07-01` and recommends replacement **`41/2024/QH15`** (`vn/luat/2024/41-2024-qh15`).
     - Enforces compulsory BHXH enrollment across all four `worker_type` cohorts:
       - `full_time` (contracts >= 1 month or indefinite)
-      - `part_time` (contracts >= 1 month earning >= statutory BHXH reference level `2,340,000 VND/month` under Art. 2(1)(a), Art. 7 & Art. 141 Law `41/2024/QH15` and Decree `73/2024/NĐ-CP`, configurable via `--reference-level`)
+      - `part_time` (contracts >= 1 month earning >= statutory BHXH reference level `2,340,000 VND/month` under Art. 2(1)(l), Art. 7 & Art. 141 Law `41/2024/QH15` and Decree `73/2024/NĐ-CP`, configurable via `--reference-level`)
       - `enterprise_manager_no_salary` (non-salaried enterprise managers & controllers under Art. 2(1)(n) Law `41/2024/QH15`)
       - `household_business_owner` (registered household business owners under Art. 2(1)(m) Law `41/2024/QH15` & Decree `158/2025/NĐ-CP`)
     - Before `2025-07-01`, expanded `41/2024/QH15` cohorts receive non-blocking `WARN` transition advisories rather than `HOLD`.

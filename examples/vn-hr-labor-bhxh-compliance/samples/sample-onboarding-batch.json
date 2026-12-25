@@ -53,6 +53,7 @@
       "employee_id": "EMP-004",
       "full_name": "Pham Thi Lan",
       "worker_type": "household_business_owner",
+      "hkd_tax_method": "declaration",
       "contract_term_months": null,
       "probation_days": 0,
       "monthly_salary_vnd": 8000000,

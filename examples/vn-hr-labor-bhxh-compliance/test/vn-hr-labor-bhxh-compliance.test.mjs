@@ -92,11 +92,33 @@ describe("vn-hr-labor-bhxh-compliance: security controls", () => {
       "fe80::1",
       "::ffff:127.0.0.1",
       "::ffff:7f00:1",
+      "224.0.0.1",
+      "240.0.0.1",
+      "255.255.255.255",
+      "ff02::1",
+      "::ffff:0:7f00:1",
+      "64:ff9b::7f00:1",
+      "service.internal",
+      "printer.local",
+      "app.localhost",
       "metadata.google.internal",
     ]) {
       assert.equal(isSsrfBlockedHost(blocked), true, `Expected SSRF block for ${blocked}`);
     }
     assert.equal(isSsrfBlockedHost("api.dos.ai"), false);
+  });
+
+  it("blocks outbound dos_sk_ leaks in fetchJsonStrict URL and body", async () => {
+    await assert.rejects(
+      () =>
+        fetchJsonStrict("http://127.0.0.1:8789/v1/law/citations/verify", {
+          method: "POST",
+          body: JSON.stringify({ claim_text: "leaked dos_sk_mock_outbound_1234" }),
+          expectedOrigin: "http://127.0.0.1:8789",
+          allowLoopback: true,
+        }),
+      /CLIENT_API_KEY_FORBIDDEN/i
+    );
   });
 
   it("blocks 3xx redirects fail-closed in fetchJsonStrict", async () => {
@@ -366,7 +388,34 @@ describe("vn-hr-labor-bhxh-compliance: HR contract & BHXH 41/2024/QH15 point-in-
             bhxh_enrolled: true,
             overtime_hours_month: 30,
             overtime_hours_year: 150,
+            termination_notice_days: 120,
+          },
+          {
+            employee_id: "EXEC-SHORT-NOTICE",
+            worker_type: "full_time",
+            qualification_tier: "enterprise_executive",
+            contract_term_months: null,
+            probation_days: 60,
+            monthly_salary_vnd: 60_000_000,
+            bhxh_enrolled: true,
             termination_notice_days: 45,
+          },
+          {
+            employee_id: "UNKNOWN-TIER-PROB",
+            worker_type: "full_time",
+            contract_term_months: 12,
+            probation_days: 30,
+            monthly_salary_vnd: 12_000_000,
+            bhxh_enrolled: true,
+          },
+          {
+            employee_id: "HKD-PRESUMPTIVE",
+            worker_type: "household_business_owner",
+            hkd_tax_method: "presumptive",
+            contract_term_months: null,
+            probation_days: 0,
+            monthly_salary_vnd: 8_000_000,
+            bhxh_enrolled: false,
           },
         ],
       },
@@ -385,6 +434,148 @@ describe("vn-hr-labor-bhxh-compliance: HR contract & BHXH 41/2024/QH15 point-in-
 
     const execEmp = batchReport.employees.find((e) => e.employee_id === "EXEC-OK");
     assert.equal(execEmp.decision, "ALLOW");
+
+    const execBad = batchReport.employees.find((e) => e.employee_id === "EXEC-SHORT-NOTICE");
+    assert.equal(execBad.decision, "HOLD");
+    assert.ok(execBad.findings.some((f) => f.ruleId === "labor-termination-notice-insufficient"));
+
+    const unknownTier = batchReport.employees.find((e) => e.employee_id === "UNKNOWN-TIER-PROB");
+    assert.equal(unknownTier.decision, "WARN");
+    assert.ok(unknownTier.findings.some((f) => f.ruleId === "labor-probation-tier-unspecified"));
+
+    const hkdPresumptive = batchReport.employees.find((e) => e.employee_id === "HKD-PRESUMPTIVE");
+    assert.equal(hkdPresumptive.decision, "WARN");
+    assert.ok(hkdPresumptive.findings.some((f) => f.ruleId === "bhxh-41-2024-hkd-phase-in-advisory"));
+  });
+
+  it("rejects duplicate employee_id and malformed/excess cited_documents, and honors explicit --as-of override", async () => {
+    // Duplicate employee_id must fail closed
+    await assert.rejects(
+      () =>
+        auditOnboardingBatch({
+          batch: {
+            employees: [
+              {
+                employee_id: "EMP-DUP",
+                worker_type: "full_time",
+                contract_term_months: 12,
+                probation_days: 90,
+                monthly_salary_vnd: 10_000_000,
+                bhxh_enrolled: false,
+              },
+              {
+                employee_id: "EMP-DUP",
+                worker_type: "full_time",
+                qualification_tier: "college_or_higher",
+                contract_term_months: 12,
+                probation_days: 30,
+                monthly_salary_vnd: 10_000_000,
+                bhxh_enrolled: true,
+              },
+            ],
+          },
+          asOfDate: "2026-07-01",
+          offline: true,
+        }),
+      /Duplicate employee_id/i
+    );
+
+    // Non-array cited_documents must throw
+    await assert.rejects(
+      () =>
+        auditOnboardingBatch({
+          batch: {
+            employees: [
+              {
+                employee_id: "EMP-BAD-CIT",
+                worker_type: "full_time",
+                contract_term_months: 12,
+                probation_days: 0,
+                monthly_salary_vnd: 10_000_000,
+                bhxh_enrolled: true,
+                cited_documents: "58/2014/QH13",
+              },
+            ],
+          },
+          asOfDate: "2026-07-01",
+          offline: true,
+        }),
+      /cited_documents must be an array/i
+    );
+
+    // >30 cited_documents must throw
+    await assert.rejects(
+      () =>
+        auditOnboardingBatch({
+          batch: {
+            employees: [
+              {
+                employee_id: "EMP-TOO-MANY-CIT",
+                worker_type: "full_time",
+                contract_term_months: 12,
+                probation_days: 0,
+                monthly_salary_vnd: 10_000_000,
+                bhxh_enrolled: true,
+                cited_documents: Array.from({ length: 31 }, () => "45/2019/QH14"),
+              },
+            ],
+          },
+          asOfDate: "2026-07-01",
+          offline: true,
+        }),
+      /exceeds maximum of 30/i
+    );
+
+    // Explicit caller asOfDate overrides per-record as_of_date
+    const preOverride = await auditOnboardingBatch({
+      filePath: "samples/sample-onboarding-batch.json",
+      workspaceRoot: STARTER_DIR,
+      asOfDate: "2025-06-30",
+      offline: true,
+    });
+    assert.equal(preOverride.asOfDate, "2025-06-30");
+    assert.equal(preOverride.employees.find((e) => e.employee_id === "EMP-002").as_of_date, "2025-06-30");
+    assert.equal(preOverride.employees.find((e) => e.employee_id === "EMP-002").decision, "WARN");
+  });
+
+  it("handles Vietnamese clause edge cases (giờ làm thêm, probation calendar dates, multi-duration, 1000d, other-role 6d cap, negation, document notice)", async () => {
+    // 1. False positive calendar date & negated prohibitions should ALLOW
+    const cleanDoc = await auditHrDocument({
+      content: [
+        "Căn cứ Bộ luật Lao động 45/2019/QH14.",
+        "Thử việc từ ngày 15 tháng 7 năm 2026 đến ngày 15 tháng 8 năm 2026.",
+        "Hai bên không được trả tiền mặt thay cho đóng BHXH bắt buộc.",
+        "Công ty không được chấm dứt hợp đồng ngay lập tức không cần báo trước.",
+      ].join("\n"),
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(cleanDoc.decision, "ALLOW", `Unexpected findings: ${JSON.stringify(cleanDoc.allFindings)}`);
+
+    // 2. Violating edge cases: "giờ làm thêm", "3 tháng, báo trước 3 ngày", "1000 ngày", "lao động phổ thông 30 ngày", insufficient notice
+    const badDoc = await auditHrDocument({
+      content: [
+        "Hợp đồng lao động không xác định thời hạn.",
+        "Thời giờ làm thêm tối đa 60 giờ/tháng và 400 giờ/năm.",
+        "Thử việc 3 tháng, báo trước 3 ngày.",
+        "Lao động phổ thông thử việc 30 ngày.",
+        "Thử việc 1000 ngày.",
+        "Khi đơn phương chấm dứt hợp đồng lao động, công ty chỉ cần báo trước 5 ngày.",
+      ].join("\n"),
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(badDoc.decision, "HOLD");
+    const ids = new Set(badDoc.allFindings.map((f) => f.ruleId));
+    assert.ok(ids.has("labor-overtime-monthly-cap"));
+    assert.ok(ids.has("labor-overtime-annual-cap"));
+    assert.ok(ids.has("labor-probation-cap-exceeded"));
+    assert.ok(ids.has("labor-termination-notice-insufficient"));
+    assert.equal(
+      badDoc.allFindings.filter((f) => f.ruleId === "labor-probation-cap-exceeded").length,
+      3,
+      "Expected 3 probation findings (3 months=90d, unskilled 30d>6d, 1000d>180d)"
+    );
   });
 
   it("audits clean sample onboarding batch with ALLOW", async () => {
@@ -543,6 +734,59 @@ describe("vn-hr-labor-bhxh-compliance: HR contract & BHXH 41/2024/QH15 point-in-
     });
   });
 
+  it("never downgrades expired primary citations when evidence_pack has only VBHN, and flags effective_on_date=false", async () => {
+    const mockApi = http.createServer(async (req, res) => {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      res.writeHead(200, { "Content-Type": "application/json" });
+      if (body.cited_doc_number === "58/2014/QH13") {
+        res.end(
+          JSON.stringify({
+            verdict: "expired",
+            citation_exists: true,
+            effective_on_date: false,
+            evidence_pack: {
+              evidence: [{ doc_uri: "vn/vbhn/2019/19-vbhn-vpqh", is_consolidated: true }],
+              warnings: [],
+            },
+          })
+        );
+        return;
+      }
+      res.end(
+        JSON.stringify({
+          verdict: "supported",
+          citation_exists: true,
+          effective_on_date: false,
+          evidence_pack: { evidence: [{ doc_uri: "vn/luat/2024/41-2024-qh15" }], warnings: [] },
+        })
+      );
+    });
+
+    await withHttpServer(mockApi, async (origin) => {
+      const r1 = await auditHrDocument({
+        content: "Căn cứ Luật BHXH 58/2014/QH13.",
+        asOfDate: "2026-07-01",
+        offline: false,
+        baseUrl: `${origin}/v1/law`,
+        allowLoopback: true,
+      });
+      assert.equal(r1.decision, "HOLD");
+      assert.ok(r1.allFindings.some((f) => f.ruleId === "citation-expired-superseded" && f.severity === "critical"));
+
+      const r2 = await auditHrDocument({
+        content: "Căn cứ Luật BHXH 41/2024/QH15.",
+        asOfDate: "2025-06-01",
+        offline: false,
+        baseUrl: `${origin}/v1/law`,
+        allowLoopback: true,
+      });
+      assert.equal(r2.decision, "HOLD");
+      assert.ok(r2.allFindings.some((f) => f.ruleId === "citation-not-yet-effective" && f.severity === "high"));
+    });
+  });
+
   it("forces fail-closed HOLD when upstream live DOS API fails (HTTP 500)", async () => {
     const failingApi = http.createServer((req, res) => {
       res.writeHead(500, { "Content-Type": "application/json" });
@@ -597,6 +841,33 @@ describe("vn-hr-labor-bhxh-compliance: HTTP server & CLI gates", () => {
       });
       assert.equal(bodyLeak.status, 400);
       assert.equal((await bodyLeak.json()).error.code, "CLIENT_API_KEY_FORBIDDEN");
+
+      // JSON \uXXXX unicode-escape dos_sk_ bypass must also return 400
+      const unicodeEscapeLeak = await fetch(`${origin}/v1/hr/audit/document`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: '{"content":"Căn cứ Luật 45/2019/QH14 dos\\u005fsk\\u005fmocked_1234"}',
+      });
+      assert.equal(unicodeEscapeLeak.status, 400);
+      assert.equal((await unicodeEscapeLeak.json()).error.code, "CLIENT_API_KEY_FORBIDDEN");
+
+      // Validation errors on citation/effectiveness/impact/templates return 400 (never 502)
+      const badCitDate = await fetch(`${origin}/v1/hr/citations/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cited_doc_number: "45/2019/QH14", as_of_date: "2026-02-30" }),
+      });
+      assert.equal(badCitDate.status, 400);
+
+      const badEffDate = await fetch(`${origin}/v1/hr/effectiveness`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ doc_uri_or_node_uri: "vn/bl/2019/45-2019-qh14", as_of_date: "not-a-date" }),
+      });
+      assert.equal(badEffDate.status, 400);
+
+      const badTplDate = await fetch(`${origin}/v1/hr/templates?as_of_date=2026-99-99`);
+      assert.equal(badTplDate.status, 400);
 
       // 413 PAYLOAD_TOO_LARGE enforcement (declared Content-Length & chunked stream)
       const oversized = await fetch(`${origin}/v1/hr/audit/document`, {
@@ -718,6 +989,22 @@ describe("vn-hr-labor-bhxh-compliance: HTTP server & CLI gates", () => {
       assert.ok(demoRes.stdout.includes("[offline_demo]"));
       assert.ok(demoRes.stdout.includes("Disclaimer (EN):"));
       assert.ok(demoRes.stdout.includes("Miễn trừ (VI):"));
+
+      const demoSarifRes = await runCli([
+        "--offline",
+        "--as-of",
+        "2026-07-01",
+        "--format",
+        "sarif",
+        "--workspace",
+        tmpOutDir,
+        "--out",
+        "reports/demo.sarif",
+      ]);
+      assert.equal(demoSarifRes.exitCode, 0);
+      const demoSarif = JSON.parse(readFileSync(join(tmpOutDir, "reports/demo.sarif"), "utf8"));
+      assert.equal(demoSarif.version, "2.1.0");
+      assert.equal(demoSarif.runs.length, 2);
 
       assert.equal(shouldFailOnSeverity([{ severity: "medium" }], "high"), false);
       assert.equal(shouldFailOnSeverity([{ severity: "high" }], "high"), true);

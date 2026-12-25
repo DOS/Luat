@@ -53,6 +53,7 @@
       "employee_id": "EMP-104",
       "full_name": "Bui Minh Tuan",
       "worker_type": "household_business_owner",
+      "hkd_tax_method": "declaration",
       "contract_term_months": null,
       "probation_days": 0,
       "monthly_salary_vnd": 6000000,

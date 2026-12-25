@@ -336,6 +336,7 @@ function isPrivateIpv4Octets(a, b) {
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
   if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a >= 224) return true; // Multicast (224/4), reserved (240/4), broadcast (255.255.255.255)
   return false;
 }
 
@@ -367,7 +368,10 @@ export function isSsrfBlockedHost(hostname) {
     normalized === "metadata.google.internal" ||
     normalized === "metadata.goog" ||
     normalized === "metadata" ||
-    normalized === "instance-data"
+    normalized === "instance-data" ||
+    normalized.endsWith(".internal") ||
+    normalized.endsWith(".local") ||
+    normalized.endsWith(".localhost")
   ) {
     return true;
   }
@@ -391,7 +395,10 @@ export function isSsrfBlockedHost(hostname) {
       normalized.startsWith("fe8") ||
       normalized.startsWith("fe9") ||
       normalized.startsWith("fea") ||
-      normalized.startsWith("feb")
+      normalized.startsWith("feb") ||
+      normalized.startsWith("ff") ||
+      normalized.startsWith("64:ff9b:") ||
+      normalized.startsWith("::ffff:0:")
     ) {
       return true;
     }
@@ -933,6 +940,11 @@ export async function fetchJsonStrict(
   }
   if (expectedOrigin && parsed.origin !== expectedOrigin) {
     throw new Error(`Outbound origin "${parsed.origin}" does not match expected origin "${expectedOrigin}"`);
+  }
+  if (containsDosApiKey(parsed.href) || (body !== undefined && containsDosApiKey(body))) {
+    throw new Error(
+      "CLIENT_API_KEY_FORBIDDEN: Outbound URL or request body must never contain a dos_sk_ API key"
+    );
   }
 
   let response;

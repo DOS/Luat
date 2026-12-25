@@ -44,6 +44,64 @@ function pickLocalizedText(bilingual, lang = "bilingual") {
   return bilingual.en || bilingual.vi || "";
 }
 
+const GENERIC_RULE_METADATA = Object.freeze({
+  "citation-expired-superseded": {
+    short: "Expired or superseded Vietnamese statute cited",
+    full: "HR contract or onboarding record cites a Vietnamese legal instrument that is expired or superseded as of the audit date.",
+    help: "Replace expired citations (such as Law 58/2014/QH13 or Decree 01/2021/NĐ-CP) with currently effective statutes (Law 41/2024/QH15, Decree 168/2025/NĐ-CP).",
+  },
+  "citation-vbhn-non-operative": {
+    short: "Consolidated text (VBHN) cited instead of operative primary statute",
+    full: "Consolidated texts (Văn bản hợp nhất) are non-operative editorial references and do not replace primary statutes.",
+    help: "Cite the operative primary Law/Decree/Circular and amending statutes directly.",
+  },
+  "citation-not-found": {
+    short: "Vietnamese statutory citation not found in DOS Legal registry",
+    full: "Extracted citation could not be matched to an official primary statute.",
+    help: "Verify exact statutory document number and article on https://luat.app/.",
+  },
+  "citation-not-yet-effective": {
+    short: "Vietnamese statute not effective on audit date",
+    full: "Cited statute is not effective as of the configured as-of date.",
+    help: "Cite the operative statute effective on the audit date.",
+  },
+  "bhxh-41-2024-part-time-compulsory": {
+    short: "Part-time worker requires compulsory BHXH under Law 41/2024/QH15 Art. 2(1)(l)",
+    full: "Effective 2025-07-01, part-time employees on >=1-month contracts earning >= statutory reference level must be enrolled in compulsory BHXH.",
+    help: "Enroll eligible part-time workers in compulsory BHXH (Form TK1-TS) under Law 41/2024/QH15.",
+  },
+  "bhxh-41-2024-enterprise-manager-compulsory": {
+    short: "Non-salaried enterprise manager requires compulsory BHXH under Law 41/2024/QH15 Art. 2(1)(n)",
+    full: "Effective 2025-07-01, non-salaried enterprise managers and controllers are subject to compulsory BHXH.",
+    help: "Register compulsory BHXH for non-salaried enterprise managers under Law 41/2024/QH15.",
+  },
+  "bhxh-41-2024-hkd-owner-compulsory": {
+    short: "Registered household business owner requires compulsory BHXH under Law 41/2024/QH15 Art. 2(1)(m)",
+    full: "Effective 2025-07-01, declaration-method registered household business owners require compulsory BHXH (Decree 158/2025/NĐ-CP).",
+    help: "Register compulsory BHXH under Law 41/2024/QH15 and Decree 158/2025/NĐ-CP.",
+  },
+  "labor-probation-cap-exceeded": {
+    short: "Probation duration exceeds Labor Code 45/2019/QH14 Art. 25 statutory cap",
+    full: "Statutory probation limits are 180d (enterprise executives), 60d (college+), 30d (vocational), and 6 working days (other).",
+    help: "Reduce probation period to stay within Art. 25 Labor Code 45/2019/QH14 limits.",
+  },
+  "labor-overtime-monthly-cap": {
+    short: "Monthly overtime exceeds Labor Code 45/2019/QH14 Art. 107 40h/month cap",
+    full: "Statutory monthly overtime cannot exceed 40 hours per month.",
+    help: "Cap monthly overtime at <= 40 hours/month.",
+  },
+  "labor-overtime-annual-cap": {
+    short: "Annual overtime exceeds Labor Code 45/2019/QH14 Art. 107 statutory ceiling",
+    full: "Annual overtime is capped at 200h/year (or 300h/year only in eligible special sectors with provincial notice).",
+    help: "Reduce annual overtime within statutory Art. 107 ceilings.",
+  },
+  "labor-termination-notice-insufficient": {
+    short: "Unilateral termination advance notice below Labor Code 45/2019/QH14 / Decree 145/2020/NĐ-CP minimum",
+    full: "Minimum advance notice is 120d (enterprise executives per Decree 145/2020 Art. 7), 45d (indefinite), 30d (12-36m), or 3 working days (<12m).",
+    help: "Update termination notice period to meet statutory minimums.",
+  },
+});
+
 function encodeSarifArtifactUri(relPath) {
   return String(relPath || "hr-target")
     .replace(/\\/g, "/")
@@ -72,6 +130,7 @@ export function buildSarifReport(report, { lang = "en", secretsToRedact = [] } =
     const remediationText = pickLocalizedText(finding.remediation, lang);
 
     if (!rulesById.has(ruleId)) {
+      const genericMeta = GENERIC_RULE_METADATA[ruleId];
       rulesById.set(ruleId, {
         id: ruleId,
         name: ruleId
@@ -80,14 +139,17 @@ export function buildSarifReport(report, { lang = "en", secretsToRedact = [] } =
           .map((w) => w[0].toUpperCase() + w.slice(1))
           .join(""),
         shortDescription: {
-          text: redactSecrets(titleText, secretsToRedact),
+          text: redactSecrets(genericMeta ? genericMeta.short : titleText, secretsToRedact),
         },
         fullDescription: {
-          text: redactSecrets(riskText || titleText, secretsToRedact),
+          text: redactSecrets(
+            genericMeta ? genericMeta.full : riskText || titleText,
+            secretsToRedact
+          ),
         },
         help: {
           text: redactSecrets(
-            `${remediationText || "Review against official primary statutes on https://luat.app/."}\n\n${BILINGUAL_DISCLAIMER.en}`,
+            `${genericMeta ? genericMeta.help : remediationText || "Review against official primary statutes on https://luat.app/."}\n\n${BILINGUAL_DISCLAIMER.en}`,
             secretsToRedact
           ),
         },

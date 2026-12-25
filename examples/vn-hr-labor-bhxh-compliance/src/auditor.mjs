@@ -82,6 +82,8 @@ export const QUALIFICATION_TIERS = Object.freeze({
   other: 6,
 });
 
+const HKD_PRESUMPTIVE_PHASEIN_DATE = "2029-07-01";
+const VALID_HKD_TAX_METHODS = new Set(["declaration", "presumptive", "unknown"]);
 const VALID_ENTITY_TYPES = new Set([
   "sme",
   "hkd",
@@ -423,6 +425,7 @@ export function verifyCitationOffline(citation, asOfDate) {
         severity: "high",
         line: citation.line || 1,
         employeeId: citation.employeeId || null,
+        employeeIndex: citation.employeeIndex ?? null,
         excerpt: citation.claimText || citation.raw,
         title: {
           en: `Invalid canonical legal URI: ${citation.raw}`,
@@ -476,6 +479,7 @@ export function verifyCitationOffline(citation, asOfDate) {
         severity: "medium",
         line: citation.line || 1,
         employeeId: citation.employeeId || null,
+        employeeIndex: citation.employeeIndex ?? null,
         excerpt: citation.claimText || citation.raw,
         title: {
           en: `Consolidated VBHN citation (${citation.citedDocNumber || citation.raw}) is a non-operative editorial reference`,
@@ -530,6 +534,7 @@ export function verifyCitationOffline(citation, asOfDate) {
           severity: "high",
           line: citation.line || 1,
           employeeId: citation.employeeId || null,
+          employeeIndex: citation.employeeIndex ?? null,
           excerpt: citation.claimText || citation.raw,
           title: {
             en: `Citation ${fixture.doc_number} is not yet effective as of ${validDate}`,
@@ -578,6 +583,7 @@ export function verifyCitationOffline(citation, asOfDate) {
           severity: "critical",
           line: citation.line || 1,
           employeeId: citation.employeeId || null,
+          employeeIndex: citation.employeeIndex ?? null,
           excerpt: citation.claimText || citation.raw,
           title: {
             en: `Expired/superseded statute cited: ${fixture.doc_number}${fixture.replaced_by_doc_number ? ` -> ${fixture.replaced_by_doc_number}` : ""}`,
@@ -649,6 +655,7 @@ export function verifyCitationOffline(citation, asOfDate) {
       severity: "low",
       line: citation.line || 1,
       employeeId: citation.employeeId || null,
+      employeeIndex: citation.employeeIndex ?? null,
       excerpt: citation.claimText || citation.raw,
       title: {
         en: `Citation ${citation.citedDocNumber || citation.raw} requires live DOS Legal API verification`,
@@ -694,7 +701,7 @@ export function buildOfflineBhxhImpact({
           {
             rule_code: "BHXH-41-2024-PART-TIME",
             domain: "social_insurance",
-            title: "Compulsory BHXH for part-time employees earning >= reference level (Art. 2(1)(a), Law 41/2024/QH15)",
+            title: "Compulsory BHXH for part-time employees earning >= reference level (Art. 2(1)(l), Law 41/2024/QH15)",
             effective_from: BHXH_LAW_41_2024_EFFECTIVE_DATE,
           },
           {
@@ -746,7 +753,7 @@ export function buildOfflineBhxhImpact({
         {
           doc_uri: "vn/luat/2024/41-2024-qh15",
           doc_number: "41/2024/QH15",
-          effective_from: BHXH_LAW_41_2024_EFFECTIVE_DATE,
+          effective_date: BHXH_LAW_41_2024_EFFECTIVE_DATE,
         },
       ],
       consolidated_source_doc_uri: null,
@@ -856,7 +863,11 @@ export class DosLawHrClient {
   async verifyCitation(citation, asOfDate) {
     const validDate = validateIsoDate(asOfDate, "as_of_date");
     const docNumber = normalizeDocNumber(citation.citedDocNumber || citation.raw);
-    const claimText = String(citation.claimText || `Reference to ${docNumber}`).slice(0, 1000);
+    if (!docNumber || docNumber.length > 128) {
+      throw new Error(`cited_doc_number must be 1..128 characters`);
+    }
+    const rawClaim = String(citation.claimText || `Reference to ${docNumber}`).trim() || `Reference to ${docNumber}`;
+    const claimText = redactSecrets(rawClaim, this.getSecretsToRedact()).slice(0, 1000);
     const claimHash = createHash("sha256").update(claimText).digest("hex").slice(0, 12);
     const cacheKey = `cit:${docNumber}:${citation.citedArticle || ""}:${validDate}:${claimHash}`;
 
@@ -887,12 +898,15 @@ export class DosLawHrClient {
       if (
         !res.data ||
         typeof res.data !== "object" ||
+        Array.isArray(res.data) ||
         typeof res.data.verdict !== "string" ||
-        !VALID_VERIFY_VERDICTS.has(res.data.verdict)
+        !VALID_VERIFY_VERDICTS.has(res.data.verdict) ||
+        typeof res.data.citation_exists !== "boolean" ||
+        (res.data.effective_on_date !== null && typeof res.data.effective_on_date !== "boolean")
       ) {
         throw new Error(
           redactSecrets(
-            `Malformed /citations/verify response for ${docNumber}: invalid verdict`,
+            `Malformed /citations/verify response for ${docNumber}: missing or invalid verdict/citation_exists/effective_on_date`,
             this.getSecretsToRedact()
           )
         );
@@ -905,15 +919,15 @@ export class DosLawHrClient {
       ? apiData.evidence_pack.evidence
       : [];
     const partitioned = partitionOperativeAndVbhn(evidenceItems);
-    const isVbhn = Boolean(
-      citation.isVbhn ||
-        isConsolidatedVbhn(docNumber) ||
-        (partitioned.operative.length === 0 && partitioned.consolidatedVbhn.length > 0)
-    );
+    const citedIsVbhn = Boolean(citation.isVbhn || isConsolidatedVbhn(docNumber));
+    const evidenceOnlyVbhn = partitioned.operative.length === 0 && partitioned.consolidatedVbhn.length > 0;
     const verdict = apiData.verdict;
     const warnings = Array.isArray(apiData.evidence_pack?.warnings)
       ? apiData.evidence_pack.warnings.map((w) => redactSecrets(String(w), this.getSecretsToRedact()))
       : [];
+    if (evidenceOnlyVbhn && !citedIsVbhn) {
+      warnings.unshift(VBHN_WARNING.en);
+    }
     const firstOp = partitioned.operative[0];
     const firstUri = firstOp?.doc_uri || firstOp?.node_uri;
     const resolvedUrl =
@@ -924,29 +938,8 @@ export class DosLawHrClient {
     let severity = null;
     let finding = null;
 
-    if (isVbhn) {
-      status = "VBHN_NON_OPERATIVE";
-      severity = "medium";
-      warnings.unshift(VBHN_WARNING.en);
-      finding = {
-        source: "citation",
-        ruleId: "citation-vbhn-non-operative",
-        category: "citation_verification",
-        severity: "medium",
-        line: citation.line || 1,
-        employeeId: citation.employeeId || null,
-        excerpt: claimText,
-        title: {
-          en: `Consolidated VBHN citation (${docNumber}) is a non-operative editorial reference`,
-          vi: `Trích dẫn Văn bản hợp nhất (${docNumber}) không thay thế văn bản quy phạm gốc`,
-        },
-        riskSummary: { en: VBHN_WARNING.en, vi: VBHN_WARNING.vi },
-        remediation: {
-          en: "Replace VBHN citation with the operative primary statute(s) and amending acts.",
-          vi: "Thay trích dẫn VBHN bằng văn bản quy phạm pháp luật gốc đang có hiệu lực.",
-        },
-      };
-    } else if (verdict === "expired" || verdict === "contradicted") {
+    // Evaluate adverse statutory verdicts first (never downgrade expired/contradicted/not_found to VBHN WARN)
+    if (verdict === "expired" || verdict === "contradicted") {
       status = verdict === "expired" ? "EXPIRED_SUPERSEDED" : "CONTRADICTED";
       severity = "critical";
       finding = {
@@ -956,6 +949,7 @@ export class DosLawHrClient {
         severity: "critical",
         line: citation.line || 1,
         employeeId: citation.employeeId || null,
+        employeeIndex: citation.employeeIndex ?? null,
         excerpt: claimText,
         title: {
           en: `Citation ${docNumber} verdict: ${verdict}`,
@@ -970,7 +964,7 @@ export class DosLawHrClient {
           vi: `Cập nhật hoặc loại bỏ trích dẫn ${docNumber} theo văn bản quy phạm đang có hiệu lực tại ngày ${validDate}.`,
         },
       };
-    } else if (verdict === "not_found") {
+    } else if (verdict === "not_found" || apiData.citation_exists === false) {
       status = "NOT_FOUND";
       severity = "high";
       finding = {
@@ -980,6 +974,7 @@ export class DosLawHrClient {
         severity: "high",
         line: citation.line || 1,
         employeeId: citation.employeeId || null,
+        employeeIndex: citation.employeeIndex ?? null,
         excerpt: claimText,
         title: {
           en: `Citation not found in DOS Legal registry: ${docNumber}`,
@@ -994,6 +989,54 @@ export class DosLawHrClient {
           vi: `Kiểm tra lại số hiệu chính xác của "${docNumber}" trên https://luat.app/.`,
         },
       };
+    } else if (apiData.effective_on_date === false) {
+      status = "NOT_EFFECTIVE_ON_DATE";
+      severity = "high";
+      finding = {
+        source: "citation",
+        ruleId: "citation-not-yet-effective",
+        category: "citation_verification",
+        severity: "high",
+        line: citation.line || 1,
+        employeeId: citation.employeeId || null,
+        employeeIndex: citation.employeeIndex ?? null,
+        excerpt: claimText,
+        title: {
+          en: `Citation ${docNumber} is not effective as of ${validDate}`,
+          vi: `Văn bản ${docNumber} không có hiệu lực tại ngày ${validDate}`,
+        },
+        riskSummary: {
+          en: `DOS Legal API reported effective_on_date=false for ${docNumber} as of ${validDate}.`,
+          vi: `DOS Legal API xác nhận văn bản ${docNumber} không có hiệu lực tại ngày ${validDate}.`,
+        },
+        remediation: {
+          en: `Replace ${docNumber} with the operative statute effective on ${validDate}.`,
+          vi: `Thay thế ${docNumber} bằng văn bản đang có hiệu lực tại ngày ${validDate}.`,
+        },
+      };
+    } else if (citedIsVbhn) {
+      status = "VBHN_NON_OPERATIVE";
+      severity = "medium";
+      warnings.unshift(VBHN_WARNING.en);
+      finding = {
+        source: "citation",
+        ruleId: "citation-vbhn-non-operative",
+        category: "citation_verification",
+        severity: "medium",
+        line: citation.line || 1,
+        employeeId: citation.employeeId || null,
+        employeeIndex: citation.employeeIndex ?? null,
+        excerpt: claimText,
+        title: {
+          en: `Consolidated VBHN citation (${docNumber}) is a non-operative editorial reference`,
+          vi: `Trích dẫn Văn bản hợp nhất (${docNumber}) không thay thế văn bản quy phạm gốc`,
+        },
+        riskSummary: { en: VBHN_WARNING.en, vi: VBHN_WARNING.vi },
+        remediation: {
+          en: "Replace VBHN citation with the operative primary statute(s) and amending acts.",
+          vi: "Thay trích dẫn VBHN bằng văn bản quy phạm pháp luật gốc đang có hiệu lực.",
+        },
+      };
     } else if (verdict === "partially_supported") {
       status = "PARTIALLY_SUPPORTED";
       severity = "medium";
@@ -1004,6 +1047,7 @@ export class DosLawHrClient {
         severity: "medium",
         line: citation.line || 1,
         employeeId: citation.employeeId || null,
+        employeeIndex: citation.employeeIndex ?? null,
         excerpt: claimText,
         title: {
           en: `Citation ${docNumber} only partially supported by primary text`,
@@ -1031,7 +1075,7 @@ export class DosLawHrClient {
       verified: apiData.citation_exists === true,
       effectiveOnDate: apiData.effective_on_date ?? null,
       superseded: verdict === "expired",
-      isVbhn,
+      isVbhn: citedIsVbhn,
       operativeEvidence: partitioned.operative,
       vbhnEvidence: partitioned.consolidatedVbhn,
       resolvedUrl,
@@ -1123,6 +1167,7 @@ export class DosLawHrClient {
           severity: "medium",
           line: citation.line || 1,
           employeeId: citation.employeeId || null,
+          employeeIndex: citation.employeeIndex ?? null,
           excerpt: citation.claimText || uri,
           title: {
             en: `Consolidated VBHN URI (${uri}) is a non-operative editorial reference`,
@@ -1160,6 +1205,7 @@ export class DosLawHrClient {
           severity: "critical",
           line: citation.line || 1,
           employeeId: citation.employeeId || null,
+          employeeIndex: citation.employeeIndex ?? null,
           excerpt: citation.claimText || uri,
           title: {
             en: `Expired legal URI cited: ${uri}`,
@@ -1200,6 +1246,7 @@ export class DosLawHrClient {
           severity: "high",
           line: citation.line || 1,
           employeeId: citation.employeeId || null,
+          employeeIndex: citation.employeeIndex ?? null,
           excerpt: citation.claimText || uri,
           title: {
             en: `Canonical URI ${uri} status: ${eff}`,
@@ -1275,7 +1322,7 @@ export class DosLawHrClient {
         )
       );
     }
-    if (!res.data || typeof res.data !== "object") {
+    if (!res.data || typeof res.data !== "object" || Array.isArray(res.data)) {
       throw new Error("Malformed /compliance/impact response payload");
     }
     return redactObjectDeep(
@@ -1375,7 +1422,11 @@ function sortFindings(findings) {
   });
 }
 
-function makeUpstreamFailureFinding(label, errMsg, { line = 1, employeeId = null } = {}) {
+function makeUpstreamFailureFinding(
+  label,
+  errMsg,
+  { line = 1, employeeId = null, employeeIndex = null } = {}
+) {
   return {
     source: "upstream",
     ruleId: "upstream-verification-failed",
@@ -1383,6 +1434,7 @@ function makeUpstreamFailureFinding(label, errMsg, { line = 1, employeeId = null
     severity: "critical",
     line,
     employeeId,
+    employeeIndex,
     excerpt: label,
     title: {
       en: `Fail-closed HOLD: DOS Legal API verification failed (${label})`,
@@ -1407,18 +1459,31 @@ export function evaluateContractClauses(lines, asOfDate) {
   const findings = [];
   const postBhxh2025 = asOfDate >= BHXH_LAW_41_2024_EFFECTIVE_DATE;
 
-  const PROBATION_DAYS_RE =
-    /(?:thử\s*việc|probation)[^.\n]{0,60}?(\d{1,3})\s*(?:ngày|days?)/iu;
-  const PROBATION_MONTHS_RE =
-    /(?:thử\s*việc|probation)[^.\n]{0,60}?(\d{1,2})\s*(?:tháng|months?)/iu;
+  const CALENDAR_DATE_RE =
+    /(?:từ\s*)?ngày\s+\d{1,2}\s+tháng\s+\d{1,2}(?:\s+năm\s+\d{4})?/giu;
+  const PROBATION_TRIGGER_RE = /(?:thử\s*việc|probation)/giu;
+  const DURATION_DAYS_RE = /(?<!\d)(\d{1,5})\s*(?:ngày|days?)(?![\p{L}\p{N}])/giu;
+  const DURATION_MONTHS_RE = /(?<!\d)(\d{1,3})\s*(?:tháng|months?)(?![\p{L}\p{N}])/giu;
   const OT_MONTH_RE =
-    /(?:làm\s*thêm\s*giờ|overtime|tăng\s*ca)[^.\n]{0,60}?(\d{1,3})\s*(?:giờ|hours?|h)\s*\/\s*(?:tháng|month)/iu;
+    /(?:làm\s*thêm\s*giờ|(?:số|thời)?\s*giờ\s*làm\s*thêm|overtime|tăng\s*ca)[^.\n]{0,60}?(?<!\d)(\d{1,5})\s*(?:giờ|hours?|h)\s*\/\s*(?:tháng|month)/iu;
   const OT_YEAR_RE =
-    /(?:làm\s*thêm\s*giờ|overtime|tăng\s*ca)[^.\n]{0,80}?(\d{2,4})\s*(?:giờ|hours?|h)\s*\/\s*(?:năm|year)/iu;
+    /(?:làm\s*thêm\s*giờ|(?:số|thời)?\s*giờ\s*làm\s*thêm|overtime|tăng\s*ca)[^.\n]{0,90}?(?<!\d)(\d{1,5})\s*(?:giờ|hours?|h)\s*\/\s*(?:năm|year)/iu;
   const AT_WILL_TERMINATION_RE =
     /(?:ngay\s*lập\s*tức\s*không\s*cần\s*báo\s*trước|không\s*cần\s*báo\s*trước\s*và\s*không\s*cần\s*lý\s*do|terminate\s+immediately\s+without\s+notice|at-will\s+termination|without\s+prior\s+notice\s+or\s+cause)/iu;
   const BHXH_OPTOUT_RE =
     /(?:không\s*tham\s*gia\s*bhxh\s*bắt\s*buộc|thay\s*cho\s*đóng\s*bhxh|cash\s+in\s+lieu\s+of\s+(?:social\s+insurance|bhxh)|opt\s*out\s+of\s+(?:compulsory\s+)?(?:social\s+insurance|bhxh))/iu;
+  const NEGATION_PREFIX_RE =
+    /(?:không\s*được|nghiêm\s*cấm|cấm|must\s+not|shall\s+not|prohibited\s+from|cannot)/iu;
+  const TERMINATION_NOTICE_RE =
+    /(?:báo\s*trước(?:\s*ít\s*nhất|\s*tối\s*thiểu)?|advance\s+notice(?:\s+of)?)\s*(?<!\d)(\d{1,4})\s*(?:ngày|days?)/iu;
+
+  const fullDocNorm = normalizeForMatch(lines.join(" "));
+  const docIsIndefinite =
+    fullDocNorm.includes("không xác định thời hạn") || fullDocNorm.includes("indefinite term");
+  const docIsExecutive =
+    fullDocNorm.includes("quản lý doanh nghiệp") ||
+    fullDocNorm.includes("enterprise executive") ||
+    fullDocNorm.includes("enterprise manager");
 
   for (let i = 0; i < lines.length; i += 1) {
     const rawLine = String(lines[i] ?? "");
@@ -1435,30 +1500,54 @@ export function evaluateContractClauses(lines, asOfDate) {
       norm.includes("enterprise manager");
     const isVocationalLine =
       norm.includes("trung cấp") || norm.includes("công nhân kỹ thuật") || norm.includes("vocational");
+    const isOtherRoleLine =
+      norm.includes("lao động phổ thông") ||
+      norm.includes("công việc khác") ||
+      norm.includes("unskilled") ||
+      norm.includes("general labor");
 
-    const probDaysMatch = PROBATION_DAYS_RE.exec(norm);
-    const probMonthsMatch = !probDaysMatch ? PROBATION_MONTHS_RE.exec(norm) : null;
-    const probationDays = probDaysMatch
-      ? Number(probDaysMatch[1])
-      : probMonthsMatch
-        ? Number(probMonthsMatch[1]) * 30
-        : null;
+    // Strip calendar dates ("ngày 15 tháng 7 năm 2026") before scanning probation durations
+    const normNoDates = norm.replace(CALENDAR_DATE_RE, " ");
+    let maxProbationDays = null;
+    PROBATION_TRIGGER_RE.lastIndex = 0;
+    let trigMatch;
+    while ((trigMatch = PROBATION_TRIGGER_RE.exec(normNoDates)) !== null) {
+      const afterTrigger = normNoDates.slice(trigMatch.index + trigMatch[0].length, trigMatch.index + trigMatch[0].length + 60);
+      // Stop window at clause separator or notice phrase so "báo trước 3 ngày" is not parsed as probation
+      const clauseWindow = afterTrigger.split(/[,;.\n]|báo\s*trước|notice/iu)[0] || "";
+      DURATION_DAYS_RE.lastIndex = 0;
+      let dm;
+      while ((dm = DURATION_DAYS_RE.exec(clauseWindow)) !== null) {
+        const d = Number(dm[1]);
+        if (Number.isFinite(d) && (maxProbationDays === null || d > maxProbationDays)) {
+          maxProbationDays = d;
+        }
+      }
+      DURATION_MONTHS_RE.lastIndex = 0;
+      let mm;
+      while ((mm = DURATION_MONTHS_RE.exec(clauseWindow)) !== null) {
+        const d = Number(mm[1]) * 30;
+        if (Number.isFinite(d) && (maxProbationDays === null || d > maxProbationDays)) {
+          maxProbationDays = d;
+        }
+      }
+    }
 
-    if (probationDays !== null && Number.isFinite(probationDays)) {
-      const cap = isExecutiveLine ? 180 : isVocationalLine ? 30 : 60;
-      if (probationDays > cap) {
+    if (maxProbationDays !== null && Number.isFinite(maxProbationDays)) {
+      const cap = isExecutiveLine ? 180 : isOtherRoleLine ? 6 : isVocationalLine ? 30 : 60;
+      if (maxProbationDays > cap) {
         findings.push({
           source: "clause",
           ruleId: "labor-probation-cap-exceeded",
           category: "labor_probation",
-          severity: probationDays > 180 ? "critical" : "high",
+          severity: maxProbationDays > 180 ? "critical" : "high",
           line: lineNum,
           employeeId: null,
           excerpt,
           statutoryRefs: ["45/2019/QH14 (Điều 25)", "145/2020/NĐ-CP"],
           title: {
-            en: `Probation period (${probationDays} days) exceeds statutory cap (${cap} days) under Labor Code 45/2019/QH14 Art. 25`,
-            vi: `Thời gian thử việc (${probationDays} ngày) vượt trần luật định (${cap} ngày) theo Điều 25 BLLĐ 45/2019/QH14`,
+            en: `Probation period (${maxProbationDays} days) exceeds statutory cap (${cap} days) under Labor Code 45/2019/QH14 Art. 25`,
+            vi: `Thời gian thử việc (${maxProbationDays} ngày) vượt trần luật định (${cap} ngày) theo Điều 25 BLLĐ 45/2019/QH14`,
           },
           riskSummary: {
             en: "Labor Code 45/2019/QH14 Art. 25 caps probation at 180 days (enterprise executives), 60 days (college+), 30 days (vocational/intermediate), and 6 working days (other roles).",
@@ -1554,63 +1643,116 @@ export function evaluateContractClauses(lines, asOfDate) {
       }
     }
 
-    // 3. Unlawful unilateral termination without notice/cause (Art. 35 & 36 Labor Code 45/2019/QH14)
-    if (AT_WILL_TERMINATION_RE.test(norm)) {
-      findings.push({
-        source: "clause",
-        ruleId: "labor-unilateral-termination-notice",
-        category: "labor_termination",
-        severity: "critical",
-        line: lineNum,
-        employeeId: null,
-        excerpt,
-        statutoryRefs: ["45/2019/QH14 (Điều 35, Điều 36)", "145/2020/NĐ-CP (Điều 7)"],
-        title: {
-          en: "Unlawful at-will / immediate unilateral termination clause without statutory cause or advance notice",
-          vi: "Điều khoản đơn phương chấm dứt hợp đồng ngay lập tức không báo trước / không căn cứ luật định",
-        },
-        riskSummary: {
-          en: "Vietnam Labor Code 45/2019/QH14 Art. 36 prohibits at-will employer termination; employers need statutory grounds and 45 days (indefinite), 30 days (12-36m), or 3 working days (<12m) advance notice.",
-          vi: "Điều 36 Bộ luật Lao động 45/2019/QH14 yêu cầu người sử dụng lao động có căn cứ luật định và báo trước tối thiểu 45 ngày (HĐLĐ không xác định thời hạn), 30 ngày (12-36 tháng), hoặc 3 ngày làm việc (<12 tháng).",
-        },
-        remediation: {
-          en: "Replace with statutory unilateral termination grounds and advance notice periods under Art. 35 & Art. 36 Labor Code 45/2019/QH14.",
-          vi: "Sửa lại điều khoản theo đúng căn cứ và thời hạn báo trước tại Điều 35 và Điều 36 Bộ luật Lao động 45/2019/QH14.",
-        },
-      });
+    // 3. Unlawful unilateral termination without notice/cause or insufficient notice (Art. 35 & 36, Decree 145/2020 Art. 7)
+    const atWillMatch = AT_WILL_TERMINATION_RE.exec(norm);
+    if (atWillMatch) {
+      const prefix = norm.slice(Math.max(0, atWillMatch.index - 40), atWillMatch.index);
+      if (!NEGATION_PREFIX_RE.test(prefix)) {
+        findings.push({
+          source: "clause",
+          ruleId: "labor-unilateral-termination-notice",
+          category: "labor_termination",
+          severity: "critical",
+          line: lineNum,
+          employeeId: null,
+          excerpt,
+          statutoryRefs: ["45/2019/QH14 (Điều 35, Điều 36)", "145/2020/NĐ-CP (Điều 7)"],
+          title: {
+            en: "Unlawful at-will / immediate unilateral termination clause without statutory cause or advance notice",
+            vi: "Điều khoản đơn phương chấm dứt hợp đồng ngay lập tức không báo trước / không căn cứ luật định",
+          },
+          riskSummary: {
+            en: "Vietnam Labor Code 45/2019/QH14 Art. 36 prohibits at-will employer termination; employers need statutory grounds and 45 days (indefinite), 30 days (12-36m), or 3 working days (<12m) advance notice (120 days for enterprise executives under Decree 145/2020/NĐ-CP Art. 7).",
+            vi: "Điều 36 Bộ luật Lao động 45/2019/QH14 yêu cầu người sử dụng lao động có căn cứ luật định và báo trước tối thiểu 45 ngày (HĐLĐ không xác định thời hạn), 30 ngày (12-36 tháng), hoặc 3 ngày làm việc (<12 tháng); riêng người quản lý doanh nghiệp tối thiểu 120 ngày theo Điều 7 NĐ 145/2020/NĐ-CP.",
+          },
+          remediation: {
+            en: "Replace with statutory unilateral termination grounds and advance notice periods under Art. 35 & Art. 36 Labor Code 45/2019/QH14 and Decree 145/2020/NĐ-CP Art. 7.",
+            vi: "Sửa lại điều khoản theo đúng căn cứ và thời hạn báo trước tại Điều 35, Điều 36 BLLĐ 45/2019/QH14 và Điều 7 NĐ 145/2020/NĐ-CP.",
+          },
+        });
+      }
+    } else if (
+      (norm.includes("chấm dứt") || norm.includes("terminat")) &&
+      !norm.includes("thử việc") &&
+      !norm.includes("probation")
+    ) {
+      const noticeMatch = TERMINATION_NOTICE_RE.exec(norm);
+      if (noticeMatch) {
+        const noticeDays = Number(noticeMatch[1]);
+        const lineIndefinite =
+          norm.includes("không xác định thời hạn") || norm.includes("indefinite") || docIsIndefinite;
+        const lineDefinite12Plus =
+          norm.includes("xác định thời hạn") || norm.includes("definite");
+        const minNotice =
+          isExecutiveLine || docIsExecutive
+            ? 120
+            : lineIndefinite
+              ? 45
+              : lineDefinite12Plus
+                ? 30
+                : 3;
+        if (Number.isFinite(noticeDays) && noticeDays < minNotice) {
+          findings.push({
+            source: "clause",
+            ruleId: "labor-termination-notice-insufficient",
+            category: "labor_termination",
+            severity: "high",
+            line: lineNum,
+            employeeId: null,
+            excerpt,
+            statutoryRefs: ["45/2019/QH14 (Điều 35, Điều 36)", "145/2020/NĐ-CP (Điều 7)"],
+            title: {
+              en: `Termination advance notice (${noticeDays} days) is below statutory minimum (${minNotice} days)`,
+              vi: `Thời hạn báo trước chấm dứt HĐLĐ (${noticeDays} ngày) thấp hơn mức tối thiểu luật định (${minNotice} ngày)`,
+            },
+            riskSummary: {
+              en: "Labor Code 45/2019/QH14 Art. 35/36 & Decree 145/2020/NĐ-CP Art. 7 require >= 120 days (enterprise executives), >= 45 days (indefinite), >= 30 days (12-36m), or >= 3 working days (<12m).",
+              vi: "Điều 35, 36 BLLĐ 45/2019/QH14 & Điều 7 NĐ 145/2020/NĐ-CP yêu cầu báo trước tối thiểu 120 ngày (người quản lý DN), 45 ngày (không xác định thời hạn), 30 ngày (12-36 tháng), hoặc 3 ngày làm việc (<12 tháng).",
+            },
+            remediation: {
+              en: `Increase termination advance notice to >= ${minNotice} days.`,
+              vi: `Điều chỉnh thời hạn báo trước chấm dứt hợp đồng lên tối thiểu ${minNotice} ngày.`,
+            },
+          });
+        }
+      }
     }
 
-    // 4. Unlawful compulsory BHXH opt-out / cash-in-lieu clause
-    if (BHXH_OPTOUT_RE.test(norm)) {
-      findings.push({
-        source: "clause",
-        ruleId: "bhxh-compulsory-opt-out-prohibited",
-        category: "social_insurance",
-        severity: "critical",
-        line: lineNum,
-        employeeId: null,
-        excerpt,
-        statutoryRefs: [
-          postBhxh2025 ? "41/2024/QH15 (Điều 2)" : "58/2014/QH13 (Điều 2)",
-          "45/2019/QH14 (Điều 168)",
-        ],
-        title: {
-          en: "Unlawful compulsory Social Insurance (BHXH) opt-out or cash-in-lieu clause",
-          vi: "Thỏa thuận không tham gia hoặc trả tiền mặt thay cho đóng BHXH bắt buộc là trái luật",
-        },
-        riskSummary: {
-          en: postBhxh2025
-            ? "Under Social Insurance Law 41/2024/QH15 (effective 2025-07-01), compulsory BHXH cannot be waived by agreement and covers full-time workers, eligible part-time workers (>= reference level), non-salaried enterprise managers, and registered HKD owners."
-            : "Compulsory BHXH under Art. 168 Labor Code 45/2019/QH14 and Social Insurance Law cannot be waived for eligible employees; note Law 41/2024/QH15 further expands coverage from 2025-07-01.",
-          vi: postBhxh2025
-            ? "Theo Luật BHXH 41/2024/QH15 (hiệu lực 01/07/2025), không được thỏa thuận miễn đóng BHXH bắt buộc; phạm vi bắt buộc mở rộng sang lao động bán thời gian đủ ngưỡng tham chiếu, người quản lý không hưởng lương và chủ hộ kinh doanh có đăng ký."
-            : "Không được thỏa thuận không tham gia BHXH bắt buộc cho đối tượng thuộc diện đóng theo Điều 168 BLLĐ 2019; lưu ý Luật BHXH 41/2024/QH15 mở rộng thêm đối tượng từ 01/07/2025.",
-        },
-        remediation: {
-          en: `Remove the BHXH opt-out/cash-in-lieu clause and enroll all eligible workers under ${postBhxh2025 ? "Law 41/2024/QH15" : "applicable Social Insurance Law"}.`,
-          vi: `Bỏ điều khoản miễn đóng/trả tiền thay BHXH và đăng ký đóng BHXH bắt buộc đầy đủ theo ${postBhxh2025 ? "Luật BHXH 41/2024/QH15" : "Luật BHXH hiện hành"}.`,
-        },
-      });
+    // 4. Unlawful compulsory BHXH opt-out / cash-in-lieu clause (skip negated prohibitions)
+    const bhxhMatch = BHXH_OPTOUT_RE.exec(norm);
+    if (bhxhMatch) {
+      const prefix = norm.slice(Math.max(0, bhxhMatch.index - 40), bhxhMatch.index);
+      if (!NEGATION_PREFIX_RE.test(prefix)) {
+        findings.push({
+          source: "clause",
+          ruleId: "bhxh-compulsory-opt-out-prohibited",
+          category: "social_insurance",
+          severity: "critical",
+          line: lineNum,
+          employeeId: null,
+          excerpt,
+          statutoryRefs: [
+            postBhxh2025 ? "41/2024/QH15 (Điều 2)" : "58/2014/QH13 (Điều 2)",
+            "45/2019/QH14 (Điều 168)",
+          ],
+          title: {
+            en: "Unlawful compulsory Social Insurance (BHXH) opt-out or cash-in-lieu clause",
+            vi: "Thỏa thuận không tham gia hoặc trả tiền mặt thay cho đóng BHXH bắt buộc là trái luật",
+          },
+          riskSummary: {
+            en: postBhxh2025
+              ? "Under Social Insurance Law 41/2024/QH15 (effective 2025-07-01), compulsory BHXH cannot be waived by agreement and covers full-time workers, eligible part-time workers (>= reference level), non-salaried enterprise managers, and registered HKD owners."
+              : "Compulsory BHXH under Art. 168 Labor Code 45/2019/QH14 and Social Insurance Law cannot be waived for eligible employees; note Law 41/2024/QH15 further expands coverage from 2025-07-01.",
+            vi: postBhxh2025
+              ? "Theo Luật BHXH 41/2024/QH15 (hiệu lực 01/07/2025), không được thỏa thuận miễn đóng BHXH bắt buộc; phạm vi bắt buộc mở rộng sang lao động bán thời gian đủ ngưỡng tham chiếu, người quản lý không hưởng lương và chủ hộ kinh doanh có đăng ký."
+              : "Không được thỏa thuận không tham gia BHXH bắt buộc cho đối tượng thuộc diện đóng theo Điều 168 BLLĐ 2019; lưu ý Luật BHXH 41/2024/QH15 mở rộng thêm đối tượng từ 01/07/2025.",
+          },
+          remediation: {
+            en: `Remove the BHXH opt-out/cash-in-lieu clause and enroll all eligible workers under ${postBhxh2025 ? "Law 41/2024/QH15" : "applicable Social Insurance Law"}.`,
+            vi: `Bỏ điều khoản miễn đóng/trả tiền thay BHXH và đăng ký đóng BHXH bắt buộc đầy đủ theo ${postBhxh2025 ? "Luật BHXH 41/2024/QH15" : "Luật BHXH hiện hành"}.`,
+          },
+        });
+      }
     }
   }
 
@@ -1620,7 +1762,12 @@ export function evaluateContractClauses(lines, asOfDate) {
 /**
  * Validates and normalizes a single employee onboarding record.
  */
-export function validateEmployeeRecord(raw, idx, defaultAsOfDate) {
+export function validateEmployeeRecord(
+  raw,
+  idx,
+  defaultAsOfDate,
+  { overrideAsOfDate = null } = {}
+) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error(`employees[${idx}] must be a JSON object`);
   }
@@ -1686,6 +1833,19 @@ export function validateEmployeeRecord(raw, idx, defaultAsOfDate) {
     qualificationTier = raw.qualification_tier.trim();
   }
 
+  let hkdTaxMethod = null;
+  if (raw.hkd_tax_method !== undefined && raw.hkd_tax_method !== null) {
+    if (
+      typeof raw.hkd_tax_method !== "string" ||
+      !VALID_HKD_TAX_METHODS.has(raw.hkd_tax_method.trim())
+    ) {
+      throw new Error(
+        `employees[${idx}] (${employeeId}) invalid hkd_tax_method "${String(raw.hkd_tax_method)}" (expected declaration|presumptive|unknown)`
+      );
+    }
+    hkdTaxMethod = raw.hkd_tax_method.trim();
+  }
+
   const overtimeHoursMonth = raw.overtime_hours_month ?? 0;
   if (
     typeof overtimeHoursMonth !== "number" ||
@@ -1719,16 +1879,39 @@ export function validateEmployeeRecord(raw, idx, defaultAsOfDate) {
     terminationNoticeDays = raw.termination_notice_days;
   }
 
-  const asOfDate = raw.as_of_date
-    ? validateIsoDate(raw.as_of_date, `employees[${idx}].as_of_date`)
-    : defaultAsOfDate;
+  // Explicit caller asOfDate (--as-of) takes precedence over per-record as_of_date
+  const asOfDate = overrideAsOfDate
+    ? overrideAsOfDate
+    : raw.as_of_date
+      ? validateIsoDate(raw.as_of_date, `employees[${idx}].as_of_date`)
+      : defaultAsOfDate;
 
-  const citedDocuments = Array.isArray(raw.cited_documents)
-    ? raw.cited_documents
-        .filter((item) => typeof item === "string" && item.trim().length > 0)
-        .map((item) => item.trim())
-        .slice(0, 30)
-    : [];
+  let citedDocuments = [];
+  if (raw.cited_documents !== undefined && raw.cited_documents !== null) {
+    if (!Array.isArray(raw.cited_documents)) {
+      throw new Error(
+        `employees[${idx}] (${employeeId}) cited_documents must be an array of non-empty strings`
+      );
+    }
+    if (raw.cited_documents.length > 30) {
+      throw new Error(
+        `employees[${idx}] (${employeeId}) cited_documents exceeds maximum of 30 entries`
+      );
+    }
+    citedDocuments = raw.cited_documents.map((item, docIdx) => {
+      if (typeof item !== "string" || !item.trim()) {
+        throw new Error(
+          `employees[${idx}] (${employeeId}) cited_documents[${docIdx}] must be a non-empty string`
+        );
+      }
+      if (item.trim().length > 256) {
+        throw new Error(
+          `employees[${idx}] (${employeeId}) cited_documents[${docIdx}] exceeds 256 characters`
+        );
+      }
+      return item.trim();
+    });
+  }
 
   return {
     employee_id: employeeId,
@@ -1738,6 +1921,7 @@ export function validateEmployeeRecord(raw, idx, defaultAsOfDate) {
         : employeeId,
     worker_type: workerType,
     qualification_tier: qualificationTier,
+    hkd_tax_method: hkdTaxMethod,
     contract_term_months: contractTermMonths,
     probation_days: probationDays,
     monthly_salary_vnd: monthlySalaryVnd,
@@ -1801,14 +1985,14 @@ export function evaluateEmployeeCompliance(
           line: 1,
           employeeId: emp.employee_id,
           excerpt: `${emp.employee_id}: part_time, salary=${emp.monthly_salary_vnd} VND >= ${referenceLevelVnd} VND, bhxh_enrolled=false (as_of=${emp.as_of_date})`,
-          statutoryRefs: ["41/2024/QH15 (Điều 2, Khoản 1, Điểm a)", "73/2024/NĐ-CP"],
+          statutoryRefs: ["41/2024/QH15 (Điều 2, Khoản 1, Điểm l)", "73/2024/NĐ-CP"],
           title: {
             en: `[${emp.employee_id}] Part-time worker earning >= ${referenceLevelVnd.toLocaleString("en-US")} VND/month requires compulsory BHXH under Law 41/2024/QH15`,
             vi: `[${emp.employee_id}] Lao động bán thời gian có lương >= ${referenceLevelVnd.toLocaleString("en-US")} đồng/tháng bắt buộc đóng BHXH theo Luật 41/2024/QH15`,
           },
           riskSummary: {
-            en: "Effective 2025-07-01, Law 41/2024/QH15 Art. 2(1)(a) mandates compulsory BHXH for part-time workers on >= 1-month contracts whose monthly salary meets or exceeds the statutory reference level.",
-            vi: "Từ 01/07/2025, Điểm a Khoản 1 Điều 2 Luật BHXH 41/2024/QH15 mở rộng BHXH bắt buộc cho người lao động không trọn thời gian (HĐLĐ >= 1 tháng) có tiền lương tháng >= mức tham chiếu.",
+            en: "Effective 2025-07-01, Law 41/2024/QH15 Art. 2(1)(l) mandates compulsory BHXH for part-time workers on >= 1-month contracts whose monthly salary meets or exceeds the statutory reference level.",
+            vi: "Từ 01/07/2025, Điểm l Khoản 1 Điều 2 Luật BHXH 41/2024/QH15 mở rộng BHXH bắt buộc cho người lao động không trọn thời gian (HĐLĐ >= 1 tháng) có tiền lương tháng >= mức tham chiếu.",
           },
           remediation: {
             en: "Enroll the part-time employee in compulsory BHXH under Law 41/2024/QH15 before onboarding completion.",
@@ -1893,28 +2077,55 @@ export function evaluateEmployeeCompliance(
   } else if (emp.worker_type === "household_business_owner") {
     if (!emp.bhxh_enrolled) {
       if (postBhxh2025) {
-        findings.push({
-          source: "onboarding",
-          ruleId: "bhxh-41-2024-hkd-owner-compulsory",
-          category: "social_insurance",
-          severity: "critical",
-          line: 1,
-          employeeId: emp.employee_id,
-          excerpt: `${emp.employee_id}: household_business_owner, bhxh_enrolled=false (as_of=${emp.as_of_date})`,
-          statutoryRefs: ["41/2024/QH15 (Điều 2, Khoản 1, Điểm m)", "158/2025/NĐ-CP"],
-          title: {
-            en: `[${emp.employee_id}] Registered household business owner (chủ HKD) requires compulsory BHXH under Law 41/2024/QH15 Art. 2(1)(m)`,
-            vi: `[${emp.employee_id}] Chủ hộ kinh doanh có đăng ký kinh doanh thuộc diện BHXH bắt buộc theo Luật 41/2024/QH15`,
-          },
-          riskSummary: {
-            en: "Effective 2025-07-01, Law 41/2024/QH15 Art. 2(1)(m) extends compulsory BHXH to owners of registered household businesses per Government implementing decree.",
-            vi: "Từ 01/07/2025, Điểm m Khoản 1 Điều 2 Luật BHXH 41/2024/QH15 mở rộng BHXH bắt buộc sang chủ hộ kinh doanh của hộ kinh doanh có đăng ký kinh doanh theo quy định Chính phủ.",
-          },
-          remediation: {
-            en: "Verify tax-declaration HKD eligibility and register compulsory BHXH under Law 41/2024/QH15 & Decree 158/2025/NĐ-CP.",
-            vi: "Đối chiếu diện hộ kinh doanh kê khai thuế và đăng ký đóng BHXH bắt buộc theo Luật 41/2024/QH15 & Nghị định 158/2025/NĐ-CP.",
-          },
-        });
+        const isPresumptiveDeferred =
+          emp.hkd_tax_method === "presumptive" && emp.as_of_date < HKD_PRESUMPTIVE_PHASEIN_DATE;
+        if (isPresumptiveDeferred) {
+          findings.push({
+            source: "onboarding",
+            ruleId: "bhxh-41-2024-hkd-phase-in-advisory",
+            category: "social_insurance",
+            severity: "medium",
+            line: 1,
+            employeeId: emp.employee_id,
+            excerpt: `${emp.employee_id}: household_business_owner (hkd_tax_method=presumptive), bhxh_enrolled=false (as_of=${emp.as_of_date})`,
+            statutoryRefs: ["41/2024/QH15 (Điều 2, Khoản 1, Điểm m)", "158/2025/NĐ-CP"],
+            title: {
+              en: `[${emp.employee_id}] Non-declaration HKD owner phases into compulsory BHXH on 2029-07-01 (Decree 158/2025/NĐ-CP)`,
+              vi: `[${emp.employee_id}] Chủ hộ kinh doanh không nộp thuế theo phương pháp kê khai thuộc lộ trình BHXH bắt buộc từ 01/07/2029 (NĐ 158/2025/NĐ-CP)`,
+            },
+            riskSummary: {
+              en: "Under Decree 158/2025/NĐ-CP, declaration-method HKD owners enroll from 2025-07-01 while other registered HKD owners phase in on 2029-07-01.",
+              vi: "Theo Nghị định 158/2025/NĐ-CP, chủ HKD nộp thuế theo phương pháp kê khai tham gia từ 01/07/2025, các chủ HKD có đăng ký khác tham gia từ 01/07/2029.",
+            },
+            remediation: {
+              en: "Verify current HKD tax method; if converted to declaration method, enroll in compulsory BHXH immediately.",
+              vi: "Xác nhận phương pháp tính thuế hiện hành của HKD; nếu chuyển sang phương pháp kê khai thì phải đăng ký BHXH bắt buộc ngay.",
+            },
+          });
+        } else {
+          findings.push({
+            source: "onboarding",
+            ruleId: "bhxh-41-2024-hkd-owner-compulsory",
+            category: "social_insurance",
+            severity: "critical",
+            line: 1,
+            employeeId: emp.employee_id,
+            excerpt: `${emp.employee_id}: household_business_owner (tax_method=${emp.hkd_tax_method || "unspecified"}), bhxh_enrolled=false (as_of=${emp.as_of_date})`,
+            statutoryRefs: ["41/2024/QH15 (Điều 2, Khoản 1, Điểm m)", "158/2025/NĐ-CP"],
+            title: {
+              en: `[${emp.employee_id}] Registered household business owner (chủ HKD) requires compulsory BHXH under Law 41/2024/QH15 Art. 2(1)(m)`,
+              vi: `[${emp.employee_id}] Chủ hộ kinh doanh có đăng ký kinh doanh thuộc diện BHXH bắt buộc theo Luật 41/2024/QH15`,
+            },
+            riskSummary: {
+              en: "Effective 2025-07-01, Law 41/2024/QH15 Art. 2(1)(m) & Decree 158/2025/NĐ-CP require compulsory BHXH for declaration-method registered household business owners (and all registered HKD owners from 2029-07-01).",
+              vi: "Từ 01/07/2025, Điểm m Khoản 1 Điều 2 Luật BHXH 41/2024/QH15 & Nghị định 158/2025/NĐ-CP bắt buộc tham gia BHXH với chủ HKD kê khai thuế (và toàn bộ chủ HKD có đăng ký từ 01/07/2029).",
+            },
+            remediation: {
+              en: "Register compulsory BHXH under Law 41/2024/QH15 & Decree 158/2025/NĐ-CP (or explicitly record hkd_tax_method='presumptive' if deferred until 2029-07-01).",
+              vi: "Đăng ký đóng BHXH bắt buộc theo Luật 41/2024/QH15 & Nghị định 158/2025/NĐ-CP (hoặc ghi rõ hkd_tax_method='presumptive' nếu thuộc diện lộ trình 01/07/2029).",
+            },
+          });
+        }
       } else {
         findings.push({
           source: "onboarding",
@@ -1968,7 +2179,10 @@ export function evaluateEmployeeCompliance(
         },
       });
     } else {
-      const tier = emp.qualification_tier || (emp.worker_type === "enterprise_manager_no_salary" ? "enterprise_executive" : "college_or_higher");
+      const explicitTier = emp.qualification_tier;
+      const tier =
+        explicitTier ||
+        (emp.worker_type === "enterprise_manager_no_salary" ? "enterprise_executive" : "college_or_higher");
       const cap = QUALIFICATION_TIERS[tier] ?? 60;
       if (emp.probation_days > cap) {
         findings.push({
@@ -1991,6 +2205,29 @@ export function evaluateEmployeeCompliance(
           remediation: {
             en: `Lower probation_days to <= ${cap} days before signing the contract.`,
             vi: `Giảm thời gian thử việc xuống <= ${cap} ngày trước khi ký hợp đồng.`,
+          },
+        });
+      } else if (!explicitTier && emp.probation_days > 6) {
+        findings.push({
+          source: "onboarding",
+          ruleId: "labor-probation-tier-unspecified",
+          category: "labor_probation",
+          severity: "medium",
+          line: 1,
+          employeeId: emp.employee_id,
+          excerpt: `${emp.employee_id}: qualification_tier=unspecified, probation_days=${emp.probation_days} > 6`,
+          statutoryRefs: ["45/2019/QH14 (Điều 25)"],
+          title: {
+            en: `[${emp.employee_id}] Probation (${emp.probation_days}d) exceeds 6 working days while qualification_tier is unspecified`,
+            vi: `[${emp.employee_id}] Thử việc (${emp.probation_days} ngày) vượt 6 ngày làm việc nhưng chưa khai báo qualification_tier`,
+          },
+          riskSummary: {
+            en: "Under Art. 25 Labor Code 45/2019/QH14, probation above 6 working days requires documented vocational (<=30d), college+ (<=60d), or enterprise executive (<=180d) qualification.",
+            vi: "Theo Điều 25 BLLĐ 45/2019/QH14, thử việc trên 6 ngày làm việc phải tương ứng trình độ trung cấp (<=30 ngày), cao đẳng trở lên (<=60 ngày) hoặc người quản lý DN (<=180 ngày).",
+          },
+          remediation: {
+            en: "Specify qualification_tier (enterprise_executive|college_or_higher|vocational_intermediate|other) or reduce probation_days to <= 6.",
+            vi: "Khai báo rõ qualification_tier (enterprise_executive|college_or_higher|vocational_intermediate|other) hoặc giảm thử việc xuống <= 6 ngày.",
           },
         });
       }
@@ -2077,10 +2314,16 @@ export function evaluateEmployeeCompliance(
     });
   }
 
-  // 4. Unilateral termination advance notice check (Art. 35 & Art. 36 Labor Code 45/2019/QH14)
+  // 4. Unilateral termination advance notice check (Art. 35 & Art. 36 Labor Code 45/2019/QH14 & Decree 145/2020/NĐ-CP Art. 7)
   if (emp.termination_notice_days !== null) {
-    const requiredNotice =
-      emp.contract_term_months === null
+    const isExecutive =
+      emp.qualification_tier === "enterprise_executive" ||
+      emp.worker_type === "enterprise_manager_no_salary";
+    const requiredNotice = isExecutive
+      ? emp.contract_term_months === null || emp.contract_term_months >= 12
+        ? 120
+        : Math.max(3, Math.ceil((emp.contract_term_months * 30) / 4))
+      : emp.contract_term_months === null
         ? 45
         : emp.contract_term_months >= 12
           ? 30
@@ -2093,15 +2336,19 @@ export function evaluateEmployeeCompliance(
         severity: "high",
         line: 1,
         employeeId: emp.employee_id,
-        excerpt: `${emp.employee_id}: contract_term_months=${emp.contract_term_months ?? "indefinite"}, termination_notice_days=${emp.termination_notice_days} < ${requiredNotice}`,
+        excerpt: `${emp.employee_id}: role=${isExecutive ? "enterprise_executive" : "standard"}, contract_term_months=${emp.contract_term_months ?? "indefinite"}, termination_notice_days=${emp.termination_notice_days} < ${requiredNotice}`,
         statutoryRefs: ["45/2019/QH14 (Điều 35, Điều 36)", "145/2020/NĐ-CP (Điều 7)"],
         title: {
           en: `[${emp.employee_id}] Termination advance notice (${emp.termination_notice_days}d) is below statutory minimum (${requiredNotice}d)`,
           vi: `[${emp.employee_id}] Thời hạn báo trước chấm dứt HĐLĐ (${emp.termination_notice_days} ngày) thấp hơn mức tối thiểu (${requiredNotice} ngày)`,
         },
         riskSummary: {
-          en: "Labor Code 45/2019/QH14 Art. 35/36 requires >= 45 days (indefinite), >= 30 days (12-36m), or >= 3 working days (<12m) advance notice.",
-          vi: "Điều 35 & 36 BLLĐ 45/2019/QH14 yêu cầu báo trước tối thiểu 45 ngày (không xác định thời hạn), 30 ngày (12-36 tháng), hoặc 3 ngày làm việc (<12 tháng).",
+          en: isExecutive
+            ? "Decree 145/2020/NĐ-CP Art. 7 requires >= 120 days notice for enterprise executives on indefinite or >=12-month contracts (or >= 1/4 contract duration for <12 months)."
+            : "Labor Code 45/2019/QH14 Art. 35/36 requires >= 45 days (indefinite), >= 30 days (12-36m), or >= 3 working days (<12m) advance notice.",
+          vi: isExecutive
+            ? "Điều 7 Nghị định 145/2020/NĐ-CP yêu cầu báo trước tối thiểu 120 ngày đối với người quản lý doanh nghiệp (HĐLĐ không xác định thời hạn hoặc >=12 tháng), hoặc >= 1/4 thời hạn hợp đồng nếu dưới 12 tháng."
+            : "Điều 35 & 36 BLLĐ 45/2019/QH14 yêu cầu báo trước tối thiểu 45 ngày (không xác định thời hạn), 30 ngày (12-36 tháng), hoặc 3 ngày làm việc (<12 tháng).",
         },
         remediation: {
           en: `Increase contract termination_notice_days to >= ${requiredNotice} days.`,
@@ -2158,6 +2405,7 @@ async function verifyCitationList(
         finding: makeUpstreamFailureFinding(item.citedDocNumber || item.canonicalUri || item.raw, msg, {
           line: item.line || 1,
           employeeId: item.employeeId || null,
+          employeeIndex: item.employeeIndex ?? null,
         }),
       });
     }
@@ -2433,8 +2681,9 @@ export async function auditOnboardingBatch({
     );
   }
 
-  const batchAsOf = asOfDate
-    ? validateIsoDate(asOfDate, "as_of_date")
+  const explicitOverrideAsOf = asOfDate ? validateIsoDate(asOfDate, "as_of_date") : null;
+  const batchAsOf = explicitOverrideAsOf
+    ? explicitOverrideAsOf
     : rawBatch && typeof rawBatch === "object" && rawBatch.as_of_date
       ? validateIsoDate(rawBatch.as_of_date, "batch.as_of_date")
       : formatVietnamIsoDate(nowImpl());
@@ -2448,8 +2697,20 @@ export async function auditOnboardingBatch({
   );
 
   const normalizedEmployees = rawEmployees.map((emp, idx) =>
-    validateEmployeeRecord(emp, idx, batchAsOf)
+    validateEmployeeRecord(emp, idx, batchAsOf, {
+      overrideAsOfDate: explicitOverrideAsOf,
+    })
   );
+
+  // Reject duplicate normalized employee_id fail-closed to prevent finding overwrite/bypass
+  const seenEmployeeIds = new Set();
+  for (let idx = 0; idx < normalizedEmployees.length; idx += 1) {
+    const id = normalizedEmployees[idx].employee_id;
+    if (seenEmployeeIds.has(id)) {
+      throw new Error(`Duplicate employee_id "${id}" at employees[${idx}]; employee_id values must be unique`);
+    }
+    seenEmployeeIds.add(id);
+  }
 
   const client = offline
     ? null
@@ -2463,11 +2724,12 @@ export async function auditOnboardingBatch({
 
   const employeeReports = [];
   const allCitationInputs = [];
-  const employeeRuleFindingsById = new Map();
+  const employeeRuleFindingsByIndex = new Map();
 
-  for (const emp of normalizedEmployees) {
+  for (let idx = 0; idx < normalizedEmployees.length; idx += 1) {
+    const emp = normalizedEmployees[idx];
     const empFindings = evaluateEmployeeCompliance(emp, { referenceLevelVnd });
-    employeeRuleFindingsById.set(emp.employee_id, empFindings);
+    employeeRuleFindingsByIndex.set(idx, empFindings);
 
     for (const rawDoc of emp.cited_documents) {
       const lower = rawDoc.toLowerCase();
@@ -2481,6 +2743,7 @@ export async function auditOnboardingBatch({
           citedArticle: null,
           line: 1,
           employeeId: emp.employee_id,
+          employeeIndex: idx,
           asOfDate: emp.as_of_date,
           claimText: `Employee ${emp.employee_id} (${emp.worker_type}) cites ${rawDoc}`,
           invalidSyntax: Boolean(syntaxError),
@@ -2497,6 +2760,7 @@ export async function auditOnboardingBatch({
           canonicalUri: null,
           line: 1,
           employeeId: emp.employee_id,
+          employeeIndex: idx,
           asOfDate: emp.as_of_date,
           claimText: `Employee ${emp.employee_id} (${emp.worker_type}) cites ${normalizedNum}`,
           invalidSyntax: false,
@@ -2516,10 +2780,11 @@ export async function auditOnboardingBatch({
   const upstreamErrors = [...citationResult.upstreamErrors];
   const extraFindings = [];
 
-  for (const emp of normalizedEmployees) {
-    const ruleFindings = employeeRuleFindingsById.get(emp.employee_id) || [];
+  for (let idx = 0; idx < normalizedEmployees.length; idx += 1) {
+    const emp = normalizedEmployees[idx];
+    const ruleFindings = employeeRuleFindingsByIndex.get(idx) || [];
     const empCitationFindings = citationResult.findings.filter(
-      (f) => f.employeeId === emp.employee_id
+      (f) => f.employeeIndex === idx || (f.employeeIndex === undefined && f.employeeId === emp.employee_id)
     );
     const empAllFindings = sortFindings([...ruleFindings, ...empCitationFindings]);
     const empHasUpstreamErr = empCitationFindings.some(
@@ -2530,6 +2795,7 @@ export async function auditOnboardingBatch({
       full_name: emp.full_name,
       worker_type: emp.worker_type,
       qualification_tier: emp.qualification_tier,
+      hkd_tax_method: emp.hkd_tax_method,
       contract_term_months: emp.contract_term_months,
       probation_days: emp.probation_days,
       monthly_salary_vnd: emp.monthly_salary_vnd,
