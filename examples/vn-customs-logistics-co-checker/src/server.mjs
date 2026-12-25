@@ -178,6 +178,25 @@ export async function handleCheckerHttpRequest(
     return;
   }
 
+  const enforceWebhookAuth = (rawBodyBuf = Buffer.alloc(0)) => {
+    if (!requireWebhookSignature) return true;
+    const sigCheck = verifyWebhookSignature({
+      secret: checker.webhookSecret,
+      rawBody: rawBodyBuf,
+      headers: req.headers,
+      nowMs: currentNowMs,
+    });
+    if (!sigCheck.ok) {
+      sendJson(sigCheck.status, {
+        ok: false,
+        error: { code: sigCheck.code, message: sigCheck.message },
+        disclaimer: BILINGUAL_DISCLAIMER,
+      });
+      return false;
+    }
+    return true;
+  };
+
   // 2. Batch VNACCS / Commercial Invoice CSV or JSON checker
   if (pathname === "/v1/customs/check") {
     if (method !== "POST") {
@@ -216,21 +235,8 @@ export async function handleCheckerHttpRequest(
       return;
     }
 
-    if (requireWebhookSignature) {
-      const sigCheck = verifyWebhookSignature({
-        secret: checker.webhookSecret,
-        rawBody: rawRes.buffer,
-        headers: req.headers,
-        nowMs: currentNowMs,
-      });
-      if (!sigCheck.ok) {
-        sendJson(sigCheck.status, {
-          ok: false,
-          error: { code: sigCheck.code, message: sigCheck.message },
-          disclaimer: BILINGUAL_DISCLAIMER,
-        });
-        return;
-      }
+    if (!enforceWebhookAuth(rawRes.buffer)) {
+      return;
     }
 
     const rawText = rawRes.buffer.toString("utf8");
@@ -283,6 +289,9 @@ export async function handleCheckerHttpRequest(
       );
       return;
     }
+    if (!enforceWebhookAuth()) {
+      return;
+    }
     const result = await checker.searchHsCodes(
       {
         q: parsedUrl.searchParams.get("q") ?? undefined,
@@ -305,6 +314,64 @@ export async function handleCheckerHttpRequest(
     return;
   }
 
+  // 3b. HS Code Tariff Calculator (`POST /v1/customs/hs-codes/calculate`)
+  if (pathname === "/v1/customs/hs-codes/calculate") {
+    if (method !== "POST") {
+      sendJson(
+        405,
+        { ok: false, error: { code: "METHOD_NOT_ALLOWED", message: "Only POST is supported." } },
+        { Allow: "POST" },
+      );
+      return;
+    }
+    const rawRes = await readBoundedRawBody(req, maxBodyBytes);
+    if (!rawRes.ok) {
+      if (rawRes.closeConnection) closeExcessStreamAfterResponse(req, res);
+      sendJson(
+        rawRes.status,
+        { ok: false, error: rawRes.error, disclaimer: BILINGUAL_DISCLAIMER },
+        rawRes.closeConnection ? { Connection: "close" } : {},
+      );
+      return;
+    }
+    if (containsDosApiKey(rawRes.buffer)) {
+      sendJson(400, {
+        ok: false,
+        error: {
+          code: "CLIENT_API_KEY_FORBIDDEN",
+          message: "Request body must never contain a dos_sk_ API key.",
+        },
+        disclaimer: BILINGUAL_DISCLAIMER,
+      });
+      return;
+    }
+    if (!enforceWebhookAuth(rawRes.buffer)) {
+      return;
+    }
+    let body;
+    try {
+      body = JSON.parse(rawRes.buffer.toString("utf8"));
+    } catch {
+      sendJson(400, {
+        ok: false,
+        error: { code: "INVALID_JSON", message: "Request body is not valid JSON." },
+        disclaimer: BILINGUAL_DISCLAIMER,
+      });
+      return;
+    }
+    const result = await checker.calculateHsTariff(body, { nowMs: currentNowMs });
+    if (!result.ok) {
+      sendJson(resolveUpstreamErrorStatus(result.status), {
+        ok: false,
+        error: result.error,
+        disclaimer: BILINGUAL_DISCLAIMER,
+      });
+      return;
+    }
+    sendJson(200, { ok: true, ...result.data, disclaimer: BILINGUAL_DISCLAIMER });
+    return;
+  }
+
   // 4. HS Code Tariff Detail (`GET /v1/customs/hs-codes/:code` or `/:code/tariff`)
   if (pathname.startsWith("/v1/customs/hs-codes/")) {
     if (method !== "GET") {
@@ -313,6 +380,9 @@ export async function handleCheckerHttpRequest(
         { ok: false, error: { code: "METHOD_NOT_ALLOWED", message: "Only GET is supported." } },
         { Allow: "GET" },
       );
+      return;
+    }
+    if (!enforceWebhookAuth()) {
       return;
     }
     const rest = pathname.slice("/v1/customs/hs-codes/".length);
@@ -361,6 +431,9 @@ export async function handleCheckerHttpRequest(
         { ok: false, error: { code: "METHOD_NOT_ALLOWED", message: "Only GET is supported." } },
         { Allow: "GET" },
       );
+      return;
+    }
+    if (!enforceWebhookAuth()) {
       return;
     }
     const rawSegment = pathname.slice("/v1/customs/procedures/".length);
@@ -428,6 +501,9 @@ export async function handleCheckerHttpRequest(
         },
         disclaimer: BILINGUAL_DISCLAIMER,
       });
+      return;
+    }
+    if (!enforceWebhookAuth(rawRes.buffer)) {
       return;
     }
     let body;

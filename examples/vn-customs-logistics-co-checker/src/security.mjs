@@ -408,7 +408,8 @@ export function redactSecrets(input, extraSecrets = [], memo = new WeakMap(), an
     }
     out = out
       .replace(/\bBearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
-      .replace(/\bBasic\s+[A-Za-z0-9+/=._-]+/gi, "Basic [REDACTED]")
+      .replace(/(Authorization\s*[:=]\s*)Basic\s+[A-Za-z0-9+/=._-]+/gi, "$1Basic [REDACTED]")
+      .replace(/\bBasic\s+(?:[A-Za-z0-9+/]{12,}={0,2}|[A-Za-z0-9+/]{8,}==?)\b/g, "Basic [REDACTED]")
       .replace(/\bdos_(?:sk|pk|whsec)_[A-Za-z0-9_.-]{4,}\b/gi, "[REDACTED_DOS_KEY]")
       .replace(/\bv1=[0-9a-fA-F]{32,}\b/g, "v1=[REDACTED_SIG]")
       .replace(/\bsha256=[0-9a-fA-F]{32,}\b/gi, "sha256=[REDACTED_SIG]")

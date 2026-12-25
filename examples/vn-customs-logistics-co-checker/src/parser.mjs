@@ -297,6 +297,11 @@ export function parseCsvShipments(
     if (row.every((cell) => String(cell ?? "").trim() === "")) {
       continue;
     }
+    if (row.length !== headers.length) {
+      throw new Error(
+        `Malformed CSV at row ${i + 1}: expected ${headers.length} columns but found ${row.length} (check for unquoted commas in numeric or text fields).`,
+      );
+    }
     const obj = Object.create(null);
     for (let col = 0; col < headers.length; col += 1) {
       const header = headers[col];

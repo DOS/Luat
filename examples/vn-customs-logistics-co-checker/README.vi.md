@@ -88,8 +88,11 @@ node --test test/*.test.mjs
 - `GET /healthz`
 - `POST /v1/customs/check?format=json|markdown|csv` (hỗ trợ `text/csv` và `application/json`)
 - `GET /v1/customs/hs-codes?q=...`
+- `POST /v1/customs/hs-codes/calculate`
 - `GET /v1/customs/hs-codes/:code` và `GET /v1/customs/hs-codes/:code/tariff`
 - `GET /v1/customs/procedures/:code?as_of_date=YYYY-MM-DD`
 - `POST /v1/customs/citations/verify`
+
+Khi cấu hình `CHECKER_WEBHOOK_SECRET`, toàn bộ các route `/v1/customs/*` đều bắt buộc xác thực chữ ký HMAC-SHA256 thời gian hằng (`X-Customs-Timestamp`, `X-Customs-Signature: v1=...`; `/healthz` giữ mở cho liveness probe).
 
 Sao chép `.env.example` thành `.env`, điền `DOS_API_KEY` phía server (và tùy chọn `CHECKER_WEBHOOK_SECRET` `>= 32` byte), sau đó chạy `node --env-file=.env src/cli.mjs --serve` để kết nối trực tiếp `https://api.dos.ai/v1/law`.

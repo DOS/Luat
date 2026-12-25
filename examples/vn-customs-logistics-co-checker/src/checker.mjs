@@ -196,7 +196,7 @@ export const FTA_CO_RULES = Object.freeze({
     canonical_co_form: "CPTPP C/O / Self-Cert",
     accepted_co_patterns: [
       /^FORM\s*CPTPP$/i,
-      /^CPTPP(\s+(?:C\/O|CO|SELF[- ]?CERT(?:IFICATION)?|ORIGIN\s+CERT(?:IFICATION)?))?$/i,
+      /^CPTPP(?:\s+(?:C\/O|CO|SELF[- ]?CERT(?:IFICATION)?|ORIGIN\s+CERT(?:IFICATION)?))?(?:\s*\/\s*(?:C\/O|CO|SELF[- ]?CERT(?:IFICATION)?))?$/i,
     ],
     partner_countries: makePartnerSet([
       "AU", "BN", "CA", "CL", "JP", "MY", "MX", "NZ", "PE", "SG", "GB", "VN",
@@ -227,7 +227,7 @@ export const FTA_CO_RULES = Object.freeze({
     name_vi: "Hiệp định Thương mại Tự do Vương quốc Anh - Việt Nam",
     canonical_co_form: "EUR.1 UK / UK Origin Declaration",
     accepted_co_patterns: [
-      /^EUR\.?\s*1\s*UK$/i,
+      /^EUR\.?\s*1\s*UK(?:\s*\/\s*UK\s*ORIGIN\s+DECLARATION)?$/i,
       /^UK\s*(?:ORIGIN\s+DECLARATION|SELF[- ]?CERT(?:IFICATION)?)$/i,
       /^UKVFTA(\s+(?:C\/O|CO|SELF[- ]?CERT|ORIGIN\s+DECLARATION))?$/i,
       /^EUR\.?\s*1$/i,
@@ -265,9 +265,9 @@ export const FTA_CO_RULES = Object.freeze({
     name_vi: "Hiệp định Thương mại Tự do Việt Nam - Israel",
     canonical_co_form: "Form VI / VIFTA Declaration",
     accepted_co_patterns: [
-      /^FORM\s*VI$/i,
+      /^FORM\s*VI(?:\s*\/\s*VIFTA(?:\s+INVOICE)?\s+DECLARATION)?$/i,
       /^CO\s*FORM\s*VI$/i,
-      /^VIFTA(\s+(?:C\/O|CO|INVOICE\s+DECLARATION|SELF[- ]?CERT))?$/i,
+      /^VIFTA(?:\s+(?:C\/O|CO|(?:INVOICE\s+)?DECLARATION|SELF[- ]?CERT))?$/i,
     ],
     partner_countries: makePartnerSet(["IL"]),
     decree_number: "131/2024/NĐ-CP",
@@ -933,15 +933,21 @@ function sanitizeHsDetailUrls(detail) {
   };
 }
 
-function findRateByRegime(rates, regime) {
+function findRateEntryByRegime(rates, regime) {
   return (Array.isArray(rates) ? rates : []).find(
     (r) =>
       r &&
       typeof r === "object" &&
-      String(r.regime ?? "").toUpperCase() === regime &&
-      typeof r.rate_pct === "number" &&
-      Number.isFinite(r.rate_pct),
+      String(r.regime ?? "").toUpperCase() === regime,
   );
+}
+
+function findRateByRegime(rates, regime) {
+  const entry = findRateEntryByRegime(rates, regime);
+  if (entry && typeof entry.rate_pct === "number" && Number.isFinite(entry.rate_pct)) {
+    return entry;
+  }
+  return undefined;
 }
 
 /**
@@ -961,7 +967,7 @@ export function evaluateFtaAlternatives({
     const rateEntry = findRateByRegime(rates, regime);
     if (!rateEntry) continue;
     const rule = FTA_CO_RULES[regime];
-    const originEligible = normalizedCountry ? rule.partner_countries.has(normalizedCountry) : true;
+    const originEligible = normalizedCountry ? rule.partner_countries.has(normalizedCountry) : false;
     const breakdown = computeLandedDutyBreakdown({
       cifValueVnd,
       importDutyRatePct: rateEntry.rate_pct,
@@ -1207,6 +1213,142 @@ export class VnCustomsCoChecker {
   }
 
   /**
+   * Calculate deterministic import duty, SCT, VAT, and landed cost via
+   * `POST /v1/law/hs-codes/calculate` (with deterministic offline fallback).
+   */
+  async calculateHsTariff(request, { nowMs = Date.now() } = {}) {
+    const code = normalizeHsCode(request?.hs_code);
+    if (!code || code.length !== 8) {
+      return {
+        ok: false,
+        status: 400,
+        error: { code: "INVALID_HS_CODE", message: "calculateHsTariff requires an exact 8-digit HS code." },
+        data: null,
+      };
+    }
+    const cifValue = Number(request?.cif_value);
+    if (!Number.isFinite(cifValue) || cifValue <= 0 || cifValue > MAX_CIF_VALUE) {
+      return {
+        ok: false,
+        status: 400,
+        error: { code: "INVALID_CIF_VALUE", message: "cif_value must be a finite positive number." },
+        data: null,
+      };
+    }
+    const currency = String(request?.currency ?? "VND").trim().toUpperCase();
+    if (currency !== "VND" && currency !== "USD") {
+      return {
+        ok: false,
+        status: 400,
+        error: { code: "INVALID_CURRENCY", message: 'currency must be "VND" or "USD".' },
+        data: null,
+      };
+    }
+    const fxRate =
+      request?.exchange_rate_vnd !== undefined ? Number(request.exchange_rate_vnd) : undefined;
+    if (currency === "USD" && (!Number.isFinite(fxRate) || fxRate <= 0 || fxRate > MAX_FX_RATE_VND)) {
+      return {
+        ok: false,
+        status: 400,
+        error: { code: "INVALID_FX_RATE", message: "exchange_rate_vnd is required and must be positive when currency is USD." },
+        data: null,
+      };
+    }
+    const regime = normalizeHsRegime(request?.regime ?? "MFN");
+    if (!regime || !isImportDutyRegime(regime)) {
+      return {
+        ok: false,
+        status: 400,
+        error: { code: "INVALID_IMPORT_DUTY_REGIME", message: `Unsupported import duty regime "${request?.regime}".` },
+        data: null,
+      };
+    }
+    const asOf = request?.as_of ? normalizeIsoDate(request.as_of) : formatVietnamIsoDate(nowMs);
+    if (request?.as_of && !asOf) {
+      return {
+        ok: false,
+        status: 400,
+        error: { code: "INVALID_AS_OF_DATE", message: "as_of must be a valid ISO date (YYYY-MM-DD)." },
+        data: null,
+      };
+    }
+
+    const payload = {
+      hs_code: code,
+      cif_value: cifValue,
+      currency,
+      ...(fxRate !== undefined ? { exchange_rate_vnd: fxRate } : {}),
+      regime,
+      as_of: asOf,
+      ...(request?.sct_rate_pct !== undefined ? { sct_rate_pct: Number(request.sct_rate_pct) } : {}),
+      ...(request?.vat_rate_pct !== undefined ? { vat_rate_pct: Number(request.vat_rate_pct) } : {}),
+    };
+
+    if (this.offline) {
+      const detailRes = await this.getHsTariff(code, { asOf, nowMs });
+      if (!detailRes.ok) return detailRes;
+      const rates = detailRes.data.rates ?? [];
+      const dutyEntry = findRateByRegime(rates, regime);
+      if (!dutyEntry) {
+        return {
+          ok: false,
+          status: 404,
+          error: { code: "CLAIMED_FTA_RATE_UNAVAILABLE", message: `No ${regime} rate available for HS ${code}.` },
+          data: null,
+        };
+      }
+      const vatEntry = findRateByRegime(rates, "VAT");
+      const sctEntry = findRateByRegime(rates, "SCT");
+      const cifVnd = currency === "USD" ? Math.round(cifValue * fxRate) : Math.round(cifValue);
+      const breakdown = computeLandedDutyBreakdown({
+        cifValueVnd: cifVnd,
+        importDutyRatePct: dutyEntry.rate_pct,
+        sctRatePct: request?.sct_rate_pct !== undefined ? Number(request.sct_rate_pct) : (sctEntry?.rate_pct ?? 0),
+        vatRatePct: request?.vat_rate_pct !== undefined ? Number(request.vat_rate_pct) : (vatEntry?.rate_pct ?? 10),
+      });
+      return {
+        ok: true,
+        status: 200,
+        error: null,
+        data: {
+          hs_code: code,
+          code_formatted: detailRes.data.code_formatted,
+          description_vi: detailRes.data.description_vi,
+          regime,
+          co_form: dutyEntry.co_form ?? null,
+          as_of: asOf,
+          cif_value: cifValue,
+          currency,
+          exchange_rate_vnd: currency === "USD" ? fxRate : null,
+          cif_value_vnd: breakdown.cif_value_vnd,
+          import_duty_rate_pct: breakdown.import_duty_rate_pct,
+          import_duty_rate_text: `${breakdown.import_duty_rate_pct}%`,
+          import_duty_vnd: breakdown.import_duty_vnd,
+          sct_rate_pct: breakdown.sct_rate_pct,
+          sct_vnd: breakdown.sct_vnd,
+          vat_rate_pct: breakdown.vat_rate_pct,
+          vat_rate_text: `${breakdown.vat_rate_pct}%`,
+          vat_vnd: breakdown.vat_vnd,
+          total_tax_vnd: breakdown.total_tax_vnd,
+          landed_cost_vnd: breakdown.landed_cost_vnd,
+          source_doc_uri: dutyEntry.source_doc_uri ?? detailRes.data.source_doc_uri,
+          notes: dutyEntry.notes ?? null,
+        },
+      };
+    }
+
+    return fetchJsonStrict(`${this.baseUrl}/hs-codes/calculate`, {
+      method: "POST",
+      headers: this.#authHeaders(),
+      body: payload,
+      timeoutMs: this.timeoutMs,
+      maxResponseBytes: this.maxResponseBytes,
+      secretsToRedact: this.getSecretsToRedact(),
+      fetchImpl: this.fetchImpl,
+    });
+  }
+
+  /**
    * Fetch DVCQG Administrative Procedure (TTHC) detail & legal-basis drift alerts
    * (`GET /v1/law/procedures/{codeOrSlug}`).
    */
@@ -1337,12 +1479,19 @@ export class VnCustomsCoChecker {
       fetchImpl: this.fetchImpl,
     });
     if (!res.ok) return res;
-    const evidence0 = res.data?.evidence_pack?.evidence?.[0];
-    const resolvedVbhn = detectVbhnCitation(
-      evidence0?.doc_number ?? citedDocNumber,
-      evidence0?.node_uri ?? "",
-      evidence0?.doc_type ?? "",
+    const normDoc = (s) => String(s ?? "").trim().toUpperCase();
+    const citedNorm = normDoc(citedDocNumber);
+    const matchingEvidence = (res.data?.evidence_pack?.evidence ?? []).find(
+      (ev) => ev && normDoc(ev.doc_number) === citedNorm,
     );
+    const evidenceVbhn = matchingEvidence
+      ? detectVbhnCitation(
+          matchingEvidence.doc_number ?? "",
+          matchingEvidence.node_uri ?? "",
+          matchingEvidence.doc_type ?? "",
+        )
+      : { is_vbhn: false, is_reference_only: false, warning_en: null, warning_vi: null };
+    const resolvedVbhn = vbhn.is_vbhn ? vbhn : evidenceVbhn;
     return {
       ...res,
       data: {
@@ -1410,7 +1559,7 @@ export class VnCustomsCoChecker {
       );
     }
 
-    // Resolve CIF value in VND
+    // Resolve CIF value in VND (and verify USD vs VND consistency when both are provided)
     let cifValueVnd = null;
     const rawCifVnd = line?.cif_value_vnd;
     const rawCifUsd = line?.cif_value_usd;
@@ -1426,6 +1575,27 @@ export class VnCustomsCoChecker {
         );
       } else {
         cifValueVnd = Math.round(rawCifVnd);
+      }
+      if (rawCifUsd !== undefined) {
+        if (typeof rawCifUsd !== "number" || !Number.isFinite(rawCifUsd) || rawCifUsd <= 0 || rawCifUsd > MAX_CIF_VALUE) {
+          addFinding(
+            "HOLD",
+            "INVALID_CIF_VALUE",
+            `Invalid cif_value_usd (${String(rawCifUsd)}). Must be a positive finite number.`,
+            `Trị giá CIF (USD) không hợp lệ (${String(rawCifUsd)}). Phải là số dương hợp lệ.`,
+          );
+        } else if (typeof rawFx === "number" && Number.isFinite(rawFx) && rawFx > 0 && rawFx <= MAX_FX_RATE_VND && cifValueVnd !== null) {
+          const expectedVnd = Math.round(rawCifUsd * rawFx);
+          const toleranceVnd = Math.max(1000, Math.round(expectedVnd * 0.01));
+          if (Math.abs(cifValueVnd - expectedVnd) > toleranceVnd) {
+            addFinding(
+              "HOLD",
+              "CIF_CURRENCY_MISMATCH",
+              `HOLD — cif_value_vnd (${cifValueVnd.toLocaleString("en-US")}) conflicts with cif_value_usd * fx_rate_vnd (${expectedVnd.toLocaleString("en-US")} VND). Reconcile invoice currency values before filing.`,
+              `TẠM DỪNG (HOLD) — Trị giá cif_value_vnd (${cifValueVnd.toLocaleString("vi-VN")}) mâu thuẫn với cif_value_usd * fx_rate_vnd (${expectedVnd.toLocaleString("vi-VN")} VNĐ). Cần đối chiếu lại trị giá hóa đơn.`,
+            );
+          }
+        }
       }
     } else if (rawCifUsd !== undefined) {
       if (typeof rawCifUsd !== "number" || !Number.isFinite(rawCifUsd) || rawCifUsd <= 0 || rawCifUsd > MAX_CIF_VALUE) {
@@ -1497,12 +1667,26 @@ export class VnCustomsCoChecker {
 
     if (hsDetail && cifValueVnd !== null) {
       const rates = Array.isArray(hsDetail.rates) ? hsDetail.rates : [];
-      const mfnRate = findRateByRegime(rates, "MFN");
-      const vatRate = findRateByRegime(rates, "VAT");
-      const sctRate = findRateByRegime(rates, "SCT");
+      const mfnEntry = findRateEntryByRegime(rates, "MFN");
+      const vatEntry = findRateEntryByRegime(rates, "VAT");
+      const sctEntry = findRateEntryByRegime(rates, "SCT");
 
-      const mfnRatePct = mfnRate?.rate_pct ?? 0;
-      let vatRatePct = vatRate?.rate_pct ?? 10;
+      let taxRatesResolved = true;
+
+      let mfnRatePct = null;
+      if (mfnEntry && typeof mfnEntry.rate_pct === "number" && Number.isFinite(mfnEntry.rate_pct)) {
+        mfnRatePct = mfnEntry.rate_pct;
+      } else {
+        taxRatesResolved = false;
+        addFinding(
+          "HOLD",
+          "TAX_RATE_UNRESOLVED",
+          `HOLD — HS ${hsDetail.code_formatted} has missing or non-numeric MFN rate (${String(mfnEntry?.rate_text ?? "missing")}). Manual customs tariff verification required.`,
+          `TẠM DỪNG (HOLD) — Mã HS ${hsDetail.code_formatted} thiếu thuế suất MFN hoặc thuế suất không phải tỷ lệ phần trăm (${String(mfnEntry?.rate_text ?? "thiếu")}). Cần kiểm tra biểu thuế thủ công.`,
+        );
+      }
+
+      let vatRatePct = null;
       if (line?.vat_rate_pct !== undefined) {
         if (
           typeof line.vat_rate_pct === "number" &&
@@ -1512,6 +1696,7 @@ export class VnCustomsCoChecker {
         ) {
           vatRatePct = line.vat_rate_pct;
         } else {
+          taxRatesResolved = false;
           addFinding(
             "HOLD",
             "INVALID_TAX_RATE_OVERRIDE",
@@ -1519,8 +1704,19 @@ export class VnCustomsCoChecker {
             `TẠM DỪNG (HOLD) — Thuế suất GTGT ghi đè không hợp lệ (${String(line.vat_rate_pct)}); yêu cầu số từ 0 đến 100.`,
           );
         }
+      } else if (vatEntry && typeof vatEntry.rate_pct === "number" && Number.isFinite(vatEntry.rate_pct)) {
+        vatRatePct = vatEntry.rate_pct;
+      } else {
+        taxRatesResolved = false;
+        addFinding(
+          "HOLD",
+          "TAX_RATE_UNRESOLVED",
+          `HOLD — HS ${hsDetail.code_formatted} has missing or non-numeric VAT rate (${String(vatEntry?.rate_text ?? "missing")}). Provide explicit vat_rate_pct or verify statutory VAT schedule.`,
+          `TẠM DỪNG (HOLD) — Mã HS ${hsDetail.code_formatted} thiếu thuế suất GTGT hoặc thuế suất chưa xác định (${String(vatEntry?.rate_text ?? "thiếu")}). Cần kiểm tra hoặc khai báo vat_rate_pct hợp lệ.`,
+        );
       }
-      let sctRatePct = sctRate?.rate_pct ?? 0;
+
+      let sctRatePct = 0;
       if (line?.sct_rate_pct !== undefined) {
         if (
           typeof line.sct_rate_pct === "number" &&
@@ -1530,6 +1726,7 @@ export class VnCustomsCoChecker {
         ) {
           sctRatePct = line.sct_rate_pct;
         } else {
+          taxRatesResolved = false;
           addFinding(
             "HOLD",
             "INVALID_TAX_RATE_OVERRIDE",
@@ -1537,60 +1734,74 @@ export class VnCustomsCoChecker {
             `TẠM DỪNG (HOLD) — Thuế suất TTĐB ghi đè không hợp lệ (${String(line.sct_rate_pct)}); yêu cầu số từ 0 đến 500.`,
           );
         }
-      }
-
-      mfnCalc = computeLandedDutyBreakdown({
-        cifValueVnd,
-        importDutyRatePct: mfnRatePct,
-        sctRatePct,
-        vatRatePct,
-      });
-
-      if (ftaRegime && isImportDutyRegime(ftaRegime)) {
-        const claimedRateEntry = findRateByRegime(rates, ftaRegime);
-        if (!claimedRateEntry) {
+      } else if (sctEntry) {
+        if (typeof sctEntry.rate_pct === "number" && Number.isFinite(sctEntry.rate_pct)) {
+          sctRatePct = sctEntry.rate_pct;
+        } else {
+          taxRatesResolved = false;
           addFinding(
             "HOLD",
-            "CLAIMED_FTA_RATE_UNAVAILABLE",
-            `HOLD — HS ${hsDetail.code_formatted} has no active tariff rate published for claimed regime ${ftaRegime} as of ${declarationDate}. Verify exclusion list or switch to MFN.`,
-            `TẠM DỪNG (HOLD) — Mã HS ${hsDetail.code_formatted} không có thuế suất hiệu lực theo biểu thuế ${ftaRegime} tại ngày ${declarationDate}. Kiểm tra danh mục loại trừ hoặc chuyển sang MFN.`,
+            "TAX_RATE_UNRESOLVED",
+            `HOLD — HS ${hsDetail.code_formatted} has an unresolved/non-numeric SCT rate (${String(sctEntry.rate_text ?? "null")}). Provide explicit sct_rate_pct or verify Special Consumption Tax rules.`,
+            `TẠM DỪNG (HOLD) — Mã HS ${hsDetail.code_formatted} có thuế suất TTĐB chưa xác định (${String(sctEntry.rate_text ?? "null")}). Cần cung cấp sct_rate_pct hợp lệ hoặc xác minh biểu thuế TTĐB.`,
           );
-          claimedCalc = { ...mfnCalc, regime: "MFN_FALLBACK_PREVIEW" };
-        } else {
-          claimedCalc = {
-            ...computeLandedDutyBreakdown({
-              cifValueVnd,
-              importDutyRatePct: claimedRateEntry.rate_pct,
-              sctRatePct,
-              vatRatePct,
-            }),
-            regime: ftaRegime,
-            source_doc_uri: claimedRateEntry.source_doc_uri ?? null,
-            source_url: claimedRateEntry.source_url ?? null,
-          };
-          mfnVsClaimedSavingsVnd = mfnCalc.total_tax_vnd - claimedCalc.total_tax_vnd;
         }
       }
 
-      ftaComparison = evaluateFtaAlternatives({
-        rates,
-        originCountry,
-        cifValueVnd,
-        sctRatePct,
-        vatRatePct,
-      });
+      if (taxRatesResolved && mfnRatePct !== null && vatRatePct !== null) {
+        mfnCalc = computeLandedDutyBreakdown({
+          cifValueVnd,
+          importDutyRatePct: mfnRatePct,
+          sctRatePct,
+          vatRatePct,
+        });
 
-      const bestFta = ftaComparison.best_eligible_fta;
-      if (bestFta && claimedCalc) {
-        const potentialDelta = claimedCalc.total_tax_vnd - bestFta.total_tax_vnd;
-        if (potentialDelta > 0 && bestFta.regime !== ftaRegime) {
-          additionalPotentialSavingsVnd = potentialDelta;
-          addFinding(
-            "WARN",
-            "SUBOPTIMAL_FTA_CHOICE",
-            `WARN — Suboptimal tariff regime (${ftaRegime}): origin ${originCountry ?? "declared"} qualifies for ${bestFta.regime} at ${bestFta.rate_pct}% (C/O ${bestFta.co_form}), saving an additional ${potentialDelta.toLocaleString("en-US")} VND in total import tax.`,
-            `CẢNH BÁO (WARN) — Chưa tối ưu biểu thuế (${ftaRegime}): xuất xứ ${originCountry ?? "khai báo"} có thể áp dụng ${bestFta.regime} thuế suất ${bestFta.rate_pct}% (C/O ${bestFta.co_form}), tiết kiệm thêm ${potentialDelta.toLocaleString("vi-VN")} VNĐ tổng thuế.`,
-          );
+        if (ftaRegime && isImportDutyRegime(ftaRegime)) {
+          const claimedRateEntry = findRateByRegime(rates, ftaRegime);
+          if (!claimedRateEntry) {
+            addFinding(
+              "HOLD",
+              "CLAIMED_FTA_RATE_UNAVAILABLE",
+              `HOLD — HS ${hsDetail.code_formatted} has no active numeric tariff rate published for claimed regime ${ftaRegime} as of ${declarationDate}. Verify exclusion list or switch to MFN.`,
+              `TẠM DỪNG (HOLD) — Mã HS ${hsDetail.code_formatted} không có thuế suất hiệu lực theo biểu thuế ${ftaRegime} tại ngày ${declarationDate}. Kiểm tra danh mục loại trừ hoặc chuyển sang MFN.`,
+            );
+            claimedCalc = { ...mfnCalc, regime: "MFN_FALLBACK_PREVIEW" };
+          } else {
+            claimedCalc = {
+              ...computeLandedDutyBreakdown({
+                cifValueVnd,
+                importDutyRatePct: claimedRateEntry.rate_pct,
+                sctRatePct,
+                vatRatePct,
+              }),
+              regime: ftaRegime,
+              source_doc_uri: claimedRateEntry.source_doc_uri ?? null,
+              source_url: claimedRateEntry.source_url ?? null,
+            };
+            mfnVsClaimedSavingsVnd = mfnCalc.total_tax_vnd - claimedCalc.total_tax_vnd;
+          }
+        }
+
+        ftaComparison = evaluateFtaAlternatives({
+          rates,
+          originCountry,
+          cifValueVnd,
+          sctRatePct,
+          vatRatePct,
+        });
+
+        const bestFta = ftaComparison.best_eligible_fta;
+        if (bestFta && claimedCalc) {
+          const potentialDelta = claimedCalc.total_tax_vnd - bestFta.total_tax_vnd;
+          if (potentialDelta > 0 && bestFta.regime !== ftaRegime) {
+            additionalPotentialSavingsVnd = potentialDelta;
+            addFinding(
+              "WARN",
+              "SUBOPTIMAL_FTA_CHOICE",
+              `WARN — Suboptimal tariff regime (${ftaRegime}): origin ${originCountry ?? "declared"} qualifies for ${bestFta.regime} at ${bestFta.rate_pct}% (C/O ${bestFta.co_form}), saving an additional ${potentialDelta.toLocaleString("en-US")} VND in total import tax.`,
+              `CẢNH BÁO (WARN) — Chưa tối ưu biểu thuế (${ftaRegime}): xuất xứ ${originCountry ?? "khai báo"} có thể áp dụng ${bestFta.regime} thuế suất ${bestFta.rate_pct}% (C/O ${bestFta.co_form}), tiết kiệm thêm ${potentialDelta.toLocaleString("vi-VN")} VNĐ tổng thuế.`,
+            );
+          }
         }
       }
     }
@@ -1660,9 +1871,11 @@ export class VnCustomsCoChecker {
           ok: true,
           cited_doc_number: docToVerify,
           verdict: citRes.data.verdict,
+          citation_exists: citRes.data.citation_exists,
           effective_on_date: citRes.data.effective_on_date,
           vbhn: citRes.data.vbhn,
         };
+        // Evaluate VBHN non-operative warning independently of expiry / existence HOLD gates
         if (citRes.data.vbhn?.is_vbhn) {
           addFinding(
             "WARN",
@@ -1670,13 +1883,39 @@ export class VnCustomsCoChecker {
             citRes.data.vbhn.warning_en,
             citRes.data.vbhn.warning_vi,
           );
-        } else if (citRes.data.verdict === "expired" || citRes.data.effective_on_date === false) {
+        }
+
+        const verdict = String(citRes.data.verdict ?? "").trim().toLowerCase();
+        if (
+          citRes.data.citation_exists !== true ||
+          verdict === "not_found" ||
+          verdict === "contradicted" ||
+          verdict === "expired" ||
+          verdict === "not_yet_effective" ||
+          citRes.data.effective_on_date === false ||
+          (verdict !== "supported" && verdict !== "partially_supported")
+        ) {
+          const code =
+            verdict === "expired" || citRes.data.effective_on_date === false
+              ? "CITED_STATUTE_EXPIRED"
+              : verdict === "not_yet_effective"
+                ? "CITED_STATUTE_NOT_YET_EFFECTIVE"
+                : "CITED_STATUTE_UNVERIFIED";
           addFinding(
             "HOLD",
-            "CITED_STATUTE_EXPIRED",
-            `HOLD — Cited legal document "${docToVerify}" is expired or not effective on ${declarationDate}.`,
-            `TẠM DỪNG (HOLD) — Văn bản pháp lý viện dẫn "${docToVerify}" đã hết hiệu lực hoặc chưa có hiệu lực vào ngày ${declarationDate}.`,
+            code,
+            `HOLD — Cited legal document "${docToVerify}" failed verification (verdict=${verdict || "unknown"}, exists=${String(citRes.data.citation_exists)}, effective=${String(citRes.data.effective_on_date)}) on ${declarationDate}.`,
+            `TẠM DỪNG (HOLD) — Văn bản pháp lý viện dẫn "${docToVerify}" không đạt xác minh (verdict=${verdict || "unknown"}, exists=${String(citRes.data.citation_exists)}, effective=${String(citRes.data.effective_on_date)}) vào ngày ${declarationDate}.`,
           );
+        } else if (verdict === "partially_supported" || citRes.data.effective_on_date === null) {
+          if (!citRes.data.vbhn?.is_vbhn) {
+            addFinding(
+              "WARN",
+              "CITED_STATUTE_PARTIAL_OR_UNCONFIRMED_DATE",
+              `WARN — Cited legal document "${docToVerify}" is only partially supported or lacks a confirmed effective date on ${declarationDate}; verify operative text manually.`,
+              `CẢNH BÁO (WARN) — Văn bản pháp lý viện dẫn "${docToVerify}" chỉ được xác minh một phần hoặc chưa xác định rõ hiệu lực vào ngày ${declarationDate}; cần kiểm tra văn bản gốc.`,
+            );
+          }
         }
       }
     }
