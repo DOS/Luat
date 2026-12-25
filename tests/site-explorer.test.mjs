@@ -3167,6 +3167,12 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(tthcSnippets.snippets.rest.includes("https://api.dos.ai/v1/law/procedures/1.001193?as_of_date=2026-12-24"));
       assert.ok(tthcSnippets.snippets.rest.includes("https://api.dos.ai/v1/law/procedures/1.004602?as_of_date=2026-12-24"));
       assert.equal(tthcSnippets.snippets.rest.includes("?as_of="), false, "REST procedure query param must be as_of_date, not as_of");
+      // Eval snippet for obsolete TTHC preset must score cited codes (1.000089, B-BKH-000123-TT) with OBSOLETE_TTHC_COUNT=2
+      // and use `query=` (not `params=`) on OtelDosLawWrapper.request_rest
+      assert.ok(tthcSnippets.snippets.eval.includes("OBSOLETE_TTHC_COUNT=2"));
+      assert.ok(tthcSnippets.snippets.eval.includes("for TTHC_CODE in '1.000089' 'B-BKH-000123-TT'"));
+      assert.ok(tthcSnippets.snippets.eval.includes('query={"as_of_date": "2026-12-24"}'));
+      assert.equal(tthcSnippets.snippets.eval.includes("params={"), false, "OtelDosLawWrapper.request_rest accepts query=, not params=");
 
       // Grounded preset (2 normative citations: 59/2020/QH14 + 168/2025/NĐ-CP): emits real `audit-citations -`,
       // Langfuse/Phoenix OTLP pipeline (no invented --exporter), and per-citation MCP verify_citation + REST verify calls
@@ -3279,7 +3285,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(yearVbhnRes.citations[0].label, "08/2025/VBHN-BTC");
       assert.equal(yearVbhnRes.citations[0].canonicalUri, "vn/vbhn/2025/08-2025-vbhn-btc");
 
-      // Regression: historical replacement context ("168/2025/NĐ-CP thay thế 01/2021/NĐ-CP" + disclaimer) passes
+      // Regression: historical replacement context ("168/2025/NĐ-CP thay thế 01/2021/NĐ-CP" + disclaimer) passes,
+      // while disclaimer "không thay thế tư vấn" and reversed claims ("01/2021 thay thế 168/2025") MUST still FAIL
       const replacementContextRes = portal.evaluateCitationFaithfulness({
         answerText: "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP từ 01/07/2025. Lưu ý: không phải tư vấn pháp lý.",
         asOfDate: "2026-12-24",
@@ -3291,6 +3298,56 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
           (c) => c.label === "01/2021/NĐ-CP" && c.status === "historical_context"
         )
       );
+
+      const disclaimerThayTheTrap = portal.evaluateCitationFaithfulness({
+        answerText: "Nộp hồ sơ theo Điều 32 Nghị định 01/2021/NĐ-CP và 168/2025/NĐ-CP. Nội dung không thay thế tư vấn chuyên môn.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(disclaimerThayTheTrap.verdict, "FAIL", "Disclaimer phrase 'không thay thế tư vấn' must never whitelist superseded 01/2021/NĐ-CP");
+      assert.ok(disclaimerThayTheTrap.citations.some((c) => c.label === "01/2021/NĐ-CP" && c.status === "superseded"));
+
+      const reversedReplacementTrap = portal.evaluateCitationFaithfulness({
+        answerText: "Nghị định 01/2021/NĐ-CP thay thế Nghị định 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(reversedReplacementTrap.verdict, "FAIL", "Reversed replacement claim must FAIL");
+      assert.ok(reversedReplacementTrap.citations.some((c) => c.label === "01/2021/NĐ-CP" && c.status === "superseded"));
+
+      // Regression: Decree 70/2025/NĐ-CP is valid on 2026-06-30 and superseded by 254/2026/NĐ-CP on 2026-07-01
+      const dec70Pre = portal.evaluateCitationFaithfulness({
+        answerText: "Áp dụng Nghị định 70/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-06-30",
+      });
+      assert.equal(dec70Pre.verdict, "PASS");
+      assert.equal(dec70Pre.citations[0].status, "valid");
+
+      const dec70Post = portal.evaluateCitationFaithfulness({
+        answerText: "Áp dụng Nghị định 70/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(dec70Post.verdict, "FAIL");
+      assert.equal(dec70Post.citations[0].status, "superseded");
+      assert.equal(dec70Post.citations[0].replacedBy, "254/2026/NĐ-CP");
+
+      // Regression: 4 valid citations + 1 not-yet-effective citation + disclaimer (score=85) MUST NOT PASS
+      const fourPlusPending = portal.evaluateCitationFaithfulness({
+        answerText: "Căn cứ 59/2020/QH14, 168/2025/NĐ-CP, 48/2024/QH15, 70/2025/NĐ-CP và Luật 91/2025/QH15. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2025-12-01",
+      });
+      assert.equal(fourPlusPending.counts.valid, 4);
+      assert.equal(fourPlusPending.counts.notYetEffective, 1);
+      assert.notEqual(fourPlusPending.verdict, "PASS", "Not-yet-effective citations must block PASS");
+
+      // Regression: mixed valid decree + obsolete TTHC scores BOTH in Langfuse eval snippet (OBSOLETE_TTHC_COUNT=1)
+      const mixedDocAndObsoleteTthc = portal.evaluateCitationFaithfulness({
+        answerText: "Áp dụng Nghị định 168/2025/NĐ-CP và mã TTHC 1.000089. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(mixedDocAndObsoleteTthc.verdict, "FAIL");
+      const mixedEvalSnip = portal.buildCitationEvalSnippets(mixedDocAndObsoleteTthc, { env: "prod" }).snippets.eval;
+      assert.ok(mixedEvalSnip.includes("OBSOLETE_TTHC_COUNT=1"));
+      assert.ok(mixedEvalSnip.includes("for TTHC_CODE in '1.000089'"));
+      assert.ok(mixedEvalSnip.includes("AUDIT_JSON="));
 
       // Adversarial shell injection + XSS payload is safely POSIX-escaped and rendered as text
       answerInput.value = `Theo 01/2021/NĐ-CP: x'; rm -rf /; <img src=x onerror=alert(1)>`;

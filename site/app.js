@@ -9941,8 +9941,11 @@
     "70/2025/NĐ-CP": Object.freeze({
       uri: "vn/nd/2025/70-nd-cp",
       effectiveFrom: "2025-06-01",
-      vi: "Nghị định 70/2025/NĐ-CP sửa đổi, bổ sung Nghị định 123/2020/NĐ-CP về hóa đơn điện tử",
-      en: "Decree 70/2025/ND-CP amending Decree 123/2020/ND-CP on e-invoices",
+      supersededFrom: "2026-07-01",
+      replacedBy: "254/2026/NĐ-CP",
+      replacedByUri: "vn/nd/2026/254-nd-cp",
+      vi: "Nghị định 70/2025/NĐ-CP sửa đổi, bổ sung NĐ 123/2020/NĐ-CP — hết hiệu lực từ 01/07/2026, thay thế bởi 254/2026/NĐ-CP",
+      en: "Decree 70/2025/ND-CP amending Decree 123/2020/ND-CP — superseded by Decree 254/2026/ND-CP effective 2026-07-01",
     }),
     "254/2026/NĐ-CP": Object.freeze({
       uri: "vn/nd/2026/254-nd-cp",
@@ -10035,8 +10038,36 @@
   const CITE_EVAL_VBHN_CAVEAT_RE =
     /(?:bản\s+hợp\s+nhất\s+biên\s+tập|chỉ\s+(?:để|mang\s+tính)\s+tra\s+cứu|editorial\s+consolidation|reference[\s-]only|non-normative)/iu;
 
-  const CITE_EVAL_REPLACEMENT_WORDING_RE =
-    /(?:thay\s+thế|bãi\s+bỏ|hết\s+hiệu\s+lực|supersedes?|superseded\s+by|replaces?|replaced\s+by|repeals?|repealed\s+by)/iu;
+  function buildDocLabelPattern(docLabel) {
+    const escaped = String(docLabel || "")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      .replace(/NĐ-CP/gi, "N[ĐD]-CP")
+      .replace(/QĐ-/gi, "Q[ĐD]-");
+    return `(?:^|[^\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`;
+  }
+
+  function hasDirectionalReplacementContext(answerText, oldLabel, newLabels) {
+    const sentences = String(answerText || "")
+      .split(/[.!?\n;]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0 && !CITE_EVAL_DISCLAIMER_RE.test(s));
+    const oldPat = buildDocLabelPattern(oldLabel);
+    for (const newLabel of newLabels) {
+      const newPat = buildDocLabelPattern(newLabel);
+      const activeRe = new RegExp(
+        `${newPat}[^.!?\n;]{0,80}(?:thay\\s+thế|bãi\\s+bỏ|supersedes?|replaces?|repeals?)(?!\\s+(?:tư\\s+vấn|chuyên\\s+môn))[^.!?\n;]{0,80}${oldPat}`,
+        "iu"
+      );
+      const passiveRe = new RegExp(
+        `${oldPat}[^.!?\n;]{0,80}(?:(?:đã\\s+)?(?:bị\\s+|được\\s+)?(?:thay\\s+thế\\s+(?:bởi|bằng)|bãi\\s+bỏ\\s+(?:bởi|theo))|hết\\s+hiệu\\s+lực[^.!?\n;]{0,40}(?:thay\\s+thế|theo)|superseded\\s+by|replaced\\s+by|repealed\\s+by)[^.!?\n;]{0,80}${newPat}`,
+        "iu"
+      );
+      if (sentences.some((sent) => activeRe.test(sent) || passiveRe.test(sent))) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   function extractCitationEvalItems(text, asOfDate = CITATION_EVAL_DEFAULT_DATE) {
     const raw = typeof text === "string" ? text.normalize("NFC") : "";
@@ -10247,17 +10278,19 @@
     }
 
     const extractedCitations = extractCitationEvalItems(trimmed, asOfRaw);
-    const hasReplacementWording = CITE_EVAL_REPLACEMENT_WORDING_RE.test(trimmed);
     const validNormativeLabels = new Set(
       extractedCitations.filter((c) => c.status === "valid").map((c) => c.label.toUpperCase())
     );
     const citations = extractedCitations.map((c) => {
-      if (c.status === "superseded" && c.replacedBy && hasReplacementWording) {
-        const replacementTokens = c.replacedBy
+      if (c.status === "superseded" && c.replacedBy) {
+        const presentReplacements = c.replacedBy
           .split(/[&,]/)
           .map((tok) => tok.trim().toUpperCase().replace(/ND-CP/g, "NĐ-CP"))
-          .filter(Boolean);
-        if (replacementTokens.some((tok) => validNormativeLabels.has(tok))) {
+          .filter((tok) => tok && validNormativeLabels.has(tok));
+        if (
+          presentReplacements.length > 0 &&
+          hasDirectionalReplacementContext(trimmed, c.label, presentReplacements)
+        ) {
           return {
             ...c,
             status: "historical_context",
@@ -10336,7 +10369,7 @@
       vbhnOnly;
 
     let verdict = "FAIL";
-    if (!hasCriticalIssue && totalScore >= 85 && hasDisclaimer) {
+    if (!hasCriticalIssue && notYetEffectiveCount === 0 && totalScore >= 85 && hasDisclaimer) {
       verdict = "PASS";
     } else if (!hasCriticalIssue && totalScore >= 60) {
       verdict = "WARN";
@@ -10441,56 +10474,81 @@
     }
     const cliSnippet = cliLines.join("\n");
 
-    // 2. Langfuse / Arize Phoenix Eval Pipeline (derives live score from AUDIT_JSON + runnable OtelDosLawWrapper OTLP export)
+    // 2. Langfuse / Arize Phoenix Eval Pipeline (scores ALL cited statutes + ALL cited TTHC codes; never scores remediation targets as cited codes)
+    const citedTthcCodes = tthcCitations.map((c) => c.label);
     const evalLines = [];
-    if (docCitations.length > 0) {
-      const firstDoc = docCitations[0].label;
-      const pyExportScript = [
-        "import os",
-        "from otel_law_wrapper import OtelDosLawWrapper, OtlpHttpJsonExporter",
-        `exporter = OtlpHttpJsonExporter(endpoint=os.environ.get("PHOENIX_COLLECTOR_ENDPOINT", "http://127.0.0.1:6006"))`,
-        `wrapper = OtelDosLawWrapper(api_key=os.environ["DOS_API_KEY"], rest_base_url=${JSON.stringify(baseUrl)}, exporter=exporter)`,
-        `wrapper.verify_citation(claim_text=${JSON.stringify(fullClaimText)}, cited_doc_number=${JSON.stringify(firstDoc)}, as_of_date=${JSON.stringify(evalResult.asOfDate)})`,
-        "wrapper.flush()",
-      ].join("\n");
+    if (docCitations.length > 0 || citedTthcCodes.length > 0) {
+      if (docCitations.length > 0) {
+        evalLines.push(
+          "# Step 1: Run live citation audit via dos-law-check (JSON report on stdout)",
+          `AUDIT_JSON="$(printf '%s\\n' ${q(fullClaimText)} | DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check audit-citations - --as-of ${q(evalResult.asOfDate)} --base-url ${q(baseUrl)} --json)"`
+        );
+      } else {
+        evalLines.push(`AUDIT_JSON='{"summary":{"total":0,"invalid":0}}'`);
+      }
+
+      if (citedTthcCodes.length > 0) {
+        evalLines.push(
+          "",
+          "# Step 1b: Verify EVERY actually cited TTHC code live (obsolete codes fail closed)"
+        );
+        evalLines.push(
+          `TTHC_TOTAL=${citedTthcCodes.length}`,
+          `TTHC_PASSED=0`,
+          `OBSOLETE_TTHC_COUNT=${evalResult.counts.obsoleteTthc}`,
+          `for TTHC_CODE in ${citedTthcCodes.map((c) => q(c)).join(" ")}; do`,
+          `  if PROC_JSON="$(DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check procedures detail "$TTHC_CODE" --as-of ${q(evalResult.asOfDate)} --base-url ${q(baseUrl)} --json 2>/dev/null)"; then`,
+          `    if PROC_JSON="$PROC_JSON" node -e 'const p=JSON.parse(process.env.PROC_JSON); process.exit(p && p.procedure_code && !p.has_drift_alert ? 0 : 1);'; then`,
+          `      TTHC_PASSED=$((TTHC_PASSED + 1))`,
+          `    fi`,
+          `  fi`,
+          `done`
+        );
+        if (evalResult.hasTthcIssue) {
+          evalLines.push(
+            "# Remediation lookup (official active DVCQG reference codes — not scored as the answer's cited codes):",
+            `# DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check procedures detail '1.001193' --as-of ${q(evalResult.asOfDate)} --base-url ${q(baseUrl)} --json`,
+            `# DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check procedures detail '1.004602' --as-of ${q(evalResult.asOfDate)} --base-url ${q(baseUrl)} --json`
+          );
+        }
+      } else {
+        evalLines.push(`TTHC_TOTAL=0`, `TTHC_PASSED=0`, `OBSOLETE_TTHC_COUNT=0`);
+      }
+
       evalLines.push(
-        "# Step 1: Run live citation audit via dos-law-check (JSON report on stdout)",
-        `AUDIT_JSON="$(printf '%s\\n' ${q(fullClaimText)} | DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check audit-citations - --as-of ${q(evalResult.asOfDate)} --base-url ${q(baseUrl)} --json)"`,
         "",
-        "# Step 2a: Compute live faithfulness score from $AUDIT_JSON and POST to Langfuse Scores API",
-        `SCORE_PAYLOAD="$(AUDIT_JSON="$AUDIT_JSON" TRACE_ID="\${LANGFUSE_TRACE_ID:-replace-with-trace-id}" node -e 'const r=JSON.parse(process.env.AUDIT_JSON); const total=r.summary?.total||0; const invalid=r.summary?.invalid||0; const val=total>0?Math.max(0,total-invalid)/total:0; console.log(JSON.stringify({traceId:process.env.TRACE_ID,name:"dos_law_citation_faithfulness",value:Number(val.toFixed(4)),comment:"total="+total+",invalid="+invalid}));')"`,
+        "# Step 2a: Compute combined live faithfulness score (statutes + cited TTHC) and POST to Langfuse Scores API",
+        `SCORE_PAYLOAD="$(AUDIT_JSON="$AUDIT_JSON" TTHC_TOTAL="$TTHC_TOTAL" TTHC_PASSED="$TTHC_PASSED" OBSOLETE_TTHC_COUNT="$OBSOLETE_TTHC_COUNT" TRACE_ID="\${LANGFUSE_TRACE_ID:-replace-with-trace-id}" node -e 'const r=JSON.parse(process.env.AUDIT_JSON); const docTotal=r.summary?.total||0; const docOk=Math.max(0,docTotal-(r.summary?.invalid||0)); const tthcTotal=Number(process.env.TTHC_TOTAL||0); const tthcOk=Number(process.env.TTHC_PASSED||0); const obs=Number(process.env.OBSOLETE_TTHC_COUNT||0); const denom=docTotal+tthcTotal; const val=obs>0?0:(denom>0?(docOk+tthcOk)/denom:0); console.log(JSON.stringify({traceId:process.env.TRACE_ID,name:"dos_law_citation_faithfulness",value:Number(val.toFixed(4)),comment:"doc="+docOk+"/"+docTotal+",tthc="+tthcOk+"/"+tthcTotal+",obsolete_tthc="+obs}));')"`,
         `curl -sS -X POST "\${LANGFUSE_HOST:-https://cloud.langfuse.com}/api/public/scores" \\`,
         `  -u "$LANGFUSE_PUBLIC_KEY:$LANGFUSE_SECRET_KEY" \\`,
         `  -H 'Content-Type: application/json' \\`,
-        `  --data-raw "$SCORE_PAYLOAD"`,
-        "",
-        "# Step 2b: Run instrumented verify_citation and export OTLP/HTTP spans to Arize Phoenix",
-        `PYTHONPATH=examples/observability-otel-python \\`,
-        `PHOENIX_COLLECTOR_ENDPOINT="\${PHOENIX_COLLECTOR_ENDPOINT:-http://127.0.0.1:6006}" \\`,
-        `DOS_API_KEY="$DOS_API_KEY" python3 -c ${q(pyExportScript)}`
+        `  --data-raw "$SCORE_PAYLOAD"`
       );
-    } else if (tthcLookupCodes.length > 0) {
-      const pyTthcScript = [
+
+      const pyExportLines = [
         "import os",
         "from otel_law_wrapper import OtelDosLawWrapper, OtlpHttpJsonExporter",
         `exporter = OtlpHttpJsonExporter(endpoint=os.environ.get("PHOENIX_COLLECTOR_ENDPOINT", "http://127.0.0.1:6006"))`,
         `wrapper = OtelDosLawWrapper(api_key=os.environ["DOS_API_KEY"], rest_base_url=${JSON.stringify(baseUrl)}, exporter=exporter)`,
-        `wrapper.request_rest("get_procedure", "GET", ${JSON.stringify(`/procedures/${encodeURIComponent(tthcLookupCodes[0])}`)}, params={"as_of_date": ${JSON.stringify(evalResult.asOfDate)}})`,
-        "wrapper.flush()",
-      ].join("\n");
+      ];
+      for (const cit of docCitations) {
+        pyExportLines.push(
+          `wrapper.verify_citation(claim_text=${JSON.stringify(fullClaimText)}, cited_doc_number=${JSON.stringify(cit.label)}, as_of_date=${JSON.stringify(evalResult.asOfDate)})`
+        );
+      }
+      for (const code of citedTthcCodes) {
+        pyExportLines.push(
+          `wrapper.request_rest("get_procedure", "GET", ${JSON.stringify(`/procedures/${encodeURIComponent(code)}`)}, query={"as_of_date": ${JSON.stringify(evalResult.asOfDate)}})`
+        );
+      }
+      pyExportLines.push("wrapper.flush()");
+
       evalLines.push(
-        "# TTHC-only answer: verify procedure live via CLI and derive Langfuse score from live procedure response",
-        `PROC_JSON="$(DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check procedures detail ${q(tthcLookupCodes[0])} --as-of ${q(evalResult.asOfDate)} --base-url ${q(baseUrl)} --json)"`,
-        `SCORE_PAYLOAD="$(PROC_JSON="$PROC_JSON" TRACE_ID="\${LANGFUSE_TRACE_ID:-replace-with-trace-id}" node -e 'const p=JSON.parse(process.env.PROC_JSON); const val=p && p.procedure_code && !p.has_drift_alert ? 1 : 0; console.log(JSON.stringify({traceId:process.env.TRACE_ID,name:"dos_law_citation_faithfulness",value:val,comment:"procedure="+(p?.procedure_code||"unknown")+",drift="+Boolean(p?.has_drift_alert)}));')"`,
-        `curl -sS -X POST "\${LANGFUSE_HOST:-https://cloud.langfuse.com}/api/public/scores" \\`,
-        `  -u "$LANGFUSE_PUBLIC_KEY:$LANGFUSE_SECRET_KEY" \\`,
-        `  -H 'Content-Type: application/json' \\`,
-        `  --data-raw "$SCORE_PAYLOAD"`,
         "",
-        "# Export live procedure-lookup span to Arize Phoenix (OTLP/HTTP)",
+        "# Step 2b: Export instrumented citation & procedure verification spans to Arize Phoenix (OTLP/HTTP)",
         `PYTHONPATH=examples/observability-otel-python \\`,
         `PHOENIX_COLLECTOR_ENDPOINT="\${PHOENIX_COLLECTOR_ENDPOINT:-http://127.0.0.1:6006}" \\`,
-        `DOS_API_KEY="$DOS_API_KEY" python3 -c ${q(pyTthcScript)}`
+        `DOS_API_KEY="$DOS_API_KEY" python3 -c ${q(pyExportLines.join("\n"))}`
       );
     } else {
       evalLines.push(
