@@ -350,6 +350,25 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     });
     assert.equal(multi2.citations[0].citedArticle, "Điều 5");
     assert.equal(multi2.citations[1].citedArticle, "Điều 10");
+
+    // Regression: multi-article single law (`Điều 5 và Điều 10 Luật 59/2020/QH14`) emits both articles
+    const multiArticles = extractEmailEntities({
+      body: "Áp dụng Điều 5 và Điều 10 Luật 59/2020/QH14.",
+    });
+    assert.deepEqual(
+      multiArticles.citations.map((c) => `${c.citedArticle} ${c.citedDocNumber}`),
+      ["Điều 5 59/2020/QH14", "Điều 10 59/2020/QH14"]
+    );
+
+    // Regression (P1): 21st amount (50M VND) still drives running max & sets entitiesTruncated
+    const twentyLines = Array.from({ length: 20 }, (_, i) => `Mục ${i + 1}: ${(i + 1) * 100_000} VNĐ`).join("; ");
+    const cappedAmounts = extractEmailEntities({
+      body: `MST bên mua: 0101234567; MST người bán: 0309998888; MST/CCCD: 001090012345. ${twentyLines}; Tổng: 50 000 000 VNĐ; phí 4,125 triệu.`,
+    });
+    assert.deepEqual(cappedAmounts.taxCodes, ["0101234567", "0309998888", "001090012345"]);
+    assert.equal(cappedAmounts.entitiesTruncated, true);
+    assert.equal(cappedAmounts.maxInvoiceAmountVnd, 50_000_000);
+    assert.ok(cappedAmounts.invoiceAmountsVnd.every((v) => v !== 125_000_000));
   });
 
   it("enforces #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP temporal boundary (2025-07-01)", async () => {
@@ -439,11 +458,25 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     assert.equal(blockedGate.decision, "HOLD");
     assert.equal(blockedGate.automated_tax_advice_blocked, true);
 
-    // Fail-closed malformed classifier inputs
+    // Fail-closed malformed classifier inputs + unknown URI + not_yet_effective URI
     assert.equal(classifyCitationVerification(null).decision, "HOLD");
     assert.equal(classifyEffectivenessStatus(null).decision, "HOLD");
+    assert.equal(
+      classifyEffectivenessStatus({ effectiveness_status: "not_yet_effective" }).decision,
+      "HOLD"
+    );
     assert.equal(classifyProcedureDrift(null).decision, "HOLD");
     assert.equal(classifyVendorRisk(null).decision, "HOLD");
+
+    const unknownUriAudit = await auditEmailCompliance(
+      { subject: "Check", body: "Tham chiếu vn/nd/2024/999-2024-nd-cp" },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(unknownUriAudit.overall_verdict, "HOLD");
+    assert.equal(unknownUriAudit.uri_results[0].effectiveness_status, "unknown");
+
+    // Partial TLS config throws explicitly instead of silently falling back to HTTP
+    assert.throws(() => createBffServer({ offline: true, tlsCert: "/tmp/only-cert.pem" }), /BFF_TLS_CERT/);
   });
 });
 

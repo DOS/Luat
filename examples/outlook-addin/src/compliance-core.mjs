@@ -196,9 +196,9 @@ export function extractEmailEntities(email, options = {}) {
     taxCodes.push(valid);
   };
 
-  // 1a. Labeled MST / CCCD (10-digit, 10-3 branch, or 12-digit CCCD HKD), including parenthetical forms like `Mã số thuế (MST): 0101234567`
+  // 1a. Labeled MST / CCCD (10-digit, 10-3 branch, or 12-digit CCCD HKD), including `MST/CCCD`, `người bán/mua`, and parenthetical forms
   const labeledMstRe =
-    /(?:^|[\s([,;:|])(?:MST|M[ãa][ \t]{1,4}s[ốo][ \t]{1,4}thu[ếe]|CCCD|Tax(?:[ \t]{1,4}(?:ID|Code|No\.?))|VAT(?:[ \t]{1,4}(?:ID|No\.?))|TIN)(?:[ \t]{1,4}(?:bên[ \t]{1,4}(?:bán|mua)|NCC|nhà[ \t]{1,4}cung[ \t]{1,4}cấp|DN|doanh[ \t]{1,4}nghiệp|HKD))?(?:[ \t]{0,4}\([^)\n]{1,32}\))?[ \t]{0,8}(?:[:#-][ \t]{0,8})?(\d{12}|\d{10}(?:-\d{3})?)(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:MST(?:\/CCCD)?|CCCD(?:\/MST)?|M[ãa][ \t]{1,4}s[ốo][ \t]{1,4}thu[ếe]|Tax(?:[ \t]{1,4}(?:ID|Code|No\.?))|VAT(?:[ \t]{1,4}(?:ID|No\.?))|TIN)(?:[ \t]{1,4}(?:(?:bên|người)[ \t]{1,4}(?:bán|mua)|NCC|nhà[ \t]{1,4}cung[ \t]{1,4}cấp|DN|doanh[ \t]{1,4}nghiệp|HKD))?(?:[ \t]{0,4}\([^)\n]{1,32}\))?[ \t]{0,8}(?:[:#-][ \t]{0,8})?(\d{12}|\d{10}(?:-\d{3})?)(?!\d)/gi;
   let m;
   while ((m = labeledMstRe.exec(combined)) !== null) {
     pushTaxCode(m[1]);
@@ -246,7 +246,7 @@ export function extractEmailEntities(email, options = {}) {
     const afterWindow = combined.slice(docEnd, Math.min(combined.length, docEnd + 50));
     prevDocEnd = docEnd;
 
-    let citedArticle = "";
+    const citedArticles = [];
     const lastSentenceBreak = Math.max(
       beforeWindow.lastIndexOf("\n"),
       beforeWindow.lastIndexOf(";"),
@@ -256,7 +256,12 @@ export function extractEmailEntities(email, options = {}) {
       lastSentenceBreak >= 0 ? beforeWindow.slice(lastSentenceBreak + 1) : beforeWindow;
     const leadMatches = localBefore.match(leadingArticleRe);
     if (leadMatches && leadMatches.length > 0) {
-      citedArticle = leadMatches[leadMatches.length - 1].trim();
+      for (const art of leadMatches) {
+        const cleanArt = art.trim();
+        if (cleanArt && !citedArticles.includes(cleanArt)) {
+          citedArticles.push(cleanArt);
+        }
+      }
     } else {
       const trailMatch = afterWindow.match(
         /^[ \t]{0,4}(?:,|tại|\()?[ \t]{0,4}((?:Điểm[ \t]{1,4}[a-zđ][ \t]{1,4})?(?:Khoản[ \t]{1,4}\d{1,3}[a-z]?[ \t]{1,4})?Điều[ \t]{1,4}\d{1,4}[a-z]?)(?=\s|[).,;:\n!?]|$)/i
@@ -268,26 +273,32 @@ export function extractEmailEntities(email, options = {}) {
             afterArticle
           );
         if (!belongsToNextStatute) {
-          citedArticle = trailMatch[1].trim();
+          citedArticles.push(trailMatch[1].trim());
         }
       }
     }
 
+    if (citedArticles.length === 0) {
+      citedArticles.push("");
+    }
+
     const claimText = extractEnclosingClause(combined, docStart, docEnd, 600);
-    const key = `${citedDocNumber.toLowerCase()}|${citedArticle.toLowerCase()}`;
-    if (!seenCitations.has(key)) {
-      if (citations.length >= maxItems) {
-        entitiesTruncated = true;
-        continue;
+    for (const citedArticle of citedArticles) {
+      const key = `${citedDocNumber.toLowerCase()}|${citedArticle.toLowerCase()}`;
+      if (!seenCitations.has(key)) {
+        if (citations.length >= maxItems) {
+          entitiesTruncated = true;
+          continue;
+        }
+        seenCitations.add(key);
+        citations.push({
+          raw: citedArticle ? `${citedArticle} ${citedDocNumber}` : citedDocNumber,
+          claimText,
+          citedDocNumber,
+          citedArticle,
+          isVbhn: isConsolidatedVbhn(citedDocNumber),
+        });
       }
-      seenCitations.add(key);
-      citations.push({
-        raw: citedArticle ? `${citedArticle} ${citedDocNumber}` : citedDocNumber,
-        claimText,
-        citedDocNumber,
-        citedArticle,
-        isVbhn: isConsolidatedVbhn(citedDocNumber),
-      });
     }
   }
 
@@ -352,37 +363,45 @@ export function extractEmailEntities(email, options = {}) {
     }
   }
 
-  // 7. VND Invoice Amounts (`6.500.000 VNĐ`, `6.500.000đ`, `VND 6,500,000`, `6,5tr`, `1,2 tỷ`)
+  // 7. VND Invoice Amounts (`6.500.000 VNĐ`, `12 000 000 VNĐ`, `6.500.000đ`, `VND 6,500,000`, `6tr5`, `6,5tr`, `1,2 tỷ`)
   const invoiceAmountsVnd = [];
   const seenAmounts = new Set();
+  let runningMaxAmountVnd = null;
   const pushAmount = (val) => {
-    if (typeof val !== "number" || !Number.isFinite(val) || val <= 0 || seenAmounts.has(val)) {
+    if (typeof val !== "number" || !Number.isFinite(val) || val <= 0) {
       return;
     }
-    if (invoiceAmountsVnd.length >= maxItems) return;
+    if (runningMaxAmountVnd === null || val > runningMaxAmountVnd) {
+      runningMaxAmountVnd = val;
+    }
+    if (seenAmounts.has(val)) return;
+    if (invoiceAmountsVnd.length >= maxItems) {
+      entitiesTruncated = true;
+      return;
+    }
     seenAmounts.add(val);
     invoiceAmountsVnd.push(val);
   };
 
-  // 7a. Suffix currency (`6.500.000 VNĐ`, `6,500,000.00 VND`, `6.500.000,00 VNĐ`, `6.500.000đ`, `12.000.000 đồng`, `6.500.000₫`)
+  // 7a. Suffix currency (`6.500.000 VNĐ`, `12 000 000 VNĐ`, `6,500,000.00 VND`, `6.500.000,00 VNĐ`, `6.500.000đ`, `12.000.000 đồng`, `6.500.000₫`)
   const fullVndRe =
-    /(?:^|[^\d])(\d{1,3}(?:[.,]\d{3})+|\d{5,15})(?:[.,]\d{2})?[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ)(?![A-Za-z0-9À-ỹĐđ])/gi;
+    /(?:^|[^\d])(\d{1,3}(?:[., ]\d{3})+|\d{5,15})(?:[.,]\d{2})?[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ)(?![A-Za-z0-9À-ỹĐđ])/gi;
   while ((m = fullVndRe.exec(combined)) !== null) {
     const parsed = parseVndAmountNumber(m[1]);
     if (parsed !== null) pushAmount(parsed);
   }
 
-  // 7b. Prefix currency (`VND 6,500,000`, `VND 6,500,000.00`, `VNĐ: 6.500.000,00`)
+  // 7b. Prefix currency (`VND 6,500,000`, `VND 12 000 000`, `VND 6,500,000.00`, `VNĐ: 6.500.000,00`)
   const prefixVndRe =
-    /(?:^|[\s([,;:|])(?:VNĐ|VND)[ \t]{0,4}(?:[:][ \t]{0,4})?(\d{1,3}(?:[.,]\d{3})+|\d{5,15})(?:[.,]\d{2})?(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:VNĐ|VND)[ \t]{0,4}(?:[:][ \t]{0,4})?(\d{1,3}(?:[., ]\d{3})+|\d{5,15})(?:[.,]\d{2})?(?!\d)/gi;
   while ((m = prefixVndRe.exec(combined)) !== null) {
     const parsed = parseVndAmountNumber(m[1]);
     if (parsed !== null) pushAmount(parsed);
   }
 
-  // 7c. Million shorthand (`6,5tr`, `6.5 triệu`, `6,5 triệu VNĐ`, `12tr đồng`, and compact `6tr5` / `12tr25`)
+  // 7c. Million shorthand (`6,5tr`, `6.5 triệu`, `4,125 triệu`, `1.250 triệu`, `6tr5`, `12tr25`)
   const compactMillionVndRe =
-    /(?:^|[^\d])(\d{1,5})tr(\d{1,3})(?:[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ))?(?![A-Za-z0-9À-ỹĐđ])/gi;
+    /(?:^|[^\d.,])(\d{1,5})tr(\d{1,3})(?:[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ))?(?![A-Za-z0-9À-ỹĐđ])/gi;
   while ((m = compactMillionVndRe.exec(combined)) !== null) {
     const whole = Number(m[1]);
     const frac = Number(`0.${m[2]}`);
@@ -392,7 +411,7 @@ export function extractEmailEntities(email, options = {}) {
   }
 
   const millionVndRe =
-    /(?:^|[^\d])(\d{1,5}(?:[.,]\d{1,2})?)[ \t]{0,4}(?:triệu|tr)(?:[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ))?(?![A-Za-z0-9À-ỹĐđ])/gi;
+    /(?:^|[^\d.,])(\d{1,5}(?:[.,]\d{1,3})?)[ \t]{0,4}(?:triệu|tr)(?:[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ))?(?![A-Za-z0-9À-ỹĐđ])/gi;
   while ((m = millionVndRe.exec(combined)) !== null) {
     const normalizedFloat = Number(m[1].replace(",", "."));
     if (Number.isFinite(normalizedFloat) && normalizedFloat > 0) {
@@ -402,7 +421,7 @@ export function extractEmailEntities(email, options = {}) {
 
   // 7d. Billion shorthand (`1,2 tỷ`, `1.5 tỉ VNĐ`, `2tỷ đồng`)
   const billionVndRe =
-    /(?:^|[^\d])(\d{1,4}(?:[.,]\d{1,3})?)[ \t]{0,4}(?:tỷ|tỉ)(?:[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ))?(?![A-Za-z0-9À-ỹĐđ])/gi;
+    /(?:^|[^\d.,])(\d{1,4}(?:[.,]\d{1,4})?)[ \t]{0,4}(?:tỷ|tỉ)(?:[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ))?(?![A-Za-z0-9À-ỹĐđ])/gi;
   while ((m = billionVndRe.exec(combined)) !== null) {
     const normalizedFloat = Number(m[1].replace(",", "."));
     if (Number.isFinite(normalizedFloat) && normalizedFloat > 0) {
@@ -418,7 +437,7 @@ export function extractEmailEntities(email, options = {}) {
     hsCodes,
     ftaRegimes,
     invoiceAmountsVnd,
-    maxInvoiceAmountVnd: invoiceAmountsVnd.length > 0 ? Math.max(...invoiceAmountsVnd) : null,
+    maxInvoiceAmountVnd: runningMaxAmountVnd,
     truncated,
     entitiesTruncated,
     stats: {
@@ -590,9 +609,9 @@ export function classifyEffectivenessStatus(payload, options = {}) {
     : [];
 
   let decision = "HOLD";
-  if (effStatus === "expired" || effStatus === "repealed") {
+  if (effStatus === "expired" || effStatus === "repealed" || effStatus === "not_yet_effective") {
     decision = "HOLD";
-  } else if (effStatus === "amended" || effStatus === "not_yet_effective") {
+  } else if (effStatus === "amended") {
     decision = "WARN";
   } else if (effStatus === "effective") {
     decision = isVbhn ? "WARN" : "ALLOW";
@@ -731,10 +750,11 @@ export function normalizeHsTariffDetail(payload, requestedRegime = null) {
     )
     .sort((a, b) => a.rate_pct - b.rate_pct);
 
-  const selectedFta =
-    (requestedRegime ? ftaRates.find((r) => r.regime === requestedRegime) : null) ||
-    ftaRates[0] ||
-    null;
+  const exactRequestedFta = requestedRegime ? ftaRates.find((r) => r.regime === requestedRegime) || null : null;
+  const selectedFta = exactRequestedFta || ftaRates[0] || null;
+  const resolvedMfnRate = payload.mfn_rate_pct ?? mfnEntry?.rate_pct ?? null;
+  const mfnText = resolvedMfnRate !== null ? `${resolvedMfnRate}%` : "N/A";
+  const requestedRegimeMissing = Boolean(requestedRegime && !exactRequestedFta);
 
   let luatUrl = null;
   if (typeof payload.source_doc_uri === "string" && payload.source_doc_uri) {
@@ -752,15 +772,21 @@ export function normalizeHsTariffDetail(payload, requestedRegime = null) {
     code_formatted: payload.code_formatted || formatHsCode(payload.code),
     description_vi: String(payload.description_vi || ""),
     description_en: String(payload.description_en || ""),
-    mfn_rate_pct: payload.mfn_rate_pct ?? mfnEntry?.rate_pct ?? null,
+    mfn_rate_pct: resolvedMfnRate,
     vat_rate_pct: vatEntry?.rate_pct ?? null,
+    requested_regime: requestedRegime || null,
+    requested_regime_missing: requestedRegimeMissing,
     best_fta: selectedFta,
     co_reminder: selectedFta
       ? {
           regime: selectedFta.regime,
           co_form: selectedFta.co_form ?? null,
-          en: `Preferential ${selectedFta.regime} rate (${selectedFta.rate_pct}%) requires a valid Certificate of Origin (${selectedFta.co_form || "applicable C/O"}) — otherwise MFN (${mfnEntry?.rate_pct ?? "N/A"}%) applies.`,
-          vi: `Thuế ưu đãi ${selectedFta.regime} (${selectedFta.rate_pct}%) KHÔNG tự động áp dụng — cần C/O hợp lệ (${selectedFta.co_form || "C/O theo hiệp định"}), nếu không áp dụng thuế MFN (${mfnEntry?.rate_pct ?? "N/A"}%).`,
+          en: requestedRegimeMissing
+            ? `No ${requestedRegime} rate indexed for this HS line — showing lowest available ${selectedFta.regime} rate (${selectedFta.rate_pct}% with ${selectedFta.co_form || "applicable C/O"}); MFN fallback is ${mfnText}.`
+            : `Preferential ${selectedFta.regime} rate (${selectedFta.rate_pct}%) requires a valid Certificate of Origin (${selectedFta.co_form || "applicable C/O"}) — otherwise MFN (${mfnText}) applies.`,
+          vi: requestedRegimeMissing
+            ? `Chưa có biểu thuế ${requestedRegime} cho mã HS này — hiển thị mức thấp nhất ${selectedFta.regime} (${selectedFta.rate_pct}%, cần ${selectedFta.co_form || "C/O hợp lệ"}); thuế MFN dự phòng là ${mfnText}.`
+            : `Thuế ưu đãi ${selectedFta.regime} (${selectedFta.rate_pct}%) KHÔNG tự động áp dụng — cần C/O hợp lệ (${selectedFta.co_form || "C/O theo hiệp định"}), nếu không áp dụng thuế MFN (${mfnText}).`,
         }
       : null,
     rates,
@@ -1523,16 +1549,42 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
       };
     }
 
+    const knownEffectiveDates = {
+      "vn/luat/2020/59-2020-qh14": "2021-01-01",
+      "vn/luat/2024/48-2024-qh15": LAW_48_2024_EFFECTIVE_DATE,
+      "vn/nd/2020/123-2020-nd-cp": "2022-07-01",
+      "vn/nd/2020/123-nd-cp": "2022-07-01",
+      "vn/nd/2025/70-2025-nd-cp": "2025-06-01",
+      "vn/nd/2023/26-2023-nd-cp": "2023-07-15",
+    };
+
+    if (Object.hasOwn(knownEffectiveDates, uri)) {
+      const start = knownEffectiveDates[uri];
+      const isEff = asOf >= start;
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          uri,
+          as_of_date: asOf,
+          effectiveness_status: isEff ? "effective" : "not_yet_effective",
+          valid_range: [start, null],
+          modifying_edges: [],
+          warnings: isEff ? [] : [`Văn bản ${uri} chưa có hiệu lực (hiệu lực từ ${start}).`],
+        },
+      };
+    }
+
     return {
       ok: true,
       status: 200,
       data: {
         uri,
         as_of_date: asOf,
-        effectiveness_status: "effective",
-        valid_range: ["2020-01-01", null],
+        effectiveness_status: "unknown",
+        valid_range: null,
         modifying_edges: [],
-        warnings: [],
+        warnings: [`Không tìm thấy Canonical URI "${uri}" trong tập dữ liệu offline — fail-closed HOLD.`],
       },
     };
   }
@@ -2003,6 +2055,19 @@ export async function auditEmailCompliance(emailInput, options = {}) {
       overallVerdict = maxVerdict(overallVerdict, classified.decision);
       return classified;
     } catch (err) {
+      if (err?.status === 404) {
+        overallVerdict = maxVerdict(overallVerdict, "WARN");
+        return {
+          ok: false,
+          decision: "WARN",
+          procedure_code: code,
+          name: "",
+          has_drift_alert: false,
+          drift_alerts: [],
+          source_url: null,
+          message: redactSecrets(err, secretsToRedact),
+        };
+      }
       overallVerdict = maxVerdict(overallVerdict, "HOLD");
       const safeMsg = redactSecrets(err, secretsToRedact);
       callErrors.push({ scope: "procedure", target: code, decision: "HOLD", message: safeMsg });
@@ -2018,7 +2083,7 @@ export async function auditEmailCompliance(emailInput, options = {}) {
     }
   });
 
-  // 4. Audit HS / FTA Tariff Codes
+  // 4. Audit HS / FTA Tariff Codes (fetch full schedule without upstream regime filter so MFN/VAT remain intact)
   const preferredFta = extracted.ftaRegimes[0] || null;
   const hsResults = await runBounded(extracted.hsCodes, concurrency, async (hs) => {
     try {
@@ -2030,7 +2095,7 @@ export async function auditEmailCompliance(emailInput, options = {}) {
             { as_of: asOfDate },
             asOfDate
           )
-        : await withAuditDeadline(() => client.getHsTariff(hs.code, { regime: preferredFta, asOfDate }));
+        : await withAuditDeadline(() => client.getHsTariff(hs.code, { asOfDate }));
       const normalized = resp?.ok
         ? normalizeHsTariffDetail(resp.data, preferredFta)
         : {

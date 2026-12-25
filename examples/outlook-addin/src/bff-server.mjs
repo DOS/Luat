@@ -1125,8 +1125,13 @@ export function createBffRequestHandler({
  * Creates an HTTP or HTTPS Node.js server instance for the Outlook Compliance BFF.
  */
 export function createBffServer(options = {}) {
+  const hasCert = Boolean(options.tlsCert);
+  const hasKey = Boolean(options.tlsKey);
+  if (hasCert !== hasKey) {
+    throw new Error("Both BFF_TLS_CERT and BFF_TLS_KEY must be configured together for HTTPS mode.");
+  }
   const handler = createBffRequestHandler(options);
-  if (options.tlsCert && options.tlsKey) {
+  if (hasCert && hasKey) {
     return https.createServer(
       {
         cert: readFileSync(options.tlsCert),
