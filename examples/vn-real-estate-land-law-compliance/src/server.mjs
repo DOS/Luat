@@ -31,6 +31,7 @@ import {
   containsDosApiKey,
   DEFAULT_DOS_LAW_BASE_URL,
   formatVietnamIsoDate,
+  isLoopbackHost,
   MAX_HTTP_BODY_BYTES,
   PACKAGE_VERSION,
   redactObjectDeep,
@@ -120,7 +121,37 @@ async function readBoundedRawBody(req, maxBytes = MAX_HTTP_BODY_BYTES) {
   return { ok: true, status: 200, buffer: Buffer.concat(chunks) };
 }
 
+function isAllowedRequestHost(rawHostHeader, allowedHosts = null) {
+  if (rawHostHeader === undefined || rawHostHeader === null) return true;
+  if (typeof rawHostHeader !== "string" || !rawHostHeader.trim()) return false;
+  const trimmed = rawHostHeader.trim().toLowerCase();
+  let hostname;
+  try {
+    hostname = new URL(`http://${trimmed}`).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (Array.isArray(allowedHosts) && allowedHosts.length > 0) {
+    return allowedHosts.some((h) => String(h).toLowerCase() === hostname);
+  }
+  return isLoopbackHost(hostname);
+}
+
 async function parseJsonRequestBody(req, res, { maxBodyBytes, sendJson }) {
+  const contentType = String(req.headers?.["content-type"] ?? "").toLowerCase();
+  const mimeType = contentType.split(";")[0].trim();
+  if (mimeType !== "application/json") {
+    sendJson(415, {
+      ok: false,
+      error: {
+        code: "UNSUPPORTED_MEDIA_TYPE",
+        message: "Content-Type must be application/json.",
+      },
+      disclaimer: BILINGUAL_DISCLAIMER,
+    });
+    return null;
+  }
+
   const rawRes = await readBoundedRawBody(req, maxBodyBytes);
   if (!rawRes.ok) {
     if (rawRes.closeConnection) closeExcessStreamAfterResponse(req, res);
@@ -230,6 +261,19 @@ export async function handleRealEstateHttpRequest(config, req, res) {
     });
     res.end(redactSecrets(text, secrets));
   };
+
+  // DNS-rebinding guard: reject non-loopback Host headers unless explicitly allowlisted
+  if (!isAllowedRequestHost(req.headers?.host, config.allowedHosts)) {
+    sendJson(403, {
+      ok: false,
+      error: {
+        code: "FORBIDDEN_HOST",
+        message: "Request Host header is not allowlisted for this loopback compliance server.",
+      },
+      disclaimer: BILINGUAL_DISCLAIMER,
+    });
+    return;
+  }
 
   // Pre-HTTP dos_sk_ API key leak rejection on inbound URL & headers
   if (containsDosApiKey(req.url) || containsDosApiKey(req.headers)) {

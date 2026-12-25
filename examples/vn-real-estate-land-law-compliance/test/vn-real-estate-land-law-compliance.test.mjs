@@ -441,6 +441,10 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
         "Thanh toán không dùng tiền mặt hoặc nộp tiền mặt tại văn phòng.",
         "Bên Mua không sử dụng chuyển khoản mà thanh toán bằng tiền mặt.",
         "Bên Mua không thanh toán qua ngân hàng mà trả bằng tiền mặt.",
+        "Bên Mua đặt cọc 200.000.000 đồng bằng tiền mặt.",
+        "Bên Bán nhận tiền mặt tại quầy giao dịch.",
+        "Bên Mua dùng tiền mặt để thanh toán đợt 2.",
+        "Không áp dụng phí đối với khoản thanh toán bằng tiền mặt.",
         "Bên Mua không được thanh toán 500.000.000 đồng bằng tiền mặt.",
         "Các đợt thanh toán thực hiện thanh toán không bằng tiền mặt.",
         "Mọi giao dịch áp dụng thanh toán không tiền mặt.",
@@ -449,12 +453,23 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
     );
     assert.equal(
       cashEdgeFindings.filter((f) => f.ruleId === "re-non-cash-bank-payment-required").length,
-      5
+      9
     );
     assert.equal(
       cashEdgeFindings.filter((f) => f.ruleId === "vat-48-2024-cashless-threshold").length,
-      5
+      9
     );
+
+    // Buyer marked as individual non-business must NEVER exempt a developer seller from Art. 48
+    const buyerIndivCashFindings = evaluateRealEstateContractClauses(
+      [
+        "Bên Bán (Chủ đầu tư): Công ty Cổ phần BĐS A.",
+        "Bên Mua là cá nhân không kinh doanh bất động sản.",
+        "Bên Mua thanh toán 3.000.000 đồng bằng tiền mặt.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(buyerIndivCashFindings.some((f) => f.ruleId === "re-non-cash-bank-payment-required"));
 
     // 2b. Multi-percentage lines, trailing unrelated negation, and lease-purchase title / FDI recital accuracy
     const multiPctFindings = evaluateRealEstateContractClauses(
@@ -561,15 +576,46 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
     );
     assert.ok(vndDerivedDepositFindings.some((f) => f.ruleId === "re-offplan-deposit-cap" && f.severity === "critical"));
 
-    // 2e. Regression tests for same-line price+deposit, 3-digit tỷ/triệu decimals, trailing negation on VND deposit, and handover/LURC installment wording
+    // 2e. Regression tests for same-line price+deposit, 3-digit tỷ/triệu decimals, trailing negation on VND deposit,
+    //     unrounded 5.004% deposit, project-investment exclusion, penalty/interest rate exclusion, reverse pre-eligibility,
+    //     "100% vốn nước ngoài" / "Chủ đầu tư là..." FDI, Art. 24/26 missing evidence & explicit missing notice
     const sameLineCompliantVnd = evaluateRealEstateContractClauses(
       [
         "# HỢP ĐỒNG ĐẶT CỌC NHÀ Ở HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện bán nhà ở hình thành trong tương lai của Sở Xây dựng.",
         "Giá bán căn hộ là 4.000.000.000 đồng, tiền đặt cọc là 200.000.000 đồng.",
       ],
       "2026-07-01"
     );
     assert.equal(sameLineCompliantVnd.length, 0, "5% deposit on same line as 4B price must be compliant");
+
+    const unrounded5004Findings = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG ĐẶT CỌC NHÀ Ở HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện bán nhà ở.",
+        "Giá bán: 4.000.000.000 đồng.",
+        "Tiền đặt cọc: 200.160.000 đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      unrounded5004Findings.some((f) => f.ruleId === "re-offplan-deposit-cap" && f.severity === "critical"),
+      "5.004% deposit must not be rounded down to 5.00%"
+    );
+
+    const projectInvestExcludeFindings = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG ĐẶT CỌC NHÀ Ở HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Tổng giá trị đầu tư dự án 2.000.000.000.000 đồng.",
+        "Giá bán căn hộ: 4.500.000.000 đồng.",
+        "Tiền đặt cọc: 450.000.000 đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      projectInvestExcludeFindings.some((f) => f.ruleId === "re-offplan-deposit-cap" && f.severity === "critical"),
+      "Project investment total must not override unit sale price"
+    );
 
     const ty3DigitFindings = evaluateRealEstateContractClauses(
       [
@@ -584,6 +630,7 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
     const trieuGroupedCompliant = evaluateRealEstateContractClauses(
       [
         "# HỢP ĐỒNG ĐẶT CỌC NHÀ Ở HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện đưa vào kinh doanh.",
         "Giá bán: 3.800 triệu đồng.",
         "Tiền đặt cọc: 190.000.000 đồng.",
       ],
@@ -603,10 +650,79 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
       trailingNegVndDeposit.some((f) => f.ruleId === "re-offplan-deposit-cap" && f.severity === "critical")
     );
 
-    const lawfulFullSchedule = evaluateRealEstateContractClauses(
+    // Reverse & comma-separated pre-eligibility deposits
+    const preEligOrders = evaluateRealEstateContractClauses(
+      [
+        "Trước khi dự án đủ điều kiện mở bán, Bên Mua đặt cọc 5% giá bán.",
+        "Bên Mua đặt cọc 5% giá bán, trước khi dự án đủ điều kiện.",
+        "Trước khi dự án đủ điều kiện, chủ đầu tư không được thu tiền đặt cọc.",
+      ],
+      "2026-07-01"
+    );
+    assert.equal(
+      preEligOrders.filter((f) => f.ruleId === "re-offplan-deposit-before-eligibility").length,
+      2
+    );
+
+    // "100% vốn nước ngoài" & "Chủ đầu tư là..." FDI at 60% pre-handover
+    const fdiVariant1 = evaluateRealEstateContractClauses(
+      [
+        "Bên Bán: Công ty TNHH X (100% vốn nước ngoài).",
+        "Đối tượng: Căn hộ hình thành trong tương lai.",
+        "Tổng thanh toán trước khi bàn giao là 60% giá trị hợp đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(fdiVariant1.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"));
+
+    const fdiVariant2 = evaluateRealEstateContractClauses(
+      [
+        "Chủ đầu tư là doanh nghiệp có vốn đầu tư nước ngoài.",
+        "Đối tượng: Căn hộ hình thành trong tương lai.",
+        "Tổng thanh toán trước khi bàn giao là 60% giá trị hợp đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(fdiVariant2.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"));
+
+    // Explicit missing eligibility notice + missing Art. 24/26 evidence fail-closed WARN
+    const missingEligExplicit = evaluateRealEstateContractClauses(
+      [
+        "Hợp đồng mua bán căn hộ hình thành trong tương lai.",
+        "Dự án chưa có thông báo đủ điều kiện bán nhà ở của Sở Xây dựng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      missingEligExplicit.some((f) => f.ruleId === "re-offplan-eligibility-notice-missing" && f.severity === "critical")
+    );
+
+    const missingArt24And26 = evaluateRealEstateContractClauses(
       [
         "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
         "Tiền đặt cọc: 5% giá bán.",
+        "Thanh toán đợt 1: 30% giá trị hợp đồng (đã bao gồm tiền đặt cọc).",
+        "Tổng thanh toán trước khi bàn giao: 70% giá trị hợp đồng.",
+        "Tổng thanh toán trước khi cấp sổ hồng: 95% giá trị hợp đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      missingArt24And26.some(
+        (f) =>
+          f.ruleId === "re-offplan-insufficient-data" &&
+          f.excerpt.includes("has_sales_eligibility_notice") &&
+          f.excerpt.includes("bank_guarantee_offered")
+      )
+    );
+
+    const lawfulFullSchedule = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện đưa vào kinh doanh của Sở Xây dựng.",
+        "Chủ đầu tư đã được ngân hàng thương mại chấp thuận cấp bảo lãnh nhà ở hình thành trong tương lai.",
+        "Tiền đặt cọc: 5% giá bán.",
+        "Nếu Bên Bán chậm hoàn trả tiền đặt cọc, Bên Bán chịu lãi suất 10%/năm.",
         "Đợt 1: 30% giá trị hợp đồng (đã bao gồm tiền đặt cọc).",
         "Đợt 2: 40% giá trị hợp đồng.",
         "Đợt 3: 25% khi nhận bàn giao căn hộ.",
@@ -618,7 +734,7 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
     assert.equal(
       lawfulFullSchedule.length,
       0,
-      `Lawful 30+40 pre-handover + 25 at handover + 5 at LURC must have 0 findings, got: ${JSON.stringify(lawfulFullSchedule.map((f) => f.ruleId))}`
+      `Lawful 30+40 pre-handover + 25 at handover + 5 at LURC + 10%/yr penalty must have 0 findings, got: ${JSON.stringify(lawfulFullSchedule.map((f) => f.ruleId))}`
     );
 
     const opaqueOffPlanFindings = evaluateRealEstateContractClauses(
@@ -638,6 +754,8 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
         "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
         "Căn cứ Luật 29/2023/QH15 về bán, cho thuê mua nhà ở hình thành trong tương lai.",
         "Bên Bán không phải là tổ chức kinh tế có vốn đầu tư nước ngoài.",
+        "Dự án đã có văn bản thông báo đủ điều kiện bán nhà ở của Sở Xây dựng.",
+        "Chủ đầu tư đã được ngân hàng thương mại chấp thuận cấp bảo lãnh và cung cấp lựa chọn cho Bên Mua.",
         "Tiền đặt cọc: 5% giá bán.",
         "Sau khi đặt cọc, Bên Mua thanh toán đợt 1 là 25% giá trị hợp đồng.",
         "Thanh toán đợt 1 (đã bao gồm tiền đặt cọc): 30% giá trị hợp đồng.",
@@ -1160,17 +1278,49 @@ describe("vn-real-estate-land-law-compliance: hardened HTTP server, reporters & 
       assert.equal(escLeak.status, 400);
       assert.equal((await escLeak.json()).error.code, "CLIENT_API_KEY_FORBIDDEN");
 
-      // 7. 405 & 404
+      // 7. 415 Unsupported Media Type (CSRF text/plain guard), 403 DNS-rebinding Host guard, 405 & 404
+      const textPlainRes = await fetch(`${origin}/v1/real-estate/audit/document`, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify({ content: "Luật 31/2024/QH15" }),
+      });
+      assert.equal(textPlainRes.status, 415);
+      assert.equal((await textPlainRes.json()).error.code, "UNSUPPORTED_MEDIA_TYPE");
+
       assert.equal((await fetch(`${origin}/healthz`, { method: "POST" })).status, 405);
       assert.equal((await fetch(`${origin}/unknown-route`)).status, 404);
     });
+
+    // Direct Host DNS-rebinding test via handleRealEstateHttpRequest
+    const rebindReq = Readable.from([]);
+    rebindReq.url = "/healthz";
+    rebindReq.method = "GET";
+    rebindReq.headers = { host: "evil.example.com:8791" };
+    let rebindStatus = null;
+    let rebindBody = "";
+    await handleRealEstateHttpRequest(
+      { offline: true },
+      rebindReq,
+      {
+        writableEnded: false,
+        writeHead(code) {
+          rebindStatus = code;
+        },
+        end(c) {
+          rebindBody += String(c ?? "");
+          this.writableEnded = true;
+        },
+      }
+    );
+    assert.equal(rebindStatus, 403);
+    assert.equal(JSON.parse(rebindBody).error.code, "FORBIDDEN_HOST");
   });
 
   it("handles chunked streaming overflow safely with req.iterator fallback", async () => {
     const fakeReq = Readable.from([Buffer.alloc(300, "x"), Buffer.alloc(300, "y")]);
     fakeReq.url = "/v1/real-estate/audit/document";
     fakeReq.method = "POST";
-    fakeReq.headers = {};
+    fakeReq.headers = { "content-type": "application/json", host: "127.0.0.1:8791" };
     fakeReq.iterator = undefined; // force fallback branch
 
     let statusCode = null;

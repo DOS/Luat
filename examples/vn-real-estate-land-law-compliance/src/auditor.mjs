@@ -1709,6 +1709,20 @@ const STAGE_ANCHOR_NO_PCT_RE =
   /(?:trước\s+khi\s+bàn\s+giao|trước\s+khi[^.,;%\n]{0,70}?(?:giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|đợt\s*1(?!\d)|lần\s+đầu|(?<!sau\s+khi\s+)(?:tiền\s+)?đặt\s+cọc|prior\s+to\s+handover|before\s+handover|prior\s+to\s+(?:lurc|pink\s+book)|before\s+(?:lurc|pink\s+book)|initial\s+(?:installment|payment)|first\s+(?:installment|payment))/iu;
 const STAGE_OWN_ANCHOR_RE =
   /(?:trước\s+khi\s+bàn\s+giao|trước\s+khi[^.,;%\n]{0,70}?(?:giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|đợt\s*\d|lần\s+đầu|đặt\s+cọc|prior\s+to|before\s+(?:handover|lurc|pink\s+book)|initial|first\s+(?:installment|payment)|deposit)/iu;
+const PENALTY_OR_INTEREST_CONTEXT_RE =
+  /(?:lãi\s+suất|tiền\s+lãi|(?<![\p{L}\p{N}])lãi(?![\p{L}\p{N}])|phạt|bồi\s+thường|chậm\s+thanh\s+toán|chậm\s+hoàn\s+trả|\binterest(?:\s+rate)?\b|\bpenalty\b|\blate\s+fee\b)/iu;
+const RATE_UNIT_SUFFIX_RE = /^\s*\/\s*(?:năm|tháng|ngày|year|month|day)(?![\p{L}\p{N}])/iu;
+
+function isPenaltyOrInterestMatch(clause, matchStart, matchEnd) {
+  const before = clause.slice(Math.max(0, matchStart - 45), matchStart);
+  const matched = clause.slice(matchStart, matchEnd);
+  const after = clause.slice(matchEnd, Math.min(clause.length, matchEnd + 16));
+  return (
+    PENALTY_OR_INTEREST_CONTEXT_RE.test(before) ||
+    PENALTY_OR_INTEREST_CONTEXT_RE.test(matched) ||
+    RATE_UNIT_SUFFIX_RE.test(after)
+  );
+}
 
 function splitIntoClauses(lineNorm) {
   // Never split inside decimal numbers like "10.5%" or "98.5%"
@@ -1722,7 +1736,7 @@ function splitIntoClauses(lineNorm) {
       .map((p) => p.trim())
       .filter(Boolean);
 
-    // Re-join a leading stage-anchor segment without `%` to the following `%` segment when the latter has no conflicting stage anchor
+    // Re-join a leading stage-anchor segment without `%` to the following `%` segment unless the next segment is a penalty/interest rate or own stage
     for (let j = 0; j < rawParts.length; j += 1) {
       const curr = rawParts[j];
       const next = rawParts[j + 1];
@@ -1730,9 +1744,12 @@ function splitIntoClauses(lineNorm) {
         next &&
         !curr.includes("%") &&
         !/^sau\s+khi\b/iu.test(curr) &&
+        !PENALTY_OR_INTEREST_CONTEXT_RE.test(curr) &&
         STAGE_ANCHOR_NO_PCT_RE.test(curr) &&
         next.includes("%") &&
-        !STAGE_OWN_ANCHOR_RE.test(next)
+        !STAGE_OWN_ANCHOR_RE.test(next) &&
+        !PENALTY_OR_INTEREST_CONTEXT_RE.test(next) &&
+        !/%\s*\/\s*(?:năm|tháng|ngày|year|month|day)/iu.test(next)
       ) {
         clauses.push(`${curr}, ${next}`);
         j += 1;
@@ -1761,19 +1778,25 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
       fullDocNorm
     );
 
-  // Detect FDI developer on seller/developer identity blocks (supports multi-line seller blocks and standalone "FDI")
+  // Detect FDI developer & individual-only seller strictly from seller/developer identity blocks
   const RECITAL_OR_COMPARISON_RE =
     /^(?:\s*[-*]\s*)?(?:căn\s+cứ|theo\s+(?:điều|khoản|luật|nghị\s+định))|(?:đối\s+với\s+(?:chủ\s+đầu\s+tư|tổ\s+chức\s+kinh\s+tế|doanh\s+nghiệp))/iu;
   const SELLER_IDENTITY_LINE_RE =
-    /(?:bên\s+bán|bên\s+cho\s+thuê\s+mua|chủ\s+đầu\s+tư\s*(?:\([^)]{0,40}\))?\s*[:\-]|seller\s*[:\-]|developer\s*[:\-]|bên\s+a\s*(?:\([^)]{0,40}\))?\s*[:\-])/iu;
+    /(?:bên\s+bán|bên\s+cho\s+thuê\s+mua|chủ\s+đầu\s+tư\s*(?:\([^)]{0,40}\))?\s*(?:[:\-]|là(?![\p{L}\p{N}]))|seller\s*[:\-]|developer\s*[:\-]|bên\s+a\s*(?:\([^)]{0,40}\))?\s*[:\-])/iu;
   const SELLER_BLOCK_END_RE =
     /^(?:#{1,6}\s|điều\s+\d|article\s+\d)|(?:bên\s+mua|bên\s+thuê\s+mua|bên\s+b\s*(?:\([^)]{0,40}\))?\s*[:\-]|buyer\s*[:\-]|đối\s+tượng\s+(?:mua\s+bán|thuê\s+mua|hợp\s+đồng))/iu;
   const FDI_POSITIVE_RE =
-    /(?:(?:có\s+)?vốn\s+đầu\s+tư\s+nước\s+ngoài|\bfdi\b|chủ\s+đầu\s+tư\s+nước\s+ngoài|foreign[\s-]?invested\s+(?:developer|enterprise|organization))/iu;
+    /(?:(?:có\s+|100%\s+)?vốn\s+(?:đầu\s+tư\s+)?nước\s+ngoài|\bfdi\b|chủ\s+đầu\s+tư\s+nước\s+ngoài|foreign[\s-]?invested\s+(?:developer|enterprise|organization))/iu;
   const FDI_NEGATED_RE =
-    /(?:không\s+(?:phải\s+(?:là\s+)?)?(?:tổ\s+chức\s+kinh\s+tế\s+|doanh\s+nghiệp\s+|chủ\s+đầu\s+tư\s+)?(?:có\s+vốn\s+đầu\s+tư\s+nước\s+ngoài|fdi)|not\s+(?:a\s+)?foreign[\s-]?invested)/iu;
+    /(?:không\s+(?:phải\s+(?:là\s+)?)?(?:tổ\s+chức\s+kinh\s+tế\s+|doanh\s+nghiệp\s+|chủ\s+đầu\s+tư\s+)?(?:(?:có\s+|100%\s+)?vốn\s+(?:đầu\s+tư\s+)?nước\s+ngoài|fdi)|not\s+(?:a\s+)?foreign[\s-]?invested)/iu;
+  const INDIVIDUAL_NON_BUSINESS_RE =
+    /(?:cá\s+nhân\s+không\s+kinh\s+doanh\s+bất\s+động\s+sản|private\s+individual\s+seller\s+not\s+in\s+real\s+estate\s+business)/iu;
+  const SELLER_ENTERPRISE_OR_DEV_RE =
+    /(?:công\s+ty|doanh\s+nghiệp|chủ\s+đầu\s+tư|tổ\s+chức\s+kinh\s+tế|\bcompany\b|\bcorporation\b|\bdeveloper\b|\benterprise\b)/iu;
 
   let isFdiDeveloper = false;
+  let sellerMarkedIndividual = false;
+  let sellerIsEnterprise = false;
   let inSellerBlock = false;
   for (const line of normalizedLines) {
     if (!line) {
@@ -1786,16 +1809,19 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
     if (SELLER_IDENTITY_LINE_RE.test(line) && !RECITAL_OR_COMPARISON_RE.test(line)) {
       inSellerBlock = true;
     }
-    if (
-      inSellerBlock &&
-      !RECITAL_OR_COMPARISON_RE.test(line) &&
-      FDI_POSITIVE_RE.test(line) &&
-      !FDI_NEGATED_RE.test(line)
-    ) {
-      isFdiDeveloper = true;
-      break;
+    if (inSellerBlock && !RECITAL_OR_COMPARISON_RE.test(line)) {
+      if (FDI_POSITIVE_RE.test(line) && !FDI_NEGATED_RE.test(line)) {
+        isFdiDeveloper = true;
+      }
+      if (SELLER_ENTERPRISE_OR_DEV_RE.test(line)) {
+        sellerIsEnterprise = true;
+      }
+      if (INDIVIDUAL_NON_BUSINESS_RE.test(line)) {
+        sellerMarkedIndividual = true;
+      }
     }
   }
+  const isIndividualOnly = sellerMarkedIndividual && !sellerIsEnterprise && !isOffPlanContext;
 
   // Detect lease-purchase ONLY from document title or contract-type/subject clauses (not recitals or "bán, cho thuê mua")
   const LEASE_PURCHASE_TITLE_OR_SUBJECT_RE =
@@ -1816,11 +1842,6 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
     );
   });
 
-  const isIndividualOnly =
-    /(?:cá\s+nhân\s+không\s+kinh\s+doanh\s+bất\s+động\s+sản|private\s+individual\s+seller\s+not\s+in\s+real\s+estate\s+business)/iu.test(
-      fullDocNorm
-    );
-
   const isDepositOnlyDoc = normalizedLines.some(
     (line, idx) =>
       (idx < 5 || /^#{1,4}\s/.test(line)) &&
@@ -1829,23 +1850,26 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
       )
   );
 
-  // Extract total contract/sale price in VND (from price-bearing clauses only, tracking ambiguity)
+  // Extract unit/contract sale price in VND (excluding project investment totals; conflicting prices become ambiguous)
   const CONTRACT_PRICE_LINE_RE =
-    /(?:giá\s+bán|giá\s+mua\s+bán|giá\s+thuê\s+mua|giá\s+trị\s+hợp\s+đồng|tổng\s+giá\s+trị|sale\s+price|contract\s+(?:price|value))/iu;
+    /(?:giá\s+bán|giá\s+mua\s+bán|giá\s+thuê\s+mua|tổng\s+giá\s+trị\s+hợp\s+đồng|giá\s+trị\s+hợp\s+đồng|sale\s+price|contract\s+(?:price|value))/iu;
+  const PROJECT_INVESTMENT_EXCLUDE_RE =
+    /(?:(?:tổng\s+)?(?:mức|giá\s+trị|vốn)\s+đầu\s+tư|đầu\s+tư\s+dự\s+án|quy\s+mô\s+dự\s+án|project\s+investment)/iu;
   let contractPriceVnd = null;
   let contractPriceAmbiguous = false;
   for (const line of normalizedLines) {
     for (const seg of line.split(/;+|,\s+/u)) {
+      if (PROJECT_INVESTMENT_EXCLUDE_RE.test(seg)) continue;
       if (CONTRACT_PRICE_LINE_RE.test(seg)) {
         const parsed = parseVndAmountsWithAmbiguity(seg);
         if (parsed.ambiguous) {
           contractPriceAmbiguous = true;
-        } else if (
-          parsed.maxVal !== null &&
-          parsed.maxVal > 0 &&
-          (contractPriceVnd === null || parsed.maxVal > contractPriceVnd)
-        ) {
-          contractPriceVnd = parsed.maxVal;
+        } else if (parsed.maxVal !== null && parsed.maxVal > 0) {
+          if (contractPriceVnd === null) {
+            contractPriceVnd = parsed.maxVal;
+          } else if (contractPriceVnd !== parsed.maxVal) {
+            contractPriceAmbiguous = true;
+          }
         }
       }
     }
@@ -1873,14 +1897,22 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
     "giu"
   );
 
+  // Supports BOTH orders ("đặt cọc ... trước khi đủ điều kiện" AND "trước khi đủ điều kiện ... đặt cọc"), evaluated on full sentences
   const PRE_ELIGIBILITY_DEPOSIT_RE =
-    /(?:đặt\s+cọc[^.\n]{0,80}?trước\s+khi[^.\n]{0,50}?(?:đủ\s+điều\s+kiện|thông\s+báo\s+đủ\s+điều\s+kiện)|giữ\s+chỗ\s+không\s+hoàn\s+lại\s+trước\s+khi\s+đủ\s+điều\s+kiện|deposit\s+(?:collected\s+)?(?:prior\s+to|before)\s+(?:sales\s+)?eligibility)/giu;
+    /(?:đặt\s+cọc[^.;\n]{0,80}?trước\s+khi[^.;\n]{0,50}?(?:đủ\s+điều\s+kiện|thông\s+báo\s+đủ\s+điều\s+kiện)|trước\s+khi[^.;\n]{0,50}?(?:đủ\s+điều\s+kiện|thông\s+báo\s+đủ\s+điều\s+kiện)[^.;\n]{0,70}?đặt\s+cọc|giữ\s+chỗ\s+không\s+hoàn\s+lại\s+trước\s+khi\s+đủ\s+điều\s+kiện|deposit\s+(?:collected\s+)?(?:prior\s+to|before)\s+(?:sales\s+)?eligibility|(?:prior\s+to|before)\s+(?:sales\s+)?eligibility[^.;\n]{0,60}?deposit)/giu;
+
+  const ELIGIBILITY_POSITIVE_RE =
+    /(?:(?:đã\s+có|kèm\s+theo|được\s+cấp|căn\s+cứ)[^.\n]{0,50}?(?:văn\s+bản\s+)?(?:thông\s+báo\s+)?đủ\s+điều\s+kiện|(?:dự\s+án|nhà\s+ở)\s+đã\s+đủ\s+điều\s+kiện\s+(?:đưa\s+vào\s+kinh\s+doanh|bán|mở\s+bán)|sales\s+eligibility\s+notice\s+(?:issued|obtained|attached))/iu;
+  const ELIGIBILITY_MISSING_EXPLICIT_RE =
+    /(?:(?:chưa\s+có|không\s+có|thiếu)\s+(?:văn\s+bản\s+)?thông\s+báo\s+đủ\s+điều\s+kiện|without\s+(?:a\s+)?sales\s+eligibility\s+notice)/iu;
+  const BANK_GUARANTEE_POSITIVE_RE =
+    /(?:(?:đã\s+)?được\s+ngân\s+hàng[^.\n]{0,45}?bảo\s+lãnh|chấp\s+thuận\s+cấp\s+bảo\s+lãnh|thư\s+bảo\s+lãnh\s+ngân\s+hàng|cung\s+cấp\s+(?:quyền\s+)?lựa\s+chọn[^.\n]{0,45}?bảo\s+lãnh|bank\s+guarantee\s+(?:approval|letter|offered|option))/iu;
 
   const CASH_PAYMENT_RE =
-    /(?:(?:thanh\s+toán|nộp|thu|trả|chi\s+trả)[^.,;\n]{0,80}?(?:bằng\s+)?tiền\s+mặt|pay(?:ment|able|s)?[^.,;\n]{0,60}?(?:in|by)\s+cash|\bcash\s+payment\b)/iu;
-  // Stop negated span at Unicode-bounded contrastive conjunctions ("mà", "nhưng", "chuyển khoản") and recognize "không (bằng )?tiền mặt"
+    /(?:(?:thanh\s+toán|nộp|thu|trả|chi\s+trả|đặt\s+cọc|nhận|giao)[^.,;\n]{0,80}?(?:bằng\s+)?tiền\s+mặt|(?:dùng|sử\s+dụng)\s+tiền\s+mặt[^.,;\n]{0,60}?(?:để\s+)?(?:thanh\s+toán|đặt\s+cọc|chi\s+trả|trả)|pay(?:ment|able|s)?[^.,;\n]{0,60}?(?:in|by)\s+cash|\bcash\s+payment\b)/iu;
+  // Stop negated span at Unicode-bounded contrastive words ("mà", "nhưng", "phí", "đối với", "chuyển khoản")
   const CASH_NEGATED_SPAN_RE =
-    /(?:(?:thanh\s+toán\s+)?không\s+(?:bằng\s+)?tiền\s+mặt|(?:không\s+(?:được\s+)?(?:chấp\s+nhận|áp\s+dụng|cho\s+phép|thanh\s+toán|nộp|thu|trả|chi\s+trả|nhận|dùng|sử\s+dụng)|nghiêm\s+cấm|cấm)(?:(?!(?<![\p{L}\p{N}])(?:mà|nhưng|song|hoặc|but|however|instead)(?![\p{L}\p{N}])|chuyển\s+khoản)[^.,;\n]){0,75}?(?:bằng\s+)?tiền\s+mặt|non[\s-]?cash(?:\s+payment)?|cashless(?:\s+payment)?|no\s+cash\s+payment|(?:must|shall|will)\s+not\s+pay(?:(?!(?<![\p{L}\p{N}])(?:but|however|instead)(?![\p{L}\p{N}]))[^.,;\n]){0,50}?(?:in|by)\s+cash)/giu;
+    /(?:(?:thanh\s+toán\s+)?không\s+(?:bằng\s+)?tiền\s+mặt|(?:không\s+(?:được\s+)?(?:chấp\s+nhận|áp\s+dụng|cho\s+phép|thanh\s+toán|nộp|thu|trả|chi\s+trả|đặt\s+cọc|nhận|giao|dùng|sử\s+dụng)|nghiêm\s+cấm|cấm)(?:(?!(?<![\p{L}\p{N}])(?:mà|nhưng|song|hoặc|phí|but|however|instead|fee)(?![\p{L}\p{N}])|chuyển\s+khoản|đối\s+với)[^.,;\n]){0,75}?(?:bằng\s+)?tiền\s+mặt|non[\s-]?cash(?:\s+payment)?|cashless(?:\s+payment)?|no\s+cash\s+payment|(?:must|shall|will)\s+not\s+pay(?:(?!(?<![\p{L}\p{N}])(?:but|however|instead|fee)(?![\p{L}\p{N}]))[^.,;\n]){0,50}?(?:in|by)\s+cash)/giu;
 
   const NO_BANK_GUARANTEE_RE =
     /(?:miễn\s+nghĩa\s+vụ\s+bảo\s+lãnh\s+ngân\s+hàng\s+của\s+chủ\s+đầu\s+tư|không\s+có\s+bảo\s+lãnh\s+ngân\s+hàng|chủ\s+đầu\s+tư\s+không\s+(?:cấp|cung\s+cấp|thực\s+hiện)\s+bảo\s+lãnh\s+ngân\s+hàng|no\s+bank\s+guarantee\s+(?:is\s+)?(?:provided|offered)|developer\s+waives\s+bank\s+guarantee)/giu;
@@ -1940,6 +1972,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
         let depMatch;
         while ((depMatch = DEPOSIT_CLAUSE_RE.exec(depCandidate)) !== null) {
           if (hasPrecedingNegation(depCandidate, depMatch.index, true)) continue;
+          if (isPenaltyOrInterestMatch(depCandidate, depMatch.index, depMatch.index + depMatch[0].length)) continue;
           if (OTHER_STAGE_IN_GAP_RE.test(depMatch[0])) continue;
           const pctStr = depMatch[1] || depMatch[2];
           const pct = Number(pctStr.replace(",", "."));
@@ -1959,7 +1992,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
         ) {
           detectedDepositPct = Math.max(
             detectedDepositPct,
-            Number(((depVndInfo.amount / contractPriceVnd) * 100).toFixed(2))
+            (depVndInfo.amount * 100) / contractPriceVnd
           );
         }
       }
@@ -1972,6 +2005,10 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
   let hasEvaluatedPreLurcCap = false;
   let hasPreHandoverCapFinding = false;
   let hasUnresolvedVndOnlyOffPlanClause = false;
+  let hasSalesEligibilityEvidence = false;
+  let hasExplicitMissingEligibility = false;
+  let hasBankGuaranteeEvidence = false;
+  let hasExplicitMissingBankGuarantee = false;
   const preHandoverInstallments = new Map(); // installmentNum -> { pct, line, excerpt }
 
   for (let i = 0; i < lines.length; i += 1) {
@@ -1981,19 +2018,53 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
     const norm = normalizedLines[i];
     if (!norm) continue;
     const pctNorm = normalizeCompoundLurcPhrase(maskGroupedAmounts(norm));
-    const clauses = splitIntoClauses(pctNorm);
 
-    for (const clause of clauses) {
-      const depositClause = maskDepositModifierSpans(clause);
+    // Track positive/negative Art. 24 sales eligibility notice & Art. 26 bank guarantee evidence
+    if (isOffPlanContext) {
+      if (ELIGIBILITY_MISSING_EXPLICIT_RE.test(norm)) {
+        hasExplicitMissingEligibility = true;
+        findings.push({
+          source: "clause",
+          ruleId: "re-offplan-eligibility-notice-missing",
+          category: "offplan_eligibility",
+          severity: "critical",
+          line: lineNum,
+          excerpt,
+          statutoryRefs: postTripleLaw
+            ? ["29/2023/QH15 (Điều 24 Khoản 4)"]
+            : ["66/2014/QH13 (Điều 55 Khoản 2)"],
+          title: {
+            en: "Contract states project lacks provincial housing authority sales eligibility notice",
+            vi: "Hợp đồng ghi nhận dự án chưa có văn bản thông báo đủ điều kiện mở bán của Sở Xây dựng",
+          },
+          riskSummary: {
+            en: "Art. 24(4) Law 29/2023/QH15 requires a written sales eligibility notice from the provincial housing authority before selling or lease-purchasing off-plan housing.",
+            vi: "Khoản 4 Điều 24 Luật 29/2023/QH15 bắt buộc phải có văn bản thông báo đủ điều kiện bán, cho thuê mua của Sở Xây dựng trước khi ký hợp đồng.",
+          },
+          remediation: {
+            en: "Obtain the provincial housing authority's written sales eligibility notice prior to signing.",
+            vi: "Hoàn tất thủ tục xin văn bản thông báo đủ điều kiện của Sở Xây dựng trước khi ký kết hợp đồng.",
+          },
+        });
+      } else if (ELIGIBILITY_POSITIVE_RE.test(norm)) {
+        hasSalesEligibilityEvidence = true;
+      }
 
-      // 1. Pre-eligibility deposit collection (Art. 23(5) Law 29/2023/QH15)
+      if (BANK_GUARANTEE_POSITIVE_RE.test(norm) && !NO_BANK_GUARANTEE_RE.test(norm)) {
+        hasBankGuaranteeEvidence = true;
+      }
+      NO_BANK_GUARANTEE_RE.lastIndex = 0;
+    }
+
+    // 1. Pre-eligibility deposit collection (sentence-level BEFORE comma split, supporting both word orders)
+    const sentences = pctNorm.split(/;+|\.(?!\d)|(?<!\d)\./);
+    for (const sent of sentences) {
       PRE_ELIGIBILITY_DEPOSIT_RE.lastIndex = 0;
       let preEligMatch;
-      while ((preEligMatch = PRE_ELIGIBILITY_DEPOSIT_RE.exec(clause)) !== null) {
-        if (hasPrecedingNegation(clause, preEligMatch.index, false)) continue;
-        // Also check internal negation between "đặt cọc" and "trước khi" (e.g. "Tiền đặt cọc không được thu trước khi dự án đủ điều kiện")
-        const beforeAnchorPart = preEligMatch[0].split(/(?:trước\s+khi|prior\s+to|before)/iu)[0] || "";
-        if (INTERNAL_PRE_ELIG_NEGATION_RE.test(beforeAnchorPart)) continue;
+      while ((preEligMatch = PRE_ELIGIBILITY_DEPOSIT_RE.exec(sent)) !== null) {
+        if (hasPrecedingNegation(sent, preEligMatch.index, false)) continue;
+        // Check internal negation between the two anchors (works for both orders!)
+        if (INTERNAL_PRE_ELIG_NEGATION_RE.test(preEligMatch[0])) continue;
         findings.push({
           source: "clause",
           ruleId: "re-offplan-deposit-before-eligibility",
@@ -2020,21 +2091,26 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
           },
         });
       }
+    }
+
+    const clauses = splitIntoClauses(pctNorm);
+
+    for (const clause of clauses) {
+      const depositClause = maskDepositModifierSpans(clause);
 
       // 2. Off-plan payment caps & bank guarantee (Law 29/2023/QH15)
       if (isOffPlanContext) {
         // 2a. Off-plan deposit cap <= 5% (Art. 23(5))
         DEPOSIT_CLAUSE_RE.lastIndex = 0;
         let depMatch;
-        let matchedDepPctInClause = false;
         while ((depMatch = DEPOSIT_CLAUSE_RE.exec(depositClause)) !== null) {
           if (hasPrecedingNegation(depositClause, depMatch.index, true)) continue;
+          if (isPenaltyOrInterestMatch(depositClause, depMatch.index, depMatch.index + depMatch[0].length)) continue;
           if (OTHER_STAGE_IN_GAP_RE.test(depMatch[0])) continue;
           const pctStr = depMatch[1] || depMatch[2];
           const pct = Number(pctStr.replace(",", "."));
           if (Number.isFinite(pct) && pct <= 100) {
             hasEvaluatedDepositCap = true;
-            matchedDepPctInClause = true;
             if (pct > OFFPLAN_DEPOSIT_CAP_PERCENT) {
               findings.push({
                 source: "clause",
@@ -2073,6 +2149,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
         let initMatch;
         while ((initMatch = INITIAL_PAYMENT_CLAUSE_RE.exec(clause)) !== null) {
           if (hasPrecedingNegation(clause, initMatch.index, true)) continue;
+          if (isPenaltyOrInterestMatch(clause, initMatch.index, initMatch.index + initMatch[0].length)) continue;
           const pctStr = initMatch[1] || initMatch[2];
           const rawInitPct = Number(pctStr.replace(",", "."));
           if (Number.isFinite(rawInitPct) && rawInitPct <= 100) {
@@ -2116,6 +2193,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
           let numInstMatch;
           while ((numInstMatch = NUMBERED_INSTALLMENT_RE.exec(clause)) !== null) {
             if (hasPrecedingNegation(clause, numInstMatch.index, true)) continue;
+            if (isPenaltyOrInterestMatch(clause, numInstMatch.index, numInstMatch.index + numInstMatch[0].length)) continue;
             const instNo = Number(numInstMatch[1] || numInstMatch[4]);
             const instPct = Number((numInstMatch[2] || numInstMatch[3]).replace(",", "."));
             if (Number.isInteger(instNo) && instNo >= 1 && Number.isFinite(instPct) && instPct > 0 && instPct <= 100) {
@@ -2131,6 +2209,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
         let preHandoverMatch;
         while ((preHandoverMatch = PREHANDOVER_CLAUSE_RE.exec(clause)) !== null) {
           if (hasPrecedingNegation(clause, preHandoverMatch.index, true)) continue;
+          if (isPenaltyOrInterestMatch(clause, preHandoverMatch.index, preHandoverMatch.index + preHandoverMatch[0].length)) continue;
           const pctStr = preHandoverMatch[1] || preHandoverMatch[2];
           const pct = Number(pctStr.replace(",", "."));
           if (Number.isFinite(pct) && pct <= 100) {
@@ -2208,6 +2287,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
         let preLurcMatch;
         while ((preLurcMatch = PRE_LURC_CLAUSE_RE.exec(clause)) !== null) {
           if (hasPrecedingNegation(clause, preLurcMatch.index, true)) continue;
+          if (isPenaltyOrInterestMatch(clause, preLurcMatch.index, preLurcMatch.index + preLurcMatch[0].length)) continue;
           const pctStr = preLurcMatch[1] || preLurcMatch[2];
           const pct = Number(pctStr.replace(",", "."));
           if (Number.isFinite(pct) && pct <= 100) {
@@ -2245,6 +2325,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
         let bgMatch;
         while ((bgMatch = NO_BANK_GUARANTEE_RE.exec(clause)) !== null) {
           if (hasPrecedingNegation(clause, bgMatch.index, false)) continue;
+          hasExplicitMissingBankGuarantee = true;
           findings.push({
             source: "clause",
             ruleId: "re-offplan-bank-guarantee",
@@ -2308,8 +2389,10 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
       } else if (depVndInfo.amount !== null && depVndInfo.amount > 0) {
         if (contractPriceVnd && !contractPriceAmbiguous && depVndInfo.amount <= contractPriceVnd) {
           hasEvaluatedDepositCap = true;
-          const derivedPct = Number(((depVndInfo.amount / contractPriceVnd) * 100).toFixed(2));
-          if (derivedPct > OFFPLAN_DEPOSIT_CAP_PERCENT) {
+          // Compare unrounded ratio; round only for display so e.g. 5.004% still breaches 5%
+          const exactPct = (depVndInfo.amount * 100) / contractPriceVnd;
+          if (exactPct > OFFPLAN_DEPOSIT_CAP_PERCENT) {
+            const displayPct = exactPct.toFixed(exactPct < 5.05 ? 3 : 2);
             findings.push({
               source: "clause",
               ruleId: postTripleLaw ? "re-offplan-deposit-cap" : "re-offplan-deposit-cap-transition",
@@ -2319,8 +2402,8 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
               excerpt,
               statutoryRefs: ["29/2023/QH15 (Điều 23 Khoản 5)"],
               title: {
-                en: `Off-plan housing deposit (${depVndInfo.amount.toLocaleString("en-US")} VND ≈ ${derivedPct}% of ${contractPriceVnd.toLocaleString("en-US")} VND) exceeds statutory 5% ceiling`,
-                vi: `Tiền đặt cọc (${depVndInfo.amount.toLocaleString("en-US")} đồng ≈ ${derivedPct}% trên giá ${contractPriceVnd.toLocaleString("en-US")} đồng) vượt trần luật định 5%`,
+                en: `Off-plan housing deposit (${depVndInfo.amount.toLocaleString("en-US")} VND ≈ ${displayPct}% of ${contractPriceVnd.toLocaleString("en-US")} VND) exceeds statutory 5% ceiling`,
+                vi: `Tiền đặt cọc (${depVndInfo.amount.toLocaleString("en-US")} đồng ≈ ${displayPct}% trên giá ${contractPriceVnd.toLocaleString("en-US")} đồng) vượt trần luật định 5%`,
               },
               riskSummary: {
                 en: `Art. 23(5) Law 29/2023/QH15 caps developer off-plan deposits at <= ${OFFPLAN_DEPOSIT_CAP_PERCENT}% of the sale/lease-purchase price.`,
@@ -2469,12 +2552,18 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
 
     const missingCaps = [];
     if (!hasEvaluatedDepositCap) missingCaps.push("deposit_percent (<= 5%, Art. 23(5))");
+    if (!hasSalesEligibilityEvidence && !hasExplicitMissingEligibility) {
+      missingCaps.push("has_sales_eligibility_notice (Art. 24(4))");
+    }
     if (!isDepositOnlyDoc) {
       if (!hasEvaluatedInitialCap) missingCaps.push("initial_payment_percent (<= 30%, Art. 25(1))");
       if (!hasEvaluatedPreHandoverCap) {
         missingCaps.push("pre_handover_cumulative_percent (<= 70%/50%, Art. 25(1)-(2))");
       }
       if (!hasEvaluatedPreLurcCap) missingCaps.push("pre_lurc_cumulative_percent (<= 95%, Art. 25(3))");
+      if (!hasBankGuaranteeEvidence && !hasExplicitMissingBankGuarantee) {
+        missingCaps.push("bank_guarantee_offered (Art. 26)");
+      }
     }
 
     if (hasUnresolvedVndOnlyOffPlanClause || missingCaps.length > 0) {
