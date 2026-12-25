@@ -3351,6 +3351,12 @@
     scrollbar-gutter: stable;
     overscroll-behavior: contain;
     padding-inline-end: 0.25rem;
+    border-radius: var(--radius-sm);
+  }
+
+  .stat-cal-events-list:focus-visible {
+    outline: 2px solid var(--brand-green);
+    outline-offset: 2px;
   }
 
   .stat-cal-cutover-card,
@@ -3420,6 +3426,146 @@
     margin-block-end: 0.75rem;
   }
 
+  /* Interactive Vietnam Vertical Compliance Playground (#vn-industry-compliance-playground) */
+  .vn-ind-tabs-bar {
+    margin-block-end: 0.75rem;
+  }
+
+  .vn-ind-domain-panel:focus-visible {
+    outline: 2px solid var(--brand-green);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+
+  .vn-ind-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.65rem 1rem;
+    margin-block-end: 0.75rem;
+  }
+
+  .vn-ind-env-field {
+    min-inline-size: min(100%, 15rem);
+  }
+
+  .vn-ind-controls-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr));
+    margin-block-end: 0.85rem;
+  }
+
+  .vn-ind-hc-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+    margin-block-end: 0.85rem;
+  }
+
+  .vn-ind-textarea {
+    min-block-size: 4.75rem;
+    resize: vertical;
+    font-family: inherit;
+    line-height: 1.5;
+  }
+
+  .vn-ind-metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+    gap: 0.5rem;
+    margin-block-end: 0.75rem;
+  }
+
+  .vn-ind-metric-tile {
+    display: grid;
+    gap: 0.2rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background-color: var(--bg-surface);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .vn-ind-metric-tile.is-allow {
+    border-inline-start: 3px solid var(--brand-green);
+  }
+
+  .vn-ind-metric-tile.is-warn {
+    border-inline-start: 3px solid var(--gold);
+  }
+
+  .vn-ind-metric-tile.is-hold {
+    border-inline-start: 3px solid var(--danger);
+  }
+
+  .vn-ind-metric-value {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .vn-ind-gate-card {
+    display: grid;
+    gap: 0.35rem;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background-color: var(--bg-surface);
+    margin-block-end: 0.75rem;
+  }
+
+  .vn-ind-gate-card.is-allow {
+    border-inline-start: 4px solid var(--brand-green);
+  }
+
+  .vn-ind-gate-card.is-warn {
+    border-inline-start: 4px solid var(--gold);
+  }
+
+  .vn-ind-gate-card.is-hold {
+    border-inline-start: 4px solid var(--danger);
+  }
+
+  .vn-ind-check-list {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .vn-ind-check-card {
+    display: grid;
+    gap: 0.25rem;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background-color: var(--bg-surface);
+    font-size: 0.84rem;
+  }
+
+  .vn-ind-check-card.is-allow {
+    border-inline-start: 4px solid var(--brand-green);
+  }
+
+  .vn-ind-check-card.is-warn {
+    border-inline-start: 4px solid var(--gold);
+  }
+
+  .vn-ind-check-card.is-hold {
+    border-inline-start: 4px solid var(--danger);
+  }
+
+  .vn-ind-check-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem 0.65rem;
+  }
+
+  .vn-ind-snippets-panel {
+    margin-block-start: 1rem;
+  }
+
   @media (forced-colors: active) {
     .track-card,
     .stat-card,
@@ -3477,6 +3623,9 @@
     .stat-cal-cutover-card,
     .stat-cal-event-card,
     .stat-cal-rollover-badge,
+    .vn-ind-metric-tile,
+    .vn-ind-gate-card,
+    .vn-ind-check-card,
     .badge,
     .btn,
     .pill-btn,

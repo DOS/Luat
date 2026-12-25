@@ -1400,6 +1400,87 @@
         `Streamable HTTP MCP 2025-03-26 (${env === "beta" ? "beta-api.dos.ai/mcp/law" : "api.dos.ai/mcp/law"}) · check_obligations & get_recent_changes · KHÔNG gửi tenant_org_id.`,
       statCalAnnounce: (year, total, rollovers) =>
         `Đã cập nhật lịch nghĩa vụ pháp lý năm ${year}: ${total} mốc (${rollovers} mốc điều chỉnh ngày nghỉ/cuối tuần).`,
+      statCalEventsListAria: "Danh sách các mốc nghĩa vụ pháp lý, thuế và BHXH chi tiết",
+      vnIndTitle: "Sân chơi Tuân thủ Pháp lý Theo Ngành Việt Nam (#vn-industry-compliance-playground)",
+      vnIndDesc:
+        "Mô phỏng 4 bộ quy tắc tuân thủ chuyên ngành Việt Nam hoàn toàn trên trình duyệt (0 kết nối mạng): Bất động sản (31/2024/QH15 & 29/2023/QH15), FinTech & AML (14/2022/QH15, 11/2023/QĐ-TTg, 52/2024/NĐ-CP, 2345/QĐ-NHNN), Y tế / Mỹ phẩm / TPBVSK (06/2011/TT-BYT, 15/2018/NĐ-CP, 98/2021/NĐ-CP, 16/2012/QH13) và Thuế Sàn Thương mại điện tử (117/2025/NĐ-CP hiệu lực 2025-07-01), kèm trích dẫn Canonical ELI/AKN URI và đoạn mã CLI / REST / MCP.",
+      vnIndDisclaimerTitle: "Miễn trừ trách nhiệm pháp lý, y tế & thuế:",
+      vnIndDisclaimerBody:
+        "Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn y tế, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức trên luat.app, dichvucong.gov.vn, thuedientu.gdt.gov.vn và tham khảo luật sư, bác sĩ/dược sĩ hoặc chuyên gia thuế trước khi áp dụng thực tế.",
+      vnIndDomainTabsAria: "Chọn lĩnh vực tuân thủ chuyên ngành Việt Nam",
+      vnIndTabRealEstate: "1. Bất động sản (31/2024 & 29/2023)",
+      vnIndTabFintechAml: "2. FinTech & AML (14/2022 & 2345/QĐ-NHNN)",
+      vnIndTabHealthcare: "3. Y tế, Mỹ phẩm & TPBVSK (DVCQG)",
+      vnIndTabEcommerceTax: "4. Thuế Sàn TMĐT (117/2025/NĐ-CP)",
+      vnIndPresetsAria: "Kịch bản mẫu theo ngành",
+      vnIndEnvLabel: "Môi trường Gateway (REST / MCP)",
+      vnIndEnvProd: "Production (api.dos.ai)",
+      vnIndEnvBeta: "Beta (beta-api.dos.ai)",
+      vnIndReDateLabel: "Ngày ký hợp đồng (mốc hiệu lực 2024-08-01)",
+      vnIndReDevLabel: "Chủ đầu tư (Trần thu trước bàn giao)",
+      vnIndReDevDomestic: "Doanh nghiệp trong nước (≤ 70%)",
+      vnIndReDevFdi: "Tổ chức kinh tế có vốn FDI (≤ 50%)",
+      vnIndReValueLabel: "Giá trị hợp đồng (VND)",
+      vnIndReDepositLabel: "Tiền đặt cọc (%) — Điều 23(5) ≤ 5%",
+      vnIndReInitialLabel: "Đợt thanh toán đầu (%) — gồm cọc, ≤ 30%",
+      vnIndRePreHandoverLabel: "Tổng thu trước bàn giao (%) — ≤ 70% / 50%",
+      vnIndRePreCertLabel: "Tổng thu trước khi cấp sổ hồng (%) — ≤ 95%",
+      vnIndRePaymentLabel: "Phương thức thanh toán qua DN BĐS (Điều 48)",
+      vnIndRePayBank: "Chuyển khoản ngân hàng (Không tiền mặt)",
+      vnIndRePayCash: "Tiền mặt (Vi phạm Điều 48 Luật 29/2023)",
+      vnIndFtTxLabel: "Giá trị 1 giao dịch (VND)",
+      vnIndFtDailyLabel: "Tổng giao dịch trong ngày (VND)",
+      vnIndFtChannelLabel: "Kênh thanh toán (NĐ 52/2024 & Luật 48/2024)",
+      vnIndFtChanOnline: "Chuyển khoản trực tuyến / Mobile Banking",
+      vnIndFtChanEwallet: "Ví điện tử / Trung gian thanh toán",
+      vnIndFtChanCrossBorder: "Chuyển tiền xuyên biên giới",
+      vnIndFtChanCash: "Tiền mặt (Kiểm tra ngưỡng 5M VAT & 400M AML)",
+      vnIndFtBioLabel: "Xác thực sinh trắc học CCCD/VNeID (2345/QĐ-NHNN)",
+      vnIndFtBioVerified: "Đã xác thực sinh trắc học khớp CCCD gắn chip",
+      vnIndFtBioUnverified: "Chưa xác thực sinh trắc học (OTP thường)",
+      vnIndFtStrLabel: "Dấu hiệu giao dịch đáng ngờ (STR Điều 26)",
+      vnIndFtStrNone: "Không có dấu hiệu đáng ngờ",
+      vnIndFtStrStructuring: "Chia nhỏ giao dịch né ngưỡng 400M VND (Structuring)",
+      vnIndFtStrPep: "Liên quan PEP / Danh sách cảnh báo rửa tiền",
+      vnIndHcCatLabel: "Nhóm sản phẩm Y tế / Mỹ phẩm / Thực phẩm",
+      vnIndHcCatCosmetics: "Mỹ phẩm (06/2011/TT-BYT · Phiếu công bố)",
+      vnIndHcCatSupplement: "Thực phẩm bảo vệ sức khỏe — TPBVSK (15/2018/NĐ-CP · Đăng ký công bố)",
+      vnIndHcCatFood: "Thực phẩm thường bao gói sẵn (15/2018/NĐ-CP · Tự công bố)",
+      vnIndHcCatMedAb: "Trang thiết bị y tế loại A, B (98/2021/NĐ-CP · Công bố TCAP)",
+      vnIndHcCatMedCd: "Trang thiết bị y tế loại C, D (98/2021/NĐ-CP · Đăng ký lưu hành)",
+      vnIndHcCopyLabel: "Nội dung nhãn / quảng cáo cần rà soát tuyên bố cấm (16/2012/QH13 & 15/2018/NĐ-CP)",
+      vnIndEcCatLabel: "Nhóm hàng hóa / dịch vụ / đối tượng bán (NĐ 117/2025)",
+      vnIndEcCatGoods: "Hàng hóa (GTGT 1% + TNCN 0.5% cư trú / 1% không cư trú)",
+      vnIndEcCatServices: "Dịch vụ (GTGT 5% + TNCN 2% cư trú / 5% không cư trú)",
+      vnIndEcCatTransport: "Vận tải / Dịch vụ gắn hàng hóa (GTGT 3% + TNCN 1.5% / 2%)",
+      vnIndEcCatCorporate: "Doanh nghiệp có MST (Loại trừ khấu trừ → Cổng HĐĐT)",
+      vnIndEcResLabel: "Tình trạng cư trú cá nhân kinh doanh",
+      vnIndEcResResident: "Cá nhân cư trú tại Việt Nam (Resident)",
+      vnIndEcResNonResident: "Cá nhân không cư trú (Non-resident)",
+      vnIndEcResHint: "Áp dụng cho hộ/cá nhân kinh doanh trên sàn có chức năng thanh toán.",
+      vnIndEcResCorporateHint: "Doanh nghiệp có MST được loại trừ khỏi cơ chế sàn khấu trừ tại nguồn theo NĐ 117/2025/NĐ-CP — phải xuất HĐĐT và tự kê khai thuế.",
+      vnIndEcRevLabel: "Doanh thu gộp đơn hàng (VND)",
+      vnIndEcPayLabel: "Sàn có chức năng thanh toán (Payment-enabled)",
+      vnIndEcPayYes: "Có chức năng thanh toán (Khấu trừ tại nguồn)",
+      vnIndEcPayNo: "Không có chức năng thanh toán (Người bán tự kê khai)",
+      vnIndEcDateLabel: "Ngày giao dịch (Hiệu lực NĐ 117/2025: 2025-07-01)",
+      vnIndResultHeading: "1. Kết quả Đánh giá Tuân thủ & Bảng tính Ngưỡng / Thuế",
+      vnIndCitationsHeading: "2. Căn cứ Pháp lý (Canonical ELI/AKN URI) & Lưu ý Chuyển tiếp",
+      vnIndSnippetsHeading: "3. Đoạn mã Tích hợp CLI / REST / MCP ($DOS_API_KEY, không gửi tenant_org_id)",
+      vnIndSnippetTabsAria: "Chọn tab đoạn mã tích hợp tuân thủ theo ngành",
+      vnIndSnippetTabCli: "CLI (dos-law-check)",
+      vnIndSnippetTabRest: "REST API v1 (curl)",
+      vnIndSnippetTabMcp: "MCP (2025-03-26 JSON-RPC)",
+      vnIndGateAllow: "ĐẠT — ALLOW",
+      vnIndGateWarn: "CẢNH BÁO — WARN",
+      vnIndGateHold: "CHẶN — HOLD",
+      vnIndCitationsListHeading: "Canonical ELI/AKN URI đã kiểm chứng:",
+      vnIndCliNote: "Chạy kiểm tra Canonical URI & kết nối API cục bộ bằng @dos.ai/law CLI ($DOS_API_KEY).",
+      vnIndRestNote: (env) =>
+        `Đích ${env === "beta" ? "Beta (beta-api.dos.ai)" : "Production (api.dos.ai)"} · Xác thực qua $DOS_API_KEY, KHÔNG gửi tenant_org_id.`,
+      vnIndMcpNote: (env) =>
+        `Streamable HTTP MCP 2025-03-26 (${env === "beta" ? "beta-api.dos.ai/mcp/law" : "api.dos.ai/mcp/law"}) · KHÔNG gửi tenant_org_id.`,
+      vnIndAnnounce: (domainLabel, gate) => `Đã cập nhật đánh giá tuân thủ ${domainLabel}: cổng ${gate}.`,
     },
     en: {
       docTitle: `DOS/Luat — Vietnamese Legal Intelligence & MCP ${MCP_VER} Developer Portal`,
@@ -2776,6 +2857,87 @@
         `Streamable HTTP MCP 2025-03-26 (${env === "beta" ? "beta-api.dos.ai/mcp/law" : "api.dos.ai/mcp/law"}) · check_obligations & get_recent_changes · zero tenant_org_id.`,
       statCalAnnounce: (year, total, rollovers) =>
         `Updated ${year} statutory deadline calendar: ${total} events (${rollovers} weekend/holiday rollover adjustments).`,
+      statCalEventsListAria: "Detailed statutory legal, tax, and BHXH deadline events list",
+      vnIndTitle: "Interactive Vietnam Vertical Compliance Playground (#vn-industry-compliance-playground)",
+      vnIndDesc:
+        "Simulate 4 Vietnam industry compliance engines 100% client-side (zero network calls): Real Estate (Laws 31/2024/QH15 & 29/2023/QH15), FinTech & AML (14/2022/QH15, 11/2023/QĐ-TTg, 52/2024/NĐ-CP, 2345/QĐ-NHNN), Healthcare, Cosmetics & Supplements (06/2011/TT-BYT, 15/2018/NĐ-CP, 98/2021/NĐ-CP, 16/2012/QH13), and E-Commerce Platform Tax (Decree 117/2025/NĐ-CP effective 2025-07-01), with validated Canonical ELI/AKN URIs and copyable CLI / REST / MCP snippets.",
+      vnIndDisclaimerTitle: "Legal, Medical & Tax Advice Disclaimer:",
+      vnIndDisclaimerBody:
+        "Not legal advice, not medical advice, not tax advice, and not professional advice. For general Vietnamese statutory compliance reference only — verify against official texts on luat.app, dichvucong.gov.vn, and thuedientu.gdt.gov.vn, and consult a licensed lawyer, qualified healthcare/regulatory specialist, or certified tax adviser before acting.",
+      vnIndDomainTabsAria: "Select a Vietnam vertical industry compliance domain",
+      vnIndTabRealEstate: "1. Real Estate (31/2024 & 29/2023)",
+      vnIndTabFintechAml: "2. FinTech & AML (14/2022 & 2345/QĐ-NHNN)",
+      vnIndTabHealthcare: "3. Healthcare, Cosmetics & Supplements",
+      vnIndTabEcommerceTax: "4. E-Commerce Platform Tax (117/2025)",
+      vnIndPresetsAria: "Industry compliance sample scenarios",
+      vnIndEnvLabel: "Gateway Environment (REST / MCP)",
+      vnIndEnvProd: "Production (api.dos.ai)",
+      vnIndEnvBeta: "Beta (beta-api.dos.ai)",
+      vnIndReDateLabel: "Contract Date (Triple-Law Cutover 2024-08-01)",
+      vnIndReDevLabel: "Developer Type (Pre-Handover Cap)",
+      vnIndReDevDomestic: "Domestic Enterprise (≤ 70%)",
+      vnIndReDevFdi: "Foreign-Invested / FDI Enterprise (≤ 50%)",
+      vnIndReValueLabel: "Contract Value (VND)",
+      vnIndReDepositLabel: "Deposit (%) — Art. 23(5) ≤ 5%",
+      vnIndReInitialLabel: "Initial Installment (%) — incl. deposit, ≤ 30%",
+      vnIndRePreHandoverLabel: "Pre-Handover Cumulative (%) — ≤ 70% / 50%",
+      vnIndRePreCertLabel: "Pre-Pink-Book Cumulative (%) — ≤ 95%",
+      vnIndRePaymentLabel: "Enterprise Payment Method (Art. 48)",
+      vnIndRePayBank: "Bank Transfer (Non-cash required)",
+      vnIndRePayCash: "Cash (Prohibited by Art. 48 Law 29/2023)",
+      vnIndFtTxLabel: "Single Transaction Amount (VND)",
+      vnIndFtDailyLabel: "Cumulative Daily Total (VND)",
+      vnIndFtChannelLabel: "Payment Channel (Decree 52/2024 & Law 48/2024)",
+      vnIndFtChanOnline: "Online Bank Transfer / Mobile Banking",
+      vnIndFtChanEwallet: "E-Wallet / Payment Intermediary",
+      vnIndFtChanCrossBorder: "Cross-Border Electronic Remittance",
+      vnIndFtChanCash: "Cash (Checks 5M VAT & 400M AML gates)",
+      vnIndFtBioLabel: "CCCD/VNeID Biometric Auth (2345/QĐ-NHNN)",
+      vnIndFtBioVerified: "Biometric verified against chip CCCD / VNeID",
+      vnIndFtBioUnverified: "Not biometric-verified (OTP only)",
+      vnIndFtStrLabel: "Suspicious Transaction Indicator (STR Art. 26)",
+      vnIndFtStrNone: "No suspicious red flags",
+      vnIndFtStrStructuring: "Structuring / smurfing below 400M VND threshold",
+      vnIndFtStrPep: "PEP / AML watchlist match",
+      vnIndHcCatLabel: "Healthcare / Cosmetics / Food Product Category",
+      vnIndHcCatCosmetics: "Cosmetics (06/2011/TT-BYT · Notification)",
+      vnIndHcCatSupplement: "Health Supplement — TPBVSK (15/2018/NĐ-CP · Registration)",
+      vnIndHcCatFood: "Ordinary Prepackaged Food (15/2018/NĐ-CP · Self-Declaration)",
+      vnIndHcCatMedAb: "Medical Device Class A/B (98/2021/NĐ-CP · Applied Standards)",
+      vnIndHcCatMedCd: "Medical Device Class C/D (98/2021/NĐ-CP · Marketing Authorization)",
+      vnIndHcCopyLabel: "Label / Ad Copy for Prohibited Medical-Claim & Disclaimer Scanner (16/2012/QH13 & 15/2018/NĐ-CP)",
+      vnIndEcCatLabel: "Seller Category / Tax Group (Decree 117/2025/NĐ-CP)",
+      vnIndEcCatGoods: "Goods (VAT 1% + PIT 0.5% resident / 1% non-resident)",
+      vnIndEcCatServices: "Services (VAT 5% + PIT 2% resident / 5% non-resident)",
+      vnIndEcCatTransport: "Transport / Attached Services (VAT 3% + PIT 1.5% / 2%)",
+      vnIndEcCatCorporate: "Corporate MST Enterprise (Excluded from withholding → E-Invoice Gate)",
+      vnIndEcResLabel: "Individual Seller Residency Status",
+      vnIndEcResResident: "Vietnam Tax Resident",
+      vnIndEcResNonResident: "Non-Resident Individual",
+      vnIndEcResHint: "Applies to household/individual sellers on payment-enabled platforms.",
+      vnIndEcResCorporateHint: "Corporate MST enterprises are excluded from Decree 117/2025/NĐ-CP platform withholding — routed to VAT e-invoice & MST risk gate.",
+      vnIndEcRevLabel: "Gross Order Revenue (VND)",
+      vnIndEcPayLabel: "Payment-Enabled Platform",
+      vnIndEcPayYes: "Yes — Payment-enabled (Withhold & remit tax)",
+      vnIndEcPayNo: "No — Non-payment platform (Seller self-declares)",
+      vnIndEcDateLabel: "Transaction Date (Decree 117/2025 effective 2025-07-01)",
+      vnIndResultHeading: "1. Compliance Gate Evaluation & Threshold / Tax Breakdown",
+      vnIndCitationsHeading: "2. Statutory Legal Basis (Canonical ELI/AKN URIs) & Cutover Notes",
+      vnIndSnippetsHeading: "3. Copyable CLI / REST / MCP Snippets ($DOS_API_KEY, zero tenant_org_id)",
+      vnIndSnippetTabsAria: "Choose vertical compliance integration snippet tab",
+      vnIndSnippetTabCli: "CLI (dos-law-check)",
+      vnIndSnippetTabRest: "REST API v1 (curl)",
+      vnIndSnippetTabMcp: "MCP (2025-03-26 JSON-RPC)",
+      vnIndGateAllow: "PASS — ALLOW",
+      vnIndGateWarn: "REVIEW — WARN",
+      vnIndGateHold: "BLOCKED — HOLD",
+      vnIndCitationsListHeading: "Validated Canonical ELI/AKN URIs:",
+      vnIndCliNote: "Verify Canonical URIs & run live checks via @dos.ai/law CLI ($DOS_API_KEY).",
+      vnIndRestNote: (env) =>
+        `${env === "beta" ? "Beta (beta-api.dos.ai)" : "Production (api.dos.ai)"} target · Authenticate via $DOS_API_KEY, zero tenant_org_id.`,
+      vnIndMcpNote: (env) =>
+        `Streamable HTTP MCP 2025-03-26 (${env === "beta" ? "beta-api.dos.ai/mcp/law" : "api.dos.ai/mcp/law"}) · zero tenant_org_id.`,
+      vnIndAnnounce: (domainLabel, gate) => `Updated ${domainLabel} compliance evaluation: ${gate} gate.`,
     },
   };
 
@@ -2843,6 +3005,11 @@
     statCalSnippetTab: "ics",
     statCalEnv: "prod",
     statCalDirty: false,
+    vnIndDomain: "real_estate",
+    vnIndSnippetTab: "cli",
+    vnIndEnv: "prod",
+    vnIndPreset: "re_compliant_domestic",
+    vnIndDirty: false,
   };
 
   function t(key, ...args) {
@@ -2934,11 +3101,17 @@
     );
   }
 
+  const copyableRawText = new WeakMap();
+
   async function executeCopy(button, target) {
     if (!target) return;
-    const text = target.matches("input, textarea")
-      ? target.value
-      : (target.innerText || target.textContent || "").trim();
+    const exactRaw = copyableRawText.get(target);
+    const text =
+      typeof exactRaw === "string"
+        ? exactRaw
+        : target.matches("input, textarea")
+          ? target.value
+          : (target.innerText || target.textContent || "").trim();
     if (!text) return;
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
@@ -2978,7 +3151,11 @@
     });
   }
 
-  function makeCopyableCode(id, codeText, ariaLabel, btnText) {
+  function makeCopyableCode(id, codeText, ariaLabel, btnText, opts) {
+    const codeEl = el("code", { id }, codeText);
+    if (opts && opts.preserveExactText) {
+      copyableRawText.set(codeEl, String(codeText ?? ""));
+    }
     return el(
       "div",
       { className: "copyable" },
@@ -2998,7 +3175,7 @@
         ),
         el("span", { className: "copy-tip", role: "status" })
       ),
-      el("pre", { tabindex: "0" }, el("code", { id }, codeText))
+      el("pre", { tabindex: "0" }, codeEl)
     );
   }
 
@@ -16687,7 +16864,7 @@
     return dow === 0 || dow === 6;
   }
 
-  function resolvePortalOperativeTaxLaw(asOfDate, legacyAnchor, entityType) {
+  function resolvePortalOperativeTaxLaw(asOfDate, legacySegment, entityType) {
     const cutover = entityType === "hkd" ? "2026-01-01" : "2026-07-01";
     if (asOfDate >= cutover) {
       return {
@@ -16703,9 +16880,10 @@
             : "Luật Quản lý thuế 108/2025/QH15 (từ 2026-07-01)",
       };
     }
+    const cleanSeg = legacySegment ? String(legacySegment).replace(/^dieu_/, "art-") : "";
     return {
       isNewLaw: false,
-      uri: legacyAnchor ? `vn/luat/2019/38-2019-qh14#${legacyAnchor}` : "vn/luat/2019/38-2019-qh14",
+      uri: cleanSeg ? `vn/luat/2019/38-2019-qh14/${cleanSeg}` : "vn/luat/2019/38-2019-qh14",
       label_en: "Law 38/2019/QH14",
       label_vi: "Luật Quản lý thuế 38/2019/QH14",
     };
@@ -16762,7 +16940,7 @@
       rollover_direction: "forward",
       rollover_days: steps,
       skipped_days: skipped,
-      rollover_legal_basis: steps > 0 ? "vn/tt/2021/80-tt-btc#dieu_86" : null,
+      rollover_legal_basis: steps > 0 ? "vn/tt/2021/80-tt-btc/art-86" : null,
     };
   }
 
@@ -16820,7 +16998,7 @@
           const periodLabel = `${periodYear}-${String(periodMonth).padStart(2, "0")}`;
           const nominal = statCalFormatIso(year, dueMonth, 20);
           const rollover = rolloverStatutoryTaxForward(nominal, holidayMap);
-          const taxLaw = resolvePortalOperativeTaxLaw(nominal, "dieu_44", entityType);
+          const taxLaw = resolvePortalOperativeTaxLaw(nominal, "art-44", entityType);
           events.push({
             id: `vn-tax-monthly-vat-pit-${periodLabel}-due-${year}-${String(dueMonth).padStart(2, "0")}`,
             category: "tax_monthly",
@@ -16838,7 +17016,7 @@
             legal_basis: [
               taxLaw.uri,
               "vn/nd/2020/126-nd-cp",
-              ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
+              ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc/art-86"] : []),
             ],
             official_url: "https://thuedientu.gdt.gov.vn/",
             alarm_days: [7, 1],
@@ -16856,7 +17034,7 @@
           const periodLabel = `Q${q}/${periodYear}`;
           const nominal = statCalLastDayOfMonth(year, dueMonth);
           const rollover = rolloverStatutoryTaxForward(nominal, holidayMap);
-          const taxLaw = resolvePortalOperativeTaxLaw(nominal, "dieu_44", entityType);
+          const taxLaw = resolvePortalOperativeTaxLaw(nominal, "art-44", entityType);
           events.push({
             id: `vn-tax-quarterly-vat-pit-${periodYear}-q${q}`,
             category: "tax_quarterly",
@@ -16874,7 +17052,7 @@
             legal_basis: [
               taxLaw.uri,
               "vn/nd/2020/126-nd-cp",
-              ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
+              ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc/art-86"] : []),
             ],
             official_url: "https://thuedientu.gdt.gov.vn/",
             alarm_days: [7, 1],
@@ -16892,7 +17070,7 @@
         const periodYear = dueMonth === 1 ? year - 1 : year;
         const nominal = dueMonth === 2 ? statCalLastDayOfMonth(year, 2) : statCalFormatIso(year, dueMonth, 30);
         const rollover = rolloverStatutoryTaxForward(nominal, holidayMap);
-        const taxLaw = resolvePortalOperativeTaxLaw(nominal, "dieu_55", entityType);
+        const taxLaw = resolvePortalOperativeTaxLaw(nominal, "art-55", entityType);
         const isFiscalQ4 = fq === 4;
         const periodLabel =
           fyeMonth === 12
@@ -16912,7 +17090,7 @@
             taxLaw.uri,
             "vn/nd/2020/126-nd-cp",
             "vn/nd/2022/91-nd-cp",
-            ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
+            ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc/art-86"] : []),
           ],
           official_url: "https://thuedientu.gdt.gov.vn/",
           alarm_days: [7, 1],
@@ -16926,7 +17104,7 @@
       const cy = year - 1;
       const pitNominal = isIndividual ? statCalFormatIso(year, 4, 30) : statCalFormatIso(year, 3, 31);
       const pitRollover = rolloverStatutoryTaxForward(pitNominal, holidayMap);
-      const pitTaxLaw = resolvePortalOperativeTaxLaw(pitNominal, "dieu_44", entityType);
+      const pitTaxLaw = resolvePortalOperativeTaxLaw(pitNominal, "art-44", entityType);
       events.push({
         id: isIndividual
           ? `vn-tax-annual-pit-individual-finalization-cy${cy}`
@@ -16950,7 +17128,7 @@
         legal_basis: [
           pitTaxLaw.uri,
           "vn/nd/2020/126-nd-cp",
-          ...(pitRollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
+          ...(pitRollover.rollover_applied ? ["vn/tt/2021/80-tt-btc/art-86"] : []),
         ],
         official_url: "https://thuedientu.gdt.gov.vn/",
         alarm_days: [30, 14, 7, 1],
@@ -16966,7 +17144,7 @@
 
       const citNominal = statCalLastDayOfMonth(year, dueMonth);
       const citRollover = rolloverStatutoryTaxForward(citNominal, holidayMap);
-      const citTaxLaw = resolvePortalOperativeTaxLaw(citNominal, "dieu_44", entityType);
+      const citTaxLaw = resolvePortalOperativeTaxLaw(citNominal, "art-44", entityType);
       events.push({
         id: `vn-tax-annual-cit-finalization-fy${fyeYear}`,
         category: "tax_annual_cit",
@@ -16980,7 +17158,7 @@
         legal_basis: [
           citTaxLaw.uri,
           "vn/nd/2020/126-nd-cp",
-          ...(citRollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
+          ...(citRollover.rollover_applied ? ["vn/tt/2021/80-tt-btc/art-86"] : []),
         ],
         official_url: "https://thuedientu.gdt.gov.vn/",
         alarm_days: [30, 14, 7, 1],
@@ -17000,9 +17178,9 @@
         description_en: `Annual financial statements & statutory audit report for ${fyeLabel} — strictly within 90 days after FYE under Art. 29(3) Law on Accounting 88/2015/QH13 and Law 67/2011/QH12.`,
         description_vi: `Hạn nộp BCTC năm & báo cáo kiểm toán độc lập cho ${fyeLabel} — đúng 90 ngày kể từ ngày kết thúc năm tài chính theo Điều 29(3) Luật Kế toán 88/2015/QH13 và Luật 67/2011/QH12.`,
         legal_basis: [
-          "vn/luat/2015/88-2015-qh13#dieu_29",
+          "vn/luat/2015/88-2015-qh13/art-29/cl-3",
           "vn/luat/2011/67-2011-qh12",
-          ...(fsRollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
+          ...(fsRollover.rollover_applied ? ["vn/tt/2021/80-tt-btc/art-86"] : []),
         ],
         official_url: "https://thuedientu.gdt.gov.vn/",
         alarm_days: [30, 14, 7, 1],
@@ -17037,7 +17215,7 @@
             : `Hạn đóng BHXH, BHYT, BHTN kỳ lương ${String(periodMonth).padStart(2, "0")}/${periodYear} — ngày làm việc cuối tháng tiếp theo (${dueMonthIso}) theo Điều 34(4) Luật BHXH 41/2024/QH15.`,
           legal_basis: isLegacyLaw
             ? ["vn/luat/2014/58-2014-qh13", "vn/luat/2024/41-2024-qh15"]
-            : ["vn/luat/2024/41-2024-qh15#dieu_34"],
+            : ["vn/luat/2024/41-2024-qh15/art-34/cl-4"],
           official_url: "https://dichvucong.baohiemxahoi.gov.vn/",
           alarm_days: [7, 1],
           ...resolution,
@@ -17188,8 +17366,9 @@
       "END:VTIMEZONE",
     ];
 
+    const fyeSuffix = `fye${String(profile.fiscal_year_end_month || 12).padStart(2, "0")}`;
     for (const ev of schedule?.events || []) {
-      const uid = `${String(ev.id).toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}@luat.app`;
+      const uid = `${String(ev.id).toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}-${fyeSuffix}@luat.app`;
       const dtstart = ev.effective_due_date.replace(/-/g, "");
       const dtend = statCalAddDays(ev.effective_due_date, 1).replace(/-/g, "");
       const summary = `${ev.title_en} / ${ev.title_vi}`;
@@ -17520,7 +17699,12 @@
     if (filteredEvents.length === 0) {
       eventsOut.append(el("p", { className: "snippet-note" }, t("statCalNoEvents")));
     } else {
-      const list = el("div", { className: "stat-cal-events-list" });
+      const list = el("div", {
+        className: "stat-cal-events-list",
+        tabindex: "0",
+        role: "region",
+        "aria-label": t("statCalEventsListAria"),
+      });
       for (const ev of filteredEvents) {
         const badgeNodes = [el("span", { className: "badge" }, ev.period)];
         if (ev.bhxh_regime) {
@@ -17597,7 +17781,9 @@
       makeCopyableCode(
         `stat-cal-snippet-code-${activeTab}`,
         activeCode,
-        `${t("copyBtn")} ${activeTab}`
+        `${t("copyBtn")} ${activeTab}`,
+        undefined,
+        activeTab === "ics" ? { preserveExactText: true } : undefined
       )
     );
 
@@ -17608,6 +17794,1477 @@
         schedule.summary.total_events,
         schedule.summary.rollover_adjusted_events
       );
+    }
+  }
+
+  // --- Interactive Playground: Vietnam Vertical Compliance Playground (#vn-industry-compliance-playground) ---
+  const VN_IND_DOMAIN_TABS = Object.freeze([
+    "real_estate",
+    "fintech_aml",
+    "healthcare",
+    "ecommerce_tax",
+  ]);
+  const VN_IND_SNIPPET_TABS = Object.freeze(["cli", "rest", "mcp"]);
+  const VN_IND_REAL_ESTATE_CUTOVER_DATE = "2024-08-01";
+  const VN_IND_AML_LARGE_TX_VND = 400_000_000;
+  const VN_IND_SBV_BIOMETRIC_TX_VND = 10_000_000;
+  const VN_IND_SBV_BIOMETRIC_DAILY_VND = 20_000_000;
+  const VN_IND_VAT_CASHLESS_VND = 5_000_000;
+  const VN_IND_ECOMMERCE_CUTOVER_DATE = "2025-07-01";
+
+  const VN_IND_HEALTHCARE_CATEGORIES = Object.freeze({
+    cosmetics: Object.freeze({
+      id: "cosmetics",
+      title_vi: "Mỹ phẩm (Thông tư 06/2011/TT-BYT)",
+      title_en: "Cosmetics (Circular 06/2011/TT-BYT)",
+      dossier_vi: "Phiếu công bố sản phẩm mỹ phẩm (Cục Quản lý Dược đối với hàng nhập khẩu / Sở Y tế đối với sản xuất trong nước) + PIF lưu tại doanh nghiệp + CFS & LOA (hàng nhập khẩu) + Giấy xác nhận nội dung quảng cáo (XNQC).",
+      dossier_en: "Cosmetic Product Notification (DAV for imports / Provincial DOH for domestic) + Product Information File (PIF) retained on site + CFS & LOA (imports) + Advertising Content Confirmation (XNQC).",
+      authority_vi: "Cục Quản lý Dược (Bộ Y tế) / Sở Y tế cấp tỉnh",
+      authority_en: "Drug Administration of Vietnam (MOH) / Provincial DOH",
+      portal_url: "https://dichvucong.gov.vn/",
+      requires_supplement_disclaimer: false,
+      legal_basis: Object.freeze(["vn/tt/2011/06-tt-byt", "vn/luat/2012/16-2012-qh13/art-8"]),
+    }),
+    health_supplement: Object.freeze({
+      id: "health_supplement",
+      title_vi: "Thực phẩm bảo vệ sức khỏe — TPBVSK (Nghị định 15/2018/NĐ-CP)",
+      title_en: "Health Supplement — TPBVSK (Decree 15/2018/NĐ-CP)",
+      dossier_vi: "Đăng ký bản công bố sản phẩm tại Cục An toàn thực phẩm (KHÔNG được tự công bố) + Chứng nhận GMP thực phẩm bảo vệ sức khỏe + Phiếu kiểm nghiệm ISO 17025 (trong 12 tháng) + Giấy XNQC bắt buộc kèm câu khuyến cáo Điều 27.",
+      dossier_en: "Product Declaration Registration at Vietnam Food Administration (self-declaration prohibited) + Health Supplement GMP Certificate + ISO 17025 Certificate of Analysis (within 12 months) + Advertising Confirmation (XNQC) with mandatory Art. 27 disclaimer.",
+      authority_vi: "Cục An toàn thực phẩm (VFA — Bộ Y tế)",
+      authority_en: "Vietnam Food Administration (VFA — MOH)",
+      portal_url: "https://dichvucong.moh.gov.vn/",
+      requires_supplement_disclaimer: true,
+      legal_basis: Object.freeze([
+        "vn/nd/2018/15-nd-cp/art-6",
+        "vn/nd/2018/15-nd-cp/art-27",
+        "vn/luat/2012/16-2012-qh13/art-8",
+      ]),
+    }),
+    ordinary_food: Object.freeze({
+      id: "ordinary_food",
+      title_vi: "Thực phẩm thường bao gói sẵn (Nghị định 15/2018/NĐ-CP)",
+      title_en: "Ordinary Prepackaged Food (Decree 15/2018/NĐ-CP)",
+      dossier_vi: "Tự công bố sản phẩm (Điều 4–5 Nghị định 15/2018/NĐ-CP) đăng tải công khai và nộp 01 bản về cơ quan quản lý cấp tỉnh + Phiếu kết quả kiểm nghiệm an toàn thực phẩm ISO 17025 trong 12 tháng.",
+      dossier_en: "Product Self-Declaration (Art. 4–5 Decree 15/2018/NĐ-CP) published publicly and filed with provincial competent authority + ISO 17025 food safety test report within 12 months.",
+      authority_vi: "Cơ quan quản lý ATTP / Sở Y tế / Ban Quản lý ATTP cấp tỉnh",
+      authority_en: "Provincial Food Safety Authority / Department of Health",
+      portal_url: "https://dichvucong.gov.vn/",
+      requires_supplement_disclaimer: false,
+      legal_basis: Object.freeze(["vn/nd/2018/15-nd-cp/art-4", "vn/luat/2012/16-2012-qh13/art-8"]),
+    }),
+    medical_device_ab: Object.freeze({
+      id: "medical_device_ab",
+      title_vi: "Trang thiết bị y tế loại A, B (Nghị định 98/2021/NĐ-CP)",
+      title_en: "Medical Device Class A / B (Decree 98/2021/NĐ-CP)",
+      dossier_vi: "Công bố tiêu chuẩn áp dụng (Điều 26 NĐ 98/2021/NĐ-CP) tại Sở Y tế nơi doanh nghiệp đặt trụ sở qua dmec.moh.gov.vn + Giấy chứng nhận ISO 13485 + Hồ sơ phân loại TBYT + Hướng dẫn sử dụng tiếng Việt & giấy ủy quyền chủ sở hữu.",
+      dossier_en: "Declaration of Applied Standards (Art. 26 Decree 98/2021/NĐ-CP) at Provincial DOH via dmec.moh.gov.vn + ISO 13485 QMS Certificate + Classification Dossier + Vietnamese IFU & Owner Authorization.",
+      authority_vi: "Sở Y tế cấp tỉnh (dmec.moh.gov.vn)",
+      authority_en: "Provincial Department of Health (dmec.moh.gov.vn)",
+      portal_url: "https://dmec.moh.gov.vn/",
+      requires_supplement_disclaimer: false,
+      legal_basis: Object.freeze(["vn/nd/2021/98-nd-cp/art-26", "vn/luat/2012/16-2012-qh13/art-8"]),
+    }),
+    medical_device_cd: Object.freeze({
+      id: "medical_device_cd",
+      title_vi: "Trang thiết bị y tế loại C, D (Nghị định 98/2021/NĐ-CP & 07/2023/NĐ-CP)",
+      title_en: "Medical Device Class C / D (Decrees 98/2021/NĐ-CP & 07/2023/NĐ-CP)",
+      dossier_vi: "Đăng ký lưu hành cấp Bộ Y tế (Điều 29 NĐ 98/2021/NĐ-CP, sửa đổi bởi NĐ 07/2023/NĐ-CP) + Hồ sơ kỹ thuật chung ASEAN (CSDT) + ISO 13485 + CFS + Tài liệu đánh giá lâm sàng / chứng nhận nước tham chiếu (FDA/CE/PMDA).",
+      dossier_en: "Ministry of Health Marketing Authorization (Art. 29 Decree 98/2021/NĐ-CP, amended by Decree 07/2023/NĐ-CP) + ASEAN CSDT Technical Dossier + ISO 13485 + CFS + Clinical Evaluation / Reference Country Approval (FDA/CE/PMDA).",
+      authority_vi: "Cục Cơ sở hạ tầng và Thiết bị y tế — Bộ Y tế (IMDA)",
+      authority_en: "Infrastructure & Medical Device Administration — MOH",
+      portal_url: "https://dmec.moh.gov.vn/",
+      requires_supplement_disclaimer: false,
+      legal_basis: Object.freeze([
+        "vn/nd/2021/98-nd-cp/art-29",
+        "vn/nd/2023/07-nd-cp",
+        "vn/luat/2012/16-2012-qh13/art-8",
+      ]),
+    }),
+  });
+
+  const VN_IND_HEALTHCARE_PROHIBITED_PATTERNS = Object.freeze([
+    Object.freeze({
+      id: "curative_vi",
+      re: /chữa\s+khỏi|chữa\s+dứt\s+điểm|đặc\s+trị|trị\s+dứt\s+điểm|điều\s+trị\s+dứt\s+điểm|khỏi\s+bệnh\s+hoàn\s+toàn/i,
+      label_vi: "Tuyên bố chữa bệnh / đặc trị / chữa dứt điểm (cấm với mỹ phẩm & thực phẩm)",
+      label_en: "Prohibited curative / disease-treatment claim (banned for cosmetics & foods)",
+    }),
+    Object.freeze({
+      id: "cancer_vi",
+      re: /chữa\s+ung\s+thư|tiêu\s+diệt\s+tế\s+bào\s+ung\s+thư|cures?\s+cancer/i,
+      label_vi: "Tuyên bố chữa hoặc tiêu diệt ung thư trái phép",
+      label_en: "Prohibited cancer cure / tumor eradication claim",
+    }),
+    Object.freeze({
+      id: "replace_drug",
+      re: /(?:^|[^a-zà-ỹ])(?:có\s+tác\s+dụng\s+thay\s+thế\s+thuốc|thay\s+thế\s+thuốc\s+chữa\s+bệnh(?!.*không\s+có\s+tác\s+dụng)|replaces?\s+medicine|guaranteed\s+cure|100%\s+cure|heals?\s+disease|treats?\s+and\s+cures?)/i,
+      label_vi: "Tuyên bố thay thế thuốc hoặc cam kết khỏi bệnh 100%",
+      label_en: "Claiming to replace medicine or guaranteeing a 100% cure",
+    }),
+    Object.freeze({
+      id: "guarantee_vi",
+      re: /cam\s+kết\s+khỏi\s+100%|hiệu\s+quả\s+tuyệt\s+đối\s+100%/i,
+      label_vi: "Tuyên bố cam kết khỏi bệnh / hiệu quả tuyệt đối 100%",
+      label_en: "Prohibited absolute 100% cure guarantee",
+    }),
+    Object.freeze({
+      id: "doctor_endorsement",
+      re: /bác\s+sĩ\s+khuyên\s+dùng|dược\s+sĩ\s+khuyên\s+dùng|doctor\s+recommended/i,
+      label_vi: "Sử dụng danh nghĩa bác sĩ / nhân viên y tế khuyên dùng (Điều 27(2) NĐ 15/2018)",
+      label_en: "Prohibited physician / medical staff endorsement (Art. 27(2) Decree 15/2018)",
+    }),
+  ]);
+
+  const VN_IND_ECOMMERCE_RATES = Object.freeze({
+    goods: Object.freeze({
+      id: "goods",
+      vatRate: 0.01,
+      pitResident: 0.005,
+      pitNonResident: 0.01,
+      excluded: false,
+      label_vi: "Hàng hóa",
+      label_en: "Goods",
+    }),
+    services: Object.freeze({
+      id: "services",
+      vatRate: 0.05,
+      pitResident: 0.02,
+      pitNonResident: 0.05,
+      excluded: false,
+      label_vi: "Dịch vụ",
+      label_en: "Services",
+    }),
+    transport_or_attached_services: Object.freeze({
+      id: "transport_or_attached_services",
+      vatRate: 0.03,
+      pitResident: 0.015,
+      pitNonResident: 0.02,
+      excluded: false,
+      label_vi: "Vận tải & dịch vụ gắn với hàng hóa",
+      label_en: "Transport / Attached Services",
+    }),
+    corporate: Object.freeze({
+      id: "corporate",
+      vatRate: 0,
+      pitResident: 0,
+      pitNonResident: 0,
+      excluded: true,
+      label_vi: "Doanh nghiệp có MST (Loại trừ → Cổng HĐĐT)",
+      label_en: "Corporate MST Enterprise (Excluded → E-Invoice Gate)",
+    }),
+  });
+
+  const VN_IND_PRESETS = Object.freeze({
+    re_compliant_domestic: Object.freeze({
+      id: "re_compliant_domestic",
+      domain: "real_estate",
+      label_vi: "Hợp lệ: CĐT trong nước (5% / 30% / 70% / 95% · CK)",
+      label_en: "Compliant: Domestic Dev (5%/30%/70%/95% · Bank)",
+      values: Object.freeze({
+        contractDate: "2026-06-15",
+        developerType: "domestic",
+        contractValueVnd: 5_000_000_000,
+        depositPct: 5,
+        initialPct: 30,
+        preHandoverPct: 70,
+        preCertPct: 95,
+        paymentMethod: "bank_transfer",
+      }),
+    }),
+    re_fdi_breach_cash: Object.freeze({
+      id: "re_fdi_breach_cash",
+      domain: "real_estate",
+      label_vi: "Vi phạm HOLD: CĐT FDI thu 65% (>50%), cọc 10% & tiền mặt",
+      label_en: "HOLD Breach: FDI Dev 65% (>50%), 10% deposit & Cash",
+      values: Object.freeze({
+        contractDate: "2026-06-15",
+        developerType: "fdi",
+        contractValueVnd: 8_000_000_000,
+        depositPct: 10,
+        initialPct: 35,
+        preHandoverPct: 65,
+        preCertPct: 98,
+        paymentMethod: "cash",
+      }),
+    }),
+    ft_biometric_hold: Object.freeze({
+      id: "ft_biometric_hold",
+      domain: "fintech_aml",
+      label_vi: "Chặn sinh trắc học 2345: 15M/gd chưa xác thực CCCD",
+      label_en: "HOLD Biometric 2345: 15M/tx unverified CCCD",
+      values: Object.freeze({
+        txAmountVnd: 15_000_000,
+        dailyTotalVnd: 25_000_000,
+        channel: "online_transfer",
+        biometric: "unverified",
+        suspicious: "none",
+      }),
+    }),
+    ft_aml_400m_str: Object.freeze({
+      id: "ft_aml_400m_str",
+      domain: "fintech_aml",
+      label_vi: "Cảnh báo AML ≥ 400M VND & tiền mặt ≥ 5M VAT",
+      label_en: "AML ≥ 400M VND STR & Cash ≥ 5M VAT Gate",
+      values: Object.freeze({
+        txAmountVnd: 450_000_000,
+        dailyTotalVnd: 450_000_000,
+        channel: "cash",
+        biometric: "verified",
+        suspicious: "structuring",
+      }),
+    }),
+    ft_compliant_online: Object.freeze({
+      id: "ft_compliant_online",
+      domain: "fintech_aml",
+      label_vi: "Hợp lệ: CK 15M/gd đã xác thực sinh trắc học",
+      label_en: "Compliant: 15M/tx Online + Biometric Verified",
+      values: Object.freeze({
+        txAmountVnd: 15_000_000,
+        dailyTotalVnd: 18_000_000,
+        channel: "online_transfer",
+        biometric: "verified",
+        suspicious: "none",
+      }),
+    }),
+    hc_supplement_ok: Object.freeze({
+      id: "hc_supplement_ok",
+      domain: "healthcare",
+      label_vi: "Hợp lệ: TPBVSK đủ khuyến cáo Điều 27, 0 từ cấm",
+      label_en: "Compliant: TPBVSK w/ Art. 27 Disclaimer, 0 Claims",
+      values: Object.freeze({
+        category: "health_supplement",
+        adCopy:
+          "Hỗ trợ tăng cường sức đề kháng hàng ngày. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+      }),
+    }),
+    hc_prohibited_claim: Object.freeze({
+      id: "hc_prohibited_claim",
+      domain: "healthcare",
+      label_vi: "Chặn HOLD: TPBVSK tuyên bố chữa khỏi & thiếu khuyến cáo",
+      label_en: "HOLD Breach: Prohibited Cure Claim + Missing Disclaimer",
+      values: Object.freeze({
+        category: "health_supplement",
+        adCopy:
+          "Viên uống đặc trị chữa khỏi tiểu đường và cam kết khỏi 100%, bác sĩ khuyên dùng mỗi ngày.",
+      }),
+    }),
+    hc_device_cd: Object.freeze({
+      id: "hc_device_cd",
+      domain: "healthcare",
+      label_vi: "TBYT loại C, D (NĐ 98/2021 Đăng ký lưu hành)",
+      label_en: "Medical Device Class C/D (98/2021 Registration)",
+      values: Object.freeze({
+        category: "medical_device_cd",
+        adCopy: "Thiết bị chẩn đoán hình ảnh đạt chuẩn ISO 13485 phục vụ cơ sở khám chữa bệnh.",
+      }),
+    }),
+    ec_goods_resident: Object.freeze({
+      id: "ec_goods_resident",
+      domain: "ecommerce_tax",
+      label_vi: "Hàng hóa · Cư trú (1% GTGT + 0.5% TNCN = 1.5%)",
+      label_en: "Goods · Resident (1% VAT + 0.5% PIT = 1.5%)",
+      values: Object.freeze({
+        category: "goods",
+        residency: "resident",
+        revenueVnd: 100_000_000,
+        paymentEnabled: "yes",
+        txDate: "2026-06-15",
+      }),
+    }),
+    ec_services_nonresident: Object.freeze({
+      id: "ec_services_nonresident",
+      domain: "ecommerce_tax",
+      label_vi: "Dịch vụ · Không cư trú (5% GTGT + 5% TNCN = 10%)",
+      label_en: "Services · Non-Resident (5% VAT + 5% PIT = 10%)",
+      values: Object.freeze({
+        category: "services",
+        residency: "non_resident",
+        revenueVnd: 200_000_000,
+        paymentEnabled: "yes",
+        txDate: "2026-06-15",
+      }),
+    }),
+    ec_corporate_mst: Object.freeze({
+      id: "ec_corporate_mst",
+      domain: "ecommerce_tax",
+      label_vi: "Doanh nghiệp có MST (Loại trừ → Cổng HĐĐT)",
+      label_en: "Corporate MST (Excluded → E-Invoice Gate)",
+      values: Object.freeze({
+        category: "corporate",
+        residency: "resident",
+        revenueVnd: 500_000_000,
+        paymentEnabled: "yes",
+        txDate: "2026-07-15",
+      }),
+    }),
+  });
+
+  function formatVnIndVnd(amount) {
+    const n = Number(amount);
+    if (!Number.isFinite(n)) return "0 VND";
+    return `${Math.round(n).toLocaleString("en-US")} VND`;
+  }
+
+  function evaluateRealEstateCompliance(rawInput = {}) {
+    const contractDate = String(rawInput.contractDate || "2026-06-15").trim();
+    const validDate = validateIsoDate(contractDate);
+    const developerType = rawInput.developerType === "fdi" ? "fdi" : "domestic";
+    const contractValueVnd = Number(rawInput.contractValueVnd);
+    const depositPct = Number(rawInput.depositPct);
+    const initialPct = Number(rawInput.initialPct);
+    const preHandoverPct = Number(rawInput.preHandoverPct);
+    const preCertPct = Number(rawInput.preCertPct);
+    const paymentMethod = rawInput.paymentMethod === "cash" ? "cash" : "bank_transfer";
+
+    const invalidNumbers =
+      !Number.isFinite(contractValueVnd) ||
+      contractValueVnd < 0 ||
+      !Number.isFinite(depositPct) ||
+      depositPct < 0 ||
+      depositPct > 100 ||
+      !Number.isFinite(initialPct) ||
+      initialPct < 0 ||
+      initialPct > 100 ||
+      !Number.isFinite(preHandoverPct) ||
+      preHandoverPct < 0 ||
+      preHandoverPct > 100 ||
+      !Number.isFinite(preCertPct) ||
+      preCertPct < 0 ||
+      preCertPct > 100;
+
+    if (!validDate || invalidNumbers) {
+      return {
+        domain: "real_estate",
+        gate: "HOLD",
+        summary_vi: "Dữ liệu đầu vào không hợp lệ (ngày hợp đồng phải đúng YYYY-MM-DD, tỷ lệ 0–100%, giá trị ≥ 0). Chặn fail-closed.",
+        summary_en: "Invalid input parameters (contract date must be YYYY-MM-DD, percentages 0–100%, value ≥ 0). Fail-closed HOLD.",
+        is_post_triple_law_cutover: false,
+        pre_handover_cap_pct: developerType === "fdi" ? 50 : 70,
+        metrics: [],
+        checks: [
+          {
+            id: "invalid_input",
+            status: "HOLD",
+            title_vi: "Lỗi xác thực dữ liệu đầu vào",
+            title_en: "Input validation failed",
+            detail_vi: "Kiểm tra lại định dạng ngày YYYY-MM-DD và các tỷ lệ phần trăm hợp lệ trong khoảng 0–100%.",
+            detail_en: "Verify ISO date YYYY-MM-DD and ensure all percentage fields are between 0 and 100.",
+            uri: "vn/luat/2023/29-2023-qh15",
+          },
+        ],
+        legal_basis: ["vn/luat/2024/31-2024-qh15", "vn/luat/2023/29-2023-qh15"],
+        cutover_note_vi: "Mốc hiệu lực đồng thời 3 luật (Đất đai 31/2024, KDBĐS 29/2023, Nhà ở 27/2023): 2024-08-01 (Luật 43/2024/QH15).",
+        cutover_note_en: "Simultaneous triple-law cutover (Land 31/2024, Real Estate 29/2023, Housing 27/2023): 2024-08-01 (Law 43/2024/QH15).",
+      };
+    }
+
+    const isPostCutover = contractDate >= VN_IND_REAL_ESTATE_CUTOVER_DATE;
+    const preHandoverCap = developerType === "fdi" ? 50 : 70;
+    const checks = [];
+
+    const depositOk = depositPct <= 5;
+    checks.push({
+      id: "deposit_cap",
+      status: depositOk ? "ALLOW" : "HOLD",
+      title_vi: `Tiền đặt cọc nhà ở hình thành trong tương lai: ${depositPct}% (trần ≤ 5%)`,
+      title_en: `Off-plan Housing Deposit Cap: ${depositPct}% (cap ≤ 5%)`,
+      detail_vi: depositOk
+        ? `Đạt Điều 23(5) Luật KDBĐS 29/2023/QH15 (${formatVnIndVnd((contractValueVnd * depositPct) / 100)}).`
+        : `Vượt trần 5% theo Điều 23(5) Luật KDBĐS 29/2023/QH15 — tối đa ${formatVnIndVnd(contractValueVnd * 0.05)}.`,
+      detail_en: depositOk
+        ? `Compliant with Art. 23(5) Law 29/2023/QH15 (${formatVnIndVnd((contractValueVnd * depositPct) / 100)}).`
+        : `Exceeds 5% deposit ceiling under Art. 23(5) Law 29/2023/QH15 — max ${formatVnIndVnd(contractValueVnd * 0.05)}.`,
+      uri: "vn/luat/2023/29-2023-qh15/art-23/cl-5",
+    });
+
+    const initialOk = initialPct <= 30;
+    const initialWarnOrder = initialOk && initialPct < depositPct;
+    checks.push({
+      id: "initial_installment",
+      status: !initialOk ? "HOLD" : initialWarnOrder ? "WARN" : "ALLOW",
+      title_vi: `Thanh toán đợt đầu (gồm tiền đặt cọc): ${initialPct}% (trần ≤ 30%)`,
+      title_en: `Initial Installment (incl. deposit): ${initialPct}% (cap ≤ 30%)`,
+      detail_vi: !initialOk
+        ? `Vượt trần 30% đợt đầu (bao gồm cả tiền đặt cọc) theo Điều 25(1) Luật 29/2023/QH15 — tối đa ${formatVnIndVnd(contractValueVnd * 0.3)}.`
+        : initialWarnOrder
+          ? `Tỷ lệ đợt đầu (${initialPct}%) thấp hơn tỷ lệ đặt cọc (${depositPct}%) — lưu ý đợt đầu theo Điều 25(1) đã bao gồm tiền cọc.`
+          : `Đạt trần ≤ 30% theo Điều 25(1) Luật 29/2023/QH15 (${formatVnIndVnd((contractValueVnd * initialPct) / 100)}).`,
+      detail_en: !initialOk
+        ? `Exceeds 30% first-installment ceiling (including deposit) under Art. 25(1) Law 29/2023/QH15 — max ${formatVnIndVnd(contractValueVnd * 0.3)}.`
+        : initialWarnOrder
+          ? `Initial installment (${initialPct}%) is below deposit (${depositPct}%) — Art. 25(1) initial cap includes the deposit.`
+          : `Compliant with ≤ 30% ceiling under Art. 25(1) Law 29/2023/QH15 (${formatVnIndVnd((contractValueVnd * initialPct) / 100)}).`,
+      uri: "vn/luat/2023/29-2023-qh15/art-25/cl-1",
+    });
+
+    const preHandoverOk = preHandoverPct <= preHandoverCap;
+    checks.push({
+      id: "pre_handover_cap",
+      status: preHandoverOk ? "ALLOW" : "HOLD",
+      title_vi: `Tổng thu trước bàn giao (${developerType === "fdi" ? "CĐT FDI" : "CĐT trong nước"}): ${preHandoverPct}% (trần ≤ ${preHandoverCap}%)`,
+      title_en: `Pre-Handover Cumulative Cap (${developerType === "fdi" ? "FDI" : "Domestic"} Developer): ${preHandoverPct}% (cap ≤ ${preHandoverCap}%)`,
+      detail_vi: preHandoverOk
+        ? `Đạt trần ${preHandoverCap}% theo Điều 25(1) Luật 29/2023/QH15 (${formatVnIndVnd((contractValueVnd * preHandoverPct) / 100)}).`
+        : `Vượt trần ${preHandoverCap}% áp dụng cho ${developerType === "fdi" ? "tổ chức kinh tế có vốn đầu tư nước ngoài (FDI)" : "doanh nghiệp trong nước"} theo Điều 25(1) — tối đa ${formatVnIndVnd((contractValueVnd * preHandoverCap) / 100)}.`,
+      detail_en: preHandoverOk
+        ? `Compliant with ${preHandoverCap}% cap under Art. 25(1) Law 29/2023/QH15 (${formatVnIndVnd((contractValueVnd * preHandoverPct) / 100)}).`
+        : `Exceeds ${preHandoverCap}% ${developerType === "fdi" ? "FDI" : "domestic"} developer pre-handover cap under Art. 25(1) — max ${formatVnIndVnd((contractValueVnd * preHandoverCap) / 100)}.`,
+      uri: "vn/luat/2023/29-2023-qh15/art-25/cl-1",
+    });
+
+    const preCertOk = preCertPct <= 95;
+    checks.push({
+      id: "pre_pink_book_cap",
+      status: preCertOk ? "ALLOW" : "HOLD",
+      title_vi: `Tổng thu trước khi cấp Giấy chứng nhận (Sổ hồng): ${preCertPct}% (trần ≤ 95%)`,
+      title_en: `Pre-Pink-Book (LURC Certificate) Cap: ${preCertPct}% (cap ≤ 95%)`,
+      detail_vi: preCertOk
+        ? `Đạt Điều 25(3) Luật 29/2023/QH15 — giữ lại ít nhất 5% (${formatVnIndVnd(contractValueVnd * 0.05)}) tới khi cấp Sổ hồng.`
+        : `Vượt trần 95% trước khi cấp Sổ hồng theo Điều 25(3) Luật 29/2023/QH15 — bắt buộc giữ lại tối thiểu 5% (${formatVnIndVnd(contractValueVnd * 0.05)}).`,
+      detail_en: preCertOk
+        ? `Compliant with Art. 25(3) Law 29/2023/QH15 — at least 5% (${formatVnIndVnd(contractValueVnd * 0.05)}) retained until Certificate issuance.`
+        : `Exceeds 95% pre-pink-book cap under Art. 25(3) Law 29/2023/QH15 — at least 5% (${formatVnIndVnd(contractValueVnd * 0.05)}) must be retained.`,
+      uri: "vn/luat/2023/29-2023-qh15/art-25/cl-3",
+    });
+
+    const nonCashOk = paymentMethod === "bank_transfer";
+    checks.push({
+      id: "non_cash_enterprise_gate",
+      status: nonCashOk ? "ALLOW" : "HOLD",
+      title_vi: nonCashOk
+        ? "Thanh toán không dùng tiền mặt qua tài khoản ngân hàng (Điều 48)"
+        : "Vi phạm cổng thanh toán không dùng tiền mặt Điều 48 (Thu tiền mặt)",
+      title_en: nonCashOk
+        ? "Mandatory Non-Cash Bank Payment Gate (Art. 48)"
+        : "Art. 48 Mandatory Non-Cash Enterprise Payment Gate Breach (Cash)",
+      detail_vi: nonCashOk
+        ? "Chủ đầu tư/DN kinh doanh BĐS nhận tiền qua tài khoản tại tổ chức tín dụng hoạt động hợp pháp tại Việt Nam theo Điều 48(2) Luật 29/2023/QH15."
+        : "CHẶN: Điều 48(2) Luật 29/2023/QH15 bắt buộc chủ đầu tư và doanh nghiệp kinh doanh BĐS nhận thanh toán qua tài khoản ngân hàng (cấm thu tiền mặt).",
+      detail_en: nonCashOk
+        ? "Developer/RE enterprise receives funds via domestic bank account per Art. 48(2) Law 29/2023/QH15."
+        : "BLOCKED: Art. 48(2) Law 29/2023/QH15 mandates real estate developers/enterprises receive customer payments via licensed Vietnam bank accounts (cash prohibited).",
+      uri: "vn/luat/2023/29-2023-qh15/art-48/cl-2",
+    });
+
+    checks.push({
+      id: "triple_law_cutover",
+      status: isPostCutover ? "ALLOW" : "WARN",
+      title_vi: isPostCutover
+        ? `Hiệu lực bộ 3 luật từ 2024-08-01: Áp dụng 31/2024/QH15 & 29/2023/QH15 (${contractDate})`
+        : `Trước mốc 2024-08-01 (${contractDate}): Cần kiểm tra điều khoản chuyển tiếp`,
+      title_en: isPostCutover
+        ? `Post-2024-08-01 Triple-Law Regime: Laws 31/2024/QH15 & 29/2023/QH15 Operative (${contractDate})`
+        : `Pre-2024-08-01 Contract (${contractDate}): Verify Transitional Rules`,
+      detail_vi: isPostCutover
+        ? "Luật Đất đai 31/2024/QH15, Luật KDBĐS 29/2023/QH15 và Luật Nhà ở 27/2023/QH15 cùng có hiệu lực sớm từ 2024-08-01 theo Luật 43/2024/QH15."
+        : "Hợp đồng ký trước 2024-08-01 chịu sự điều chỉnh của Luật KDBĐS 66/2014/QH13 & Luật Đất đai 45/2013/QH13 cùng điều khoản chuyển tiếp Điều 83 Luật 29/2023/QH15.",
+      detail_en: isPostCutover
+        ? "Land Law 31/2024/QH15, Real Estate Business Law 29/2023/QH15, and Housing Law 27/2023/QH15 took effect simultaneously on 2024-08-01 under Law 43/2024/QH15."
+        : "Contracts signed before 2024-08-01 fall under legacy Laws 66/2014/QH13 & 45/2013/QH13 subject to transitional provisions in Art. 83 Law 29/2023/QH15.",
+      uri: isPostCutover ? "vn/luat/2024/43-2024-qh15" : "vn/luat/2014/66-2014-qh13",
+    });
+
+    const hasHold = checks.some((c) => c.status === "HOLD");
+    const hasWarn = checks.some((c) => c.status === "WARN");
+    const gate = hasHold ? "HOLD" : hasWarn ? "WARN" : "ALLOW";
+
+    return {
+      domain: "real_estate",
+      gate,
+      summary_vi:
+        gate === "HOLD"
+          ? "Phát hiện vi phạm trần thanh toán hoặc cổng không dùng tiền mặt theo Luật KDBĐS 29/2023/QH15 — cần điều chỉnh hợp đồng trước khi thu tiền."
+          : gate === "WARN"
+            ? "Các trần thanh toán đạt chuẩn nhưng có cảnh báo mốc chuyển tiếp 2024-08-01 hoặc thứ tự đợt thanh toán."
+            : "Tất cả trần đặt cọc (≤5%), đợt đầu (≤30%), trước bàn giao (≤70%/50%), trước sổ hồng (≤95%) và thanh toán ngân hàng đều đạt Luật 29/2023/QH15.",
+      summary_en:
+        gate === "HOLD"
+          ? "One or more statutory payment caps or Art. 48 non-cash enterprise requirements under Law 29/2023/QH15 failed — revise schedule before collecting funds."
+          : gate === "WARN"
+            ? "Statutory caps pass, but review the 2024-08-01 transitional regime or installment ordering warning."
+            : "All deposit (≤5%), initial (≤30%), pre-handover (≤70%/50%), pre-pink-book (≤95%), and Art. 48 bank-transfer gates comply with Law 29/2023/QH15.",
+      is_post_triple_law_cutover: isPostCutover,
+      pre_handover_cap_pct: preHandoverCap,
+      amounts_vnd: {
+        deposit: Math.round((contractValueVnd * depositPct) / 100),
+        initial: Math.round((contractValueVnd * initialPct) / 100),
+        pre_handover: Math.round((contractValueVnd * preHandoverPct) / 100),
+        pre_cert: Math.round((contractValueVnd * preCertPct) / 100),
+        pink_book_retention_min: Math.round(contractValueVnd * 0.05),
+      },
+      metrics: [
+        {
+          label_vi: "Trần cọc (≤5%)",
+          label_en: "Deposit (≤5%)",
+          value: `${depositPct}%`,
+          status: depositOk ? "ALLOW" : "HOLD",
+        },
+        {
+          label_vi: `Trước bàn giao (≤${preHandoverCap}%)`,
+          label_en: `Pre-Handover (≤${preHandoverCap}%)`,
+          value: `${preHandoverPct}%`,
+          status: preHandoverOk ? "ALLOW" : "HOLD",
+        },
+        {
+          label_vi: "Trước sổ hồng (≤95%)",
+          label_en: "Pre-Pink-Book (≤95%)",
+          value: `${preCertPct}%`,
+          status: preCertOk ? "ALLOW" : "HOLD",
+        },
+        {
+          label_vi: "Giữ lại tối thiểu (5%)",
+          label_en: "Min Retention (5%)",
+          value: formatVnIndVnd(contractValueVnd * 0.05),
+          status: "ALLOW",
+        },
+      ],
+      checks,
+      legal_basis: isPostCutover
+        ? [
+            "vn/luat/2023/29-2023-qh15/art-23/cl-5",
+            "vn/luat/2023/29-2023-qh15/art-25/cl-1",
+            "vn/luat/2023/29-2023-qh15/art-25/cl-3",
+            "vn/luat/2023/29-2023-qh15/art-48/cl-2",
+            "vn/luat/2024/31-2024-qh15",
+            "vn/luat/2024/43-2024-qh15",
+          ]
+        : [
+            "vn/luat/2014/66-2014-qh13",
+            "vn/luat/2013/45-2013-qh13",
+            "vn/luat/2023/29-2023-qh15/art-23/cl-5",
+            "vn/luat/2024/31-2024-qh15",
+          ],
+      cutover_note_vi: isPostCutover
+        ? `Ngày hợp đồng ${contractDate} ≥ 2024-08-01: áp dụng trực tiếp bộ 3 luật Đất đai 31/2024/QH15, KDBĐS 29/2023/QH15 và Nhà ở 27/2023/QH15 (Luật 43/2024/QH15).`
+        : `Ngày hợp đồng ${contractDate} < 2024-08-01: thuộc giai đoạn trước mốc hiệu lực bộ 3 luật mới — kiểm tra điều khoản chuyển tiếp.`,
+      cutover_note_en: isPostCutover
+        ? `Contract date ${contractDate} ≥ 2024-08-01: directly governed by the accelerated triple-law package (Land 31/2024/QH15, Real Estate 29/2023/QH15, Housing 27/2023/QH15 via Law 43/2024/QH15).`
+        : `Contract date ${contractDate} < 2024-08-01: pre-cutover transitional regime — verify Art. 83 transitional clauses.`,
+    };
+  }
+
+  function evaluateFintechAmlCompliance(rawInput = {}) {
+    const txAmountVnd = Number(rawInput.txAmountVnd);
+    const rawDailyVnd = Number(rawInput.dailyTotalVnd);
+    const channel = ["online_transfer", "ewallet", "cross_border", "cash"].includes(rawInput.channel)
+      ? rawInput.channel
+      : "online_transfer";
+    const biometric = rawInput.biometric === "unverified" ? "unverified" : "verified";
+    const suspicious = ["none", "structuring", "pep_sanctions"].includes(rawInput.suspicious)
+      ? rawInput.suspicious
+      : "none";
+
+    if (!Number.isFinite(txAmountVnd) || txAmountVnd < 0 || !Number.isFinite(rawDailyVnd) || rawDailyVnd < 0) {
+      return {
+        domain: "fintech_aml",
+        gate: "HOLD",
+        summary_vi: "Số tiền giao dịch không hợp lệ (bắt buộc số ≥ 0 VND). Chặn fail-closed.",
+        summary_en: "Invalid transaction amount (must be finite number ≥ 0 VND). Fail-closed HOLD.",
+        aml_large_tx_triggered: false,
+        str_required: false,
+        biometric_required: false,
+        vat_cashless_breach: false,
+        metrics: [],
+        checks: [
+          {
+            id: "invalid_amount",
+            status: "HOLD",
+            title_vi: "Lỗi số tiền giao dịch",
+            title_en: "Invalid amount",
+            detail_vi: "Vui lòng nhập giá trị giao dịch và tổng ngày hợp lệ (≥ 0 VND).",
+            detail_en: "Enter valid non-negative VND amounts.",
+            uri: "vn/luat/2022/14-2022-qh15/art-25",
+          },
+        ],
+        legal_basis: ["vn/luat/2022/14-2022-qh15/art-25", "vn/qd/2023/11-qd-ttg"],
+        cutover_note_vi: "Ngưỡng báo cáo giao dịch giá trị lớn 400.000.000 VND (11/2023/QĐ-TTg); sinh trắc học 2345/QĐ-NHNN (>10M/gd, >20M/ngày từ 2024-07-01); ngưỡng VAT không tiền mặt 5.000.000 VND (Luật 48/2024/QH15 từ 2025-07-01).",
+        cutover_note_en: "400M VND large-value AML reporting (11/2023/QĐ-TTg); SBV biometric gate >10M/tx or >20M/day (2345/QĐ-NHNN from 2024-07-01); 5M VND VAT cashless threshold (Law 48/2024/QH15 from 2025-07-01).",
+      };
+    }
+
+    const effectiveDailyVnd = Math.max(rawDailyVnd, txAmountVnd);
+    const amlLargeTxTriggered =
+      txAmountVnd >= VN_IND_AML_LARGE_TX_VND || effectiveDailyVnd >= VN_IND_AML_LARGE_TX_VND;
+    const strRequired = suspicious !== "none";
+    const isElectronicChannel = channel !== "cash";
+    const biometricRequired =
+      isElectronicChannel &&
+      (txAmountVnd > VN_IND_SBV_BIOMETRIC_TX_VND ||
+        effectiveDailyVnd > VN_IND_SBV_BIOMETRIC_DAILY_VND);
+    const biometricBlocked = biometricRequired && biometric !== "verified";
+    const vatCashlessApplicable = txAmountVnd >= VN_IND_VAT_CASHLESS_VND;
+    const vatCashlessBreach = vatCashlessApplicable && channel === "cash";
+
+    const checks = [
+      {
+        id: "aml_400m_str",
+        status: strRequired ? "HOLD" : amlLargeTxTriggered ? "WARN" : "ALLOW",
+        title_vi: strRequired
+          ? "BẮT BUỘC BÁO CÁO STR (Điều 26 Luật 14/2022/QH15)"
+          : amlLargeTxTriggered
+            ? `Kích hoạt báo cáo giao dịch giá trị lớn ≥ 400.000.000 VND (${formatVnIndVnd(effectiveDailyVnd)})`
+            : `Dưới ngưỡng báo cáo AML 400.000.000 VND (${formatVnIndVnd(effectiveDailyVnd)})`,
+        title_en: strRequired
+          ? "MANDATORY STR FILING REQUIRED (Art. 26 Law 14/2022/QH15)"
+          : amlLargeTxTriggered
+            ? `Large-Value AML Report Triggered ≥ 400,000,000 VND (${formatVnIndVnd(effectiveDailyVnd)})`
+            : `Below 400,000,000 VND AML Threshold (${formatVnIndVnd(effectiveDailyVnd)})`,
+        detail_vi: strRequired
+          ? "Phát hiện dấu hiệu đáng ngờ (structuring/PEP) — lập báo cáo STR gửi Cục Phòng, chống rửa tiền (NHNN) theo Điều 26 Luật 14/2022/QH15 bất kể giá trị."
+          : amlLargeTxTriggered
+            ? "Đạt/vượt ngưỡng 400.000.000 VND theo Quyết định 11/2023/QĐ-TTg & Điều 25 Luật 14/2022/QH15 — phải báo cáo giao dịch có giá trị lớn cho NHNN và kiểm soát EDD/STR."
+            : "Chưa chạm ngưỡng 400.000.000 VND (QĐ 11/2023/QĐ-TTg) và không có dấu hiệu STR.",
+        detail_en: strRequired
+          ? "Suspicious indicator detected (structuring/PEP) — file Suspicious Transaction Report (STR) with SBV AML Department under Art. 26 Law 14/2022/QH15 regardless of amount."
+          : amlLargeTxTriggered
+            ? "Meets/exceeds 400,000,000 VND threshold under Decision 11/2023/QĐ-TTg & Art. 25 Law 14/2022/QH15 — report large-value transaction to SBV and screen for STR."
+            : "Below 400,000,000 VND threshold (Decision 11/2023/QĐ-TTg) with no STR red flags.",
+        uri: strRequired ? "vn/luat/2022/14-2022-qh15/art-26" : "vn/qd/2023/11-qd-ttg",
+      },
+      {
+        id: "sbv_2345_biometric",
+        status: biometricBlocked ? "HOLD" : "ALLOW",
+        title_vi: !isElectronicChannel
+          ? "Sinh trắc học 2345/QĐ-NHNN: Không áp dụng cho kênh tiền mặt tại quầy"
+          : biometricBlocked
+            ? "CHẶN SINH TRẮC HỌC (QĐ 2345/QĐ-NHNN Loại C): >10M/gd hoặc >20M/ngày"
+            : biometricRequired
+              ? "Đạt xác thực sinh trắc học Loại C (QĐ 2345/QĐ-NHNN)"
+              : "Giao dịch Loại B (≤10M/gd và ≤20M/ngày) — không bắt buộc sinh trắc học",
+        title_en: !isElectronicChannel
+          ? "SBV 2345/QĐ-NHNN Biometric Gate: N/A for cash channel"
+          : biometricBlocked
+            ? "BIOMETRIC GATE BLOCKED (2345/QĐ-NHNN Type C): >10M/tx or >20M/day"
+            : biometricRequired
+              ? "SBV 2345/QĐ-NHNN Type C Biometric Gate Satisfied"
+              : "Type B Transfer (≤10M/tx & ≤20M/day) — biometric not mandatory",
+        detail_vi: !isElectronicChannel
+          ? "Kênh tiền mặt không thuộc luồng chuyển tiền trực tuyến Loại C của 2345/QĐ-NHNN, nhưng phải kiểm tra NĐ 52/2024/NĐ-CP và ngưỡng 5M VAT."
+          : biometricBlocked
+            ? `Giao dịch (${formatVnIndVnd(txAmountVnd)}/gd, ${formatVnIndVnd(effectiveDailyVnd)}/ngày) vượt ngưỡng >10.000.000 VND/gd hoặc >20.000.000 VND/ngày nhưng chưa xác thực sinh trắc học khớp CCCD gắn chip/VNeID.`
+            : biometricRequired
+              ? "Đã hoàn tất đối chiếu sinh trắc học CCCD gắn chip / VNeID theo Quyết định 2345/QĐ-NHNN & Nghị định 52/2024/NĐ-CP."
+              : "Mức giao dịch nằm trong hạn mức Loại B (≤10M/gd và ≤20M/ngày).",
+        detail_en: !isElectronicChannel
+          ? "Cash channel is outside online Type C biometric rules, but still governed by Decree 52/2024/NĐ-CP and Law 48/2024/QH15 VAT cashless threshold."
+          : biometricBlocked
+            ? `Transaction (${formatVnIndVnd(txAmountVnd)}/tx, ${formatVnIndVnd(effectiveDailyVnd)}/day) exceeds >10M/tx or >20M/day without chip-CCCD/VNeID biometric verification.`
+            : biometricRequired
+              ? "Chip-CCCD/VNeID biometric verification completed per Decision 2345/QĐ-NHNN & Decree 52/2024/NĐ-CP."
+              : "Within Type B limits (≤10M VND/tx and ≤20M VND/day).",
+        uri: "vn/qd/2023/2345-qd-nhnn",
+      },
+      {
+        id: "vat_5m_cashless",
+        status: vatCashlessBreach ? "HOLD" : "ALLOW",
+        title_vi: vatCashlessBreach
+          ? "VI PHẠM NGƯỠNG KHÔNG TIỀN MẶT 5.000.000 VND (Luật Thuế GTGT 48/2024/QH15)"
+          : vatCashlessApplicable
+            ? "Đạt chứng từ không dùng tiền mặt ≥ 5.000.000 VND (Luật 48/2024/QH15)"
+            : "Dưới ngưỡng 5.000.000 VND (Luật 48/2024/QH15)",
+        title_en: vatCashlessBreach
+          ? "5,000,000 VND VAT CASHLESS THRESHOLD BREACH (Law 48/2024/QH15)"
+          : vatCashlessApplicable
+            ? "Meets 5,000,000 VND Non-Cash Input VAT Proof (Law 48/2024/QH15)"
+            : "Below 5,000,000 VND VAT Cashless Threshold (Law 48/2024/QH15)",
+        detail_vi: vatCashlessBreach
+          ? `Thanh toán tiền mặt ${formatVnIndVnd(txAmountVnd)} (≥ 5.000.000 VND) không đủ điều kiện khấu trừ thuế GTGT đầu vào từ 2025-07-01 theo Luật 48/2024/QH15 & NĐ 181/2025/NĐ-CP.`
+          : vatCashlessApplicable
+            ? "Thanh toán qua kênh không dùng tiền mặt theo NĐ 52/2024/NĐ-CP, đáp ứng điều kiện khấu trừ thuế GTGT đầu vào ≥ 5.000.000 VND."
+            : "Giá trị giao dịch < 5.000.000 VND; tiếp tục lưu giữ hóa đơn hợp pháp.",
+        detail_en: vatCashlessBreach
+          ? `Cash payment of ${formatVnIndVnd(txAmountVnd)} (≥ 5,000,000 VND) fails mandatory non-cash input VAT deduction proof effective 2025-07-01 under Law 48/2024/QH15 & Decree 181/2025/NĐ-CP.`
+          : vatCashlessApplicable
+            ? "Settled via non-cash channel per Decree 52/2024/NĐ-CP, satisfying the ≥ 5,000,000 VND input VAT non-cash proof rule."
+            : "Below 5,000,000 VND threshold; maintain compliant e-invoice records.",
+        uri: "vn/luat/2024/48-2024-qh15",
+      },
+    ];
+
+    const hasHold = checks.some((c) => c.status === "HOLD");
+    const hasWarn = checks.some((c) => c.status === "WARN");
+    const gate = hasHold ? "HOLD" : hasWarn ? "WARN" : "ALLOW";
+
+    return {
+      domain: "fintech_aml",
+      gate,
+      summary_vi:
+        gate === "HOLD"
+          ? "Giao dịch bị CHẶN do vi phạm sinh trắc học 2345/QĐ-NHNN, có dấu hiệu STR Điều 26 hoặc thanh toán tiền mặt ≥ 5M VND."
+          : gate === "WARN"
+            ? "Giao dịch chạm ngưỡng báo cáo giá trị lớn 400.000.000 VND (11/2023/QĐ-TTg) — yêu cầu báo cáo NHNN và lưu hồ sơ KYC/EDD."
+            : "Giao dịch đạt ngưỡng AML (14/2022/QH15), sinh trắc học NHNN (2345/QĐ-NHNN) và thanh toán không tiền mặt (52/2024 & 48/2024).",
+      summary_en:
+        gate === "HOLD"
+          ? "Transaction BLOCKED due to SBV 2345/QĐ-NHNN biometric failure, Art. 26 STR red flag, or ≥ 5M VND cash VAT breach."
+          : gate === "WARN"
+            ? "Transaction hits the 400,000,000 VND AML large-value reporting threshold (Decision 11/2023/QĐ-TTg) — report to SBV & retain EDD records."
+            : "Transaction passes AML (14/2022/QH15), SBV biometric (2345/QĐ-NHNN), and non-cash VAT (52/2024 & 48/2024) checks.",
+      effective_daily_vnd: effectiveDailyVnd,
+      aml_large_tx_triggered: amlLargeTxTriggered,
+      str_required: strRequired,
+      biometric_required: biometricRequired,
+      biometric_blocked: biometricBlocked,
+      vat_cashless_breach: vatCashlessBreach,
+      metrics: [
+        {
+          label_vi: "Ngưỡng AML (400M)",
+          label_en: "AML Gate (400M)",
+          value: strRequired ? "STR HOLD" : amlLargeTxTriggered ? "≥ 400M REPORT" : "OK",
+          status: strRequired ? "HOLD" : amlLargeTxTriggered ? "WARN" : "ALLOW",
+        },
+        {
+          label_vi: "Sinh trắc 2345 (10M/20M)",
+          label_en: "Biometric (10M/20M)",
+          value: biometricBlocked ? "REQUIRED — HOLD" : biometricRequired ? "VERIFIED" : "TYPE B",
+          status: biometricBlocked ? "HOLD" : "ALLOW",
+        },
+        {
+          label_vi: "VAT Không tiền mặt (5M)",
+          label_en: "VAT Cashless (5M)",
+          value: vatCashlessBreach ? "CASH HOLD" : "PASS",
+          status: vatCashlessBreach ? "HOLD" : "ALLOW",
+        },
+        {
+          label_vi: "Tổng lũy kế ngày",
+          label_en: "Effective Daily",
+          value: formatVnIndVnd(effectiveDailyVnd),
+          status: "ALLOW",
+        },
+      ],
+      checks,
+      legal_basis: [
+        "vn/luat/2022/14-2022-qh15/art-25",
+        "vn/luat/2022/14-2022-qh15/art-26",
+        "vn/qd/2023/11-qd-ttg",
+        "vn/nd/2024/52-nd-cp",
+        "vn/qd/2023/2345-qd-nhnn",
+        "vn/luat/2024/48-2024-qh15",
+        "vn/nd/2025/181-nd-cp",
+      ],
+      cutover_note_vi: "QĐ 11/2023/QĐ-TTg (400M VND, từ 2023-12-01) · NĐ 52/2024/NĐ-CP & QĐ 2345/QĐ-NHNN (từ 2024-07-01) · Luật Thuế GTGT 48/2024/QH15 & NĐ 181/2025/NĐ-CP (ngưỡng 5M VND từ 2025-07-01).",
+      cutover_note_en: "Decision 11/2023/QĐ-TTg (400M VND, eff. 2023-12-01) · Decree 52/2024/NĐ-CP & Decision 2345/QĐ-NHNN (eff. 2024-07-01) · VAT Law 48/2024/QH15 & Decree 181/2025/NĐ-CP (5M VND eff. 2025-07-01).",
+    };
+  }
+
+  function evaluateHealthcareCompliance(rawInput = {}) {
+    const categoryKey = Object.hasOwn(VN_IND_HEALTHCARE_CATEGORIES, rawInput.category)
+      ? rawInput.category
+      : "health_supplement";
+    const cat = VN_IND_HEALTHCARE_CATEGORIES[categoryKey];
+    const adCopy = String(rawInput.adCopy ?? "").trim();
+    const normalizedCopy = adCopy.toLowerCase().replace(/\s+/g, " ");
+
+    const hasViDisclaimer =
+      normalizedCopy.includes("thực phẩm này không phải là thuốc") &&
+      normalizedCopy.includes("không có tác dụng thay thế thuốc chữa bệnh");
+    const hasEnDisclaimer =
+      normalizedCopy.includes("not a medicine") && normalizedCopy.includes("replace medicine");
+    const hasMandatoryDisclaimer = hasViDisclaimer || hasEnDisclaimer;
+    const missingMandatoryDisclaimer = cat.requires_supplement_disclaimer && !hasMandatoryDisclaimer;
+
+    // Strip the statutory disclaimer clause itself before scanning for prohibited "thay thế thuốc" claims
+    const scanText = normalizedCopy
+      .replace(/thực phẩm này không phải là thuốc(?:\s+và)?\s+không có tác dụng thay thế thuốc chữa bệnh/gi, " ")
+      .replace(/this product is not a medicine[^.\n]*replace medicine/gi, " ");
+
+    const matchedClaims = [];
+    for (const pat of VN_IND_HEALTHCARE_PROHIBITED_PATTERNS) {
+      const m = scanText.match(pat.re);
+      if (m) {
+        matchedClaims.push({
+          id: pat.id,
+          matched: m[0].trim(),
+          label_vi: pat.label_vi,
+          label_en: pat.label_en,
+        });
+      }
+    }
+
+    const checks = [
+      {
+        id: "category_dossier",
+        status: "ALLOW",
+        title_vi: `Yêu cầu hồ sơ lưu hành: ${cat.title_vi}`,
+        title_en: `Mandatory Market-Access Dossier: ${cat.title_en}`,
+        detail_vi: `${cat.dossier_vi} Cơ quan tiếp nhận: ${cat.authority_vi}.`,
+        detail_en: `${cat.dossier_en} Competent authority: ${cat.authority_en}.`,
+        uri: cat.legal_basis[0],
+      },
+      {
+        id: "prohibited_medical_claims",
+        status: matchedClaims.length > 0 ? "HOLD" : adCopy.length === 0 ? "WARN" : "ALLOW",
+        title_vi:
+          matchedClaims.length > 0
+            ? `Phát hiện ${matchedClaims.length} tuyên bố y tế / chữa bệnh BỊ CẤM`
+            : adCopy.length === 0
+              ? "Chưa nhập nội dung nhãn / quảng cáo để quét"
+              : "Không phát hiện cụm từ tuyên bố chữa bệnh bị cấm",
+        title_en:
+          matchedClaims.length > 0
+            ? `Detected ${matchedClaims.length} PROHIBITED medical / curative claim(s)`
+            : adCopy.length === 0
+              ? "No label or ad copy provided to scan"
+              : "Zero prohibited medical / curative claims detected",
+        detail_vi:
+          matchedClaims.length > 0
+            ? matchedClaims.map((c) => `“${c.matched}” — ${c.label_vi}`).join("; ")
+            : adCopy.length === 0
+              ? "Nhập nội dung nhãn hoặc kịch bản quảng cáo để kiểm tra Điều 8 Luật Quảng cáo 16/2012/QH13 & Điều 27 NĐ 15/2018/NĐ-CP."
+              : "Nội dung không chứa cụm từ đặc trị/chữa khỏi/bác sĩ khuyên dùng theo bộ lọc offline.",
+        detail_en:
+          matchedClaims.length > 0
+            ? matchedClaims.map((c) => `"${c.matched}" — ${c.label_en}`).join("; ")
+            : adCopy.length === 0
+              ? "Enter label or advertising copy to scan against Law 16/2012/QH13 Art. 8 & Decree 15/2018/NĐ-CP Art. 27."
+              : "No prohibited curative, cancer, or physician-endorsement claims detected by the offline scanner.",
+        uri: "vn/luat/2012/16-2012-qh13/art-8",
+      },
+    ];
+
+    if (cat.requires_supplement_disclaimer) {
+      checks.push({
+        id: "mandatory_tpbvsk_disclaimer",
+        status: missingMandatoryDisclaimer ? "HOLD" : "ALLOW",
+        title_vi: missingMandatoryDisclaimer
+          ? "THIẾU khuyến cáo bắt buộc TPBVSK (Điều 27 Nghị định 15/2018/NĐ-CP)"
+          : "Đủ câu khuyến cáo bắt buộc TPBVSK (Điều 27 NĐ 15/2018/NĐ-CP)",
+        title_en: missingMandatoryDisclaimer
+          ? "MISSING Mandatory Health Supplement Disclaimer (Art. 27 Decree 15/2018/NĐ-CP)"
+          : "Mandatory Health Supplement Disclaimer Present (Art. 27 Decree 15/2018/NĐ-CP)",
+        detail_vi: missingMandatoryDisclaimer
+          ? 'Bắt buộc ghi rõ: "Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh".'
+          : "Đã phát hiện đầy đủ câu khuyến cáo bắt buộc cho Thực phẩm bảo vệ sức khỏe.",
+        detail_en: missingMandatoryDisclaimer
+          ? 'Must include: "Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh" (Not a medicine / not intended to replace medicine).'
+          : "Required Art. 27 Decree 15/2018/NĐ-CP health supplement disclaimer verified.",
+        uri: "vn/nd/2018/15-nd-cp/art-27",
+      });
+    }
+
+    const hasHold = checks.some((c) => c.status === "HOLD");
+    const hasWarn = checks.some((c) => c.status === "WARN");
+    const gate = hasHold ? "HOLD" : hasWarn ? "WARN" : "ALLOW";
+
+    return {
+      domain: "healthcare",
+      gate,
+      category: cat,
+      matched_claims: matchedClaims,
+      missing_mandatory_disclaimer: missingMandatoryDisclaimer,
+      summary_vi:
+        gate === "HOLD"
+          ? "Nội dung quảng cáo / nhãn bị CHẶN do chứa tuyên bố chữa bệnh bị cấm hoặc thiếu khuyến cáo bắt buộc TPBVSK theo NĐ 15/2018/NĐ-CP."
+          : gate === "WARN"
+            ? "Đã xác định bộ hồ sơ bắt buộc theo phân nhóm sản phẩm; hãy nhập nội dung quảng cáo để rà soát."
+            : "Bộ hồ sơ DVCQG đã xác định và nội dung nhãn/quảng cáo vượt qua kiểm tra tuyên bố cấm & khuyến cáo bắt buộc.",
+      summary_en:
+        gate === "HOLD"
+          ? "Copy BLOCKED due to prohibited medical/curative claim(s) or missing mandatory Art. 27 Decree 15/2018/NĐ-CP supplement disclaimer."
+          : gate === "WARN"
+            ? "Required DVCQG dossier resolved; enter label/ad copy to run the prohibited-claim scanner."
+            : "DVCQG dossier resolved and label/ad copy passed prohibited-claim and mandatory disclaimer checks.",
+      metrics: [
+        {
+          label_vi: "Phân nhóm",
+          label_en: "Category",
+          value: categoryKey,
+          status: "ALLOW",
+        },
+        {
+          label_vi: "Tuyên bố cấm",
+          label_en: "Prohibited Claims",
+          value: String(matchedClaims.length),
+          status: matchedClaims.length > 0 ? "HOLD" : "ALLOW",
+        },
+        {
+          label_vi: "Khuyến cáo TPBVSK",
+          label_en: "TPBVSK Disclaimer",
+          value: cat.requires_supplement_disclaimer
+            ? missingMandatoryDisclaimer
+              ? "MISSING"
+              : "PRESENT"
+            : "N/A",
+          status: missingMandatoryDisclaimer ? "HOLD" : "ALLOW",
+        },
+      ],
+      checks,
+      legal_basis: [...cat.legal_basis],
+      cutover_note_vi: `Cổng nộp hồ sơ chính thức: ${cat.portal_url} · Luôn xác minh XNQC trước khi chạy quảng cáo mỹ phẩm/TPBVSK/TBYT.`,
+      cutover_note_en: `Official filing portal: ${cat.portal_url} · Always obtain Advertising Content Confirmation (XNQC) prior to publishing ads.`,
+    };
+  }
+
+  function evaluateEcommerceTaxCompliance(rawInput = {}) {
+    const categoryKey = Object.hasOwn(VN_IND_ECOMMERCE_RATES, rawInput.category)
+      ? rawInput.category
+      : "goods";
+    const rateSpec = VN_IND_ECOMMERCE_RATES[categoryKey];
+    const residency = rawInput.residency === "non_resident" ? "non_resident" : "resident";
+    const revenueVnd = Number(rawInput.revenueVnd);
+    const paymentEnabled = rawInput.paymentEnabled !== "no" && rawInput.paymentEnabled !== false;
+    const txDate = String(rawInput.txDate || "2026-06-15").trim();
+    const validDate = validateIsoDate(txDate);
+
+    if (!validDate || !Number.isFinite(revenueVnd) || revenueVnd < 0) {
+      return {
+        domain: "ecommerce_tax",
+        gate: "HOLD",
+        summary_vi: "Ngày giao dịch hoặc doanh thu gộp không hợp lệ (YYYY-MM-DD và số tiền ≥ 0 VND). Chặn fail-closed.",
+        summary_en: "Invalid transaction date or gross revenue (YYYY-MM-DD and finite VND ≥ 0). Fail-closed HOLD.",
+        vat_rate: 0,
+        pit_rate: 0,
+        vat_withheld_vnd: 0,
+        pit_withheld_vnd: 0,
+        total_withheld_vnd: 0,
+        net_seller_payout_vnd: 0,
+        withholding_applies: false,
+        metrics: [],
+        checks: [
+          {
+            id: "invalid_ecommerce_input",
+            status: "HOLD",
+            title_vi: "Lỗi đầu vào máy tính thuế sàn TMĐT",
+            title_en: "Invalid e-commerce tax calculator input",
+            detail_vi: "Kiểm tra lại ngày giao dịch (YYYY-MM-DD) và doanh thu gộp (≥ 0 VND).",
+            detail_en: "Verify transaction date (YYYY-MM-DD) and non-negative gross VND revenue.",
+            uri: "vn/nd/2025/117-nd-cp",
+          },
+        ],
+        legal_basis: ["vn/nd/2025/117-nd-cp", "vn/luat/2024/56-2024-qh15"],
+        cutover_note_vi: "Nghị định 117/2025/NĐ-CP có hiệu lực từ 2025-07-01.",
+        cutover_note_en: "Decree 117/2025/NĐ-CP takes effect on 2025-07-01.",
+      };
+    }
+
+    const isPostCutover = txDate >= VN_IND_ECOMMERCE_CUTOVER_DATE;
+    const isDecree254Active = txDate >= "2026-07-01";
+    const einvoiceDecreeUri = isDecree254Active ? "vn/nd/2026/254-nd-cp" : "vn/nd/2025/70-nd-cp";
+    const einvoiceDecreeLabel = isDecree254Active ? "254/2026/NĐ-CP" : "70/2025/NĐ-CP";
+
+    const withholdingApplies = isPostCutover && paymentEnabled && !rateSpec.excluded;
+    const vatRate = withholdingApplies ? rateSpec.vatRate : 0;
+    const pitRate = withholdingApplies
+      ? residency === "non_resident"
+        ? rateSpec.pitNonResident
+        : rateSpec.pitResident
+      : 0;
+    const vatWithheldVnd = Math.round(revenueVnd * vatRate);
+    const pitWithheldVnd = Math.round(revenueVnd * pitRate);
+    const totalWithheldVnd = vatWithheldVnd + pitWithheldVnd;
+    const netSellerPayoutVnd = revenueVnd - totalWithheldVnd;
+
+    const checks = [];
+    if (rateSpec.excluded) {
+      checks.push({
+        id: "corporate_mst_excluded",
+        status: "WARN",
+        title_vi: "Doanh nghiệp có MST: Loại trừ khấu trừ tại nguồn → Cổng Hóa đơn điện tử (HĐĐT)",
+        title_en: "Corporate MST Enterprise: Excluded from Platform Withholding → E-Invoice Gate",
+        detail_vi: `Theo Nghị định 117/2025/NĐ-CP, sàn TMĐT KHÔNG khấu trừ GTGT/TNCN hộ doanh nghiệp có MST. Doanh nghiệp bắt buộc xuất HĐĐT (${einvoiceDecreeLabel}) và sàn cần kiểm tra tình trạng MST qua check_business_risk.`,
+        detail_en: `Under Decree 117/2025/NĐ-CP, platforms do NOT withhold VAT/PIT for corporate MST enterprises. Route to mandatory VAT e-invoice issuance (${einvoiceDecreeLabel}) and MST status verification via check_business_risk.`,
+        uri: einvoiceDecreeUri,
+      });
+    } else if (!isPostCutover) {
+      checks.push({
+        id: "pre_117_cutover",
+        status: "WARN",
+        title_vi: `Giao dịch trước mốc hiệu lực NĐ 117/2025 (${txDate} < 2025-07-01)`,
+        title_en: `Pre-Cutover Transaction (${txDate} < 2025-07-01 Decree 117/2025 Effective Date)`,
+        detail_vi: "Trước ngày 2025-07-01, sàn không khấu trừ theo NĐ 117/2025/NĐ-CP — hộ/cá nhân tự kê khai theo Thông tư 40/2021/TT-BTC.",
+        detail_en: "Prior to 2025-07-01, Decree 117/2025/NĐ-CP withholding does not apply — sellers self-declare under Circular 40/2021/TT-BTC.",
+        uri: "vn/tt/2021/40-tt-btc",
+      });
+    } else if (!paymentEnabled) {
+      checks.push({
+        id: "non_payment_platform",
+        status: "WARN",
+        title_vi: "Sàn không có chức năng thanh toán: Khấu trừ 0 VND (Người bán tự kê khai)",
+        title_en: "Non-Payment Platform: 0 VND Withholding (Seller Self-Declaration)",
+        detail_vi: "Chỉ sàn TMĐT / nền tảng số CÓ chức năng thanh toán mới thuộc diện khấu trừ, nộp thuế thay theo Nghị định 117/2025/NĐ-CP.",
+        detail_en: "Only payment-enabled e-commerce/digital platforms withhold and remit VAT + PIT under Decree 117/2025/NĐ-CP; sellers on non-payment platforms self-declare.",
+        uri: "vn/nd/2025/117-nd-cp",
+      });
+    } else {
+      checks.push({
+        id: "withholding_breakdown",
+        status: "ALLOW",
+        title_vi: `Khấu trừ tại nguồn NĐ 117/2025 (${rateSpec.label_vi} · ${residency === "non_resident" ? "Không cư trú" : "Cư trú"}): GTGT ${(vatRate * 100).toFixed(1)}% + TNCN ${(pitRate * 100).toFixed(1)}% = ${((vatRate + pitRate) * 100).toFixed(1)}%`,
+        title_en: `Decree 117/2025 Withholding (${rateSpec.label_en} · ${residency === "non_resident" ? "Non-Resident" : "Resident"}): VAT ${(vatRate * 100).toFixed(1)}% + PIT ${(pitRate * 100).toFixed(1)}% = ${((vatRate + pitRate) * 100).toFixed(1)}%`,
+        detail_vi: `Doanh thu gộp ${formatVnIndVnd(revenueVnd)} → Khấu trừ GTGT ${formatVnIndVnd(vatWithheldVnd)} + TNCN ${formatVnIndVnd(pitWithheldVnd)} = Tổng thuế ${formatVnIndVnd(totalWithheldVnd)} → Thực nhận người bán ${formatVnIndVnd(netSellerPayoutVnd)}.`,
+        detail_en: `Gross revenue ${formatVnIndVnd(revenueVnd)} → VAT withheld ${formatVnIndVnd(vatWithheldVnd)} + PIT withheld ${formatVnIndVnd(pitWithheldVnd)} = Total tax ${formatVnIndVnd(totalWithheldVnd)} → Net seller payout ${formatVnIndVnd(netSellerPayoutVnd)}.`,
+        uri: "vn/nd/2025/117-nd-cp",
+      });
+    }
+
+    const gate = checks.some((c) => c.status === "HOLD")
+      ? "HOLD"
+      : checks.some((c) => c.status === "WARN")
+        ? "WARN"
+        : "ALLOW";
+
+    return {
+      domain: "ecommerce_tax",
+      gate,
+      category: categoryKey,
+      residency,
+      payment_enabled: paymentEnabled,
+      is_post_cutover: isPostCutover,
+      withholding_applies: withholdingApplies,
+      gross_revenue_vnd: revenueVnd,
+      vat_rate: vatRate,
+      pit_rate: pitRate,
+      total_rate: Number((vatRate + pitRate).toFixed(4)),
+      vat_withheld_vnd: vatWithheldVnd,
+      pit_withheld_vnd: pitWithheldVnd,
+      total_withheld_vnd: totalWithheldVnd,
+      net_seller_payout_vnd: netSellerPayoutVnd,
+      summary_vi: rateSpec.excluded
+        ? `Doanh nghiệp có MST loại trừ khấu trừ sàn TMĐT (0 VND) — chuyển sang Cổng HĐĐT (${einvoiceDecreeLabel}) & đối chiếu MST.`
+        : withholdingApplies
+          ? `Khấu trừ tổng ${formatVnIndVnd(totalWithheldVnd)} (GTGT ${formatVnIndVnd(vatWithheldVnd)} + TNCN ${formatVnIndVnd(pitWithheldVnd)}) · Người bán thực nhận ${formatVnIndVnd(netSellerPayoutVnd)}.`
+          : `Không phát sinh khấu trừ tại nguồn (0 VND) — người bán tự kê khai và nộp thuế theo quy định.`,
+      summary_en: rateSpec.excluded
+        ? `Corporate MST seller excluded from platform withholding (0 VND) — route to E-Invoice Gate (${einvoiceDecreeLabel}) & MST status check.`
+        : withholdingApplies
+          ? `Withhold ${formatVnIndVnd(totalWithheldVnd)} total (VAT ${formatVnIndVnd(vatWithheldVnd)} + PIT ${formatVnIndVnd(pitWithheldVnd)}) · Net seller payout ${formatVnIndVnd(netSellerPayoutVnd)}.`
+          : `No platform withholding applies (0 VND) — seller must self-declare and remit tax.`,
+      metrics: [
+        {
+          label_vi: `Thuế GTGT (${(vatRate * 100).toFixed(1)}%)`,
+          label_en: `VAT (${(vatRate * 100).toFixed(1)}%)`,
+          value: formatVnIndVnd(vatWithheldVnd),
+          status: withholdingApplies ? "ALLOW" : "WARN",
+        },
+        {
+          label_vi: `Thuế TNCN (${(pitRate * 100).toFixed(1)}%)`,
+          label_en: `PIT (${(pitRate * 100).toFixed(1)}%)`,
+          value: formatVnIndVnd(pitWithheldVnd),
+          status: withholdingApplies ? "ALLOW" : "WARN",
+        },
+        {
+          label_vi: "Tổng thuế khấu trừ",
+          label_en: "Total Withheld",
+          value: formatVnIndVnd(totalWithheldVnd),
+          status: rateSpec.excluded ? "WARN" : "ALLOW",
+        },
+        {
+          label_vi: "Thực nhận người bán",
+          label_en: "Net Seller Payout",
+          value: formatVnIndVnd(netSellerPayoutVnd),
+          status: "ALLOW",
+        },
+      ],
+      checks,
+      legal_basis: isPostCutover
+        ? ["vn/nd/2025/117-nd-cp", "vn/luat/2024/56-2024-qh15", "vn/luat/2024/48-2024-qh15", einvoiceDecreeUri]
+        : ["vn/tt/2021/40-tt-btc", "vn/nd/2025/117-nd-cp"],
+      cutover_note_vi: `Nghị định 117/2025/NĐ-CP hiệu lực từ 2025-07-01 · Hóa đơn điện tử áp dụng NĐ ${einvoiceDecreeLabel} (254/2026 thay thế 70/2025 từ 2026-07-01).`,
+      cutover_note_en: `Decree 117/2025/NĐ-CP effective 2025-07-01 · E-invoices governed by Decree ${einvoiceDecreeLabel} (254/2026 supersedes 70/2025 on 2026-07-01).`,
+    };
+  }
+
+  function evaluateVnIndustryCompliance(domain, input = {}) {
+    if (domain === "fintech_aml") return evaluateFintechAmlCompliance(input);
+    if (domain === "healthcare") return evaluateHealthcareCompliance(input);
+    if (domain === "ecommerce_tax") return evaluateEcommerceTaxCompliance(input);
+    return evaluateRealEstateCompliance(input);
+  }
+
+  function buildVnIndustrySnippets(domain, evalResult, opts = {}) {
+    const env = opts.env === "beta" ? "beta" : "prod";
+    const baseUrl = env === "beta" ? "https://beta-api.dos.ai/v1/law" : "https://api.dos.ai/v1/law";
+    const mcpUrl = env === "beta" ? "https://beta-api.dos.ai/mcp/law" : "https://api.dos.ai/mcp/law";
+    const q = (val) => `'${escapeShellSingleQuote(String(val))}'`;
+    const primaryUri = evalResult?.legal_basis?.[0] || "vn/luat/2023/29-2023-qh15/art-23/cl-5";
+
+    const domainMeta = {
+      real_estate: {
+        asOfDate: "2026-06-15",
+        query: "đặt cọc nhà ở hình thành trong tương lai 5% thanh toán qua ngân hàng",
+        domains: ["real-estate", "land"],
+        mcpTool: "check_effectiveness",
+        mcpArgs: { doc_uri_or_node_uri: primaryUri, as_of_date: "2026-06-15" },
+        restPath: "/effectiveness",
+        restBody: { doc_uri_or_node_uri: primaryUri, as_of_date: "2026-06-15" },
+      },
+      fintech_aml: {
+        asOfDate: "2026-06-15",
+        query: "báo cáo giao dịch giá trị lớn 400 triệu xác thực sinh trắc học thanh toán không dùng tiền mặt",
+        domains: ["banking", "fintech", "tax"],
+        mcpTool: "check_effectiveness",
+        mcpArgs: { doc_uri_or_node_uri: primaryUri, as_of_date: "2026-06-15" },
+        restPath: "/effectiveness",
+        restBody: { doc_uri_or_node_uri: primaryUri, as_of_date: "2026-06-15" },
+      },
+      healthcare: {
+        asOfDate: "2026-06-15",
+        query: "công bố mỹ phẩm đăng ký bản công bố thực phẩm bảo vệ sức khỏe trang thiết bị y tế",
+        domains: ["healthcare", "advertising"],
+        mcpTool: "search_procedures",
+        mcpArgs: {
+          q: evalResult?.category?.id === "cosmetics" ? "công bố sản phẩm mỹ phẩm" : "đăng ký bản công bố sản phẩm",
+          page: 1,
+          page_size: 10,
+        },
+        restPath: "/search",
+        restBody: {
+          query: "thực phẩm bảo vệ sức khỏe không phải là thuốc quảng cáo",
+          as_of_date: "2026-06-15",
+          limit: 5,
+        },
+      },
+      ecommerce_tax: {
+        asOfDate: "2026-06-15",
+        query: "sàn thương mại điện tử khấu trừ nộp thuế thay 117/2025/NĐ-CP",
+        domains: ["tax", "e-commerce", "e-invoices"],
+        mcpTool: evalResult?.category === "corporate" ? "check_business_risk" : "check_effectiveness",
+        mcpArgs:
+          evalResult?.category === "corporate"
+            ? { tax_code: "0101234567", include_industries: false }
+            : { doc_uri_or_node_uri: primaryUri, as_of_date: "2026-06-15" },
+        restPath: evalResult?.category === "corporate" ? "/risk/business" : "/effectiveness",
+        restBody:
+          evalResult?.category === "corporate"
+            ? { tax_code: "0101234567", include_industries: false }
+            : { doc_uri_or_node_uri: primaryUri, as_of_date: "2026-06-15" },
+      },
+    };
+    const cfg = domainMeta[domain] || domainMeta.real_estate;
+
+    const cliSnippet = [
+      `# 1. Validate Canonical ELI/AKN URI offline (zero API key required)`,
+      `npx --package @dos.ai/law dos-law-check uri-check ${q(primaryUri)}`,
+      "",
+      `# 2. Query live DOS Legal Core via $DOS_API_KEY (never hardcode secrets)`,
+      `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check rest-check --query ${q(cfg.query)}`,
+    ].join("\n");
+
+    const restSnippet = [
+      `# Deterministic REST API v1 check (${baseUrl}${cfg.restPath}) — tenant identity strictly server-bound`,
+      `curl -sS -X POST ${q(`${baseUrl}${cfg.restPath}`)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  -H 'Accept: application/json' \\`,
+      `  --data-raw ${q(JSON.stringify(cfg.restBody))}`,
+    ].join("\n");
+
+    const mcpPayload = {
+      jsonrpc: "2.0",
+      id: `vn-ind-${domain}-1`,
+      method: "tools/call",
+      params: {
+        name: cfg.mcpTool,
+        arguments: cfg.mcpArgs,
+      },
+    };
+
+    const mcpSnippet = [
+      `# Streamable HTTP MCP 2025-03-26: ${cfg.mcpTool} (${mcpUrl})`,
+      `curl -sS -X POST ${q(mcpUrl)} \\`,
+      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+      `  -H 'Content-Type: application/json' \\`,
+      `  -H 'Accept: application/json, text/event-stream' \\`,
+      `  -H 'MCP-Protocol-Version: 2025-03-26' \\`,
+      `  --data-raw ${q(JSON.stringify(mcpPayload))}`,
+    ].join("\n");
+
+    return {
+      baseUrl,
+      mcpUrl,
+      snippets: {
+        cli: cliSnippet,
+        rest: restSnippet,
+        mcp: mcpSnippet,
+      },
+    };
+  }
+
+  function readVnIndustryInputsFromDom(domain) {
+    if (domain === "fintech_aml") {
+      return {
+        txAmountVnd: document.getElementById("vn-ind-ft-tx-amount")?.value,
+        dailyTotalVnd: document.getElementById("vn-ind-ft-daily-total")?.value,
+        channel: document.getElementById("vn-ind-ft-channel")?.value,
+        biometric: document.getElementById("vn-ind-ft-biometric")?.value,
+        suspicious: document.getElementById("vn-ind-ft-suspicious")?.value,
+      };
+    }
+    if (domain === "healthcare") {
+      return {
+        category: document.getElementById("vn-ind-hc-category")?.value,
+        adCopy: document.getElementById("vn-ind-hc-ad-copy")?.value,
+      };
+    }
+    if (domain === "ecommerce_tax") {
+      return {
+        category: document.getElementById("vn-ind-ec-category")?.value,
+        residency: document.getElementById("vn-ind-ec-residency")?.value,
+        revenueVnd: document.getElementById("vn-ind-ec-revenue")?.value,
+        paymentEnabled: document.getElementById("vn-ind-ec-payment-enabled")?.value,
+        txDate: document.getElementById("vn-ind-ec-tx-date")?.value,
+      };
+    }
+    return {
+      contractDate: document.getElementById("vn-ind-re-contract-date")?.value,
+      developerType: document.getElementById("vn-ind-re-developer-type")?.value,
+      contractValueVnd: document.getElementById("vn-ind-re-contract-value")?.value,
+      depositPct: document.getElementById("vn-ind-re-deposit-pct")?.value,
+      initialPct: document.getElementById("vn-ind-re-initial-pct")?.value,
+      preHandoverPct: document.getElementById("vn-ind-re-prehandover-pct")?.value,
+      preCertPct: document.getElementById("vn-ind-re-precert-pct")?.value,
+      paymentMethod: document.getElementById("vn-ind-re-payment-method")?.value,
+    };
+  }
+
+  function applyVnIndustryPreset(presetId, shouldRender = true) {
+    const preset = VN_IND_PRESETS[presetId];
+    if (!preset) return;
+    state.vnIndDomain = preset.domain;
+    state.vnIndPreset = preset.id;
+    state.vnIndDirty = false;
+    const v = preset.values;
+    const setVal = (id, val) => {
+      const node = document.getElementById(id);
+      if (node && val !== undefined) node.value = String(val);
+    };
+    if (preset.domain === "real_estate") {
+      setVal("vn-ind-re-contract-date", v.contractDate);
+      setVal("vn-ind-re-developer-type", v.developerType);
+      setVal("vn-ind-re-contract-value", v.contractValueVnd);
+      setVal("vn-ind-re-deposit-pct", v.depositPct);
+      setVal("vn-ind-re-initial-pct", v.initialPct);
+      setVal("vn-ind-re-prehandover-pct", v.preHandoverPct);
+      setVal("vn-ind-re-precert-pct", v.preCertPct);
+      setVal("vn-ind-re-payment-method", v.paymentMethod);
+    } else if (preset.domain === "fintech_aml") {
+      setVal("vn-ind-ft-tx-amount", v.txAmountVnd);
+      setVal("vn-ind-ft-daily-total", v.dailyTotalVnd);
+      setVal("vn-ind-ft-channel", v.channel);
+      setVal("vn-ind-ft-biometric", v.biometric);
+      setVal("vn-ind-ft-suspicious", v.suspicious);
+    } else if (preset.domain === "healthcare") {
+      setVal("vn-ind-hc-category", v.category);
+      setVal("vn-ind-hc-ad-copy", v.adCopy);
+    } else if (preset.domain === "ecommerce_tax") {
+      setVal("vn-ind-ec-category", v.category);
+      setVal("vn-ind-ec-residency", v.residency);
+      setVal("vn-ind-ec-revenue", v.revenueVnd);
+      setVal("vn-ind-ec-payment-enabled", v.paymentEnabled);
+      setVal("vn-ind-ec-tx-date", v.txDate);
+    }
+    if (shouldRender) {
+      renderVnIndustryCompliancePlayground();
+    }
+  }
+
+  function renderVnIndustryCompliancePlayground() {
+    const domainTabsBar = document.getElementById("vn-ind-domain-tabs");
+    const domainPanel = document.getElementById("vn-ind-domain-panel");
+    const presetsBar = document.getElementById("vn-ind-presets-bar");
+    const envEl = document.getElementById("vn-ind-env-select");
+    const resultOut = document.getElementById("vn-ind-result-output");
+    const citationsOut = document.getElementById("vn-ind-citations-output");
+    const snippetTabsBar = document.getElementById("vn-ind-snippet-tabs");
+    const snippetsOut = document.getElementById("vn-ind-snippets-output");
+    const announcerEl = document.getElementById("vn-ind-status-announcer");
+    if (!domainTabsBar || !domainPanel || !resultOut || !citationsOut || !snippetsOut) {
+      return;
+    }
+
+    const activeDomain = VN_IND_DOMAIN_TABS.includes(state.vnIndDomain)
+      ? state.vnIndDomain
+      : "real_estate";
+    state.vnIndDomain = activeDomain;
+
+    for (const tabBtn of domainTabsBar.querySelectorAll('[role="tab"]')) {
+      const isSel = tabBtn.dataset.tabKey === activeDomain;
+      tabBtn.setAttribute("aria-selected", String(isSel));
+      tabBtn.setAttribute("tabindex", isSel ? "0" : "-1");
+    }
+    domainPanel.setAttribute("aria-labelledby", `vn-ind-tab-${activeDomain}`);
+
+    for (const d of VN_IND_DOMAIN_TABS) {
+      const fieldsEl = document.getElementById(`vn-ind-fields-${d}`);
+      if (fieldsEl) {
+        if (d === activeDomain) {
+          fieldsEl.hidden = false;
+          fieldsEl.removeAttribute("hidden");
+        } else {
+          fieldsEl.hidden = true;
+          fieldsEl.setAttribute("hidden", "");
+        }
+      }
+    }
+
+    const ecCatEl = document.getElementById("vn-ind-ec-category");
+    const ecResEl = document.getElementById("vn-ind-ec-residency");
+    const ecResHintEl = document.getElementById("vn-ind-ec-res-hint");
+    if (ecCatEl && ecResEl) {
+      const isCorp = ecCatEl.value === "corporate";
+      ecResEl.disabled = isCorp;
+      if (ecResHintEl) {
+        ecResHintEl.textContent = isCorp ? t("vnIndEcResCorporateHint") : t("vnIndEcResHint");
+      }
+    }
+
+    const isEn = state.lang === "en";
+    if (presetsBar) {
+      presetsBar.replaceChildren();
+      for (const preset of Object.values(VN_IND_PRESETS)) {
+        if (preset.domain !== activeDomain) continue;
+        const isActive = !state.vnIndDirty && state.vnIndPreset === preset.id;
+        presetsBar.append(
+          el(
+            "button",
+            {
+              type: "button",
+              className: "pill-btn vn-ind-preset-btn",
+              dataset: { vnIndPreset: preset.id },
+              "aria-pressed": String(isActive),
+              onClick: () => applyVnIndustryPreset(preset.id, true),
+            },
+            isEn ? preset.label_en : preset.label_vi
+          )
+        );
+      }
+    }
+
+    const activeSnippetTab = VN_IND_SNIPPET_TABS.includes(state.vnIndSnippetTab)
+      ? state.vnIndSnippetTab
+      : "cli";
+    state.vnIndSnippetTab = activeSnippetTab;
+    if (snippetTabsBar) {
+      for (const tabBtn of snippetTabsBar.querySelectorAll('[role="tab"]')) {
+        const isSel = tabBtn.dataset.tabKey === activeSnippetTab;
+        tabBtn.setAttribute("aria-selected", String(isSel));
+        tabBtn.setAttribute("tabindex", isSel ? "0" : "-1");
+      }
+      snippetsOut.setAttribute("aria-labelledby", `vn-ind-snippet-tab-${activeSnippetTab}`);
+    }
+
+    const inputs = readVnIndustryInputsFromDom(activeDomain);
+    const evalResult = evaluateVnIndustryCompliance(activeDomain, inputs);
+
+    resultOut.replaceChildren();
+    citationsOut.replaceChildren();
+    snippetsOut.replaceChildren();
+
+    const gateCls = `is-${evalResult.gate.toLowerCase()}`;
+    const gateLabel =
+      evalResult.gate === "HOLD"
+        ? t("vnIndGateHold")
+        : evalResult.gate === "WARN"
+          ? t("vnIndGateWarn")
+          : t("vnIndGateAllow");
+    const gateBadgeCls =
+      evalResult.gate === "HOLD"
+        ? "badge badge-paid"
+        : evalResult.gate === "WARN"
+          ? "badge"
+          : "badge badge-free";
+
+    resultOut.append(
+      el(
+        "div",
+        { className: `vn-ind-gate-card ${gateCls}`, "data-gate": evalResult.gate },
+        el(
+          "div",
+          { className: "vn-ind-check-head" },
+          el("strong", {}, gateLabel),
+          el("span", { className: gateBadgeCls }, evalResult.gate)
+        ),
+        el("p", { className: "field-hint" }, isEn ? evalResult.summary_en : evalResult.summary_vi)
+      )
+    );
+
+    if (evalResult.metrics?.length) {
+      const metricsGrid = el("div", { className: "vn-ind-metrics-grid" });
+      for (const m of evalResult.metrics) {
+        metricsGrid.append(
+          el(
+            "div",
+            { className: `vn-ind-metric-tile is-${String(m.status || "allow").toLowerCase()}` },
+            el("span", { className: "vn-ind-metric-value" }, m.value),
+            el("span", { className: "field-hint" }, isEn ? m.label_en : m.label_vi)
+          )
+        );
+      }
+      resultOut.append(metricsGrid);
+    }
+
+    const checkList = el("div", { className: "vn-ind-check-list" });
+    for (const chk of evalResult.checks || []) {
+      checkList.append(
+        el(
+          "div",
+          {
+            className: `vn-ind-check-card is-${String(chk.status || "allow").toLowerCase()}`,
+            "data-check-id": chk.id,
+            "data-check-status": chk.status,
+          },
+          el(
+            "div",
+            { className: "vn-ind-check-head" },
+            el("strong", {}, isEn ? chk.title_en : chk.title_vi),
+            el("span", { className: chk.status === "HOLD" ? "badge badge-paid" : chk.status === "ALLOW" ? "badge badge-free" : "badge" }, chk.status)
+          ),
+          el("p", { className: "field-hint" }, isEn ? chk.detail_en : chk.detail_vi),
+          chk.uri ? el("div", { className: "cite-eval-citation-meta" }, el("code", {}, chk.uri)) : null
+        )
+      );
+    }
+    resultOut.append(checkList);
+
+    // Right column: Cutover note + Canonical ELI/AKN URIs
+    citationsOut.append(
+      el(
+        "div",
+        { className: "reg-impact-provenance-box" },
+        el("div", { className: "kv-label" }, isEn ? "Statutory Cutover & Scope" : "Mốc hiệu lực & Phạm vi áp dụng"),
+        el("p", { className: "field-hint" }, isEn ? evalResult.cutover_note_en : evalResult.cutover_note_vi)
+      ),
+      el("div", { className: "kv-label" }, t("vnIndCitationsListHeading")),
+      el(
+        "div",
+        { className: "vn-ind-check-list" },
+        ...(evalResult.legal_basis || []).map((uri) => {
+          const check = parseAndValidateCanonicalUri(uri);
+          return el(
+            "div",
+            { className: `vn-ind-check-card ${check.valid ? "is-allow" : "is-hold"}` },
+            el(
+              "div",
+              { className: "vn-ind-check-head" },
+              el("code", {}, uri),
+              el("span", { className: check.valid ? "badge badge-free" : "badge badge-paid" }, check.valid ? "ELI/AKN OK" : "INVALID")
+            )
+          );
+        })
+      )
+    );
+
+    const env = envEl && envEl.value === "beta" ? "beta" : "prod";
+    state.vnIndEnv = env;
+    const snipBundle = buildVnIndustrySnippets(activeDomain, evalResult, { env });
+    const noteText =
+      activeSnippetTab === "cli"
+        ? t("vnIndCliNote")
+        : activeSnippetTab === "rest"
+          ? t("vnIndRestNote", env)
+          : t("vnIndMcpNote", env);
+    snippetsOut.append(
+      el("p", { className: "snippet-note" }, noteText),
+      makeCopyableCode(
+        `vn-ind-snippet-code-${activeDomain}-${activeSnippetTab}`,
+        snipBundle.snippets[activeSnippetTab],
+        `${t("copyBtn")} ${activeSnippetTab}`
+      )
+    );
+
+    if (announcerEl) {
+      announcerEl.textContent = t("vnIndAnnounce", activeDomain, evalResult.gate);
     }
   }
 
@@ -22934,6 +24591,7 @@
     renderTthcDriftExplorer();
     renderRegulatoryImpactPlayground();
     renderStatutoryDeadlineExplorer();
+    renderVnIndustryCompliancePlayground();
     renderWebhookTester();
     renderWalkthroughs();
   }
@@ -23918,6 +25576,7 @@
       }
     });
   }
+  let statCalCopyResetTimer = null;
   if (statCalCopyIcsBtn) {
     statCalCopyIcsBtn.addEventListener("click", async () => {
       if (!statCalLastIcsBundle) renderStatutoryDeadlineExplorer();
@@ -23948,11 +25607,12 @@
         }
       }
       if (copied) {
-        const origLabel = t("statCalCopyIcsBtn");
+        if (statCalCopyResetTimer) clearTimeout(statCalCopyResetTimer);
         statCalCopyIcsBtn.textContent = t("statCalCopiedIcs");
         if (statCalAnnouncerEl) statCalAnnouncerEl.textContent = t("statCalCopiedIcs");
-        setTimeout(() => {
-          statCalCopyIcsBtn.textContent = origLabel;
+        statCalCopyResetTimer = setTimeout(() => {
+          statCalCopyResetTimer = null;
+          statCalCopyIcsBtn.textContent = t("statCalCopyIcsBtn");
         }, 1800);
       }
     });
@@ -23981,6 +25641,96 @@
         statCalAnnouncerEl.textContent = t("statCalDownloadedIcs", fileName);
       }
     });
+  }
+
+  // --- Wire Vietnam Vertical Compliance Playground (#vn-industry-compliance-playground) ---
+  const vnIndFormEl = document.getElementById("vn-ind-form");
+  const vnIndDomainTabsBar = document.getElementById("vn-ind-domain-tabs");
+  const vnIndSnippetTabsBar = document.getElementById("vn-ind-snippet-tabs");
+  const vnIndEnvEl = document.getElementById("vn-ind-env-select");
+  const vnIndHcCopyEl = document.getElementById("vn-ind-hc-ad-copy");
+  if (vnIndHcCopyEl && !vnIndHcCopyEl.value && vnIndHcCopyEl.textContent) {
+    vnIndHcCopyEl.value = vnIndHcCopyEl.textContent.trim();
+  }
+
+  if (vnIndFormEl) {
+    vnIndFormEl.addEventListener("submit", (event) => {
+      event.preventDefault();
+      renderVnIndustryCompliancePlayground();
+    });
+  }
+  if (vnIndDomainTabsBar) {
+    for (const tabBtn of vnIndDomainTabsBar.querySelectorAll('[role="tab"]')) {
+      tabBtn.addEventListener("click", () => {
+        if (tabBtn.dataset.tabKey) {
+          state.vnIndDomain = tabBtn.dataset.tabKey;
+          renderVnIndustryCompliancePlayground();
+        }
+      });
+    }
+    wireTablistKeyboard(vnIndDomainTabsBar, (tabKey) => {
+      if (tabKey) {
+        state.vnIndDomain = tabKey;
+        renderVnIndustryCompliancePlayground();
+      }
+    });
+  }
+  if (vnIndSnippetTabsBar) {
+    for (const tabBtn of vnIndSnippetTabsBar.querySelectorAll('[role="tab"]')) {
+      tabBtn.addEventListener("click", () => {
+        if (tabBtn.dataset.tabKey) {
+          state.vnIndSnippetTab = tabBtn.dataset.tabKey;
+          renderVnIndustryCompliancePlayground();
+        }
+      });
+    }
+    wireTablistKeyboard(vnIndSnippetTabsBar, (tabKey) => {
+      if (tabKey) {
+        state.vnIndSnippetTab = tabKey;
+        renderVnIndustryCompliancePlayground();
+      }
+    });
+  }
+  if (vnIndEnvEl) {
+    vnIndEnvEl.addEventListener("change", () => {
+      renderVnIndustryCompliancePlayground();
+    });
+  }
+  for (const fieldId of [
+    "vn-ind-re-contract-date",
+    "vn-ind-re-developer-type",
+    "vn-ind-re-contract-value",
+    "vn-ind-re-deposit-pct",
+    "vn-ind-re-initial-pct",
+    "vn-ind-re-prehandover-pct",
+    "vn-ind-re-precert-pct",
+    "vn-ind-re-payment-method",
+    "vn-ind-ft-tx-amount",
+    "vn-ind-ft-daily-total",
+    "vn-ind-ft-channel",
+    "vn-ind-ft-biometric",
+    "vn-ind-ft-suspicious",
+    "vn-ind-hc-category",
+    "vn-ind-hc-ad-copy",
+    "vn-ind-ec-category",
+    "vn-ind-ec-residency",
+    "vn-ind-ec-revenue",
+    "vn-ind-ec-payment-enabled",
+    "vn-ind-ec-tx-date",
+  ]) {
+    const inputNode = document.getElementById(fieldId);
+    if (!inputNode) continue;
+    const evtName = inputNode.tagName === "SELECT" ? "change" : "input";
+    inputNode.addEventListener(evtName, () => {
+      state.vnIndDirty = true;
+      renderVnIndustryCompliancePlayground();
+    });
+    if (evtName !== "change") {
+      inputNode.addEventListener("change", () => {
+        state.vnIndDirty = true;
+        renderVnIndustryCompliancePlayground();
+      });
+    }
   }
 
   const whSecretEl = document.getElementById("wh-secret");
@@ -24185,6 +25935,19 @@
     buildStatutoryCalendarSnippets,
     applyStatutoryCalendarPreset,
     renderStatutoryDeadlineExplorer,
+    VN_IND_DOMAIN_TABS,
+    VN_IND_SNIPPET_TABS,
+    VN_IND_HEALTHCARE_CATEGORIES,
+    VN_IND_ECOMMERCE_RATES,
+    VN_IND_PRESETS,
+    evaluateRealEstateCompliance,
+    evaluateFintechAmlCompliance,
+    evaluateHealthcareCompliance,
+    evaluateEcommerceTaxCompliance,
+    evaluateVnIndustryCompliance,
+    buildVnIndustrySnippets,
+    applyVnIndustryPreset,
+    renderVnIndustryCompliancePlayground,
     computeBrowserHmacSha256,
     constantTimeEqual,
     getSandboxTargets,
