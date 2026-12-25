@@ -1,0 +1,64 @@
+{
+  "batch_id": "onboard-2026-07-hcm-clean",
+  "as_of_date": "2026-07-01",
+  "entity_profile": {
+    "entity_type": "llc",
+    "employee_count": 20,
+    "region_code": "ho-chi-minh"
+  },
+  "employees": [
+    {
+      "employee_id": "EMP-101",
+      "full_name": "Vo Thanh Nam",
+      "worker_type": "full_time",
+      "qualification_tier": "college_or_higher",
+      "contract_term_months": 24,
+      "probation_days": 60,
+      "monthly_salary_vnd": 25000000,
+      "bhxh_enrolled": true,
+      "overtime_hours_month": 20,
+      "overtime_hours_year": 120,
+      "termination_notice_days": 30,
+      "as_of_date": "2026-07-01",
+      "cited_documents": ["45/2019/QH14", "145/2020/NĐ-CP", "41/2024/QH15", "168/2025/NĐ-CP"]
+    },
+    {
+      "employee_id": "EMP-102",
+      "full_name": "Doan Khanh Linh",
+      "worker_type": "part_time",
+      "qualification_tier": "vocational_intermediate",
+      "contract_term_months": 12,
+      "probation_days": 30,
+      "monthly_salary_vnd": 3800000,
+      "bhxh_enrolled": true,
+      "overtime_hours_month": 0,
+      "overtime_hours_year": 0,
+      "termination_notice_days": 30,
+      "as_of_date": "2026-07-01",
+      "cited_documents": ["45/2019/QH14", "41/2024/QH15"]
+    },
+    {
+      "employee_id": "EMP-103",
+      "full_name": "Hoang Bao Chau",
+      "worker_type": "enterprise_manager_no_salary",
+      "qualification_tier": "enterprise_executive",
+      "contract_term_months": null,
+      "probation_days": 0,
+      "monthly_salary_vnd": 0,
+      "bhxh_enrolled": true,
+      "as_of_date": "2026-07-01",
+      "cited_documents": ["41/2024/QH15", "168/2025/NĐ-CP", "59/2020/QH14"]
+    },
+    {
+      "employee_id": "EMP-104",
+      "full_name": "Bui Minh Tuan",
+      "worker_type": "household_business_owner",
+      "contract_term_months": null,
+      "probation_days": 0,
+      "monthly_salary_vnd": 6000000,
+      "bhxh_enrolled": true,
+      "as_of_date": "2026-07-01",
+      "cited_documents": ["41/2024/QH15"]
+    }
+  ]
+}
