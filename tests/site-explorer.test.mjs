@@ -2580,8 +2580,14 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       const goSnip = portal.buildWebhookSimulatorSnippets(validSim).snippets.go;
       assert.ok(goSnip.includes("string(verErr.Code)"));
       assert.ok(
-        goSnip.includes('w.Header().Set("Content-Type", "application/json")'),
-        "Go receiver snippet must set Content-Type: application/json"
+        goSnip.includes('w.Header().Set("Content-Type", "application/json")') &&
+          goSnip.includes("payload == nil"),
+        "Go receiver snippet must set Content-Type: application/json and reject JSON null"
+      );
+      const nodeSnip = portal.buildWebhookSimulatorSnippets(validSim).snippets.node;
+      assert.ok(
+        nodeSnip.includes("Array.isArray(parsed)"),
+        "Node receiver snippet must reject non-object/null/array JSON bodies before marking deliveryId seen"
       );
       const pySnip = portal.buildWebhookSimulatorSnippets(validSim).snippets.python;
       assert.ok(
@@ -3383,6 +3389,16 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "vn/cv/2025/1234-2025-cthn-ttht"
       );
 
+      // Công văn hint must NOT leak onto a following Thông tư (80/2021/TT-BTC -> vn/tt/, never vn/cv/)
+      const cvFollowedByCircular = portal.evaluateCitationFaithfulness({
+        answerText: "Theo Công văn 1234/TCT-CS và Thông tư 80/2021/TT-BTC.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(
+        cvFollowedByCircular.citations.find((c) => c.label === "80/2021/TT-BTC")?.canonicalUri,
+        "vn/tt/2021/80-2021-tt-btc"
+      );
+
       // Unknown URI-only citation routes to check_effectiveness (not verify_citation with URI as cited_doc_number)
       const uriOnlyRes = portal.evaluateCitationFaithfulness({
         answerText: "Tham khảo vn/nd/2025/999-nd-cp. Lưu ý: không phải tư vấn pháp lý.",
@@ -3465,6 +3481,10 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Decree No. 168/2025/ND-CP replaces Decree No. 01/2021/ND-CP. For reference only.",
         "Decree No. 01/2021/ND-CP was superseded by Decree No. 168/2025/ND-CP. For reference only.",
         "Nghị định 168/2025/NĐ-CP thay thế toàn bộ Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 168/2025/NĐ-CP thay thế cho Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Decree 168/2025/ND-CP supersedes and replaces Decree 01/2021/ND-CP. Not legal advice.",
+        "Từ 01/07/2025, Nghị định 01/2021/NĐ-CP được thay thế bởi Nghị định 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Since 2025-07-01, Decree 01/2021/ND-CP was replaced by Decree 168/2025/ND-CP. Not legal advice.",
       ]) {
         const resGood = portal.evaluateCitationFaithfulness({
           answerText: goodReplacementText,
@@ -3620,6 +3640,13 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(fourPlusPending.counts.valid, 4);
       assert.equal(fourPlusPending.counts.notYetEffective, 1);
       assert.notEqual(fourPlusPending.verdict, "PASS", "Not-yet-effective citations must block PASS");
+
+      // Regression: 4 valid primary acts + 1 uncaveated VBHN + disclaimer (score=85) MUST NOT PASS (WARN only)
+      const fourPlusUncaveatedVbhn = portal.evaluateCitationFaithfulness({
+        answerText: "Căn cứ 59/2020/QH14, 168/2025/NĐ-CP, 48/2024/QH15, 254/2026/NĐ-CP và 08/VBHN-BTC. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(fourPlusUncaveatedVbhn.verdict, "WARN", "Uncaveated VBHN alongside primary acts must not PASS");
 
       // Regression: mixed valid decree + obsolete TTHC scores BOTH in Langfuse eval snippet (OBSOLETE_TTHC_COUNT=1)
       const mixedDocAndObsoleteTthc = portal.evaluateCitationFaithfulness({

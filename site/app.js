@@ -4862,9 +4862,7 @@
     if (!m) return null;
     const [, num, year, suffix] = m;
     let docType = "khac";
-    if (hintDocType === "cv") {
-      docType = "cv";
-    } else if (/^QH\d+$/.test(suffix)) {
+    if (/^QH\d+$/.test(suffix)) {
       docType = hintDocType === "nq" || hintDocType === "bl" ? hintDocType : "luat";
     } else if (/^(?:PL-)?UBTVQH\d+$/.test(suffix)) {
       docType = hintDocType === "nq" ? "nq" : "pl";
@@ -4874,7 +4872,7 @@
     else if (suffix.startsWith("QĐ-")) docType = "qd";
     else if (suffix.startsWith("NQ-") || suffix.startsWith("NQLT-")) docType = "nq";
     else if (suffix.startsWith("CT-")) docType = "ct";
-    else if (suffix.startsWith("CV-")) docType = "cv";
+    else if (suffix.startsWith("CV-") || hintDocType === "cv") docType = "cv";
     const normNum = docType === "nd"
       ? normalizeDocNumber(`${num}-${suffix}`)
       : normalizeDocNumber(`${num}-${year}-${suffix}`);
@@ -7964,7 +7962,9 @@
       "  }",
       "  let event: { event_type?: string };",
       "  try {",
-      '    event = JSON.parse(rawBody.toString("utf8"));',
+      '    const parsed = JSON.parse(rawBody.toString("utf8"));',
+      '    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("invalid_json");',
+      "    event = parsed as { event_type?: string };",
       "  } catch {",
       '    res.writeHead(400, { "content-type": "application/json" });',
       '    res.end(JSON.stringify({ error: "invalid_json" }));',
@@ -8040,7 +8040,7 @@
       "\t\treturn",
       "\t}",
       "\tvar payload map[string]any",
-      "\tif err := json.Unmarshal(rawBody, &payload); err != nil {",
+      "\tif err := json.Unmarshal(rawBody, &payload); err != nil || payload == nil {",
       "\t\tw.WriteHeader(http.StatusBadRequest)",
       '\t\t_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_json"})',
       "\t\treturn",
@@ -10058,7 +10058,7 @@
   const CITE_EVAL_NEGATION_RE =
     /(?:(?:^|[^\p{L}\p{N}])(?:không|chưa|chẳng|not|never|cannot)|n['’]t)(?![\p{L}\p{N}])/iu;
   const CITE_EVAL_ACTIVE_VERB_RE =
-    /(?:thay\s+thế|bãi\s+bỏ|supersed(?:e[sd]?|ing)|replac(?:e[sd]?|ing)|repeal(?:s|ed|ing)?)(?![\p{L}\p{N}])/iu;
+    /(?:(?:thay\s+thế|bãi\s+bỏ|supersed(?:e[sd]?|ing)|replac(?:e[sd]?|ing)|repeal(?:s|ed|ing)?)(?:\s+(?:và|and)\s+(?:thay\s+thế|bãi\s+bỏ|supersed(?:e[sd]?|ing)|replac(?:e[sd]?|ing)|repeal(?:s|ed|ing)?))?(?:\s+cho)?)(?![\p{L}\p{N}])/iu;
   const CITE_EVAL_PASSIVE_AUX_BEFORE_RE =
     /(?:^|[^\p{L}\p{N}])(?:bị|được|was|were|been|being|is|are)\s+(?:đã\s+)?$/iu;
   const CITE_EVAL_PASSIVE_PREP_AFTER_RE =
@@ -10089,7 +10089,12 @@
   }
 
   function isNeutralPassiveSubjectPrefix(prefix) {
-    const trimmed = String(prefix || "").trim();
+    const trimmed = String(prefix || "")
+      .trim()
+      .replace(
+        /^(?:(?:từ|kể\s+từ|since|from|as\s+of|effective)(?:\s+ngày)?\s+(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4})\s*,?\s*)/iu,
+        ""
+      );
     if (!trimmed) return true;
     const collapsed = trimmed.replace(
       /(?<![\p{L}\p{N}])(?:lưu\s+ý|trước\s+đây|về\s+hiệu\s+lực|nghị\s+định|bộ\s+luật|thông\s+tư|quyết\s+định|nghị\s+quyết|chỉ\s+thị)(?![\p{L}\p{N}])/giu,
@@ -10282,7 +10287,7 @@
     const docNumRe =
       /\b(\d{1,6}[a-zA-Z]?\/(?:(?:19\d{2}|20\d{2}|21\d{2})\/(?:QH\d{1,2}|(?:PL-)?UBTVQH\d{1,2}|N[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ(?:LT)?-[A-ZĐÀ-Ỹ0-9-]+|CT-[A-ZĐÀ-Ỹ0-9-]+|CV-[A-ZĐÀ-Ỹ0-9-]+)|(?:TTLT-[A-ZĐÀ-Ỹ0-9-]+|TT-[A-ZĐÀ-Ỹ0-9-]+|Q[ĐD]-[A-ZĐÀ-Ỹ0-9-]+|NQ(?:LT)?-[A-ZĐÀ-Ỹ0-9-]+|CT-[A-ZĐÀ-Ỹ0-9-]+|CV-[A-ZĐÀ-Ỹ0-9-]+)))(?![\p{L}\p{N}])/giu;
     const instrumentKwRe =
-      /(?:^|[^\p{L}\p{N}])(bộ\s+luật|nghị\s+quyết|pháp\s+lệnh|công\s+văn|luật|law|code|resolution|ordinance)(?![\p{L}\p{N}])/giu;
+      /(?:^|[^\p{L}\p{N}])(bộ\s+luật|nghị\s+quyết|nghị\s+định|thông\s+tư|quyết\s+định|chỉ\s+thị|pháp\s+lệnh|công\s+văn|luật|law|code|resolution|ordinance|decree|circular)(?![\p{L}\p{N}])/giu;
     const addNormativeMatch = (rawNum, hintDocType = null) => {
       const upper = rawNum
         .normalize("NFC")
@@ -10608,7 +10613,13 @@
       vbhnOnly;
 
     let verdict = "FAIL";
-    if (!hasCriticalIssue && notYetEffectiveCount === 0 && totalScore >= 85 && hasDisclaimer) {
+    if (
+      !hasCriticalIssue &&
+      notYetEffectiveCount === 0 &&
+      (vbhnCount === 0 || hasVbhnCaveat) &&
+      totalScore >= 85 &&
+      hasDisclaimer
+    ) {
       verdict = "PASS";
     } else if (!hasCriticalIssue && totalScore >= 60) {
       verdict = "WARN";
@@ -10779,7 +10790,7 @@
       const pyExportLines = [
         "import os",
         "from otel_law_wrapper import DosLawHttpError, OtelDosLawWrapper, OtlpHttpJsonExporter",
-        `exporter = OtlpHttpJsonExporter(endpoint=os.environ.get("PHOENIX_COLLECTOR_ENDPOINT", "http://127.0.0.1:6006"))`,
+        `exporter = OtlpHttpJsonExporter(endpoint=os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318"))`,
         `wrapper = OtelDosLawWrapper(api_key=os.environ["DOS_API_KEY"], rest_base_url=${JSON.stringify(baseUrl)}, exporter=exporter)`,
         "try:",
       ];
@@ -10813,9 +10824,9 @@
 
       evalLines.push(
         "",
-        "# Step 2b: Export instrumented citation & procedure verification spans to Arize Phoenix (OTLP/HTTP)",
+        "# Step 2b: Export instrumented spans via OTLP/HTTP JSON to an OpenTelemetry Collector (forwarding traces to Arize Phoenix)",
         `PYTHONPATH=examples/observability-otel-python \\`,
-        `PHOENIX_COLLECTOR_ENDPOINT="\${PHOENIX_COLLECTOR_ENDPOINT:-http://127.0.0.1:6006}" \\`,
+        `OTEL_EXPORTER_OTLP_ENDPOINT="\${OTEL_EXPORTER_OTLP_ENDPOINT:-http://127.0.0.1:4318}" \\`,
         `DOS_API_KEY="$DOS_API_KEY" python3 -c ${q(pyExportLines.join("\n"))}`
       );
     } else {
