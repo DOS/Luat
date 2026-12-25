@@ -221,15 +221,18 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
     assert.equal(checkMandatorySupplementDisclaimer(nfdDisclaimer), true);
     assert.deepEqual(scanProhibitedClaims(nfdDisclaimer), []);
 
-    // Every Vietnamese phrase with leading đ or trailing ể/ư must match its exact patternId
+    // Every Vietnamese phrase with leading đ, trailing ể/ư, disease names, Markdown emphasis, or cross-line must match
     const phraseExpectations = [
       ["Sản phẩm giúp điều trị bệnh dạ dày hiệu quả.", "vn-dieu-tri"],
       ["Thuốc thảo dược đặc trị viêm xoang.", "vn-dieu-tri"],
       ["Công thức hỗ trợ điều trị ung thư giai đoạn đầu.", "vn-dieu-tri"],
+      ["Thực phẩm chức năng điều trị tiểu đường tuýp 2.", "vn-dieu-tri"],
+      ["Trà thảo mộc điều trị huyết áp và điều trị cao huyết áp.", "vn-dieu-tri"],
       ["Viên uống chữa ung thư tự nhiên.", "vn-chua-benh"],
       ["Sản phẩm chữa triệt để tiểu đường.", "vn-chua-benh"],
       ["Kem bôi trị triệt để nám tàn nhang.", "vn-tri-khoi"],
       ["Viên uống chữa\nbệnh đau đầu mãn tính.", "vn-chua-benh"],
+      ["Viên uống **chữa** bệnh dạ dày.", "vn-chua-benh"],
       ["Sản phẩm giúp điều trị bệnh đau dạ dày.".normalize("NFD"), "vn-dieu-tri"],
     ];
     for (const [text, expectedPatternId] of phraseExpectations) {
@@ -239,6 +242,12 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
         `Expected patternId="${expectedPatternId}" for text: ${JSON.stringify(text)} (got: ${JSON.stringify(hits)})`,
       );
     }
+
+    // Markdown blockquote + emphasis wrapped mandatory disclaimer must still be recognized with zero false positives
+    const mdBlockquoteDisclaimer =
+      "> **Thực phẩm này không phải là thuốc**\n> và _không có tác dụng thay thế thuốc chữa bệnh_.";
+    assert.equal(checkMandatorySupplementDisclaimer(mdBlockquoteDisclaimer), true);
+    assert.deepEqual(scanProhibitedClaims(mdBlockquoteDisclaimer), []);
 
     const violatingText =
       "Sản phẩm chữa bệnh dạ dày, điều trị dứt điểm viêm loét, trị khỏi hẳn, cures disease and treats cancer.";
@@ -399,6 +408,73 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
     const mdInjected = formatMarkdownReport(injectedBatch);
     assert.ok(!mdInjected.includes("\n# Fake Heading"));
     assert.ok(!mdInjected.includes("<script>"));
+
+    // Pharmacy & medical device advertising gates
+    const adGatesBatch = await auditor.auditDossierBatch(
+      {
+        as_of_date: "2026-07-01",
+        products: [
+          {
+            product_id: "RX-AD-PROHIBITED",
+            category: "pharmacy",
+            registration_number: "VD-10001-25",
+            registration_type: "drug_circulation_registration",
+            prescription_drug: true,
+            pharmacy_ecommerce: false,
+            has_advertising: true,
+          },
+          {
+            product_id: "RX-AD-UNKNOWN",
+            category: "pharmacy",
+            registration_number: "VD-10002-25",
+            registration_type: "drug_circulation_registration",
+            has_advertising: true,
+          },
+          {
+            product_id: "OTC-AD-NO-XNQC",
+            category: "pharmacy",
+            registration_number: "VD-10003-25",
+            registration_type: "drug_circulation_registration",
+            prescription_drug: false,
+            has_advertising: true,
+          },
+          {
+            product_id: "MD-AD-NO-DISC",
+            category: "medical_device",
+            device_class: "B",
+            registration_number: "240001/PCBB-HN",
+            registration_type: "applicable_standards_declaration",
+            has_advertising: true,
+          },
+        ],
+      },
+      { asOfDate: "2026-07-01" },
+    );
+    assert.equal(adGatesBatch.products[0].decision, "HOLD");
+    assert.ok(adGatesBatch.products[0].findings.some((f) => f.ruleId === "pharmacy-prescription-advertising-prohibited" && f.severity === "critical"));
+    assert.equal(adGatesBatch.products[1].decision, "HOLD");
+    assert.ok(adGatesBatch.products[1].findings.some((f) => f.ruleId === "pharmacy-advertising-prescription-status-unknown"));
+    assert.equal(adGatesBatch.products[2].decision, "HOLD");
+    assert.ok(adGatesBatch.products[2].findings.some((f) => f.ruleId === "advertising-missing-confirmation"));
+    assert.equal(adGatesBatch.products[3].decision, "WARN");
+    assert.ok(adGatesBatch.products[3].findings.some((f) => f.ruleId === "medical-device-advertising-disclosure-missing"));
+
+    // Article-level URI (vn/nd/2021/01-nd-cp/art-5) & year-in-slug alias (vn/nd/2021/01-2021-nd-cp) must resolve offline as expired
+    const artUriCheck = await auditor.verifyCitation("vn/nd/2021/01-nd-cp/art-5", "2026-07-01");
+    assert.equal(artUriCheck.status, "EXPIRED_SUPERSEDED");
+    assert.equal(artUriCheck.finding.severity, "critical");
+
+    const aliasUriCheck = await auditor.verifyCitation("vn/nd/2021/01-2021-nd-cp", "2026-07-01");
+    assert.equal(aliasUriCheck.status, "EXPIRED_SUPERSEDED");
+    assert.equal(aliasUriCheck.finding.severity, "critical");
+
+    // auditCopyText with hasAdvertising: true requires XNQC reference
+    const adCopyNoXnqc = await auditor.auditCopyText(
+      `Hỗ trợ bổ sung Vitamin D3. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
+      { category: "health_supplement", hasAdvertising: true, asOfDate: "2026-07-01" },
+    );
+    assert.equal(adCopyNoXnqc.decision, "HOLD");
+    assert.ok(adCopyNoXnqc.allFindings.some((f) => f.ruleId === "advertising-missing-confirmation"));
 
     // Invalid explicit --category must throw instead of silently falling back
     await assert.rejects(
@@ -907,8 +983,82 @@ describe("Hardened Loopback HTTP Server & CLI Integration", () => {
       assert.equal(dossierJson.products[0].decision, "WARN"); // envelope 2025-06-30 -> pre-cutover WARN
       assert.equal(dossierJson.products[1].as_of_date, "2025-07-01");
       assert.equal(dossierJson.products[1].decision, "HOLD"); // row 2025-07-01 -> post-cutover HOLD
+
+      // 10. UTF-8 BOM + unicode-escaped dos_sk_ in JSON body must be rejected (400 CLIENT_API_KEY_FORBIDDEN)
+      const bomLeakBody = '\uFEFF{"products":[{"category":"cosmetics","product_name":"\\u0064os_sk_mock_bom123"}]}';
+      const bomLeakSig = signWebhookPayload(webhookSecret, ts, bomLeakBody, {
+        method: "POST",
+        path: dossierPath,
+      });
+      const bomLeakRes = await fetch(`${base}${dossierPath}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-compliance-timestamp": String(ts),
+          "x-compliance-signature": bomLeakSig,
+        },
+        body: bomLeakBody,
+      });
+      assert.equal(bomLeakRes.status, 400);
+      const bomLeakJson = await bomLeakRes.json();
+      assert.equal(bomLeakJson.error.code, "CLIENT_API_KEY_FORBIDDEN");
     } finally {
       await new Promise((r) => server.close(r));
+    }
+
+    // 11. Server configured with defaultAsOfDate="2025-06-30" must NOT override payload envelope date "2026-07-01"
+    const serverWithDefault = createHealthcareComplianceServer({
+      offline: true,
+      defaultAsOfDate: "2025-06-30",
+    });
+    await new Promise((r) => serverWithDefault.listen(0, "127.0.0.1", r));
+    try {
+      const { port } = serverWithDefault.address();
+      const baseDef = `http://127.0.0.1:${port}`;
+      const resPost = await fetch(`${baseDef}/v1/healthcare/audit/dossiers`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          as_of_date: "2026-07-01",
+          products: [
+            {
+              product_id: "RX-POST",
+              category: "pharmacy",
+              registration_number: "VD-12345-24",
+              registration_type: "drug_circulation_registration",
+              pharmacy_ecommerce: true,
+              prescription_drug: true,
+            },
+          ],
+        }),
+      });
+      assert.equal(resPost.status, 200);
+      const dataPost = await resPost.json();
+      assert.equal(dataPost.asOfDate, "2026-07-01");
+      assert.equal(dataPost.decision, "HOLD");
+
+      const resFallback = await fetch(`${baseDef}/v1/healthcare/audit/dossiers`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          products: [
+            {
+              product_id: "RX-FALLBACK",
+              category: "pharmacy",
+              registration_number: "VD-12345-24",
+              registration_type: "drug_circulation_registration",
+              pharmacy_ecommerce: true,
+              prescription_drug: true,
+            },
+          ],
+        }),
+      });
+      assert.equal(resFallback.status, 200);
+      const dataFallback = await resFallback.json();
+      assert.equal(dataFallback.asOfDate, "2025-06-30");
+      assert.equal(dataFallback.decision, "WARN");
+    } finally {
+      await new Promise((r) => serverWithDefault.close(r));
     }
   });
 

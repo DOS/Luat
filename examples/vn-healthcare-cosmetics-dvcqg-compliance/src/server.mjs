@@ -337,6 +337,7 @@ export async function handleHealthcareHttpRequest(
     if (!enforceWebhookAuth(rawRes.buffer)) return;
 
     const rawText = rawRes.buffer.toString("utf8");
+    const cleanText = rawText.startsWith("\uFEFF") ? rawText.slice(1) : rawText;
     const contentType = String(req.headers["content-type"] ?? "").toLowerCase();
     const inputFormat = contentType.includes("text/csv")
       ? "csv"
@@ -346,9 +347,13 @@ export async function handleHealthcareHttpRequest(
     const outputFormat = (parsedUrl.searchParams.get("format") ?? "json").trim().toLowerCase();
     const lang = (parsedUrl.searchParams.get("lang") ?? "bilingual").trim().toLowerCase();
 
-    if (inputFormat === "json" || rawText.trimStart().startsWith("{") || rawText.trimStart().startsWith("[")) {
+    if (
+      inputFormat === "json" ||
+      cleanText.trimStart().startsWith("{") ||
+      cleanText.trimStart().startsWith("[")
+    ) {
       try {
-        const decoded = JSON.parse(rawText);
+        const decoded = JSON.parse(cleanText);
         if (containsDosApiKey(decoded)) {
           sendJson(400, {
             ok: false,
@@ -366,11 +371,15 @@ export async function handleHealthcareHttpRequest(
     }
 
     try {
-      const explicitQueryDate = parsedUrl.searchParams.get("as_of_date") ?? defaultAsOfDate;
+      const explicitQueryDate = parsedUrl.searchParams.get("as_of_date");
       const asOfDate = explicitQueryDate ? validateIsoDate(explicitQueryDate, "as_of_date") : null;
+      const fallbackAsOfDate = defaultAsOfDate
+        ? validateIsoDate(defaultAsOfDate, "as_of_date")
+        : null;
       const report = await auditor.auditDossierBatch(rawText, {
         format: inputFormat,
         asOfDate,
+        fallbackAsOfDate,
         nowMs: currentNowMs,
       });
       respondWithFormat(report, outputFormat, lang);
@@ -428,17 +437,18 @@ export async function handleHealthcareHttpRequest(
     const lang = (parsedUrl.searchParams.get("lang") ?? "bilingual").trim().toLowerCase();
     const contentType = String(req.headers["content-type"] ?? "").toLowerCase();
     const rawText = rawRes.buffer.toString("utf8");
+    const cleanText = rawText.startsWith("\uFEFF") ? rawText.slice(1) : rawText;
 
-    let text = rawText;
+    let text = cleanText;
     let filename = "inline-ad-copy.md";
     let category = parsedUrl.searchParams.get("category") ?? null;
-    let hasAdvertising = parsedUrl.searchParams.get("has_advertising") !== "false";
+    let hasAdvertising = parsedUrl.searchParams.get("has_advertising") === "true";
     let bodyAsOfDate = null;
 
     if (contentType.includes("application/json")) {
       let body;
       try {
-        body = JSON.parse(rawText);
+        body = JSON.parse(cleanText);
       } catch {
         sendJson(400, {
           ok: false,
@@ -659,7 +669,8 @@ export async function handleHealthcareHttpRequest(
 
     let body;
     try {
-      body = JSON.parse(rawRes.buffer.toString("utf8"));
+      const rawJsonText = rawRes.buffer.toString("utf8");
+      body = JSON.parse(rawJsonText.startsWith("\uFEFF") ? rawJsonText.slice(1) : rawJsonText);
     } catch {
       sendJson(400, {
         ok: false,
@@ -752,7 +763,8 @@ export async function handleHealthcareHttpRequest(
 
     let body;
     try {
-      body = JSON.parse(rawRes.buffer.toString("utf8"));
+      const rawJsonText = rawRes.buffer.toString("utf8");
+      body = JSON.parse(rawJsonText.startsWith("\uFEFF") ? rawJsonText.slice(1) : rawJsonText);
     } catch {
       sendJson(400, {
         ok: false,
