@@ -2780,6 +2780,14 @@ describe("Bilingual READMEs for n8n & Dify 22-Tool Parity", () => {
         assert.ok(raw.includes("`DOS_API_KEY`"), `${rel} must document DOS_API_KEY placeholder for mcp-22tools/`);
         assert.ok(raw.includes("httpHeaderAuth"), `${rel} must recommend scoped httpHeaderAuth credential for production/n8n 2.x`);
         assert.ok(raw.includes("N8N_BLOCK_ENV_ACCESS_IN_NODE"), `${rel} must explain keeping N8N_BLOCK_ENV_ACCESS_IN_NODE enabled`);
+        assert.ok(
+          raw.includes("Header Parameters") && /(Delete|Xóa)[^.\n]*`Authorization`/.test(raw),
+          `${rel} must instruct deleting the Authorization Header Parameters row when switching to httpHeaderAuth on n8n 2.x`
+        );
+        assert.ok(
+          raw.includes("ERP_WEBHOOK_HEADER_AUTH"),
+          `${rel} must document replacing ERP_WEBHOOK_HEADER_AUTH placeholder on inbound mcp-22tools/ webhooks`
+        );
         assert.equal(
           raw.includes("N8N_BLOCK_ENV_ACCESS_IN_NODE=false"),
           false,

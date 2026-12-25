@@ -46,15 +46,17 @@ Full **22-tool MCP (`MCP-Protocol-Version: 2025-03-26`, 17 Free + 5 Paid)** Stre
   2. Name it **`DOS Law API Key (Bearer)`**.
   3. Set **Name:** `Authorization` and **Value:** `Bearer dos_sk_<your_key>`.
   4. Attach this credential to the DOS Legal HTTP Request nodes in your imported workflow.
-- **22-Tool MCP Parity Suite (`workflows/n8n/mcp-22tools/*.workflow.json` & connector):** Shipped templates use `Authorization: Bearer {{$env.DOS_API_KEY}}` as a secret-free placeholder for isolated single-tenant runtimes only. **Recommended production & n8n 2.x setup:** keep n8n's default `N8N_BLOCK_ENV_ACCESS_IN_NODE` protection enabled (never disable `$env` blocking on shared or multi-user instances, as doing so exposes `$env.DOS_API_KEY` to every workflow author) and attach the scoped **`DOS Law API Key (Bearer)`** Header Auth (`httpHeaderAuth`) credential to each outbound DOS Legal HTTP Request node after import.
+- **22-Tool MCP Parity Suite (`workflows/n8n/mcp-22tools/*.workflow.json` & connector):** Shipped templates include an `Authorization: =Bearer {{$env.DOS_API_KEY}}` header parameter as a secret-free placeholder for isolated single-tenant runtimes only. **Recommended production & n8n 2.x setup** (keep `N8N_BLOCK_ENV_ACCESS_IN_NODE` enabled — never disable `$env` blocking on shared or multi-user instances, as doing so exposes `$env.DOS_API_KEY` to every workflow author): on **each outbound DOS Legal HTTP Request node** after import:
+  1. Set **Authentication** to **Generic Credential Type → Header Auth (`httpHeaderAuth`)** and select **`DOS Law API Key (Bearer)`**.
+  2. **Delete the `Authorization` row (`=Bearer {{$env.DOS_API_KEY}}`) from Header Parameters** — n8n still evaluates header parameter expressions even when a credential is attached, so leaving `{{$env.DOS_API_KEY}}` in place will throw under `N8N_BLOCK_ENV_ACCESS_IN_NODE`.
 
 ### 2. Inbound ERP Webhook Auth (`ERP Webhook Inbound Secret (Header Auth)`)
 
-For [`invoice-vendor-risk-webhook.workflow.json`](./invoice-vendor-risk-webhook.workflow.json), the **ERP / E-Invoice Webhook** node requires n8n **Header Auth** (`authentication: "headerAuth"`) so unauthenticated callers cannot trigger paid `/risk/*` quota or enumerate MSTs:
+For [`invoice-vendor-risk-webhook.workflow.json`](./invoice-vendor-risk-webhook.workflow.json) and all 4 `mcp-22tools/` webhook templates ([`hs-fta-customs-co-comparison.workflow.json`](./mcp-22tools/hs-fta-customs-co-comparison.workflow.json), [`tthc-dvcqg-drift-monitor.workflow.json`](./mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json), [`einvoice-mst-preposting-risk-gate.workflow.json`](./mcp-22tools/einvoice-mst-preposting-risk-gate.workflow.json), and [`regulatory-impact-precedents-templates.workflow.json`](./mcp-22tools/regulatory-impact-precedents-templates.workflow.json)), the inbound Webhook node requires n8n **Header Auth** (`authentication: "headerAuth"`, shipped with placeholder credential ID `ERP_WEBHOOK_HEADER_AUTH`) so unauthenticated callers cannot trigger paid `/risk/*` quota or enumerate MSTs:
 
 1. In n8n, go to **Credentials → Add Credential → Header Auth**.
 2. Name it **`ERP Webhook Inbound Secret (Header Auth)`**.
-3. Set a shared secret header (e.g. **Name:** `X-ERP-Webhook-Secret`, **Value:** a strong random secret ≥ 32 chars) and configure your ERP/e-invoice caller to send the same header.
+3. Set a shared secret header (e.g. **Name:** `X-ERP-Webhook-Secret`, **Value:** a strong random secret ≥ 32 chars), **select this credential on the inbound Webhook node after import** (replacing the `ERP_WEBHOOK_HEADER_AUTH` placeholder), and configure your ERP/e-invoice caller to send the same header.
 
 ### 3. Webhook Signing Secret (`DOS_WEBHOOK_SECRET`)
 
@@ -68,7 +70,7 @@ For [`legal-watch-webhook-alert.workflow.json`](./legal-watch-webhook-alert.work
 
 | Variable | Used By | Purpose |
 |---|---|---|
-| `DOS_API_KEY` | Isolated single-tenant `mcp-22tools/` templates | Portable placeholder (`Bearer {{$env.DOS_API_KEY}}`) for isolated single-tenant runtimes only; on **production / shared / n8n 2.x** instances keep `N8N_BLOCK_ENV_ACCESS_IN_NODE` enabled and switch outbound nodes to the scoped **`DOS Law API Key (Bearer)`** (`httpHeaderAuth`) credential. |
+| `DOS_API_KEY` | Isolated single-tenant `mcp-22tools/` templates | Portable placeholder (`=Bearer {{$env.DOS_API_KEY}}`) for isolated single-tenant runtimes only; on **production / shared / n8n 2.x** instances keep `N8N_BLOCK_ENV_ACCESS_IN_NODE` enabled, switch outbound nodes to **`DOS Law API Key (Bearer)`** (`httpHeaderAuth`), and **delete the `Authorization` row from Header Parameters**. |
 | `DOS_ENTITY_PROFILE_ID` or `DOS_PROJECT_ID` | `regulatory-impact-and-precedents-watch` | Optional UUID for saved compliance entity profile or project; falls back to inline `{ entity_type: DOS_ENTITY_TYPE || "sme" }`. |
 | `SLACK_WEBHOOK_URL` | Alert workflows | Incoming Slack webhook URL (enable the disabled Slack node when ready). |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Alert workflows | Telegram Bot API token and target chat ID (enable the disabled Telegram node when ready). |

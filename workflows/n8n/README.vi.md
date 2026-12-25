@@ -46,15 +46,17 @@ Bộ mẫu tương đương đầy đủ **22 công cụ MCP (`MCP-Protocol-Vers
   2. Đặt tên là **`DOS Law API Key (Bearer)`**.
   3. Điền **Name:** `Authorization` và **Value:** `Bearer dos_sk_<your_key>`.
   4. Gán credential này cho các node HTTP Request trong workflow sau khi nhập.
-- **Bộ mẫu 22 công cụ MCP (`workflows/n8n/mcp-22tools/*.workflow.json` & connector):** Các tệp mẫu dùng `Authorization: Bearer {{$env.DOS_API_KEY}}` làm chuỗi giữ chỗ không chứa bí mật cho môi trường đơn người dùng (single-tenant) cô lập. **Khuyến nghị cho production & n8n 2.x:** giữ nguyên cơ chế bảo vệ mặc định `N8N_BLOCK_ENV_ACCESS_IN_NODE` (không tắt chặn `$env` trên n8n dùng chung nhiều người dùng để tránh lộ `$env.DOS_API_KEY` cho mọi người tạo workflow) và gán credential **Header Auth (`httpHeaderAuth`)** có phạm vi phân quyền **`DOS Law API Key (Bearer)`** cho từng node HTTP Request gọi DOS Legal sau khi import.
+- **Bộ mẫu 22 công cụ MCP (`workflows/n8n/mcp-22tools/*.workflow.json` & connector):** Các tệp mẫu đi kèm tham số header `Authorization: =Bearer {{$env.DOS_API_KEY}}` làm chuỗi giữ chỗ không chứa bí mật cho môi trường đơn người dùng (single-tenant) cô lập. **Khuyến nghị cho production & n8n 2.x** (giữ nguyên cơ chế bảo vệ mặc định `N8N_BLOCK_ENV_ACCESS_IN_NODE` — không tắt chặn `$env` trên n8n dùng chung nhiều người dùng để tránh lộ `$env.DOS_API_KEY` cho mọi người tạo workflow): trên **từng node HTTP Request gọi DOS Legal** sau khi import:
+  1. Đặt **Authentication** thành **Generic Credential Type → Header Auth (`httpHeaderAuth`)** và chọn **`DOS Law API Key (Bearer)`**.
+  2. **Xóa dòng `Authorization` (`=Bearer {{$env.DOS_API_KEY}}`) trong Header Parameters** — n8n vẫn đánh giá biểu thức trong Header Parameters ngay cả khi đã gán credential, nên nếu giữ lại `{{$env.DOS_API_KEY}}` sẽ bị báo lỗi khi `N8N_BLOCK_ENV_ACCESS_IN_NODE` đang bật.
 
 ### 2. Xác thực Webhook đầu vào từ ERP (`ERP Webhook Inbound Secret (Header Auth)`)
 
-Với [`invoice-vendor-risk-webhook.workflow.json`](./invoice-vendor-risk-webhook.workflow.json), node **ERP / E-Invoice Webhook** bật sẵn **Header Auth** (`authentication: "headerAuth"`) để ngăn truy cập trái phép làm tiêu hao hạn mức `/risk/*` trả phí hoặc dò MST:
+Với [`invoice-vendor-risk-webhook.workflow.json`](./invoice-vendor-risk-webhook.workflow.json) và cả 4 mẫu webhook trong `mcp-22tools/` ([`hs-fta-customs-co-comparison.workflow.json`](./mcp-22tools/hs-fta-customs-co-comparison.workflow.json), [`tthc-dvcqg-drift-monitor.workflow.json`](./mcp-22tools/tthc-dvcqg-drift-monitor.workflow.json), [`einvoice-mst-preposting-risk-gate.workflow.json`](./mcp-22tools/einvoice-mst-preposting-risk-gate.workflow.json), và [`regulatory-impact-precedents-templates.workflow.json`](./mcp-22tools/regulatory-impact-precedents-templates.workflow.json)), node Webhook đầu vào bật sẵn **Header Auth** (`authentication: "headerAuth"`, gắn ID giữ chỗ `ERP_WEBHOOK_HEADER_AUTH`) để ngăn truy cập trái phép làm tiêu hao hạn mức `/risk/*` trả phí hoặc dò MST:
 
 1. Trong n8n, vào **Credentials → Add Credential → Header Auth**.
 2. Đặt tên là **`ERP Webhook Inbound Secret (Header Auth)`**.
-3. Cấu hình header bí mật (ví dụ **Name:** `X-ERP-Webhook-Secret`, **Value:** chuỗi ngẫu nhiên ≥ 32 ký tự) và gửi kèm header tương ứng từ hệ thống ERP/hóa đơn điện tử.
+3. Cấu hình header bí mật (ví dụ **Name:** `X-ERP-Webhook-Secret`, **Value:** chuỗi ngẫu nhiên ≥ 32 ký tự), **chọn lại credential này trên node Webhook đầu vào sau khi import** (thay cho ID giữ chỗ `ERP_WEBHOOK_HEADER_AUTH`), và gửi kèm header tương ứng từ hệ thống ERP/hóa đơn điện tử.
 
 ### 3. Khóa ký Webhook (`DOS_WEBHOOK_SECRET`)
 
@@ -68,7 +70,7 @@ Dành cho [`legal-watch-webhook-alert.workflow.json`](./legal-watch-webhook-aler
 
 | Biến môi trường | Workflow sử dụng | Mục đích |
 |---|---|---|
-| `DOS_API_KEY` | Bộ mẫu `mcp-22tools/` trên runtime single-tenant cô lập | Chuỗi giữ chỗ (`Bearer {{$env.DOS_API_KEY}}`) cho môi trường single-tenant cô lập; trên **production / n8n 2.x dùng chung**, giữ bật `N8N_BLOCK_ENV_ACCESS_IN_NODE` và chuyển sang credential **`DOS Law API Key (Bearer)`** (`httpHeaderAuth`). |
+| `DOS_API_KEY` | Bộ mẫu `mcp-22tools/` trên runtime single-tenant cô lập | Chuỗi giữ chỗ (`=Bearer {{$env.DOS_API_KEY}}`) cho môi trường single-tenant cô lập; trên **production / n8n 2.x dùng chung**, giữ bật `N8N_BLOCK_ENV_ACCESS_IN_NODE`, chuyển sang credential **`DOS Law API Key (Bearer)`** (`httpHeaderAuth`), và **xóa dòng `Authorization` khỏi Header Parameters**. |
 | `DOS_ENTITY_PROFILE_ID` hoặc `DOS_PROJECT_ID` | `regulatory-impact-and-precedents-watch` | UUID hồ sơ doanh nghiệp hoặc dự án tuân thủ đã lưu; mặc định dùng `{ entity_type: DOS_ENTITY_TYPE || "sme" }`. |
 | `SLACK_WEBHOOK_URL` | Các workflow cảnh báo | Incoming Webhook URL của Slack (bật node Slack khi sẵn sàng). |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Các workflow cảnh báo | Bot token và Chat ID của Telegram (bật node Telegram khi sẵn sàng). |
