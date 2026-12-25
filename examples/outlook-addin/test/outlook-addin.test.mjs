@@ -1786,5 +1786,88 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     );
     assert.equal(unparsedMstAudit.overall_verdict, "WARN");
     assert.ok(unparsedMstAudit.unparsed_tax_code_warning);
+
+    // 20. Non-unit parenthetical `(đã bao gồm VAT)` must NOT override table unit header `Đơn vị tính: nghìn đồng`
+    for (const vatNoteBody of [
+      "MST: 0101234567\nHóa đơn\nĐơn vị tính: nghìn đồng\nTổng cộng: 6.500 (đã bao gồm VAT)",
+      "MST: 0101234567\nHóa đơn\nĐơn vị tính: nghìn đồng\nTổng cộng (đã bao gồm VAT): 6.500",
+    ]) {
+      const ext = extractEmailEntities({ subject: "Bảng kê", body: vatNoteBody });
+      assert.equal(ext.maxInvoiceAmountVnd, 6_500_000, `Expected 6,500,000 from: ${vatNoteBody}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Bảng kê", body: vatNoteBody },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN");
+      assert.equal(audit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+    }
+
+    // 21. Amounts written out in words inside parentheses must NOT act as unit multipliers
+    for (const [wordsBody, expected] of [
+      ["MST: 0101234567. Tổng cộng: 3.200.000 (ba triệu hai trăm nghìn đồng)", 3_200_000],
+      ["MST: 0101234567. Tổng cộng: 500.000 (năm trăm nghìn đồng)", 500_000],
+    ]) {
+      const ext = extractEmailEntities({ subject: "Hóa đơn", body: wordsBody });
+      assert.equal(ext.maxInvoiceAmountVnd, expected, `Expected ${expected} from: ${wordsBody}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Hóa đơn", body: wordsBody },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "ALLOW", `Expected ALLOW (<5M) for: ${wordsBody}`);
+    }
+
+    // 22. Quantities after an HS code (`Mã HS 8517.13.00, 1500 chiếc`) must NOT be extracted as extra HS codes
+    const hsQtyExt = extractEmailEntities({
+      subject: "Xuất nhập khẩu",
+      body: "Mã HS 8517.13.00, 1500 chiếc",
+    });
+    assert.deepEqual(
+      hsQtyExt.hsCodes.map((h) => h.code),
+      ["85171300"]
+    );
+
+    // 23. Bank-account numbers with suffix VND (`STK: 19036812345678 VND`) must NOT be extracted as invoice amounts
+    const stkSuffixBody =
+      "MST: 0101234567. STK: 19036812345678 VND. Giá trị hóa đơn: 2.000.000 VNĐ.";
+    const stkSuffixExt = extractEmailEntities({ subject: "Thanh toán", body: stkSuffixBody });
+    assert.equal(stkSuffixExt.maxInvoiceAmountVnd, 2_000_000);
+    assert.ok(!stkSuffixExt.invoiceAmountsVnd.includes(19036812345678));
+    const stkSuffixAudit = await auditEmailCompliance(
+      { subject: "Thanh toán", body: stkSuffixBody },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(stkSuffixAudit.overall_verdict, "ALLOW");
+
+    // 24. Cited VBHN uses its own evidence metadata even when accompanying operative evidence exists or is expired
+    const vbhnPrimary = classifyCitationVerification(
+      {
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: true,
+        evidence_pack: {
+          confidence: "high",
+          evidence: [
+            {
+              doc_number: "123/2020/NĐ-CP",
+              doc_type: "decree",
+              effectiveness_at_date: "expired",
+              node_uri: "/vn/decree/2020/123-2020-nd-cp",
+              official_url: "https://luat.dos.ai/uri/vn/decree/2020/123-2020-nd-cp",
+            },
+            {
+              doc_number: "01/VBHN-BTC",
+              doc_type: "vbhn",
+              effectiveness_at_date: "effective",
+              node_uri: "/vn/vbhn/2024/01-vbhn-btc",
+              official_url: "https://luat.dos.ai/uri/vn/vbhn/2024/01-vbhn-btc",
+            },
+          ],
+        },
+      },
+      { citedDocNumber: "01/VBHN-BTC", isVbhn: true }
+    );
+    assert.equal(vbhnPrimary.decision, "WARN");
+    assert.equal(vbhnPrimary.label, "VBHN REFERENCE ONLY");
+    assert.equal(vbhnPrimary.node_uri, "/vn/vbhn/2024/01-vbhn-btc");
   });
 });

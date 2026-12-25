@@ -154,28 +154,58 @@ function normalizeVietnameseTonePlacement(text) {
   );
 }
 
-function parseUnitScaleMultiplier(unitNote, fxUnitTestRe) {
-  const note = String(unitNote || "").trim();
-  if (!note) return { fx: false, multiplier: 1, isEnglish: false };
-  if (fxUnitTestRe.test(note)) return { fx: true, multiplier: 1, isEnglish: false };
-  if (/(?:tỷ|tỉ|\bbillion\b|\bbn\b)/i.test(note)) {
-    return { fx: false, multiplier: 1_000_000_000, isEnglish: /\b(?:billion|bn)\b/i.test(note) };
-  }
+function parseUnitScaleMultiplier(unitNote) {
+  const raw = String(unitNote || "")
+    .trim()
+    .replace(/^(?:đơn[ \t]{1,4}vị(?:[ \t]{1,4}tính)?|đvt|unit)[ \t]{0,4}:?[ \t]{0,4}/i, "")
+    .replace(/[.,;:\s]+$/, "")
+    .trim();
+  if (!raw) return { recognized: false, fx: false, multiplier: 1, isEnglish: false };
+
+  // Strict whole-note FX unit grammar (e.g. `USD`, `thousand USD`, `EUR`, `US$`, `đô la Mỹ`)
   if (
-    /(?:triệu|\bmillion\b|\bmn\b|(?:^|[^\d])1[.,]?000[.,]?000[ \t]{0,4}(?:đồng|vnđ|vnd|₫|đ)(?![A-Za-zÀ-ỹĐđ]))/i.test(
-      note
+    /^(?:(?:thousand|million|mn|billion|bn|nghìn|ngàn|triệu|tỷ|tỉ)[ \t]{1,4})?(?:(?:US|A|C|S|HK|NZ)?\$|€|£|¥|USD|EUR|JPY|CNY|RMB|GBP|SGD|KRW|AUD|CAD|CHF|THB|MYR|TWD|HKD|NZD|đô(?:[ \t]{1,4}(?:la|Mỹ))?)$/i.test(
+      raw
     )
   ) {
-    return { fx: false, multiplier: 1_000_000, isEnglish: /\b(?:million|mn)\b/i.test(note) };
+    return { recognized: true, fx: true, multiplier: 1, isEnglish: false };
   }
-  if (
-    /(?:nghìn|ngàn|\bthousand\b|(?:^|[^\d])1[.,]?000[ \t]{0,4}(?:đồng|vnđ|vnd|₫|đ)(?![A-Za-zÀ-ỹĐđ]))/i.test(
-      note
-    )
-  ) {
-    return { fx: false, multiplier: 1_000, isEnglish: /\bthousand\b/i.test(note) };
+
+  // Strict whole-note VND unit-only grammar — rejects free text like `(đã bao gồm VAT)` or `(ba triệu hai trăm nghìn đồng)`
+  const vndUnitMatch =
+    /^(?:(tỷ|tỉ|billion|bn|triệu|million|mn|1[.,]?000[.,]?000|nghìn|ngàn|thousand|1[.,]?000)(?:[ \t]{0,4}(?:đồng|vnđ|vnd|₫|đ))?|(?:đồng|vnđ|vnd|₫|đ))$/i.exec(
+      raw
+    );
+  if (!vndUnitMatch) {
+    return { recognized: false, fx: false, multiplier: 1, isEnglish: false };
   }
-  return { fx: false, multiplier: 1, isEnglish: false };
+
+  const scaleToken = (vndUnitMatch[1] || "").toLowerCase();
+  if (!scaleToken) {
+    return { recognized: true, fx: false, multiplier: 1, isEnglish: false };
+  }
+  if (/^(?:tỷ|tỉ|billion|bn)$/.test(scaleToken)) {
+    return {
+      recognized: true,
+      fx: false,
+      multiplier: 1_000_000_000,
+      isEnglish: /^(?:billion|bn)$/.test(scaleToken),
+    };
+  }
+  if (/^(?:triệu|million|mn|1[.,]?000[.,]?000)$/.test(scaleToken)) {
+    return {
+      recognized: true,
+      fx: false,
+      multiplier: 1_000_000,
+      isEnglish: /^(?:million|mn)$/.test(scaleToken),
+    };
+  }
+  return {
+    recognized: true,
+    fx: false,
+    multiplier: 1_000,
+    isEnglish: scaleToken === "thousand",
+  };
 }
 
 function isEffectiveOnOrBefore(effectiveFrom, asOfDate) {
@@ -559,9 +589,10 @@ export function extractEmailEntities(email, options = {}) {
 
   // 5b. Labeled 4/6/8-digit HS codes and HS-labelled lists (`Mã HS 8517.13.00, 2008.11.10`),
   // preserving codes like `2008.11.10` (HS Chapter 20) that would otherwise look like calendar dates.
-  // Space grouping is restricted to exact 8-digit `\d{4} \d{2} \d{2}` so quantities like `8517 12 chiếc` stay 4-digit.
+  // Subsequent list items must be dotted (`XXXX.XX[.XX]`) or 8-digit (`XXXXXXXX` / `XXXX XX XX`) so
+  // trailing quantities or years (`Mã HS 8517.13.00, 1500 chiếc`) are never captured as extra HS codes.
   const labeledHsListRe =
-    /(?:^|[\s([,;:|])(?:M[ãa][ \t]{1,4}HS|HS(?:[ \t]{1,4}(?:codes?|tariff))?)[ \t]{0,8}(?:[:#—–-][ \t]{0,8})?((?:\d{4} \d{2} \d{2}|\d{4}(?:\.?\d{2}){0,2})(?:[ \t]{0,4}(?:[,;/&]|và|and)[ \t]{0,4}(?:\d{4} \d{2} \d{2}|\d{4}(?:\.?\d{2}){0,2})){0,19})(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:M[ãa][ \t]{1,4}HS|HS(?:[ \t]{1,4}(?:codes?|tariff))?)[ \t]{0,8}(?:[:#—–-][ \t]{0,8})?((?:\d{4} \d{2} \d{2}|\d{4}(?:\.?\d{2}){0,2})(?:[ \t]{0,4}(?:[,;/&]|và|and)[ \t]{0,4}(?:\d{4} \d{2} \d{2}|\d{4}\.\d{2}(?:\.\d{2})?|\d{8})){0,19})(?!\d)/gi;
   const hsTokenRe = /\d{4} \d{2} \d{2}|\d{4}(?:\.?\d{2}){0,2}/g;
   while ((m = labeledHsListRe.exec(combined)) !== null) {
     const tokens = m[1].match(hsTokenRe) || [];
@@ -618,11 +649,11 @@ export function extractEmailEntities(email, options = {}) {
   const unitDeclRanges = [];
   const tableScaledUnits = new Map();
   while ((m = unitDeclRe.exec(combined)) !== null) {
-    const parsedUnit = parseUnitScaleMultiplier(m[1], fxUnitTestRe);
-    if (parsedUnit.fx) {
+    const parsedUnit = parseUnitScaleMultiplier(m[1]);
+    if (parsedUnit.recognized && parsedUnit.fx) {
       hasLabeledForeignCurrency = true;
       unitDeclRanges.push([m.index, m.index + m[0].length]);
-    } else if (parsedUnit.multiplier > 1) {
+    } else if (parsedUnit.recognized && parsedUnit.multiplier > 1) {
       tableScaledUnits.set(parsedUnit.multiplier, parsedUnit);
       unitDeclRanges.push([m.index, m.index + m[0].length]);
     }
@@ -646,14 +677,21 @@ export function extractEmailEntities(email, options = {}) {
     textForAmountScan = parts.join("");
   }
 
+  // Bank-account label guard shared by BOTH suffix (`STK: 19036812345678 VND`) and prefix (`Số tài khoản (VND): 19036812345678`)
+  const bankAccountPrefixRe =
+    /(?:số[ \t]{1,4}tài[ \t]{1,4}khoản|tài[ \t]{1,4}khoản|\bstk\b|\btk\b|\baccount(?:[ \t]{1,4}(?:no\.?|number|#))?|\bacc(?:t)?\.?(?:[ \t]{1,4}no\.?)?|\biban\b)[ \t]{0,8}(?:ngân[ \t]{1,4}hàng[ \t]{0,8})?(?:\([^)\r\n]{1,16}\)[ \t]{0,4})?[:#—–-]?[ \t]{0,4}\(?[ \t]{0,4}$/i;
+
   // 7a. Suffix currency (`6.500.000 VNĐ`, `12 000 000 VNĐ`, `6,500,000.00 VND`, `6.500.000đ`, `12.000.000 đồng`),
-  // excluding compound words like `đồng thời` / `đồng ý` and skipping digit strings already matched as MST tax codes.
+  // excluding compound words like `đồng thời` / `đồng ý`, bank account numbers, and matched MST tax codes.
   // Repetition bounded to `{1,5}` so scans remain strictly O(n) linear even on crafted digit-group inputs.
   const fullVndRe =
     /(?:^|[^\d])(\d{1,3}(?:[., ]\d{3}){1,5}|\d{5,15})(?:[.,]\d{2})?[ \t]{0,4}(?:VNĐ|VND|₫|đ|đồng(?![ \t]{1,4}(?:thời|ý|bộ|hành|nghiệp|tình|thuận)))(?![A-Za-z0-9À-ỹĐđ])/gi;
   while ((m = fullVndRe.exec(textForAmountScan)) !== null) {
     const rawDigitsOnly = m[1].replace(/\D/g, "");
     if (matchedTaxDigitSpans.has(rawDigitsOnly)) continue;
+    const lineStart = textForAmountScan.lastIndexOf("\n", m.index) + 1;
+    const prefixBefore = textForAmountScan.slice(Math.max(lineStart, m.index - 48), m.index + (/^[^\d]/.test(m[0]) ? 1 : 0));
+    if (bankAccountPrefixRe.test(prefixBefore)) continue;
     const parsed = parseVndAmountNumber(m[1]);
     if (parsed !== null) pushAmount(parsed);
   }
@@ -661,8 +699,6 @@ export function extractEmailEntities(email, options = {}) {
   // 7b. Prefix currency (`VND 6,500,000`, `₫12,000,000`, `Số tiền (VNĐ): 12.000.000`, `VND 12 000 000`, `VNĐ: 6.500.000,00`),
   // deferring explicit scale suffixes (`M`/`mn`/`million`/`thousand`/`k`/`B`/`bn`/`billion`) to scaled parsers and
   // skipping bank account numbers (`Số tài khoản (VND): 19036812345678`, `STK VND: ...`) and matched MST tax codes.
-  const bankAccountPrefixRe =
-    /(?:số[ \t]{1,4}tài[ \t]{1,4}khoản|tài[ \t]{1,4}khoản|\bstk\b|\btk\b|\baccount(?:[ \t]{1,4}(?:no\.?|number|#))?|\bacc(?:t)?\.?(?:[ \t]{1,4}no\.?)?|\biban\b)[ \t]{0,8}(?:ngân[ \t]{1,4}hàng[ \t]{0,8})?\(?[ \t]{0,4}$/i;
   const prefixVndRe =
     /(?:^|[\s([,;:|])(?:VNĐ|VND|₫)[ \t]{0,4}\)?[ \t]{0,4}(?::[ \t]{0,4})?(\d{1,3}(?:[., ]\d{3}){1,5}|\d{5,15})(?:[.,]\d{2})?(?![ \t]{0,4}(?:k|thousand|nghìn|ngàn|triệu|tr|million|mn|m|tỷ|tỉ|billion|bn|b)(?![A-Za-z0-9À-ỹĐđ]))(?!\d)/gi;
   while ((m = prefixVndRe.exec(textForAmountScan)) !== null) {
@@ -677,29 +713,33 @@ export function extractEmailEntities(email, options = {}) {
 
   // 7b-2. Currency-less labeled totals (`Tổng cộng: 6.500.000,00`, `Giá trị hóa đơn: 12.000.000`, `Total: 12,000,000`,
   // `Grand total: 12,000,000`, `Tổng cộng là 12.000.000`, `Tổng cộng: 6.500 (nghìn đồng)`, `Số tiền (triệu đồng): 1.250,5`),
-  // applying label/trailing/table unit-note multipliers, deferring explicit scale suffixes, and excluding FX/quantities.
+  // applying recognized label/trailing/table unit-note multipliers while ignoring non-unit notes like `(đã bao gồm VAT)` or amounts in words.
   const labeledTotalVndRe = new RegExp(
-    `(?:^|[\\s([,;:|])(?:Tổng[ \\t]{1,4}cộng(?:[ \\t]{1,4}(?:số[ \\t]{1,4})?tiền(?:[ \\t]{1,4}thanh[ \\t]{1,4}toán)?)?|Tổng[ \\t]{1,4}(?:(?:số[ \\t]{1,4})?tiền|giá[ \\t]{1,4}trị)(?:[ \\t]{1,4}(?:thanh[ \\t]{1,4}toán|hợp[ \\t]{1,4}đồng|đơn[ \\t]{1,4}hàng|hóa[ \\t]{1,4}đơn))?|Tổng[ \\t]{1,4}thanh[ \\t]{1,4}toán|Giá[ \\t]{1,4}trị(?:[ \\t]{1,4}(?:hóa[ \\t]{1,4}đơn|đơn[ \\t]{1,4}hàng|hợp[ \\t]{1,4}đồng|thanh[ \\t]{1,4}toán))?|Số[ \\t]{1,4}tiền(?:[ \\t]{1,4}(?:thanh[ \\t]{1,4}toán|hóa[ \\t]{1,4}đơn))?|Thành[ \\t]{1,4}tiền|Invoice[ \\t]{1,4}(?:total|amount|value)|(?:Grand[ \\t]{1,4}|Sub)?total(?:[ \\t]{1,4}(?:amount|due|payable|value))?|(?:Payment[ \\t]{1,4}amount|Amount[ \\t]{1,4}due))(?:[ \\t]{0,4}\\(([^)\\n]{1,32})\\))?(?:[ \\t]{0,4}:[ \\t]{0,4}|[ \\t]{1,4}(?:(?:là|is)[ \\t]{1,4})?)(\\d{1,3}(?:[., ]\\d{3}){1,5}(?:[.,]\\d{1,3})?|\\d{1,15}(?:[.,]\\d{1,3})?)(?![., ]?\\d)(?![ \\t]{0,4}(?:k|thousand|nghìn|ngàn|triệu|tr|million|mn|m|tỷ|tỉ|billion|bn|b)(?![A-Za-z0-9À-ỹĐđ]))${fxLookahead}(?![ \\t]{0,4}(?:sản[ \\t]+phẩm|chiếc|cái|hộp|thùng|kg|tấn|lít|mét|m2|bộ|đơn[ \\t]+vị|pcs|units|items|files|pages|days|months|years|records|rows|employees|users|seats))(?:[ \\t]{0,4}\\(([^)\\n]{1,32})\\))?`,
+    `(?:^|[\\s([,;:|])(?:Tổng[ \\t]{1,4}cộng(?:[ \\t]{1,4}(?:số[ \\t]{1,4})?tiền(?:[ \\t]{1,4}thanh[ \\t]{1,4}toán)?)?|Tổng[ \\t]{1,4}(?:(?:số[ \\t]{1,4})?tiền|giá[ \\t]{1,4}trị)(?:[ \\t]{1,4}(?:thanh[ \\t]{1,4}toán|hợp[ \\t]{1,4}đồng|đơn[ \\t]{1,4}hàng|hóa[ \\t]{1,4}đơn))?|Tổng[ \\t]{1,4}thanh[ \\t]{1,4}toán|Giá[ \\t]{1,4}trị(?:[ \\t]{1,4}(?:hóa[ \\t]{1,4}đơn|đơn[ \\t]{1,4}hàng|hợp[ \\t]{1,4}đồng|thanh[ \\t]{1,4}toán))?|Số[ \\t]{1,4}tiền(?:[ \\t]{1,4}(?:thanh[ \\t]{1,4}toán|hóa[ \\t]{1,4}đơn))?|Thành[ \\t]{1,4}tiền|Invoice[ \\t]{1,4}(?:total|amount|value)|(?:Grand[ \\t]{1,4}|Sub)?total(?:[ \\t]{1,4}(?:amount|due|payable|value))?|(?:Payment[ \\t]{1,4}amount|Amount[ \\t]{1,4}due))(?:[ \\t]{0,4}\\(([^)\\n]{1,48})\\))?(?:[ \\t]{0,4}:[ \\t]{0,4}|[ \\t]{1,4}(?:(?:là|is)[ \\t]{1,4})?)(\\d{1,3}(?:[., ]\\d{3}){1,5}(?:[.,]\\d{1,3})?|\\d{1,15}(?:[.,]\\d{1,3})?)(?![., ]?\\d)(?![ \\t]{0,4}(?:k|thousand|nghìn|ngàn|triệu|tr|million|mn|m|tỷ|tỉ|billion|bn|b)(?![A-Za-z0-9À-ỹĐđ]))${fxLookahead}(?![ \\t]{0,4}(?:sản[ \\t]+phẩm|chiếc|cái|hộp|thùng|kg|tấn|lít|mét|m2|bộ|đơn[ \\t]+vị|pcs|units|items|files|pages|days|months|years|records|rows|employees|users|seats))(?:[ \\t]{0,4}\\(([^)\\n]{1,64})\\))?`,
     "gi"
   );
   while ((m = labeledTotalVndRe.exec(textForAmountScan)) !== null) {
-    const labelUnitNote = (m[1] || "").trim();
-    const trailingUnitNote = (m[3] || "").trim();
-    const explicitNote = labelUnitNote || trailingUnitNote;
+    const labelUnitInfo = parseUnitScaleMultiplier(m[1] || "");
+    const trailingUnitInfo = parseUnitScaleMultiplier(m[3] || "");
+    const recognizedExplicit = labelUnitInfo.recognized
+      ? labelUnitInfo
+      : trailingUnitInfo.recognized
+        ? trailingUnitInfo
+        : null;
     let unitInfo;
-    if (explicitNote) {
-      unitInfo = parseUnitScaleMultiplier(explicitNote, fxUnitTestRe);
-      if (unitInfo.fx) {
+    if (recognizedExplicit) {
+      if (recognizedExplicit.fx) {
         hasLabeledForeignCurrency = true;
         continue;
       }
+      unitInfo = recognizedExplicit;
     } else if (ambiguousTableUnitScale) {
       // Fail-closed: ambiguous conflicting table unit headers -> do not emit a misleading unscaled total
       continue;
     } else if (tableUnitScale) {
       unitInfo = tableUnitScale;
     } else {
-      unitInfo = { fx: false, multiplier: 1, isEnglish: false };
+      unitInfo = { recognized: false, fx: false, multiplier: 1, isEnglish: false };
     }
 
     const { multiplier, isEnglish } = unitInfo;
@@ -958,7 +998,20 @@ export function classifyCitationVerification(payload, options = {}) {
   const topWarnings = Array.isArray(payload.warnings) ? payload.warnings : [];
   const warnings = [...packWarnings, ...topWarnings].map((w) => String(w)).filter(Boolean);
 
-  const primaryEvidence = partitioned.operative[0] || partitioned.consolidatedVbhn[0] || null;
+  const citedDocNorm = citedDocNumber.trim().toLowerCase();
+  const evidenceSearchOrder = isVbhn
+    ? [...partitioned.consolidatedVbhn, ...partitioned.operative]
+    : [...partitioned.operative, ...partitioned.consolidatedVbhn];
+  const exactDocEvidence = citedDocNorm
+    ? evidenceSearchOrder.find(
+        (item) => String(item?.doc_number || "").trim().toLowerCase() === citedDocNorm
+      ) || null
+    : null;
+  const primaryEvidence =
+    exactDocEvidence ||
+    (isVbhn
+      ? partitioned.consolidatedVbhn[0] || partitioned.operative[0] || null
+      : partitioned.operative[0] || partitioned.consolidatedVbhn[0] || null);
   const primaryEffAtDate =
     typeof primaryEvidence?.effectiveness_at_date === "string"
       ? primaryEvidence.effectiveness_at_date.trim().toLowerCase()
