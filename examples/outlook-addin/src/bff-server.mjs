@@ -973,9 +973,7 @@ export function createBffRequestHandler({
 
       try {
         taxCode = validateTaxCode(parsedBody.body.tax_code);
-        invoiceDate = parsedBody.body.invoice_date
-          ? validateIsoDate(parsedBody.body.invoice_date, "invoice_date")
-          : defaultAsOfDate;
+        invoiceDate = validateIsoDate(parsedBody.body.invoice_date, "invoice_date");
         invoiceAmountVnd = validateOptionalNonNegativeNumber(
           parsedBody.body.invoice_amount_vnd,
           "invoice_amount_vnd"

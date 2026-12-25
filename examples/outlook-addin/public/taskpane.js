@@ -750,6 +750,7 @@ function initTaskpaneUi() {
       bodyInput.value = "";
     }
     invoiceAmountInput.value = "";
+    if (invoiceDateInput) invoiceDateInput.value = "";
     auditResult.replaceChildren();
     auditResult.hidden = true;
     auditSubmitBtn.disabled = Boolean(keepSubmitDisabled);

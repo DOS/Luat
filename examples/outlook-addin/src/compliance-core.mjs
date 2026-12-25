@@ -1273,23 +1273,62 @@ export function extractEmailEntities(email, options = {}) {
     }
   }
 
-  // 8. Labeled invoice issue date (`Ngày hóa đơn: 15/06/2021`, `Ngày lập hóa đơn: 2021-06-15`, `Invoice date: 2026-02-01`)
-  let extractedInvoiceDate = null;
+  // 8. Labeled invoice issue dates (`Ngày hóa đơn: 15/06/2021`, `Ngày HĐ: 05/07/2025`, `Invoice date: 2026-02-01`)
+  // Collects all distinct valid dates, flags multi-date emails & ambiguous English slash dates (`Invoice date: 07/01/2025`).
+  const extractedInvoiceDates = [];
+  const seenInvDates = new Set();
+  let invoiceDateAmbiguous = false;
   const labeledInvDateRe =
-    /(?:^|[\s([,;:|])(?:Ngày[ \t]{1,4}(?:lập[ \t]{1,4}|phát[ \t]{1,4}hành[ \t]{1,4})?(?:hóa[ \t]{1,4}đơn|HĐ)|Invoice[ \t]{1,4}(?:issue[ \t]{1,4})?date)[ \t]{0,4}(?::[ \t]{0,4}|[ \t]{1,4})(?:(\d{4}-\d{2}-\d{2})|(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4}))(?!\d)/i;
-  const invDateMatch = labeledInvDateRe.exec(combined);
-  if (invDateMatch) {
-    let candidateIso = null;
-    if (invDateMatch[1]) {
-      candidateIso = invDateMatch[1];
-    } else if (invDateMatch[2] && invDateMatch[3] && invDateMatch[4]) {
-      const dd = invDateMatch[2].padStart(2, "0");
-      const mm = invDateMatch[3].padStart(2, "0");
-      candidateIso = `${invDateMatch[4]}-${mm}-${dd}`;
+    /(?:^|[\s([,;:|])(?:Ngày[ \t]{1,4}(?:lập[ \t]{1,4}|phát[ \t]{1,4}hành[ \t]{1,4})?(?:hóa[ \t]{1,4}đơn|HĐ)|Invoice[ \t]{1,4}(?:issue[ \t]{1,4})?date)[ \t]{0,4}(?::[ \t]{0,4}|[ \t]{1,4})(?:(\d{4}-\d{2}-\d{2})|(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4}))(?!\d)/gi;
+  while ((m = labeledInvDateRe.exec(combined)) !== null) {
+    const isEnglishInvLabel = /^[\s([,;:|]*invoice[ \t]+/i.test(m[0]);
+    if (m[1]) {
+      if (isValidIsoDate(m[1]) && !seenInvDates.has(m[1])) {
+        seenInvDates.add(m[1]);
+        extractedInvoiceDates.push(m[1]);
+      }
+    } else if (m[2] && m[3] && m[4]) {
+      const p1 = Number(m[2]);
+      const p2 = Number(m[3]);
+      const year = m[4];
+      const dmyIso = `${year}-${String(p2).padStart(2, "0")}-${String(p1).padStart(2, "0")}`;
+      const mdyIso = `${year}-${String(p1).padStart(2, "0")}-${String(p2).padStart(2, "0")}`;
+      if (isEnglishInvLabel && p1 <= 12 && p2 <= 12 && p1 !== p2) {
+        // Ambiguous US MM/DD vs international DD/MM under English `Invoice date:` label — record both and flag ambiguous
+        invoiceDateAmbiguous = true;
+        if (isValidIsoDate(dmyIso) && !seenInvDates.has(dmyIso)) {
+          seenInvDates.add(dmyIso);
+          extractedInvoiceDates.push(dmyIso);
+        }
+        if (isValidIsoDate(mdyIso) && !seenInvDates.has(mdyIso)) {
+          seenInvDates.add(mdyIso);
+          extractedInvoiceDates.push(mdyIso);
+        }
+      } else if (isEnglishInvLabel && p1 <= 12 && p2 > 12 && isValidIsoDate(mdyIso)) {
+        if (!seenInvDates.has(mdyIso)) {
+          seenInvDates.add(mdyIso);
+          extractedInvoiceDates.push(mdyIso);
+        }
+      } else if (isValidIsoDate(dmyIso)) {
+        if (!seenInvDates.has(dmyIso)) {
+          seenInvDates.add(dmyIso);
+          extractedInvoiceDates.push(dmyIso);
+        }
+      }
     }
-    if (candidateIso && isValidIsoDate(candidateIso)) {
-      extractedInvoiceDate = candidateIso;
-    }
+  }
+  if (extractedInvoiceDates.length > 1) {
+    invoiceDateAmbiguous = true;
+  }
+  // Pick the strictest date when multiple/ambiguous dates exist:
+  // pre-modern (< 2022-07-01) triggers HOLD first; otherwise latest date applies the stricter Law 48/2024 5M threshold.
+  let extractedInvoiceDate = null;
+  if (extractedInvoiceDates.length === 1) {
+    extractedInvoiceDate = extractedInvoiceDates[0];
+  } else if (extractedInvoiceDates.length > 1) {
+    const sortedDates = [...extractedInvoiceDates].sort();
+    const preModern = sortedDates.find((d) => d < MODERN_EINVOICE_START_DATE);
+    extractedInvoiceDate = preModern || sortedDates[sortedDates.length - 1];
   }
 
   return {
@@ -1305,6 +1344,8 @@ export function extractEmailEntities(email, options = {}) {
     maxUnclassifiedGroupedAmountVnd,
     maxAmbiguousScaledAmountVnd,
     extractedInvoiceDate,
+    extractedInvoiceDates,
+    invoiceDateAmbiguous,
     ambiguousTableUnitScale,
     hasUnparsedTaxCode,
     hasInvoiceContext,
@@ -2937,11 +2978,13 @@ export async function auditEmailCompliance(emailInput, options = {}) {
     ? validateIsoDate(options.asOfDate, "as_of_date")
     : formatVietnamIsoDate(options.now ? options.now() : new Date());
   const extracted = extractEmailEntities(emailInput);
+  const callerProvidedInvoiceDate = Boolean(options.invoiceDate);
   const explicitInvoiceDate = options.invoiceDate
     ? validateIsoDate(options.invoiceDate, "invoice_date")
     : extracted.extractedInvoiceDate || null;
   const invoiceDate = explicitInvoiceDate || asOfDate;
   const invoiceDateProvided = explicitInvoiceDate !== null;
+  const invoiceDateAmbiguous = !callerProvidedInvoiceDate && Boolean(extracted.invoiceDateAmbiguous);
 
   const client = offline
     ? null
@@ -3243,7 +3286,7 @@ export async function auditEmailCompliance(emailInput, options = {}) {
     const shouldRunInvoiceGate =
       effectiveAmountVnd !== undefined ||
       effectiveSameDayVnd !== undefined ||
-      Boolean(options.invoiceDate) ||
+      invoiceDateProvided ||
       extracted.hasInvoiceContext;
     let invoiceEntry = null;
     if (shouldRunInvoiceGate) {
@@ -3313,12 +3356,12 @@ export async function auditEmailCompliance(emailInput, options = {}) {
     if (pair?.invoiceEntry) invoiceResults.push(pair.invoiceEntry);
   }
 
-  // 5b. Fail-closed cashless gate whenever an invoice amount, same-day total, explicit invoiceDate, or invoice context has NO Supplier MST
+  // 5b. Fail-closed cashless gate whenever an invoice amount, same-day total, explicit/extracted invoiceDate, or invoice context has NO Supplier MST
   if (
     extracted.taxCodes.length === 0 &&
     (effectiveAmountVnd !== undefined ||
       effectiveSameDayVnd !== undefined ||
-      options.invoiceDate ||
+      invoiceDateProvided ||
       extracted.hasInvoiceContext)
   ) {
     const isLaw48Effective = invoiceDate >= LAW_48_2024_EFFECTIVE_DATE;
@@ -3377,17 +3420,26 @@ export async function auditEmailCompliance(emailInput, options = {}) {
   }
 
   const invoiceDateAssumed = invoiceResults.length > 0 && !invoiceDateProvided;
-  if (invoiceDateAssumed) {
+  const invoiceDateNeedsAttention =
+    invoiceResults.length > 0 && (invoiceDateAssumed || invoiceDateAmbiguous);
+  if (invoiceDateNeedsAttention) {
     overallVerdict = maxVerdict(overallVerdict, "WARN");
   }
 
-  const invoiceDateWarning = invoiceDateAssumed
+  const invoiceDateWarning = invoiceDateAmbiguous && invoiceResults.length > 0
     ? {
         assumed_invoice_date: invoiceDate,
-        en: `Invoice issue date was not provided or detected in the email; point-in-time invoice screening used ${invoiceDate} (as_of_date). Enter the exact Invoice Date to verify Law 48/2024/QH15 temporal windows and historical GDT notices.`,
-        vi: `Chưa cung cấp hoặc trích xuất được ngày lập hóa đơn từ email; kiểm tra hóa đơn tạm dùng ngày ${invoiceDate} (ngày hiệu lực). Cần nhập đúng Ngày lập hóa đơn để đối chiếu mốc Luật 48/2024/QH15 và lịch sử cảnh báo Tổng cục Thuế tại thời điểm xuất hóa đơn.`,
+        candidate_dates: extracted.extractedInvoiceDates,
+        en: `Multiple or ambiguous invoice dates detected (${extracted.extractedInvoiceDates.join(", ")}); evaluated using the strictest date (${invoiceDate}). Enter the exact Invoice Date explicitly to verify each invoice individually.`,
+        vi: `Phát hiện nhiều ngày hóa đơn hoặc định dạng ngày không rõ ràng (${extracted.extractedInvoiceDates.join(", ")}); hệ thống đã tạm kiểm tra theo ngày chặt nhất (${invoiceDate}). Cần nhập rõ Ngày lập hóa đơn cho từng hóa đơn.`,
       }
-    : null;
+    : invoiceDateAssumed
+      ? {
+          assumed_invoice_date: invoiceDate,
+          en: `Invoice issue date was not provided or detected in the email; point-in-time invoice screening used ${invoiceDate} (as_of_date). Enter the exact Invoice Date to verify Law 48/2024/QH15 temporal windows and historical GDT notices.`,
+          vi: `Chưa cung cấp hoặc trích xuất được ngày lập hóa đơn từ email; kiểm tra hóa đơn tạm dùng ngày ${invoiceDate} (ngày hiệu lực). Cần nhập đúng Ngày lập hóa đơn để đối chiếu mốc Luật 48/2024/QH15 và lịch sử cảnh báo Tổng cục Thuế tại thời điểm xuất hóa đơn.`,
+        }
+      : null;
 
   const truncationWarning =
     inputTruncated || entitiesTruncated

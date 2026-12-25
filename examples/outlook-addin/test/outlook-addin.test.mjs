@@ -2440,5 +2440,65 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     assert.equal(mstThenAmountAudit.overall_verdict, "WARN");
     assert.equal(mstThenAmountAudit.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 1_200_000_000);
     assert.equal(mstThenAmountAudit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+
+    // 57. Multi-date invoice email across 2025-07-01 cutoff uses strictest date & emits ambiguous-date WARN
+    const multiDateAudit = await auditEmailCompliance(
+      {
+        subject: "Đối chiếu hóa đơn",
+        body: "MST: 0101234567. Ngày hóa đơn: 30/06/2025, 3.000.000 VNĐ. Ngày hóa đơn: 05/07/2025, 10.000.000 VNĐ.",
+      },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(multiDateAudit.invoice_date, "2025-07-05");
+    assert.equal(multiDateAudit.overall_verdict, "WARN");
+    assert.equal(multiDateAudit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+    assert.ok(multiDateAudit.invoice_date_warning);
+
+    // 58. Ambiguous US/international English `Invoice date: 07/01/2025` fails closed to WARN using strictest date
+    const usDateAudit = await auditEmailCompliance(
+      {
+        subject: "Invoice",
+        body: "MST: 0101234567. Invoice date: 07/01/2025. Invoice total: 10,000,000 VND.",
+      },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(usDateAudit.invoice_date, "2025-07-01");
+    assert.equal(usDateAudit.overall_verdict, "WARN");
+    assert.equal(usDateAudit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+    assert.ok(usDateAudit.invoice_date_warning);
+
+    // 59. Extracted `Ngày HĐ: 15/06/2021` with NO amount triggers invoice gate and returns OUT_OF_MODERN_EINVOICE_WINDOW HOLD
+    const dateOnlyHdAudit = await auditEmailCompliance(
+      { subject: "Thông báo", body: "MST: 0101234567. Ngày HĐ: 15/06/2021." },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(dateOnlyHdAudit.invoice_date, "2021-06-15");
+    assert.equal(dateOnlyHdAudit.invoice_results.length, 1);
+    assert.equal(dateOnlyHdAudit.overall_verdict, "HOLD");
+
+    // 60. taskpane.js resetAuditState clears invoiceDateInput when switching Outlook emails (no stale invoice_date leak)
+    const taskpaneSource = readFileSync(join(STARTER_DIR, "public/taskpane.js"), "utf8");
+    const resetFnMatch = /function resetAuditState\([\s\S]*?\n  \}/.exec(taskpaneSource);
+    assert.ok(resetFnMatch, "resetAuditState must exist in public/taskpane.js");
+    assert.ok(
+      resetFnMatch[0].includes('invoiceDateInput.value = ""'),
+      "resetAuditState must clear invoiceDateInput on email switch"
+    );
+
+    // 61. POST /api/outlook/invoice-check returns 400 VALIDATION_ERROR when invoice_date is omitted
+    const invCheckServer = createBffServer({ offline: true, quiet: true });
+    const invCheckUrl = await listenEphemeral(invCheckServer);
+    try {
+      const missingDateResp = await fetch(`${invCheckUrl}/api/outlook/invoice-check`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tax_code: "0101234567", invoice_amount_vnd: 2_000_000 }),
+      });
+      assert.equal(missingDateResp.status, 400);
+      const missingDateJson = await missingDateResp.json();
+      assert.equal(missingDateJson.code, "VALIDATION_ERROR");
+    } finally {
+      await closeServer(invCheckServer);
+    }
   });
 });
