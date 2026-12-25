@@ -620,6 +620,16 @@ export function renderAuditReportInto(container, report, currentLang = "vi", doc
         )
       : null;
 
+  const unparsedTaxCodeBanner =
+    report.unparsed_tax_code_warning && report.unparsed_tax_code_warning[currentLang]
+      ? el(
+          "div",
+          { className: "verdict-banner tone-warn", text: report.unparsed_tax_code_warning[currentLang] },
+          [],
+          doc
+        )
+      : null;
+
   const emptyNotice =
     sections.length === 0
       ? el(
@@ -641,6 +651,7 @@ export function renderAuditReportInto(container, report, currentLang = "vi", doc
     ...(truncationBanner ? [truncationBanner] : []),
     ...(fxBanner ? [fxBanner] : []),
     ...(unclassifiedAmountBanner ? [unclassifiedAmountBanner] : []),
+    ...(unparsedTaxCodeBanner ? [unparsedTaxCodeBanner] : []),
     ...sections,
     ...(emptyNotice ? [emptyNotice] : []),
   ];

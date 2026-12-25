@@ -1618,5 +1618,173 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       hsListExt.hsCodes.map((h) => h.code),
       ["85171300", "20081110"]
     );
+
+    // 16. Active suspension (HOLD) and partial-repeal (WARN) relations in both classifiers
+    const suspendedCitation = classifyCitationVerification(
+      {
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: true,
+        evidence_pack: {
+          confidence: "high",
+          evidence: [
+            {
+              doc_number: "59/2020/QH14",
+              effectiveness_at_date: "effective",
+              related_modifications: [
+                { relation_type: "suspended_by", target_doc: "99/2025/QH15", effective_from: "2025-07-01" },
+              ],
+            },
+          ],
+        },
+      },
+      { citedDocNumber: "59/2020/QH14", asOfDate: "2025-07-01" }
+    );
+    assert.equal(suspendedCitation.decision, "HOLD");
+    assert.equal(suspendedCitation.label, "SUSPENDED");
+
+    const partialRepealCitation = classifyCitationVerification(
+      {
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: true,
+        evidence_pack: {
+          confidence: "high",
+          evidence: [
+            {
+              doc_number: "59/2020/QH14",
+              effectiveness_at_date: "effective",
+              related_modifications: [
+                {
+                  relation_type: "partially_repealed_by",
+                  target_doc: "99/2025/QH15",
+                  effective_from: "2025-07-01",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      { citedDocNumber: "59/2020/QH14", asOfDate: "2025-07-01" }
+    );
+    assert.equal(partialRepealCitation.decision, "WARN");
+    assert.equal(partialRepealCitation.label, "PARTIALLY REPEALED");
+
+    // Outgoing suspends/partially_repeals on the modifying statute do NOT penalize it
+    const outgoingSuspendsCitation = classifyCitationVerification(
+      {
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: true,
+        evidence_pack: {
+          confidence: "high",
+          evidence: [
+            {
+              doc_number: "99/2025/QH15",
+              effectiveness_at_date: "effective",
+              related_modifications: [
+                { relation_type: "suspends", target_doc: "59/2020/QH14", effective_from: "2025-07-01" },
+              ],
+            },
+          ],
+        },
+      },
+      { citedDocNumber: "99/2025/QH15", asOfDate: "2025-07-01" }
+    );
+    assert.equal(outgoingSuspendsCitation.decision, "ALLOW");
+
+    assert.equal(
+      classifyEffectivenessStatus(
+        {
+          uri: "/vn/act/2020/59-2020-qh14",
+          effectiveness_status: "effective",
+          modifying_edges: [
+            {
+              relation_type: "suspends",
+              source_node_uri: "/vn/act/2025/99-2025-qh15",
+              effective_from: "2025-07-01",
+            },
+          ],
+        },
+        { canonicalUri: "/vn/act/2020/59-2020-qh14", asOfDate: "2025-07-01" }
+      ).decision,
+      "HOLD"
+    );
+    assert.equal(
+      classifyEffectivenessStatus(
+        {
+          uri: "/vn/act/2020/59-2020-qh14",
+          effectiveness_status: "effective",
+          modifying_edges: [
+            {
+              relation_type: "partially_repeals",
+              source_node_uri: "/vn/act/2025/99-2025-qh15",
+              effective_from: "2025-07-01",
+            },
+          ],
+        },
+        { canonicalUri: "/vn/act/2020/59-2020-qh14", asOfDate: "2025-07-01" }
+      ).decision,
+      "WARN"
+    );
+
+    // 17. Table unit headers (`Đơn vị tính: 1.000 đồng`) & trailing unit notes (`Tổng cộng: 6.500 (nghìn đồng)`)
+    const tableUnitBody = "MST: 0101234567\nHóa đơn\nĐơn vị tính: 1.000 đồng\nTổng cộng: 6.500";
+    const tableUnitExt = extractEmailEntities({ subject: "Bảng kê", body: tableUnitBody });
+    assert.equal(tableUnitExt.maxInvoiceAmountVnd, 6_500_000);
+    assert.ok(!tableUnitExt.invoiceAmountsVnd.includes(1_000));
+    const tableUnitAudit = await auditEmailCompliance(
+      { subject: "Bảng kê", body: tableUnitBody },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(tableUnitAudit.overall_verdict, "WARN");
+    assert.equal(tableUnitAudit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+
+    const trailingUnitBody = "MST: 0101234567. Tổng cộng: 6.500 (nghìn đồng)";
+    const trailingUnitAudit = await auditEmailCompliance(
+      { subject: "Hóa đơn", body: trailingUnitBody },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(trailingUnitAudit.overall_verdict, "WARN");
+    assert.equal(trailingUnitAudit.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 6_500_000);
+
+    // 18. English scales `thousand`, `M`, `mn`, `B`, `bn` in suffix & prefix VND forms
+    for (const [body, expected] of [
+      ["MST: 0101234567. Invoice total: 6,500 thousand VND", 6_500_000],
+      ["MST: 0101234567. Invoice total: 1,250M VND", 1_250_000_000],
+      ["MST: 0101234567. Payment VND 6.500M", 6_500_000],
+      ["MST: 0101234567. Invoice total: 1.2bn VND", 1_200_000_000],
+    ]) {
+      const ext = extractEmailEntities({ subject: "Invoice", body });
+      assert.equal(ext.maxInvoiceAmountVnd, expected, `Expected ${expected} from: ${body}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Invoice", body },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN", `Expected mandatory cashless WARN for: ${body}`);
+      assert.equal(audit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+    }
+
+    // 19. Common Vietnamese MST phrasings (`MST của chúng tôi`, `MST công ty`, `Mã số thuế của công ty là`) & unparsed MST WARN
+    for (const mstBody of [
+      "MST của chúng tôi: 0309998888",
+      "MST công ty: 0309998888",
+      "Mã số thuế của công ty là 0309998888",
+    ]) {
+      const mstExt = extractEmailEntities({ subject: "Thông tin", body: mstBody });
+      assert.deepEqual(mstExt.taxCodes, ["0309998888"], `Expected MST extracted from: ${mstBody}`);
+      const mstAudit = await auditEmailCompliance(
+        { subject: "Thông tin", body: mstBody },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(mstAudit.overall_verdict, "HOLD", `Expected adverse MST HOLD for: ${mstBody}`);
+    }
+
+    const unparsedMstAudit = await auditEmailCompliance(
+      { subject: "Thông tin", body: "MST đối tác khu vực miền Nam tại TP.HCM là 0309998888" },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(unparsedMstAudit.overall_verdict, "WARN");
+    assert.ok(unparsedMstAudit.unparsed_tax_code_warning);
   });
 });
