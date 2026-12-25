@@ -432,32 +432,68 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
       "Both pre-LURC phrasings with subjects between 'trước khi' and 'cấp Giấy chứng nhận' must be detected"
     );
 
-    // 2. Cash payment without "bằng" and mixed cash/non-cash line
+    // 2. Cash payment without "bằng", bounded gap with amount ("thanh toán 500.000.000 đồng bằng tiền mặt"), and mixed line
     const cashEdgeFindings = evaluateRealEstateContractClauses(
       [
         "Bên Mua thanh toán tiền mặt tại văn phòng bán hàng.",
+        "Bên Mua thanh toán 500.000.000 đồng bằng tiền mặt.",
         "Thanh toán không dùng tiền mặt hoặc nộp tiền mặt tại văn phòng.",
+        "Bên Mua không được thanh toán 500.000.000 đồng bằng tiền mặt.",
       ],
       "2026-07-01"
     );
     assert.equal(
       cashEdgeFindings.filter((f) => f.ruleId === "re-non-cash-bank-payment-required").length,
-      2
+      3
     );
+    assert.equal(
+      cashEdgeFindings.filter((f) => f.ruleId === "vat-48-2024-cashless-threshold").length,
+      3
+    );
+
+    // 2b. Multi-percentage lines, trailing unrelated negation, and lease-purchase title / FDI recital accuracy
+    const multiPctFindings = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG THUÊ MUA CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Thanh toán 70% khi bàn giao và 100% trước khi cấp sổ hồng.",
+        "30% khi ký; trước khi bàn giao: 75%.",
+        "Bên Mua đặt cọc 3% trước khi dự án đủ điều kiện và không được hoàn lại.",
+        "Đặt cọc 10%; nghiêm cấm chuyển nhượng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(multiPctFindings.some((f) => f.ruleId === "re-offplan-pre-lurc-cap"));
+    assert.ok(multiPctFindings.some((f) => f.ruleId === "re-offplan-prehandover-cap"));
+    assert.ok(multiPctFindings.some((f) => f.ruleId === "re-offplan-deposit-before-eligibility"));
+    assert.ok(multiPctFindings.some((f) => f.ruleId === "re-offplan-deposit-cap"));
+
+    // Domestic apartment lease-purchase at 70% pre-handover must breach 50% cap post-2024-08-01
+    const lpAptFindings = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG THUÊ MUA CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Tổng thanh toán trước khi bàn giao là 70% giá trị hợp đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(lpAptFindings.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"));
 
     // 3. Compliant phrasing must NOT false-HOLD:
     //    - "(đã bao gồm tiền đặt cọc): 30%"
     //    - "(chưa bao gồm tiền đặt cọc): 25%" with 5% deposit (total 30%)
+    //    - "Sau khi đặt cọc, Bên Mua thanh toán đợt 1 là 25%"
+    //    - Statutory comparison mentioning FDI ("70% đối với chủ đầu tư trong nước, 50% đối với chủ đầu tư có vốn đầu tư nước ngoài")
+    //    - Statutory recital mentioning "bán, cho thuê mua nhà ở" on a regular domestic sale contract
     //    - Ordinary Vietnamese prohibitions ("không được thu...", "không ghi giá...", "Không chấp nhận thanh toán bằng tiền mặt")
-    //    - Negated FDI ("Bên Bán không phải là tổ chức kinh tế có vốn đầu tư nước ngoài") with 70% domestic pre-handover
     const compliantEdgeFindings = evaluateRealEstateContractClauses(
       [
-        "Đối tượng: Căn hộ hình thành trong tương lai.",
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Căn cứ Luật 29/2023/QH15 về bán, cho thuê mua nhà ở hình thành trong tương lai.",
         "Bên Bán không phải là tổ chức kinh tế có vốn đầu tư nước ngoài.",
         "Tiền đặt cọc: 5% giá bán.",
+        "Sau khi đặt cọc, Bên Mua thanh toán đợt 1 là 25% giá trị hợp đồng.",
         "Thanh toán đợt 1 (đã bao gồm tiền đặt cọc): 30% giá trị hợp đồng.",
         "Hoặc phương án B: Thanh toán lần đầu (chưa bao gồm tiền đặt cọc): 25% giá trị hợp đồng.",
-        "Tổng số tiền thanh toán trước khi bàn giao là 70% giá trị hợp đồng.",
+        "Tổng số tiền thanh toán trước khi bàn giao không quá 70% đối với chủ đầu tư trong nước, 50% đối với chủ đầu tư có vốn đầu tư nước ngoài.",
         "Chủ đầu tư không được thu tiền đặt cọc trước khi dự án đủ điều kiện đưa vào kinh doanh.",
         "Hai bên cam kết không ghi giá thấp hơn thực tế.",
         "Không chấp nhận thanh toán bằng tiền mặt.",
@@ -470,7 +506,7 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
       `Expected zero false positives on compliant edge clauses, got: ${JSON.stringify(compliantEdgeFindings.map((f) => f.ruleId))}`
     );
 
-    // 4. Fail-closed batch gate: missing off-plan fields (or misspelled deposit_pct) must NEVER return ALLOW
+    // 4. Fail-closed batch gate: missing off-plan fields, omitted initial_payment_includes_deposit, omitted payment_method, and cash_amount_vnd > 0
     const incompleteBatch = await auditProjectBatch({
       batch: {
         as_of_date: "2026-07-01",
@@ -481,12 +517,70 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
             contract_value_vnd: 3_000_000_000,
             deposit_pct: 20, // misspelled field
           },
+          {
+            transaction_id: "RE-OMIT-INCLUDES-DEP",
+            transaction_type: "off_plan_sale",
+            developer_type: "domestic",
+            contract_value_vnd: 3_000_000_000,
+            deposit_percent: 5,
+            initial_payment_percent: 30,
+            // initial_payment_includes_deposit intentionally omitted
+            pre_handover_cumulative_percent: 70,
+            pre_lurc_cumulative_percent: 95,
+            payment_method: "bank_transfer",
+            has_sales_eligibility_notice: true,
+            bank_guarantee_offered: true,
+          },
+          {
+            transaction_id: "RE-CASH-AMT-NO-METHOD",
+            transaction_type: "commercial_lease",
+            developer_type: "domestic",
+            contract_value_vnd: 500_000_000,
+            cash_amount_vnd: 500_000_000,
+          },
         ],
       },
       offline: true,
     });
-    assert.equal(incompleteBatch.decision, "WARN");
-    assert.ok(incompleteBatch.allFindings.some((f) => f.ruleId === "re-offplan-insufficient-data"));
+    assert.equal(incompleteBatch.transactions[0].decision, "WARN");
+    assert.ok(incompleteBatch.transactions[0].findings.some((f) => f.ruleId === "re-offplan-insufficient-data"));
+    assert.ok(incompleteBatch.transactions[0].findings.some((f) => f.ruleId === "re-payment-method-missing"));
+    assert.equal(incompleteBatch.transactions[1].decision, "WARN");
+    assert.ok(
+      incompleteBatch.transactions[1].findings.some(
+        (f) => f.ruleId === "re-offplan-insufficient-data" && f.excerpt.includes("initial_payment_includes_deposit")
+      )
+    );
+    assert.equal(incompleteBatch.transactions[2].decision, "HOLD");
+    assert.ok(incompleteBatch.transactions[2].findings.some((f) => f.ruleId === "re-non-cash-bank-payment-required"));
+    assert.ok(incompleteBatch.transactions[2].findings.some((f) => f.ruleId === "vat-48-2024-cashless-threshold"));
+
+    // Contradictory bank_transfer + positive cash_amount_vnd rejected fail-closed
+    await assert.rejects(
+      () =>
+        auditProjectBatch({
+          batch: {
+            as_of_date: "2026-07-01",
+            transactions: [
+              {
+                transaction_id: "RE-CONTRADICT",
+                transaction_type: "commercial_lease",
+                contract_value_vnd: 500_000_000,
+                payment_method: "bank_transfer",
+                cash_amount_vnd: 500_000_000,
+              },
+            ],
+          },
+          offline: true,
+        }),
+      /contradictory payment_method/
+    );
+
+    // Article-aware citation deduplication on same line
+    const multiArt = extractLegalCitations(["Điều 23 Luật 29/2023/QH15 và Điều 999 Luật 29/2023/QH15"]);
+    assert.equal(multiArt.operative.length, 2);
+    assert.equal(multiArt.operative[0].citedArticle, "Điều 23");
+    assert.equal(multiArt.operative[1].citedArticle, "Điều 999");
 
     // 5. Pre-2024-08-01 domestic off_plan_lease_purchase allows 60% with medium transition advisory (not critical HOLD)
     const preCutoverLeasePurchase = evaluateTransactionCompliance({
@@ -819,6 +913,18 @@ describe("vn-real-estate-land-law-compliance: hardened HTTP server, reporters & 
       });
       assert.equal(effRes.status, 200);
       assert.equal((await effRes.json()).result.status, "EFFECTIVE");
+
+      // #fragment stripped in effectiveness route so offline fixture resolves properly
+      const effFragRes = await fetch(`${origin}/v1/real-estate/effectiveness`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          doc_uri_or_node_uri: "vn/luat/2013/45-2013-qh13#art-1",
+          as_of_date: "2026-07-01",
+        }),
+      });
+      assert.equal(effFragRes.status, 200);
+      assert.equal((await effFragRes.json()).result.status, "EXPIRED_SUPERSEDED");
 
       const impactRes = await fetch(`${origin}/v1/real-estate/compliance/impact`, {
         method: "POST",

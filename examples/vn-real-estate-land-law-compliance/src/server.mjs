@@ -36,6 +36,7 @@ import {
   redactObjectDeep,
   redactSecrets,
   TOOL_NAME,
+  validateCanonicalUri,
   validateCanonicalUriSyntax,
   validateIsoDate,
 } from "./security.mjs";
@@ -548,11 +549,12 @@ export async function handleRealEstateHttpRequest(config, req, res) {
       return;
     }
     try {
+      const normalizedUri = validateCanonicalUri(rawUri);
       const citation = {
         kind: "canonical_uri",
         raw: rawUri.trim(),
-        canonicalUri: rawUri.trim().toLowerCase(),
-        claimText: `Effectiveness check for ${rawUri.trim()}`,
+        canonicalUri: normalizedUri,
+        claimText: `Effectiveness check for ${normalizedUri}`,
         line: 1,
         invalidSyntax: false,
       };

@@ -105,6 +105,11 @@ const GENERIC_RULE_METADATA = Object.freeze({
     full: "Effective 2025-07-01, input VAT creditability requires non-cash payment vouchers for purchases >= 5,000,000 VND.",
     help: "Settle via non-cash bank transfer and retain payment vouchers for VAT creditability.",
   },
+  "re-payment-method-missing": {
+    short: "Required payment_method field omitted (fail-closed WARN)",
+    full: "Explicit payment_method is required to verify Art. 48 Law 29/2023/QH15 bank-transfer and Law 48/2024/QH15 VAT cashless compliance.",
+    help: 'Populate payment_method ("bank_transfer", "cash", or "mixed_cash_bank") and re-run.',
+  },
   "re-offplan-insufficient-data": {
     short: "Required off-plan housing compliance field omitted (fail-closed WARN)",
     full: "Off-plan transactions require explicit deposit, installment, pre-handover, pre-LURC, sales eligibility notice, and bank guarantee fields so the gate never defaults to ALLOW on missing data.",
