@@ -773,6 +773,37 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
       inputItem: { json: { statusCode: 200, body: { legal_bases: manyBases } } },
     });
     assert.equal(selMany.length, 25);
+
+    // 11. Explicit legal_basis_doc_uri checks the UNION of explicit URI + all linked URIs (never drops other bases)
+    const [ctxUnion] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: {
+        json: {
+          body: {
+            code_or_slug: "1.001193",
+            as_of_date: "2026-07-01",
+            legal_basis_doc_uri: "vn/luat/2014/60-2014-qh13",
+          },
+        },
+      },
+    });
+    const selUnion = await runN8nCodeNode(selNode.parameters.jsCode, {
+      nodes: { "Validate DVCQG Code & Build TTHC Drift Payloads": ctxUnion.json },
+      inputItem: { json: procMulti },
+    });
+    assert.equal(selUnion.length, 2, "Explicit legal_basis_doc_uri must still include all other linked bases");
+
+    // 12. Basis listed effective in procedure but reported expired by /effectiveness is added to drifted_legal_bases (drift_count >= 1)
+    const [effOnlyDrift] = await runN8nCodeNode(auditNode.parameters.jsCode, {
+      nodes: {
+        "Validate DVCQG Code & Build TTHC Drift Payloads": ctx1001193.json,
+        "Get DVCQG Procedure (GET /v1/law/procedures/{codeOrSlug})": proc1001193,
+        "Select Linked Legal Basis URI For Effectiveness Check": sel1001193.json,
+      },
+      inputItem: { json: { statusCode: 200, body: { uri: "vn/luat/2014/60-2014-qh13", effectiveness_status: "expired" } } },
+    });
+    assert.equal(effOnlyDrift.json.has_drift_alert, true);
+    assert.equal(effOnlyDrift.json.drift_count, 1);
+    assert.equal(effOnlyDrift.json.drifted_legal_bases[0].doc_uri, "vn/luat/2014/60-2014-qh13");
   });
 
   it("executes E-Invoice & Supplier MST Pre-Posting Risk Gate Code nodes with strict fail-closed HOLD/WARN/ALLOW", async () => {
@@ -1397,29 +1428,40 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     );
     assert.ok(failEndEdge, "Fail-branch HOLD code node 1738000001014 must connect to End node 1738000001015");
 
-    // Verify hs-fta-customs-co-workflow Start hs_code & as_of have no hardcoded defaults
+    // Verify hs-fta-customs-co-workflow Start hs_code & as_of have no hardcoded defaults, search fail-branch goes to 1736000001009, invalid input goes to 1736000001013
     const hsDsl = parseSimpleYaml(readFileSync(join(DIFY_DIR, "hs-fta-customs-co-workflow.dsl.yml"), "utf8"));
     const hsStartVars = hsDsl.workflow.graph.nodes.find((n) => String(n.id) === "1736000001001").data.variables;
     assert.equal(hsStartVars.find((v) => v.variable === "hs_code").default, undefined, "hs_code Start field must not default to 09012110");
     assert.equal(hsStartVars.find((v) => v.variable === "as_of").default, undefined, "HS as_of Start field must default dynamically to today in Asia/Ho_Chi_Minh");
+    const hsSearchFailEdge = hsDsl.workflow.graph.edges.find(
+      (e) => String(e.source) === "1736000001003" && String(e.sourceHandle) === "fail-branch"
+    );
+    assert.equal(String(hsSearchFailEdge?.target), "1736000001009");
+    const hsInvalidEdge = hsDsl.workflow.graph.edges.find(
+      (e) => String(e.source) === "1736000001008" && String(e.sourceHandle) === "false"
+    );
+    assert.equal(String(hsInvalidEdge?.target), "1736000001013");
 
-    // Verify tthc-dvcqg-drift-monitor Start as_of_date has no stale hardcoded default and uses an Iteration node for check_effectiveness
+    // Verify tthc-dvcqg-drift-monitor Start procedure_code & as_of_date have no stale hardcoded defaults and uses an Iteration node for check_effectiveness
     const tthcDsl = parseSimpleYaml(readFileSync(join(DIFY_DIR, "tthc-dvcqg-drift-monitor.dsl.yml"), "utf8"));
-    const tthcDateVar = tthcDsl.workflow.graph.nodes
-      .find((n) => String(n.id) === "1737000001001")
-      .data.variables.find((v) => v.variable === "as_of_date");
-    assert.equal(tthcDateVar.default, undefined, "TTHC as_of_date Start field must default dynamically to today in Asia/Ho_Chi_Minh");
+    const tthcStartVars = tthcDsl.workflow.graph.nodes.find((n) => String(n.id) === "1737000001001").data.variables;
+    assert.equal(tthcStartVars.find((v) => v.variable === "procedure_code").default, undefined, "TTHC procedure_code Start field must not default to 2.002043");
+    assert.equal(tthcStartVars.find((v) => v.variable === "as_of_date").default, undefined, "TTHC as_of_date Start field must default dynamically to today in Asia/Ho_Chi_Minh");
     const tthcIterNode = tthcDsl.workflow.graph.nodes.find((n) => String(n.id) === "1737000001013");
     assert.equal(tthcIterNode?.data?.type, "iteration", "Dify TTHC monitor must check all linked bases via an Iteration node");
     const tthcSelectNode = tthcDsl.workflow.graph.nodes.find((n) => String(n.id) === "1737000001009");
     assert.equal(tthcSelectNode?.data?.error_strategy, "fail-branch", "1737000001009 must fail-branch on >30 bases array limit");
 
-    // Verify regulatory-impact Start doc_uri, date_a, date_b have NO hardcoded Decree 123/2020 defaults
+    // Verify regulatory-impact Start doc_uri, date_a, date_b have NO hardcoded Decree 123/2020 defaults & invalid-input routes to 1739000001014
     const impDsl = parseSimpleYaml(readFileSync(join(DIFY_DIR, "regulatory-impact-precedents-templates.dsl.yml"), "utf8"));
     const impStartVars = impDsl.workflow.graph.nodes.find((n) => String(n.id) === "1739000001001").data.variables;
     for (const key of ["doc_uri", "date_a", "date_b"]) {
       assert.equal(impStartVars.find((v) => v.variable === key).default, undefined, `Impact Start ${key} must not have a silent default`);
     }
+    const impInvalidEdge = impDsl.workflow.graph.edges.find(
+      (e) => String(e.source) === "1739000001011" && String(e.sourceHandle) === "false"
+    );
+    assert.equal(String(impInvalidEdge?.target), "1739000001014");
   });
 
   it("executes embedded Python3 Code nodes across all 4 Dify DSL templates including edge & fail-closed cases", () => {
@@ -1490,6 +1532,23 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     ]);
     assert.equal(hsPriceAndDate.valid_input, true);
     assert.equal(hsPriceAndDate.hs_code, "");
+    assert.equal(hsPriceAndDate.as_of, "2026-07-01");
+
+    // Vietnamese date dd/mm/yyyy parsed to ISO; invalid dd/mm/yyyy refused; HS 2022 edition not misread as HS code; HS conflict refused
+    const hsVnDate = runPythonFunction(hsNormCode, ["mã HS 09012110 tại ngày 30/06/2025", "", "", "1000000000"]);
+    assert.equal(hsVnDate.valid_input, true);
+    assert.equal(hsVnDate.hs_code, "09012110");
+    assert.equal(hsVnDate.as_of, "2025-06-30");
+
+    const hsBadVnDate = runPythonFunction(hsNormCode, ["mã HS 09012110 tại ngày 31/02/2025", "", "", "1000000000"]);
+    assert.equal(hsBadVnDate.valid_input, false);
+
+    const hsEdition2022 = runPythonFunction(hsNormCode, ["biểu thuế HS 2022 cho laptop", "", "", "1000000000"]);
+    assert.equal(hsEdition2022.valid_input, true);
+    assert.equal(hsEdition2022.hs_code, "");
+
+    const hsConflictCode = runPythonFunction(hsNormCode, ["thuế mã HS 84713020", "09012110", "", "1000000000"]);
+    assert.equal(hsConflictCode.valid_input, false);
 
     const badHsNorm = runPythonFunction(hsNormCode, ["", "ABC-999", "2026-07-01", "1000000000"]);
     assert.equal(badHsNorm.valid_input, false);
@@ -1546,11 +1605,11 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(hsMfnZero.ok, true);
     assert.equal(hsMfnZero.best_fta, "");
 
-    // Missing/null MFN rate must NOT recommend an FTA as best_fta
+    // Missing/null MFN rate must NOT recommend an FTA as best_fta, and null rate_pct renders rate_text + quota rates
     const hsMfnNull = runPythonFunction(hsCompareCode, [
       JSON.stringify({
         rates: [
-          { regime: "MFN", rate_pct: null },
+          { regime: "MFN", rate_pct: null, rate_text: "Theo hạn ngạch", in_quota_rate_pct: 5, out_of_quota_rate_pct: 40 },
           { regime: "EVFTA", rate_pct: 5, co_form: "EUR.1 / REX" },
         ],
       }),
@@ -1559,6 +1618,8 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(hsMfnNull.ok, true);
     assert.equal(hsMfnNull.best_fta, "");
     assert.ok(hsMfnNull.best_fta_note.includes("MFN"));
+    assert.ok(hsMfnNull.comparison_markdown.includes("Theo hạn ngạch"));
+    assert.ok(hsMfnNull.comparison_markdown.includes("trong hạn ngạch 5%"));
 
     // 2. TTHC #545 drift monitor (2.002043 drift, 1.001193 no drift, amended severity, expired check_effectiveness, invalid date)
     const tthcRaw = readFileSync(join(DIFY_DIR, "tthc-dvcqg-drift-monitor.dsl.yml"), "utf8");
@@ -1584,7 +1645,17 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(tthcSuggested.code_or_slug, "2.002043");
     assert.equal(tthcSuggested.as_of_date, "2026-07-01");
 
-    // Multi-code query and conflicting date query are refused explicitly
+    // Multi-code query, missing-code query, and conflicting date query are refused explicitly; Vietnamese dd/mm/yyyy & multi-segment DVCQG code work
+    const tthcNoCode = runPythonFunction(tthcValCode, ["Kiểm tra thủ tục đăng ký khai sinh", "", ""]);
+    assert.equal(tthcNoCode.valid_input, false);
+    const tthcVnDate = runPythonFunction(tthcValCode, ["TTHC 2.002043 tại ngày 30/06/2025", "", ""]);
+    assert.equal(tthcVnDate.valid_input, true);
+    assert.equal(tthcVnDate.as_of_date, "2025-06-30");
+    const tthcBadVnDate = runPythonFunction(tthcValCode, ["TTHC 2.002043 tại ngày 31/02/2025", "", ""]);
+    assert.equal(tthcBadVnDate.valid_input, false);
+    const tthcMultiSeg = runPythonFunction(tthcValCode, ["Kiểm tra TTHC 1.001193.000.00.00.H01 tại ngày 2026-07-01", "", ""]);
+    assert.equal(tthcMultiSeg.valid_input, true);
+    assert.equal(tthcMultiSeg.code_or_slug, "1.001193.000.00.00.H01");
     const tthcMultiCode = runPythonFunction(tthcValCode, ["Kiểm tra 1.001193 và 1.004602", "", ""]);
     assert.equal(tthcMultiCode.valid_input, false);
     const tthcConflictDate = runPythonFunction(tthcValCode, ["TTHC 2.002043 tại ngày 2025-05-01", "", "2026-07-01"]);
@@ -1927,6 +1998,28 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     ]);
     assert.equal(conflictImp.valid_input, false);
 
+    // Single conflicting date or >2 dates in query are refused
+    const singleConflictDateImp = runPythonFunction(impNormCode, [
+      "Tác động tại 2025-09-01",
+      "vn/nd/2020/123-2020-nd-cp",
+      "2025-05-01",
+      "2025-07-01",
+      "sme",
+      "",
+      "",
+    ]);
+    assert.equal(singleConflictDateImp.valid_input, false);
+    const threeDatesImp = runPythonFunction(impNormCode, [
+      "vn/nd/2020/123-2020-nd-cp từ 2025-01-01 đến 2025-05-01 và 2025-07-01",
+      "",
+      "",
+      "",
+      "sme",
+      "",
+      "",
+    ]);
+    assert.equal(threeDatesImp.valid_input, false);
+
     const validImp = runPythonFunction(impNormCode, [
       "",
       "vn/nd/2020/123-2020-nd-cp",
@@ -2033,15 +2126,17 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.ok(parsedDetail.legal_solution.includes("hợp đồng tín dụng"));
     assert.equal(impOut.human_review_required, true);
 
-    // Failed optional enrichment calls are surfaced in source_errors_text (not indistinguishable from empty results)
+    // Failed optional enrichment calls are surfaced in source_errors_text, and >10 obligations are not silently truncated
+    const twelveObs = Array.from({ length: 12 }, (_, i) => ({ rule_code: `RULE_${i + 1}`, title: `Nghĩa vụ ${i + 1}` }));
     const partialFailImpOut = runPythonFunction(impSepCode, [
-      JSON.stringify({ impact_level: "low", impact_basis: "diff_only", diff_summary: {} }),
+      JSON.stringify({ impact_level: "low", impact_basis: "diff_only", added_obligations: twelveObs, diff_summary: {} }),
       "",
       JSON.stringify({ slug: "spoof", source_url: "https://evil.example.com/spoof" }),
       "",
       "",
     ]);
     assert.ok(partialFailImpOut.verified_precedent_detail_text.startsWith("None"));
+    assert.ok(partialFailImpOut.added_obligations_text.includes("RULE_12"), "Obligations must not be silently capped at 10");
     assert.ok(partialFailImpOut.source_errors_text.includes("search_precedents"));
     assert.ok(partialFailImpOut.source_errors_text.includes("search_templates"));
     assert.ok(partialFailImpOut.source_errors_text.includes("get_template"));

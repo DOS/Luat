@@ -53,7 +53,7 @@ workflow:
       - id: imp-e4
         source: "1739000001011"
         sourceHandle: "false"
-        target: "1739000001012"
+        target: "1739000001014"
         targetHandle: target
         type: custom
       - id: imp-e5
@@ -176,7 +176,8 @@ workflow:
             ALLOWED_ENTITY_TYPES = {"sme", "hkd", "llc", "jsc", "fdi", "individual", "other"}
             DOC_URI_RE = re.compile(r"^[a-z0-9][a-z0-9/_-]{5,255}$", re.IGNORECASE)
             QUERY_URI_RE = re.compile(r"\b(vn/[a-z0-9_-]+/\d{4}/[a-z0-9_-]+)\b", re.IGNORECASE)
-            QUERY_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+            QUERY_ISO_DATE_RE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+            QUERY_DMY_DATE_RE = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-]((?:19|20)\d{2})\b")
 
             def is_valid_date(iso: str) -> bool:
                 try:
@@ -184,6 +185,23 @@ workflow:
                     return True
                 except Exception:
                     return False
+
+            def extract_query_dates(q_str: str):
+                found = []
+                for m in QUERY_ISO_DATE_RE.finditer(q_str):
+                    iso = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+                    if not is_valid_date(iso):
+                        return None, f"Ngày trong câu hỏi không hợp lệ: {m.group(0)}."
+                    if iso not in found:
+                        found.append(iso)
+                for m in QUERY_DMY_DATE_RE.finditer(q_str):
+                    d_i, mo_i, y_i = int(m.group(1)), int(m.group(2)), int(m.group(3))
+                    iso = f"{y_i:04d}-{mo_i:02d}-{d_i:02d}"
+                    if not is_valid_date(iso):
+                        return None, f"Ngày trong câu hỏi không hợp lệ: {m.group(0)}."
+                    if iso not in found:
+                        found.append(iso)
+                return found, ""
 
             def fail_input(msg: str) -> dict:
                 return {
@@ -211,11 +229,20 @@ workflow:
                 if not uri or ".." in uri or not DOC_URI_RE.fullmatch(uri):
                     return fail_input("Thiếu hoặc sai định dạng doc_uri (vd: vn/nd/2020/123-2020-nd-cp). Vui lòng nhập vào trường doc_uri hoặc nêu rõ trong câu hỏi.")
 
-                q_dates = QUERY_DATE_RE.findall(q_str)
+                q_dates, q_date_err = extract_query_dates(q_str)
+                if q_date_err:
+                    return fail_input(q_date_err)
+                if len(q_dates) > 2:
+                    return fail_input(f"Phát hiện nhiều hơn 2 mốc ngày trong câu hỏi ({', '.join(q_dates)}). Vui lòng chỉ cung cấp đúng cặp date_a và date_b.")
                 field_da = (date_a or "").strip()
                 field_db = (date_b or "").strip()
-                q_da = q_dates[0] if len(q_dates) >= 2 else ""
-                q_db = q_dates[1] if len(q_dates) >= 2 else ""
+                if len(q_dates) == 1:
+                    if field_da and field_db and q_dates[0] not in {field_da, field_db}:
+                        return fail_input(f"Xung đột mốc ngày: câu hỏi nêu ngày {q_dates[0]} không khớp với date_a ({field_da}) hoặc date_b ({field_db}).")
+                    if not (field_da and field_db):
+                        return fail_input("Cần đầy đủ 2 mốc ngày date_a và date_b (YYYY-MM-DD, date_a <= date_b) trong biểu mẫu hoặc câu hỏi.")
+                q_da = q_dates[0] if len(q_dates) == 2 else ""
+                q_db = q_dates[1] if len(q_dates) == 2 else ""
                 if field_da and q_da and field_da != q_da:
                     return fail_input(f"Xung đột date_a: trường biểu mẫu ({field_da}) khác với câu hỏi ({q_da}).")
                 if field_db and q_db and field_db != q_db:
@@ -478,7 +505,7 @@ workflow:
                 if not isinstance(items, list) or not items:
                     return "None"
                 lines = []
-                for ob in items[:10]:
+                for ob in items:
                     if not isinstance(ob, dict):
                         continue
                     code = ob.get("rule_code") or ""
@@ -770,5 +797,19 @@ workflow:
         id: "1739000001012"
         position:
           x: 2320
+          y: 380
+        type: custom
+      - data:
+          answer: >-
+            ⚠️ {{#1739000001002.error_message#}}
+
+            - VI: Không phải tư vấn pháp lý hoặc thuế.
+            - EN: Not legal or tax advice.
+          title: Refusal — Invalid Input Parameters
+          type: answer
+          variables: []
+        id: "1739000001014"
+        position:
+          x: 800
           y: 380
         type: custom

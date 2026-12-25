@@ -51,7 +51,7 @@ workflow:
       - id: hs-e4
         source: "1736000001008"
         sourceHandle: "false"
-        target: "1736000001011"
+        target: "1736000001013"
         targetHandle: target
         type: custom
       - id: hs-e5
@@ -63,7 +63,7 @@ workflow:
       - id: hs-e5-fail
         source: "1736000001003"
         sourceHandle: fail-branch
-        target: "1736000001011"
+        target: "1736000001009"
         targetHandle: target
         type: custom
       - id: hs-e6
@@ -151,11 +151,16 @@ workflow:
             import re
 
             HS_DIGITS_RE = re.compile(r"^(?:\d{2}|\d{4}|\d{6}|\d{8})$")
-            QUERY_LABELED_HS_RE = re.compile(
-                r"(?i)(?:mã\s*hs|hs\s*code|\bhs)\s*[:#-]?\s*(\d{4}(?:\.\d{2}(?:\.\d{2})?)?|\d{6}|\d{8})\b"
+            QUERY_EXPLICIT_LABEL_HS_RE = re.compile(
+                r"(?i)(?:mã\s*hs|hs\s*code)\s*[:#-]?\s*(\d{4}(?:\.\d{2}(?:\.\d{2})?)?|\d{6}|\d{8})\b"
+            )
+            QUERY_SHORT_HS_RE = re.compile(
+                r"(?i)\bhs\s*[:#-]?\s*(\d{4}\.\d{2}(?:\.\d{2})?|\d{6}|\d{8})\b"
             )
             QUERY_DOTTED_8_RE = re.compile(r"\b(\d{4}\.\d{2}\.\d{2})\b")
-            QUERY_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+            QUERY_ISO_DATE_RE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+            QUERY_DOTTED_YMD_RE = re.compile(r"\b((?:19|20)\d{2})\.(\d{2})\.(\d{2})\b")
+            QUERY_DMY_DATE_RE = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-]((?:19|20)\d{2})\b")
 
             def today_vn_iso() -> str:
                 return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).date().isoformat()
@@ -174,77 +179,78 @@ workflow:
                 y, m, d = parts
                 return y[:2] in {"19", "20"} and is_valid_date(f"{y}-{m}-{d}")
 
+            def extract_query_dates(q_str: str):
+                found = []
+                for m in QUERY_ISO_DATE_RE.finditer(q_str):
+                    iso = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+                    if not is_valid_date(iso):
+                        return None, f"Ngày áp dụng trong câu hỏi không hợp lệ: {m.group(0)} (yêu cầu ngày lịch hợp lệ)."
+                    if iso not in found:
+                        found.append(iso)
+                for m in QUERY_DOTTED_YMD_RE.finditer(q_str):
+                    iso = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+                    if not is_valid_date(iso):
+                        return None, f"Ngày áp dụng trong câu hỏi không hợp lệ: {m.group(0)}."
+                    if iso not in found:
+                        found.append(iso)
+                for m in QUERY_DMY_DATE_RE.finditer(q_str):
+                    d_i, mo_i, y_i = int(m.group(1)), int(m.group(2)), int(m.group(3))
+                    iso = f"{y_i:04d}-{mo_i:02d}-{d_i:02d}"
+                    if not is_valid_date(iso):
+                        return None, f"Ngày áp dụng trong câu hỏi không hợp lệ: {m.group(0)}."
+                    if iso not in found:
+                        found.append(iso)
+                return found, ""
+
+            def extract_query_hs(q_str: str) -> str:
+                m = QUERY_EXPLICIT_LABEL_HS_RE.search(q_str) or QUERY_SHORT_HS_RE.search(q_str)
+                if m:
+                    candidate = re.sub(r"[.\s]+", "", m.group(1))
+                    if HS_DIGITS_RE.fullmatch(candidate):
+                        return candidate
+                for dm in QUERY_DOTTED_8_RE.finditer(q_str):
+                    token = dm.group(1)
+                    if not is_dotted_calendar_date(token):
+                        return token.replace(".", "")
+                return ""
+
+            def fail_hs(msg: str, eff_date: str = "") -> dict:
+                return {
+                    "valid_input": False,
+                    "hs_code": "",
+                    "search_query": "",
+                    "as_of": eff_date,
+                    "cif_value_vnd": 0.0,
+                    "error_message": msg,
+                }
+
             def main(query: str, hs_code: str, as_of: str, cif_value_vnd: str) -> dict:
                 q_str = (query or "").strip()
                 field_hs = (hs_code or "").strip()
+                query_hs = extract_query_hs(q_str)
 
                 explicit_hs = ""
                 if field_hs:
                     cleaned = re.sub(r"[.\s]+", "", field_hs)
                     if not HS_DIGITS_RE.fullmatch(cleaned):
-                        return {
-                            "valid_input": False,
-                            "hs_code": "",
-                            "search_query": "",
-                            "as_of": "",
-                            "cif_value_vnd": 0.0,
-                            "error_message": "Mã HS không hợp lệ. Vui lòng nhập đúng 2, 4, 6 hoặc 8 chữ số (vd: 09012110 hoặc 84713020).",
-                        }
+                        return fail_hs("Mã HS không hợp lệ. Vui lòng nhập đúng 2, 4, 6 hoặc 8 chữ số (vd: 09012110 hoặc 84713020).")
+                    if query_hs and query_hs != cleaned:
+                        return fail_hs(f"Xung đột mã HS: trường biểu mẫu ({cleaned}) khác với mã HS trong câu hỏi ({query_hs}).")
                     explicit_hs = cleaned
-                else:
-                    labeled_match = QUERY_LABELED_HS_RE.search(q_str)
-                    query_hs = ""
-                    if labeled_match:
-                        query_hs = re.sub(r"[.\s]+", "", labeled_match.group(1))
-                    else:
-                        for dm in QUERY_DOTTED_8_RE.finditer(q_str):
-                            token = dm.group(1)
-                            if not is_dotted_calendar_date(token):
-                                query_hs = token.replace(".", "")
-                                break
-                    if query_hs and HS_DIGITS_RE.fullmatch(query_hs):
-                        explicit_hs = query_hs
+                elif query_hs:
+                    explicit_hs = query_hs
 
                 field_date = (as_of or "").strip()
-                raw_q_dates = list(dict.fromkeys(QUERY_DATE_RE.findall(q_str)))
-                for qd in raw_q_dates:
-                    if not is_valid_date(qd):
-                        return {
-                            "valid_input": False,
-                            "hs_code": "",
-                            "search_query": "",
-                            "as_of": "",
-                            "cif_value_vnd": 0.0,
-                            "error_message": f"Ngày áp dụng trong câu hỏi không hợp lệ: {qd} (yêu cầu YYYY-MM-DD).",
-                        }
+                raw_q_dates, date_err = extract_query_dates(q_str)
+                if date_err:
+                    return fail_hs(date_err)
                 if len(raw_q_dates) > 1:
-                    return {
-                        "valid_input": False,
-                        "hs_code": "",
-                        "search_query": "",
-                        "as_of": "",
-                        "cif_value_vnd": 0.0,
-                        "error_message": "Phát hiện nhiều mốc ngày khác nhau trong câu hỏi. Vui lòng chỉ định duy nhất một ngày as_of (YYYY-MM-DD).",
-                    }
+                    return fail_hs("Phát hiện nhiều mốc ngày khác nhau trong câu hỏi. Vui lòng chỉ định duy nhất một ngày as_of (YYYY-MM-DD).")
                 query_date = raw_q_dates[0] if raw_q_dates else ""
                 if field_date and not is_valid_date(field_date):
-                    return {
-                        "valid_input": False,
-                        "hs_code": "",
-                        "search_query": "",
-                        "as_of": "",
-                        "cif_value_vnd": 0.0,
-                        "error_message": "Ngày áp dụng as_of không hợp lệ (yêu cầu YYYY-MM-DD).",
-                    }
+                    return fail_hs("Ngày áp dụng as_of không hợp lệ (yêu cầu YYYY-MM-DD).")
                 if field_date and query_date and field_date != query_date:
-                    return {
-                        "valid_input": False,
-                        "hs_code": "",
-                        "search_query": "",
-                        "as_of": "",
-                        "cif_value_vnd": 0.0,
-                        "error_message": f"Xung đột mốc ngày: trường as_of ({field_date}) khác với ngày trong câu hỏi ({query_date}).",
-                    }
+                    return fail_hs(f"Xung đột mốc ngày: trường as_of ({field_date}) khác với ngày trong câu hỏi ({query_date}).")
                 eff_date = field_date or query_date or today_vn_iso()
 
                 search_query = explicit_hs or q_str[:200]
@@ -536,9 +542,22 @@ workflow:
                     found = next((r for r in rates if str(r.get("regime", "")).upper() == reg), None)
                     pct = found.get("rate_pct") if isinstance(found, dict) and isinstance(found.get("rate_pct"), (int, float)) else None
                     co = (found.get("co_form") if isinstance(found, dict) else None) or DEFAULT_CO[reg]
+                    if pct is not None:
+                        rate_display = f"{pct}%"
+                    elif isinstance(found, dict):
+                        parts = []
+                        if found.get("rate_text"):
+                            parts.append(str(found["rate_text"]))
+                        if isinstance(found.get("in_quota_rate_pct"), (int, float)):
+                            parts.append(f"trong hạn ngạch {found['in_quota_rate_pct']}%")
+                        if isinstance(found.get("out_of_quota_rate_pct"), (int, float)):
+                            parts.append(f"ngoài hạn ngạch {found['out_of_quota_rate_pct']}%")
+                        rate_display = " / ".join(parts) if parts else "N/A"
+                    else:
+                        rate_display = "N/A"
                     duty = round(cif_value_vnd * pct / 100.0) if pct is not None else None
                     save = round(cif_value_vnd * (mfn_rate - pct) / 100.0) if (pct is not None and mfn_rate is not None) else None
-                    lines.append(f"| {reg} | {f'{pct}%' if pct is not None else 'N/A'} | {co} | {duty if duty is not None else 'N/A'} | {save if save is not None else 'N/A'} |")
+                    lines.append(f"| {reg} | {rate_display} | {co} | {duty if duty is not None else 'N/A'} | {save if save is not None else 'N/A'} |")
                     if (
                         reg in FTA_REGIMES
                         and pct is not None
@@ -634,6 +653,7 @@ workflow:
             - id: usr-hs-fta
               role: user
               text: |-
+                Câu hỏi người dùng: {{#sys.query#}}
                 Mã HS: {{#1736000001009.resolved_hs_code#}} | Mốc ngày: {{#1736000001002.as_of#}} | Trị giá CIF (VND): {{#1736000001002.cif_value_vnd#}}
                 Mã HS ứng viên khác: {{#1736000001009.alternative_candidates_text#}}
                 FTA tốt nhất: {{#1736000001005.best_fta#}}
@@ -673,4 +693,18 @@ workflow:
         position:
           x: 1900
           y: 360
+        type: custom
+      - data:
+          answer: >-
+            ⚠️ {{#1736000001002.error_message#}}
+
+            - VI: Không phải tư vấn pháp lý hoặc thuế.
+            - EN: Not legal or tax advice.
+          title: Refusal — Invalid HS Input Parameters
+          type: answer
+          variables: []
+        id: "1736000001013"
+        position:
+          x: 780
+          y: 380
         type: custom

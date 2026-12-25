@@ -133,8 +133,7 @@ workflow:
           title: Start
           type: start
           variables:
-            - default: "2.002043"
-              label: Mã TTHC DVCQG chuẩn
+            - label: Mã TTHC DVCQG chuẩn (chọn hoặc nêu trực tiếp trong câu hỏi, vd 1.001193, 1.004602, 2.002043)
               options:
                 - "2.002043"
                 - "1.001193"
@@ -162,8 +161,10 @@ workflow:
                 "2.002043": "Đăng ký thành lập doanh nghiệp",
             }
             CODE_RE = re.compile(r"^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$")
-            QUERY_CODE_RE = re.compile(r"\b(\d\.\d{6}(?:\.[A-Z0-9]+)?)\b")
-            QUERY_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+            QUERY_CODE_RE = re.compile(r"\b(\d\.\d{6}(?:\.[A-Z0-9]+)*)\b")
+            QUERY_ISO_DATE_RE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+            QUERY_DOTTED_YMD_RE = re.compile(r"\b((?:19|20)\d{2})\.(\d{2})\.(\d{2})\b")
+            QUERY_DMY_DATE_RE = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-]((?:19|20)\d{2})\b")
 
             def today_vn_iso() -> str:
                 return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).date().isoformat()
@@ -174,6 +175,29 @@ workflow:
                     return True
                 except Exception:
                     return False
+
+            def extract_query_dates(q_str: str):
+                found = []
+                for m in QUERY_ISO_DATE_RE.finditer(q_str):
+                    iso = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+                    if not is_valid_date(iso):
+                        return None, f"Ngày kiểm tra trong câu hỏi không hợp lệ: {m.group(0)}."
+                    if iso not in found:
+                        found.append(iso)
+                for m in QUERY_DOTTED_YMD_RE.finditer(q_str):
+                    iso = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+                    if not is_valid_date(iso):
+                        return None, f"Ngày kiểm tra trong câu hỏi không hợp lệ: {m.group(0)}."
+                    if iso not in found:
+                        found.append(iso)
+                for m in QUERY_DMY_DATE_RE.finditer(q_str):
+                    d_i, mo_i, y_i = int(m.group(1)), int(m.group(2)), int(m.group(3))
+                    iso = f"{y_i:04d}-{mo_i:02d}-{d_i:02d}"
+                    if not is_valid_date(iso):
+                        return None, f"Ngày kiểm tra trong câu hỏi không hợp lệ: {m.group(0)}."
+                    if iso not in found:
+                        found.append(iso)
+                return found, ""
 
             def main(query: str, procedure_code: str, as_of_date: str) -> dict:
                 q_str = query or ""
@@ -186,26 +210,35 @@ workflow:
                         "preset_name": "",
                         "as_of_date": "",
                     }
-                code = found_codes[0] if found_codes else (procedure_code or "").strip()
+                field_code = (procedure_code or "").strip()
+                query_code = found_codes[0] if found_codes else ""
+                if field_code and query_code and field_code != query_code:
+                    return {
+                        "valid_input": False,
+                        "error_message": f"Xung đột mã TTHC: trường biểu mẫu ({field_code}) khác với câu hỏi ({query_code}).",
+                        "code_or_slug": "",
+                        "preset_name": "",
+                        "as_of_date": "",
+                    }
+                code = query_code or field_code
                 if not code or not CODE_RE.fullmatch(code):
                     return {
                         "valid_input": False,
-                        "error_message": "Mã TTHC DVCQG không hợp lệ (vd: 1.001193, 1.004602, 2.002043).",
+                        "error_message": "Vui lòng cung cấp mã TTHC DVCQG hợp lệ trong câu hỏi hoặc trường procedure_code (vd: 1.001193, 1.004602, 2.002043).",
                         "code_or_slug": "",
                         "preset_name": "",
                         "as_of_date": "",
                     }
                 field_date = (as_of_date or "").strip()
-                raw_q_dates = list(dict.fromkeys(QUERY_DATE_RE.findall(q_str)))
-                for qd in raw_q_dates:
-                    if not is_valid_date(qd):
-                        return {
-                            "valid_input": False,
-                            "error_message": f"Ngày kiểm tra trong câu hỏi không hợp lệ: {qd} (yêu cầu YYYY-MM-DD).",
-                            "code_or_slug": code,
-                            "preset_name": CANONICAL_CODES.get(code, ""),
-                            "as_of_date": "",
-                        }
+                raw_q_dates, date_err = extract_query_dates(q_str)
+                if date_err:
+                    return {
+                        "valid_input": False,
+                        "error_message": date_err,
+                        "code_or_slug": code,
+                        "preset_name": CANONICAL_CODES.get(code, ""),
+                        "as_of_date": "",
+                    }
                 if len(raw_q_dates) > 1:
                     return {
                         "valid_input": False,
