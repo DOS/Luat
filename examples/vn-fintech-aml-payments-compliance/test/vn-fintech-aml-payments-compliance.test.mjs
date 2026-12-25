@@ -554,6 +554,8 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
         "# Compliant Policy",
         "- SMS OTP alone is prohibited for transfers above 10,000,000 VND; chip CCCD biometric is mandatory per 50/2024/TT-NHNN (which superseded 2345/QĐ-NHNN).",
         "- Transfers above 10,000,000 VND without biometric verification are blocked.",
+        "- Transfers above 10,000,000 VND without biometric verification shall be rejected.",
+        "- Transfers above 10,000,000 VND without biometric verification should be blocked.",
         "- Transfers above 10,000,000 VND are not permitted without biometric verification.",
         "- Transfers above 10,000,000 VND may not proceed without biometric verification.",
         "- Customers can't initiate transfers above 10,000,000 VND without biometric verification.",
@@ -776,6 +778,7 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Nghị định 101/2012/NĐ-CP chưa bị bãi bỏ bởi Nghị định 52/2024/NĐ-CP.",
       "Decree 52/2024/NĐ-CP is superseded by Decree 101/2012/NĐ-CP.",
       "Decree 52/2024/NĐ-CP replaces prior rules while our wallets still follow Decree 101/2012/NĐ-CP.",
+      "Decree 152/2024/NĐ-CP replaces Decree 101/2012/NĐ-CP.",
     ]) {
       const r = await auditComplianceDocument({
         content: badReplacement,
@@ -797,6 +800,8 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
 
     for (const goodReplacement of [
       "Nghị định 101/2012/NĐ-CP được thay thế bằng Nghị định 52/2024/NĐ-CP.",
+      "Nghị định 101/2012/NĐ-CP, được thay thế bởi Nghị định 52/2024/NĐ-CP.",
+      "Decree 101/2012/NĐ-CP, which was replaced by Decree 52/2024/NĐ-CP.",
       "Nghị định 52/2024/NĐ-CP, thay thế Nghị định 101/2012/NĐ-CP, áp dụng từ 01/07/2024.",
       "Decree 52/2024/NĐ-CP replaced Decree 101/2012/NĐ-CP from 2024-07-01.",
       "Decree 52/2024/NĐ-CP, replacing Decree 101/2012/NĐ-CP, applies from 2024-07-01.",
@@ -1076,6 +1081,32 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
         });
         assert.equal(r.decision, "HOLD", `Expected live HOLD for: ${liveAdversarial}`);
       }
+
+      // Fail-closed on EvidencePack confidence === "insufficient_evidence" even when verdict === "supported"
+      const insufficientDoc = await auditComplianceDocument({
+        content: "Reference 52/2024/NĐ-CP.",
+        asOfDate: "2026-07-01",
+        offline: false,
+        apiKey,
+        baseUrl: `${mock.baseUrl}/v1/law`,
+        allowLoopback: true,
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              verdict: "supported",
+              citation_exists: true,
+              effective_on_date: true,
+              evidence_pack: {
+                confidence: "insufficient_evidence",
+                evidence: [],
+                warnings: ["Insufficient primary evidence"],
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          ),
+      });
+      assert.equal(insufficientDoc.decision, "HOLD");
+      assert.ok(insufficientDoc.allFindings.some((f) => f.ruleId === "citation-insufficient-evidence"));
 
       // Circuit breaker opens after 3 consecutive 503s so large batches don't wait 200x timeouts
       let failFetchCalls = 0;

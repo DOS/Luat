@@ -439,14 +439,34 @@ function normalizeClaimForStatuteMatch(raw) {
     .replace(/\/QD-/gi, "/QĐ-");
 }
 
+const ID_BEFORE_BOUNDARY_RE = /[\p{L}\p{N}_-]/u;
+const ID_AFTER_BOUNDARY_RE = /[\p{L}\p{N}-]/u;
+
+function hasIdentifierBoundaries(text, idx, len) {
+  if (idx > 0 && ID_BEFORE_BOUNDARY_RE.test(text[idx - 1])) {
+    return false;
+  }
+  const end = idx + len;
+  if (end < text.length && ID_AFTER_BOUNDARY_RE.test(text[end])) {
+    return false;
+  }
+  return true;
+}
+
 function findIdentifierIndex(textUpper, identifiers) {
   let best = -1;
   for (const id of identifiers) {
     if (!id) continue;
     const normId = normalizeClaimForStatuteMatch(id).toUpperCase();
-    const idx = textUpper.indexOf(normId);
-    if (idx >= 0 && (best === -1 || idx < best)) {
-      best = idx;
+    let pos = 0;
+    while ((pos = textUpper.indexOf(normId, pos)) !== -1) {
+      if (hasIdentifierBoundaries(textUpper, pos, normId.length)) {
+        if (best === -1 || pos < best) {
+          best = pos;
+        }
+        break;
+      }
+      pos += 1;
     }
   }
   return best;
@@ -459,15 +479,19 @@ function findAllIdentifierIndices(textUpper, identifiers) {
     const normId = normalizeClaimForStatuteMatch(id).toUpperCase();
     let pos = 0;
     while ((pos = textUpper.indexOf(normId, pos)) !== -1) {
-      positions.push(pos);
-      pos += normId.length;
+      if (hasIdentifierBoundaries(textUpper, pos, normId.length)) {
+        positions.push(pos);
+        pos += normId.length;
+      } else {
+        pos += 1;
+      }
     }
   }
   return Array.from(new Set(positions)).sort((a, b) => a - b);
 }
 
 const CLAUSE_SPLIT_RE =
-  /(?:;\s*|\.(?=\s|$)\s*|,(?!\d|\s*(?:which\s+)?(?:replace[sd]?|replacing|supersedes?|superseded|superseding|repeals?|repealed|repealing|thay\s+thế|bãi\s+bỏ)(?![\p{L}\p{N}]))\s*(?:(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s*)?|\s+(?<![\p{L}\p{N}])(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s+)/giu;
+  /(?:;\s*|\.(?=\s|$)\s*|,(?!\d|\s*(?:which\s+)?(?:(?:was|were|is|has\s+been|had\s+been)\s+)?(?:(?:đã|sẽ)\s+)?(?:(?:được|bị)\s+)?(?:replace[sd]?|replacing|supersedes?|superseded|superseding|repeals?|repealed|repealing|thay\s+thế|bãi\s+bỏ)(?![\p{L}\p{N}]))\s*(?:(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s*)?|\s+(?<![\p{L}\p{N}])(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s+)/giu;
 
 function splitReplacementClauses(text) {
   CLAUSE_SPLIT_RE.lastIndex = 0;
@@ -477,22 +501,35 @@ function splitReplacementClauses(text) {
     .filter(Boolean);
 }
 
-function extractLocalClause(rawLine, matchIndex, matchLength) {
+function computeClauseSpans(rawLine) {
+  const spans = [];
   const sepRe = new RegExp(CLAUSE_SPLIT_RE.source, "giu");
-  let clauseStart = 0;
-  let clauseEnd = rawLine.length;
+  let start = 0;
   let m;
   while ((m = sepRe.exec(rawLine)) !== null) {
-    const sepStart = m.index;
-    const sepEnd = m.index + m[0].length;
-    if (sepEnd <= matchIndex) {
-      clauseStart = sepEnd;
-    } else if (sepStart >= matchIndex + matchLength) {
-      clauseEnd = sepStart;
-      break;
+    spans.push({ start, end: m.index });
+    start = m.index + m[0].length;
+  }
+  spans.push({ start, end: rawLine.length });
+  return spans;
+}
+
+function extractClauseFromSpans(rawLine, spans, matchIndex) {
+  let lo = 0;
+  let hi = spans.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const span = spans[mid];
+    if (matchIndex < span.start) {
+      hi = mid - 1;
+    } else if (matchIndex >= span.end && mid + 1 < spans.length) {
+      lo = mid + 1;
+    } else {
+      return rawLine.slice(span.start, span.end).trim().slice(0, 320);
     }
   }
-  return rawLine.slice(clauseStart, clauseEnd).trim().slice(0, 320);
+  const fallback = spans[Math.max(0, Math.min(lo, spans.length - 1))];
+  return rawLine.slice(fallback.start, fallback.end).trim().slice(0, 320);
 }
 
 function isSingleOccurrenceHistoricalReplacement(
@@ -635,13 +672,20 @@ export function extractLegalCitations(lines) {
   for (let i = 0; i < lines.length; i += 1) {
     const rawLine = normalizeCitationText(lines[i] ?? "");
     const lineNum = i + 1;
+    let clauseSpans = null;
+    const getLocalClause = (matchIndex) => {
+      if (!clauseSpans) {
+        clauseSpans = computeClauseSpans(rawLine);
+      }
+      return extractClauseFromSpans(rawLine, clauseSpans, matchIndex);
+    };
 
     CANONICAL_URI_RE.lastIndex = 0;
     let uriMatch;
     while ((uriMatch = CANONICAL_URI_RE.exec(rawLine)) !== null) {
       const candidate = uriMatch[1].toLowerCase();
       const excerpt = extractClaimWindow(rawLine, uriMatch.index, uriMatch[0].length, 320);
-      const localClause = extractLocalClause(rawLine, uriMatch.index, uriMatch[0].length);
+      const localClause = getLocalClause(uriMatch.index);
       const dedupeKey = `uri:${lineNum}:${candidate}`;
       if (byDedupeKey.has(dedupeKey)) {
         byDedupeKey.get(dedupeKey).occurrences.push(localClause);
@@ -671,7 +715,7 @@ export function extractLegalCitations(lines) {
     while ((docMatch = STATUTORY_NUMBER_RE.exec(rawLine)) !== null) {
       const docNumber = normalizeDocNumber(docMatch[1]);
       const excerpt = extractClaimWindow(rawLine, docMatch.index, docMatch[0].length, 320);
-      const localClause = extractLocalClause(rawLine, docMatch.index, docMatch[0].length);
+      const localClause = getLocalClause(docMatch.index);
       const dedupeKey = `doc:${lineNum}:${docNumber}`;
       if (byDedupeKey.has(dedupeKey)) {
         byDedupeKey.get(dedupeKey).occurrences.push(localClause);
@@ -1406,6 +1450,35 @@ export class DosLawFintechClient {
           vi: `Đối chiếu và chỉnh sửa câu chữ theo đúng quy định của ${docNumber}.`,
         },
       };
+    } else if (apiData.evidence_pack?.confidence === "insufficient_evidence") {
+      status = "INSUFFICIENT_EVIDENCE";
+      severity = "high";
+      warnings.push(
+        `DOS Legal API returned EvidencePack confidence="insufficient_evidence" for ${docNumber} as of ${validDate}.`
+      );
+      finding = {
+        source: "citation",
+        ruleId: "citation-insufficient-evidence",
+        category: "citation_verification",
+        severity: "high",
+        line: citation.line ?? null,
+        txId: citation.txId || null,
+        customerId: citation.customerId || null,
+        excerpt: claimText,
+        title: {
+          en: `Fail-closed: DOS Legal API returned insufficient_evidence for ${docNumber}`,
+          vi: `Khóa an toàn (fail-closed): DOS Legal API trả về insufficient_evidence cho ${docNumber}`,
+        },
+        riskSummary: {
+          en: `EvidencePack confidence is "insufficient_evidence" for ${docNumber} on ${validDate}; fail-closed citation gate forces HOLD.`,
+          vi: `Độ tin cậy bằng chứng là "insufficient_evidence" đối với ${docNumber} tại ngày ${validDate}; hệ thống khóa an toàn HOLD.`,
+        },
+        remediation: {
+          en: `Verify the operative primary text of ${docNumber} directly on https://luat.app/ before relying on this citation.`,
+          vi: `Đối chiếu trực tiếp văn bản quy phạm gốc ${docNumber} trên https://luat.app/ trước khi áp dụng.`,
+        },
+        statutoryRefs: [docNumber],
+      };
     } else if (evidenceOnlyVbhn && !citedIsVbhn) {
       status = "VBHN_EVIDENCE_ONLY";
       severity = "medium";
@@ -1862,7 +1935,7 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
   const waivedBioGlobalRe =
     /(?:(?:sms\s*)?otp[- ]?only|chỉ\s*(?:cần|dùng)\s*otp|(?:không\s*(?:yêu cầu|bắt buộc|cần)|miễn)\s*(?:xác thực\s*)?sinh trắc học|biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:optional|not\s*required|waived)|without\s*(?:mandatory\s*)?biometric)/giu;
   const bioProhibitionAfterWaiverRe =
-    /(?:(?:is|are|will\s+be|must\s+be|bị|sẽ\s+bị)\s+(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|từ\s+chối|chặn|(?:nghiêm\s+)?cấm)|(?:is|are|will|shall|should)\s+(?:not|never)\s+(?:be\s+)?(?:permitted|allowed|accepted|used|processed|executed|approved)|(?:must\s+not|may\s+not|cannot|can['’]t|can\s+not)\s+(?:be\s+)?(?:used|accepted|permitted|allowed|processed|executed)|không\s+(?:được(?:\s+(?:phép|chấp\s+nhận|thực\s+hiện))?|chấp\s+nhận))/iu;
+    /(?:(?:is|are|(?:will|must|shall|should)\s+be|bị|sẽ\s+bị)\s+(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|từ\s+chối|chặn|(?:nghiêm\s+)?cấm)|(?:is|are|will|shall|should)\s+(?:not|never)\s+(?:be\s+)?(?:permitted|allowed|accepted|used|processed|executed|approved)|(?:must\s+not|may\s+not|cannot|can['’]t|can\s+not)\s+(?:be\s+)?(?:used|accepted|permitted|allowed|processed|executed)|không\s+(?:được(?:\s+(?:phép|chấp\s+nhận|thực\s+hiện))?|chấp\s+nhận))/iu;
   const bioProhibitionBeforeWaiverRe =
     /(?<![\p{L}\p{N}])(?:prohibit(?:s|ed)?|forbid(?:s|den)?|disallow(?:s|ed)?|reject(?:s|ed)?|block(?:s|ed)?|(?:not|never)\s+(?:be\s+)?(?:allow(?:ed)?|permit(?:ted)?|accept(?:ed)?|authoriz(?:e|ed)|process(?:ed)?|execut(?:e|ed)|approv(?:e|ed)|complet(?:e|ed))|cannot|can['’]t|can\s+not|must\s+not|may\s+not|cấm|từ\s+chối|chặn|không\s+(?:được(?:\s+phép|\s+thực\s+hiện)?|chấp\s+nhận|cho\s+phép|miễn))(?![\p{L}\p{N}])/iu;
   const negatedProhibitionVerbRe =
@@ -2260,12 +2333,19 @@ export async function auditComplianceDocument({
     throw new Error("Either filePath or content must be provided to auditComplianceDocument");
   }
 
-  const client = offline
-    ? null
-    : new DosLawFintechClient({ apiKey, baseUrl, allowLoopback, fetchImpl });
-
   const lines = text.split(/\r?\n/);
   const extracted = extractLegalCitations(lines);
+  const docLiveCap = Math.min(500, Math.max(MAX_LIVE_REQUESTS_PER_AUDIT, extracted.all.length + 10));
+  const client = offline
+    ? null
+    : new DosLawFintechClient({
+        apiKey,
+        baseUrl,
+        allowLoopback,
+        maxRequests: docLiveCap,
+        fetchImpl,
+      });
+
   const verifiedCitations = await verifyExtractedCitations(extracted.all, effectiveAsOfDate, {
     offline,
     client,
