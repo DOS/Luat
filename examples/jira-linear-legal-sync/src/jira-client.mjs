@@ -372,6 +372,10 @@ export async function upsertJiraIssue(
       issueType: validType,
       existingLabels: existing.fields?.labels,
     });
+    // Explicitly clear stale statutory deadline when removed from the normalized ticket
+    if (!ticket.statutoryDeadline && existing.fields?.duedate) {
+      updateFields.duedate = null;
+    }
     // Jira PUT /issue/:key updates editable fields without re-sending immutable project/issuetype
     delete updateFields.project;
     delete updateFields.issuetype;

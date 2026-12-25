@@ -263,15 +263,41 @@ export function evaluateSellerInvoiceGate(
     typeof sameDayTotalVnd === "number" ? sameDayTotalVnd : -1
   );
 
+  let effectiveThresholdVnd;
+  if (outOfModernWindow) {
+    effectiveThresholdVnd = null;
+  } else if (executionGateBlocked) {
+    effectiveThresholdVnd =
+      typeof regime?.cashless_threshold_vnd === "number" && Number.isFinite(regime.cashless_threshold_vnd)
+        ? regime.cashless_threshold_vnd
+        : null;
+  } else if (isLaw48Effective) {
+    // Unconditionally enforce statutory Law 48/2024/QH15 5,000,000 VND threshold
+    // so weaker/legacy upstream values (e.g., 20,000,000 VND) can never override it.
+    effectiveThresholdVnd = LAW_48_2024_CASHLESS_THRESHOLD_VND;
+  } else {
+    const upstreamThreshold =
+      typeof regime?.cashless_threshold_vnd === "number" &&
+      Number.isFinite(regime.cashless_threshold_vnd) &&
+      regime.cashless_threshold_vnd > 0
+        ? regime.cashless_threshold_vnd
+        : statutoryThresholdVnd;
+    effectiveThresholdVnd = Math.min(upstreamThreshold, statutoryThresholdVnd);
+  }
+
   let cashlessProofRequired = regime?.cashless_proof_required ?? null;
-  if (!cashlessProofRequired && !outOfModernWindow && !executionGateBlocked) {
-    if (effectiveAmountVnd >= statutoryThresholdVnd) {
+  if (!outOfModernWindow && !executionGateBlocked) {
+    if (effectiveAmountVnd >= effectiveThresholdVnd) {
+      // Unconditionally enforce statutory mandatory cashless proof when amount/same-day total
+      // meets or exceeds the statutory threshold (never let weaker upstream values suppress it).
       cashlessProofRequired = "mandatory";
-    } else if (effectiveAmountVnd >= 0) {
-      cashlessProofRequired =
-        typeof sameDayTotalVnd === "number" ? "recommended" : "conditional_on_same_day_total";
-    } else {
-      cashlessProofRequired = "unknown_amount";
+    } else if (!cashlessProofRequired) {
+      if (effectiveAmountVnd >= 0) {
+        cashlessProofRequired =
+          typeof sameDayTotalVnd === "number" ? "recommended" : "conditional_on_same_day_total";
+      } else {
+        cashlessProofRequired = "unknown_amount";
+      }
     }
   }
 
@@ -326,8 +352,8 @@ export function evaluateSellerInvoiceGate(
       decision = "VERIFY_CASHLESS_AND_GDT";
       const lawNameEn = isLaw48Effective ? "Law 48/2024/QH15" : "prior VAT Law (< 2025-07-01)";
       const lawNameVi = isLaw48Effective ? "Luật 48/2024/QH15" : "Luật Thuế GTGT trước 01/07/2025";
-      reasonEn = `No adverse notice indexed, but ${lawNameEn} cashless payment proof is MANDATORY (>= ${statutoryThresholdVnd.toLocaleString("en-US")} VND). Verify invoice XML on GDT portal.`;
-      reasonVi = `Chưa ghi nhận thông báo rủi ro, nhưng BẮT BUỘC có chứng từ thanh toán không dùng tiền mặt theo ${lawNameVi} (>= ${statutoryThresholdVnd.toLocaleString("vi-VN")} VNĐ). Đối chiếu hóa đơn trực tiếp trên cổng Tổng cục Thuế.`;
+      reasonEn = `No adverse notice indexed, but ${lawNameEn} cashless payment proof is MANDATORY (>= ${effectiveThresholdVnd.toLocaleString("en-US")} VND). Verify invoice XML on GDT portal.`;
+      reasonVi = `Chưa ghi nhận thông báo rủi ro, nhưng BẮT BUỘC có chứng từ thanh toán không dùng tiền mặt theo ${lawNameVi} (>= ${effectiveThresholdVnd.toLocaleString("vi-VN")} VNĐ). Đối chiếu hóa đơn trực tiếp trên cổng Tổng cục Thuế.`;
     } else {
       decision = "PROCEED_VERIFY_DIRECTLY";
       reasonEn =
@@ -346,7 +372,7 @@ export function evaluateSellerInvoiceGate(
     cashless_gate: {
       law_reference: isLaw48Effective ? "Law 48/2024/QH15" : "Prior VAT Law (< 2025-07-01)",
       effective_date: isLaw48Effective ? LAW_48_2024_EFFECTIVE_DATE : MODERN_EINVOICE_START_DATE,
-      threshold_vnd: regime?.cashless_threshold_vnd ?? (outOfModernWindow ? null : statutoryThresholdVnd),
+      threshold_vnd: effectiveThresholdVnd,
       cashless_proof_required: cashlessProofRequired,
       invoice_amount_vnd: invoiceAmountVnd ?? null,
       same_day_total_vnd: sameDayTotalVnd ?? null,

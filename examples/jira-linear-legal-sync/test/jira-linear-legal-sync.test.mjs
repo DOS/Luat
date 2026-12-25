@@ -808,3 +808,431 @@ describe("CLI: --offline --dry-run, --provider jira|linear|both, and --json", ()
     assert.equal(report.counts.dry_run, 10);
   });
 });
+
+describe("Issue #603 hardening regressions: concurrency, deadline clearing, fallback keys, markDone, and Linear exact markers", () => {
+  it("serializes concurrent syncWebhookEvent calls for the same external key so zero duplicate Jira/Linear tickets are created", async () => {
+    const jiraStore = new Map();
+    const linearStore = new Map();
+    let jiraCreateCount = 0;
+    let linearCreateCount = 0;
+    let jiraSeq = 1;
+    let linearSeq = 1;
+
+    const jiraServer = http.createServer(async (req, res) => {
+      const body = await readHttpJsonBody(req);
+      if (req.method === "POST" && req.url === "/rest/api/3/search/jql") {
+        await new Promise((r) => setTimeout(r, 35));
+        const labelMatch = /labels = "(dos-law-key-[0-9a-f]{16})"/.exec(body.jql || "");
+        const targetLabel = labelMatch ? labelMatch[1] : null;
+        const matched = Array.from(jiraStore.values()).filter((i) =>
+          (i.fields.labels || []).includes(targetLabel),
+        );
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ issues: matched }));
+        return;
+      }
+      if (req.method === "POST" && req.url === "/rest/api/3/issue") {
+        await new Promise((r) => setTimeout(r, 35));
+        jiraCreateCount += 1;
+        const key = `LEGAL-${jiraSeq++}`;
+        const issue = { id: String(2000 + jiraSeq), key, fields: body.fields };
+        jiraStore.set(key, issue);
+        res.writeHead(201, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ id: issue.id, key: issue.key }));
+        return;
+      }
+      if (req.method === "PUT" && req.url?.startsWith("/rest/api/3/issue/")) {
+        const key = decodeURIComponent(req.url.slice("/rest/api/3/issue/".length));
+        const existing = jiraStore.get(key);
+        existing.fields = { ...existing.fields, ...body.fields };
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const linearServer = http.createServer(async (req, res) => {
+      const body = await readHttpJsonBody(req);
+      if (body.query === FIND_ISSUE_BY_EXTERNAL_MARKER_QUERY) {
+        await new Promise((r) => setTimeout(r, 35));
+        const { marker } = body.variables;
+        const nodes = Array.from(linearStore.values()).filter((n) => n.description.includes(marker));
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { issues: { nodes } } }));
+        return;
+      }
+      if (body.query === CREATE_ISSUE_MUTATION) {
+        await new Promise((r) => setTimeout(r, 35));
+        linearCreateCount += 1;
+        const id = `lin_conc_${String(linearSeq).padStart(4, "0")}`;
+        const identifier = `LEG-${linearSeq++}`;
+        const node = { id, identifier, url: `https://linear.app/acme/issue/${identifier}`, ...body.variables.input };
+        linearStore.set(id, node);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { issueCreate: { success: true, issue: node } } }));
+        return;
+      }
+      if (body.query === UPDATE_ISSUE_MUTATION) {
+        const existing = linearStore.get(body.variables.id);
+        Object.assign(existing, body.variables.input);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { issueUpdate: { success: true, issue: existing } } }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const jiraOrigin = await startServer(jiraServer);
+    const linearOrigin = await startServer(linearServer);
+
+    try {
+      const opts = {
+        provider: "both",
+        allowLoopback: true,
+        asOfDate: "2026-12-24",
+        jira: {
+          baseUrl: `${jiraOrigin}/rest/api/3/`,
+          email: "compliance-bot@acme.vn",
+          apiToken: "jira_loopback_valid_tok_8f3a2b1c9d",
+          projectKey: "LEGAL",
+        },
+        linear: {
+          apiUrl: `${linearOrigin}/graphql`,
+          apiKey: "lin_api_loopback_valid_9c4e7a2b5d",
+          teamId: "11111111-2222-4333-8444-555555555555",
+        },
+      };
+
+      const ev1 = {
+        ...SAMPLE_EVENTS[0],
+        delivery_id: "01950000-0000-7000-8000-000000006031",
+      };
+      const ev2 = {
+        ...SAMPLE_EVENTS[0],
+        delivery_id: "01950000-0000-7000-8000-000000006032",
+      };
+
+      const [res1, res2] = await Promise.all([
+        syncWebhookEvent(ev1, opts),
+        syncWebhookEvent(ev2, opts),
+      ]);
+
+      assert.equal(jiraCreateCount, 1, "Concurrent calls for same externalKey must create only 1 Jira issue");
+      assert.equal(linearCreateCount, 1, "Concurrent calls for same externalKey must create only 1 Linear issue");
+      assert.equal(res1.providers.find((p) => p.provider === "jira")?.action, "created");
+      assert.equal(res1.providers.find((p) => p.provider === "linear")?.action, "created");
+      assert.equal(res2.providers.find((p) => p.provider === "jira")?.action, "unchanged");
+      assert.equal(res2.providers.find((p) => p.provider === "linear")?.action, "unchanged");
+    } finally {
+      await closeServer(jiraServer);
+      await closeServer(linearServer);
+    }
+  });
+
+  it("explicitly sends duedate: null (Jira) and dueDate: null (Linear) when a removed statutory deadline becomes null", async () => {
+    const jiraStore = new Map();
+    const linearStore = new Map();
+    const jiraPutBodies = [];
+    const linearUpdateInputs = [];
+
+    const jiraServer = http.createServer(async (req, res) => {
+      const body = await readHttpJsonBody(req);
+      if (req.method === "POST" && req.url === "/rest/api/3/search/jql") {
+        const labelMatch = /labels = "(dos-law-key-[0-9a-f]{16})"/.exec(body.jql || "");
+        const targetLabel = labelMatch ? labelMatch[1] : null;
+        const matched = Array.from(jiraStore.values()).filter((i) =>
+          (i.fields.labels || []).includes(targetLabel),
+        );
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ issues: matched }));
+        return;
+      }
+      if (req.method === "POST" && req.url === "/rest/api/3/issue") {
+        const key = "LEGAL-10";
+        const issue = { id: "3010", key, fields: body.fields };
+        jiraStore.set(key, issue);
+        res.writeHead(201, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ id: issue.id, key: issue.key }));
+        return;
+      }
+      if (req.method === "PUT" && req.url?.startsWith("/rest/api/3/issue/")) {
+        jiraPutBodies.push(body);
+        const key = decodeURIComponent(req.url.slice("/rest/api/3/issue/".length));
+        const existing = jiraStore.get(key);
+        existing.fields = { ...existing.fields, ...body.fields };
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const linearServer = http.createServer(async (req, res) => {
+      const body = await readHttpJsonBody(req);
+      if (body.query === FIND_ISSUE_BY_EXTERNAL_MARKER_QUERY) {
+        const { marker } = body.variables;
+        const nodes = Array.from(linearStore.values()).filter((n) => n.description.includes(marker));
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { issues: { nodes } } }));
+        return;
+      }
+      if (body.query === CREATE_ISSUE_MUTATION) {
+        const node = {
+          id: "lin_dead_0001",
+          identifier: "LEG-10",
+          url: "https://linear.app/acme/issue/LEG-10",
+          ...body.variables.input,
+        };
+        linearStore.set(node.id, node);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { issueCreate: { success: true, issue: node } } }));
+        return;
+      }
+      if (body.query === UPDATE_ISSUE_MUTATION) {
+        linearUpdateInputs.push(body.variables.input);
+        const existing = linearStore.get(body.variables.id);
+        Object.assign(existing, body.variables.input);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { issueUpdate: { success: true, issue: existing } } }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const jiraOrigin = await startServer(jiraServer);
+    const linearOrigin = await startServer(linearServer);
+
+    try {
+      const opts = {
+        provider: "both",
+        allowLoopback: true,
+        asOfDate: "2026-12-24",
+        jira: {
+          baseUrl: `${jiraOrigin}/rest/api/3/`,
+          email: "compliance-bot@acme.vn",
+          apiToken: "jira_loopback_valid_tok_8f3a2b1c9d",
+          projectKey: "LEGAL",
+        },
+        linear: {
+          apiUrl: `${linearOrigin}/graphql`,
+          apiKey: "lin_api_loopback_valid_9c4e7a2b5d",
+          teamId: "11111111-2222-4333-8444-555555555555",
+        },
+      };
+
+      const withDeadline = {
+        ...SAMPLE_EVENTS[0],
+        delivery_id: "01950000-0000-7000-8000-000000006033",
+        effective_from: "2025-07-01",
+      };
+      await syncWebhookEvent(withDeadline, opts);
+      assert.equal(jiraStore.get("LEGAL-10").fields.duedate, "2025-07-01");
+      assert.equal(linearStore.get("lin_dead_0001").dueDate, "2025-07-01");
+
+      // Update the same document with effective_from removed (normalized statutoryDeadline === null)
+      const withoutDeadline = { ...withDeadline, delivery_id: "01950000-0000-7000-8000-000000006034" };
+      delete withoutDeadline.effective_from;
+
+      const updateRes = await syncWebhookEvent(withoutDeadline, opts);
+      assert.equal(updateRes.statutoryDeadline, null);
+      assert.equal(updateRes.providers.find((p) => p.provider === "jira")?.action, "updated");
+      assert.equal(updateRes.providers.find((p) => p.provider === "linear")?.action, "updated");
+
+      assert.equal(jiraPutBodies.length, 1);
+      assert.equal(Object.hasOwn(jiraPutBodies[0].fields, "duedate"), true);
+      assert.equal(jiraPutBodies[0].fields.duedate, null);
+      assert.equal(jiraStore.get("LEGAL-10").fields.duedate, null);
+
+      assert.equal(linearUpdateInputs.length, 1);
+      assert.equal(Object.hasOwn(linearUpdateInputs[0], "dueDate"), true);
+      assert.equal(linearUpdateInputs[0].dueDate, null);
+      assert.equal(linearStore.get("lin_dead_0001").dueDate, null);
+    } finally {
+      await closeServer(jiraServer);
+      await closeServer(linearServer);
+    }
+  });
+
+  it("isolates identifier-less standard legal events using delivery-specific external keys so unrelated alerts never merge", () => {
+    const eventA = {
+      event_type: "legal.document.published",
+      delivery_id: "01950000-0000-7000-8000-000000006035",
+      occurred_at: "2026-12-24T01:00:00Z",
+      summary: "Unrelated notice A without doc_uri/node_uri/doc_number",
+    };
+    const eventB = {
+      event_type: "legal.document.published",
+      delivery_id: "01950000-0000-7000-8000-000000006036",
+      occurred_at: "2026-12-24T01:05:00Z",
+      summary: "Unrelated notice B without doc_uri/node_uri/doc_number",
+    };
+
+    const ticketA = normalizeWebhookEventToTicket(eventA, { asOfDate: "2026-12-24" });
+    const ticketB = normalizeWebhookEventToTicket(eventB, { asOfDate: "2026-12-24" });
+
+    assert.notEqual(ticketA.externalKey, ticketB.externalKey);
+    assert.notEqual(ticketA.externalLabel, ticketB.externalLabel);
+    assert.ok(ticketA.externalKey.includes(eventA.delivery_id));
+    assert.ok(ticketB.externalKey.includes(eventB.delivery_id));
+  });
+
+  it("ignores unrelated Linear prose mentioning externalLabel and only matches exact structured marker lines", async () => {
+    const ticket = normalizeWebhookEventToTicket(SAMPLE_EVENTS[0], { asOfDate: "2026-12-24" });
+    const linearStore = new Map();
+    // Seed an unrelated Linear issue whose prose mentions the externalLabel as a bare substring
+    linearStore.set("lin_prose_0001", {
+      id: "lin_prose_0001",
+      identifier: "LEG-99",
+      title: "Postmortem discussing external compliance keys",
+      description: `During triage we referenced ${ticket.externalLabel} in passing, do not overwrite this issue.`,
+      dueDate: null,
+      priority: 3,
+      url: "https://linear.app/acme/issue/LEG-99",
+    });
+
+    let updateCalls = 0;
+    let createCalls = 0;
+
+    const linearServer = http.createServer(async (req, res) => {
+      const body = await readHttpJsonBody(req);
+      if (body.query === FIND_ISSUE_BY_EXTERNAL_MARKER_QUERY) {
+        const { marker } = body.variables;
+        const nodes = Array.from(linearStore.values()).filter((n) => n.description.includes(marker));
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { issues: { nodes } } }));
+        return;
+      }
+      if (body.query === CREATE_ISSUE_MUTATION) {
+        createCalls += 1;
+        const node = {
+          id: "lin_real_0002",
+          identifier: "LEG-100",
+          url: "https://linear.app/acme/issue/LEG-100",
+          ...body.variables.input,
+        };
+        linearStore.set(node.id, node);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { issueCreate: { success: true, issue: node } } }));
+        return;
+      }
+      if (body.query === UPDATE_ISSUE_MUTATION) {
+        updateCalls += 1;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: { issueUpdate: { success: true, issue: linearStore.get(body.variables.id) } } }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const linearOrigin = await startServer(linearServer);
+    try {
+      const created = await upsertLinearIssue(ticket, {
+        apiUrl: `${linearOrigin}/graphql`,
+        apiKey: "lin_api_loopback_valid_9c4e7a2b5d",
+        teamId: "11111111-2222-4333-8444-555555555555",
+        allowLoopback: true,
+      });
+
+      assert.equal(created.action, "created");
+      assert.equal(createCalls, 1);
+      assert.equal(updateCalls, 0);
+      assert.equal(
+        linearStore.get("lin_prose_0001").title,
+        "Postmortem discussing external compliance keys",
+        "Unrelated Linear issue mentioning label in prose must never be overwritten",
+      );
+
+      // Re-running upsert now matches the structured exact marker on lin_real_0002
+      const second = await upsertLinearIssue(ticket, {
+        apiUrl: `${linearOrigin}/graphql`,
+        apiKey: "lin_api_loopback_valid_9c4e7a2b5d",
+        teamId: "11111111-2222-4333-8444-555555555555",
+        allowLoopback: true,
+      });
+      assert.equal(second.action, "unchanged");
+      assert.equal(second.issueId, "lin_real_0002");
+    } finally {
+      await closeServer(linearServer);
+    }
+  });
+
+  it("handles replayCache.markDone() returning false cleanly without evicting active in-flight entries", async () => {
+    let currentNowMs = Date.parse("2026-07-01T12:00:00Z");
+    const replayCache = new DeliveryReplayCache({ maxEntries: 1, ttlMs: 60_000, inFlightTtlMs: 1_000 });
+    let releaseFirst;
+    let releaseSecond;
+
+    const server = createWebhookServer({
+      secret: STRONG_SECRET,
+      replayCache,
+      now: () => currentNowMs,
+      onEvent: async (event) => {
+        if (event.delivery_id === SAMPLE_EVENTS[0].delivery_id) {
+          await new Promise((resolveHold) => {
+            releaseFirst = resolveHold;
+          });
+          return { first: true };
+        }
+        await new Promise((resolveHold) => {
+          releaseSecond = resolveHold;
+        });
+        return { second: true };
+      },
+    });
+
+    const baseUrl = await startServer(server);
+    const postSigned = (eventObj, ts) => {
+      const rawBody = JSON.stringify(eventObj);
+      return fetch(`${baseUrl}/webhooks/dos-legal`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-DOS-Legal-Timestamp": String(ts),
+          "X-DOS-Legal-Delivery-Id": eventObj.delivery_id,
+          "X-DOS-Legal-Signature": signDosLegalWebhook(STRONG_SECRET, ts, rawBody),
+        },
+        body: rawBody,
+      });
+    };
+
+    try {
+      const firstTs = Math.floor(currentNowMs / 1000);
+      const p1 = postSigned(SAMPLE_EVENTS[0], firstTs);
+      while (!releaseFirst) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+
+      // Advance clock past first request's inFlightTtlMs (1s) and start a second in-flight delivery that takes the sole slot
+      currentNowMs += 2_000;
+      const secondTs = Math.floor(currentNowMs / 1000);
+      const p2 = postSigned(SAMPLE_EVENTS[1], secondTs);
+      while (!releaseSecond) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+
+      // Release first delivery: markDone() returns false because the 1-slot cache holds SAMPLE_EVENTS[1] in_flight
+      releaseFirst();
+      const res1 = await p1;
+      assert.equal(res1.status, 200);
+      const json1 = await res1.json();
+      assert.equal(json1.ok, true);
+      assert.equal(json1.dedup_recorded, false);
+      assert.equal(typeof json1.warning, "string");
+      assert.equal(replayCache.getState(SAMPLE_EVENTS[1].delivery_id, currentNowMs), "in_flight");
+
+      releaseSecond();
+      const res2 = await p2;
+      assert.equal(res2.status, 200);
+      const json2 = await res2.json();
+      assert.equal(json2.dedup_recorded, true);
+    } finally {
+      await closeServer(server);
+    }
+  });
+});

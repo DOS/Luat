@@ -641,7 +641,8 @@ export class SapNetSuiteComplianceAdapter {
     netsuiteWebhookSecret = null,
     dosLegalWebhookSecret = null,
     onLegalWatchAction = null,
-    requireLegalWatchActionHandler = false,
+    requireLegalWatchActionHandler = undefined,
+    auditOnly = false,
     erpBaseCurrency = null,
   } = {}) {
     this.offline = Boolean(offline);
@@ -661,7 +662,10 @@ export class SapNetSuiteComplianceAdapter {
     this.netsuiteWebhookSecret = netsuiteWebhookSecret;
     this.dosLegalWebhookSecret = dosLegalWebhookSecret;
     this.onLegalWatchAction = onLegalWatchAction;
-    this.requireLegalWatchActionHandler = Boolean(requireLegalWatchActionHandler);
+    this.auditOnly = Boolean(auditOnly);
+    this._explicitRequireActionHandler = requireLegalWatchActionHandler !== undefined;
+    this.requireLegalWatchActionHandler =
+      requireLegalWatchActionHandler !== undefined ? Boolean(requireLegalWatchActionHandler) : false;
     this.erpBaseCurrency = erpBaseCurrency;
   }
 
@@ -1428,6 +1432,8 @@ export class SapNetSuiteComplianceAdapter {
       let complianceImpact = null;
       let vbhnSeparation = null;
       let caseLaw = [];
+      let impactOk = false;
+      let caseLawOk = false;
       const enrichmentWarnings = [];
       if (domainsMissing) {
         enrichmentWarnings.push("DOMAINS_MISSING");
@@ -1469,6 +1475,7 @@ export class SapNetSuiteComplianceAdapter {
         ]);
 
         if (impactRes.ok) {
+          impactOk = true;
           complianceImpact = impactRes.data;
           vbhnSeparation = extractVbhnSeparation(impactRes.data);
         } else {
@@ -1476,6 +1483,7 @@ export class SapNetSuiteComplianceAdapter {
         }
 
         if (caseLawRes.ok) {
+          caseLawOk = true;
           caseLaw = sanitizeCaseLawItems(caseLawRes.data);
         } else {
           enrichmentWarnings.push(`CASE_LAW_UNAVAILABLE:${caseLawRes.error.code}`);
@@ -1499,7 +1507,7 @@ export class SapNetSuiteComplianceAdapter {
           domains,
         },
         enrichment: {
-          fdi_compliance_enriched: isFdiComplianceEvent,
+          fdi_compliance_enriched: isFdiComplianceEvent && (impactOk || caseLawOk),
           compliance_impact: complianceImpact,
           vbhn_separation: vbhnSeparation,
           case_law: caseLaw,
@@ -1582,10 +1590,14 @@ export class SapNetSuiteComplianceAdapter {
    *
    * Bind to `127.0.0.1` or deploy behind an authenticated internal ERP gateway.
    */
-  async handleHttpRequest(req, res) {
+  async handleHttpRequest(req, res, { requireLegalWatchActionHandler } = {}) {
     const parsedUrl = new URL(req.url ?? "/", "http://127.0.0.1");
     const method = (req.method ?? "GET").toUpperCase();
     const pathname = parsedUrl.pathname;
+    const effectiveRequireActionHandler =
+      requireLegalWatchActionHandler !== undefined
+        ? Boolean(requireLegalWatchActionHandler)
+        : this.requireLegalWatchActionHandler;
 
     const sendJson = (status, body, extraHeaders = {}) => {
       res.writeHead(status, {
@@ -1656,6 +1668,7 @@ export class SapNetSuiteComplianceAdapter {
       const result = await this.handleLegalWatchWebhook({
         rawBody: rawRes.buffer,
         headers: req.headers,
+        requireActionHandler: effectiveRequireActionHandler,
       });
       sendJson(result.status ?? 500, result, { "Cache-Control": "no-store" });
       return;
@@ -1845,20 +1858,44 @@ export function createSapNetSuiteAdapter(config) {
   return new SapNetSuiteComplianceAdapter(config);
 }
 
+function resolveServerRequireActionHandler(adapter, serverOptions = {}) {
+  if (serverOptions && serverOptions.requireLegalWatchActionHandler !== undefined) {
+    return Boolean(serverOptions.requireLegalWatchActionHandler);
+  }
+  if (serverOptions && serverOptions.auditOnly === true) {
+    return false;
+  }
+  if (adapter._explicitRequireActionHandler) {
+    return Boolean(adapter.requireLegalWatchActionHandler);
+  }
+  if (adapter.auditOnly === true) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * Create a zero-dependency Node `http.Server` exposing SAP Business One & Oracle NetSuite
  * compliance endpoints and HMAC-SHA256 webhook receivers.
+ *
+ * Enforces fail-closed `requireLegalWatchActionHandler: true` by default — even when callers
+ * pass an existing `SapNetSuiteComplianceAdapter` instance — unless `auditOnly: true` or
+ * `requireLegalWatchActionHandler: false` was explicitly configured.
  */
-export function createSapNetSuiteHttpServer(adapterOrConfig) {
-  const adapter =
-    adapterOrConfig instanceof SapNetSuiteComplianceAdapter
-      ? adapterOrConfig
-      : new SapNetSuiteComplianceAdapter({
-          requireLegalWatchActionHandler: true,
-          ...adapterOrConfig,
-        });
+export function createSapNetSuiteHttpServer(adapterOrConfig, serverOptions = {}) {
+  const isAdapterInstance = adapterOrConfig instanceof SapNetSuiteComplianceAdapter;
+  const adapter = isAdapterInstance
+    ? adapterOrConfig
+    : new SapNetSuiteComplianceAdapter({
+        requireLegalWatchActionHandler:
+          adapterOrConfig?.requireLegalWatchActionHandler !== undefined
+            ? Boolean(adapterOrConfig.requireLegalWatchActionHandler)
+            : adapterOrConfig?.auditOnly !== true,
+        ...adapterOrConfig,
+      });
+  const requireLegalWatchActionHandler = resolveServerRequireActionHandler(adapter, serverOptions);
   return http.createServer((req, res) => {
-    void adapter.handleHttpRequest(req, res).catch((err) => {
+    void adapter.handleHttpRequest(req, res, { requireLegalWatchActionHandler }).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, {
           "Content-Type": "application/json; charset=utf-8",

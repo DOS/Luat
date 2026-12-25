@@ -290,11 +290,18 @@ export async function upsertLinearIssue(
   });
 
   const nodes = Array.isArray(searchData?.issues?.nodes) ? searchData.issues.nodes : [];
-  const exactMarker = `External Label:** \`${ticket.externalLabel}\``;
+  const exactMarkerLine = `- **External Label:** \`${ticket.externalLabel}\``;
+  const htmlMarkerLine = `<!-- ${ticket.externalLabel} -->`;
   const existing =
-    nodes.find((node) => typeof node?.description === "string" && node.description.includes(exactMarker)) ??
-    nodes.find((node) => typeof node?.description === "string" && node.description.includes(ticket.externalLabel)) ??
-    null;
+    nodes.find((node) => {
+      if (typeof node?.description !== "string") return false;
+      return node.description
+        .split(/\r?\n/)
+        .some((line) => {
+          const trimmed = line.trim();
+          return trimmed === exactMarkerLine || trimmed === htmlMarkerLine;
+        });
+    }) ?? null;
 
   if (existing) {
     const issueId = String(existing.id ?? "");
@@ -320,7 +327,11 @@ export async function upsertLinearIssue(
       title: createInput.title,
       description: createInput.description,
       priority: createInput.priority,
-      ...(createInput.dueDate ? { dueDate: createInput.dueDate } : {}),
+      ...(createInput.dueDate
+        ? { dueDate: createInput.dueDate }
+        : existing.dueDate
+          ? { dueDate: null }
+          : {}),
     };
 
     const updateData = await executeLinearGraphql({

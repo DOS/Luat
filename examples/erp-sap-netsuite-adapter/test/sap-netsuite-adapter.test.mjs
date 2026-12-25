@@ -21,6 +21,7 @@ import {
   evaluateAccountingGate,
   extractProcedureDriftAlerts,
   extractVbhnSeparation,
+  fetchJsonStrict,
   formatProcedureDetailHtml,
   formatVietnamIsoDate,
   normalizeHsCalculateRequest,
@@ -1737,5 +1738,276 @@ describe("End-to-end offline loopback HTTP server & mock DOS Legal Core integrat
     );
     assert.ok(formatProcedureDetailHtml(tthcJson).includes("168/2025/NĐ-CP"));
     assert.ok(new SapNetSuiteComplianceAdapter({ offline: true }).offline);
+  });
+});
+
+describe("Issue #603 hardening regressions: fail-closed server, non-evicting replay cache, accurate fdi_compliance_enriched, and content-length fast-fail", () => {
+  it("enforces fail-closed requireLegalWatchActionHandler: true when passing an adapter instance to createSapNetSuiteHttpServer unless auditOnly / requireLegalWatchActionHandler: false is set", async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const makeSignedReq = (deliveryId) => {
+      const body = JSON.stringify({
+        event_type: "business.risk.detected",
+        delivery_id: deliveryId,
+        occurred_at: new Date().toISOString(),
+        tax_code: "0309999999",
+        tax_status_code: "06",
+      });
+      return {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-DOS-Legal-Timestamp": String(nowSec),
+          "X-DOS-Legal-Delivery-Id": deliveryId,
+          "X-DOS-Legal-Signature": signDosLegalWatchPayload(TEST_DOS_SECRET, nowSec, body),
+        },
+        body,
+      };
+    };
+
+    // 1. Adapter instance without explicit opt-out MUST fail closed with 503 on HTTP server
+    const defaultAdapter = createSapNetSuiteAdapter({
+      offline: true,
+      dosLegalWebhookSecret: TEST_DOS_SECRET,
+    });
+    const failClosedServer = createSapNetSuiteHttpServer(defaultAdapter);
+    const failClosedBound = await listenOnLoopback(failClosedServer);
+    try {
+      const id1 = "01950000-0000-7000-8000-000000006031";
+      const res = await fetch(`${failClosedBound.origin}/v1/erp/webhooks/dos-legal`, makeSignedReq(id1));
+      assert.equal(res.status, 503);
+      const json = await res.json();
+      assert.equal(json.ok, false);
+      assert.equal(json.code, "WEBHOOK_ACTION_HANDLER_UNCONFIGURED");
+      assert.equal(defaultAdapter.replayCache.has(id1), false);
+    } finally {
+      await closeServer(failClosedServer);
+    }
+
+    // 2. Explicit auditOnly: true or requireLegalWatchActionHandler: false opts out cleanly
+    for (const [opt, deliveryId] of [
+      [{ auditOnly: true }, "01950000-0000-7000-8000-000000006032"],
+      [{ requireLegalWatchActionHandler: false }, "01950000-0000-7000-8000-000000006033"],
+    ]) {
+      const optOutAdapter = createSapNetSuiteAdapter({
+        offline: true,
+        dosLegalWebhookSecret: TEST_DOS_SECRET,
+        ...opt,
+      });
+      const srv = createSapNetSuiteHttpServer(optOutAdapter);
+      const bound = await listenOnLoopback(srv);
+      try {
+        const res = await fetch(`${bound.origin}/v1/erp/webhooks/dos-legal`, makeSignedReq(deliveryId));
+        assert.equal(res.status, 200);
+        const json = await res.json();
+        assert.equal(json.ok, true);
+        assert.equal(json.action_dispatched, false);
+      } finally {
+        await closeServer(srv);
+      }
+    }
+  });
+
+  it("never evicts in_flight entries from DeliveryReplayCache and returns 503 without dispatching when saturated", async () => {
+    const nowMs = Date.parse("2026-07-01T12:00:00Z");
+    const ts = Math.floor(nowMs / 1000);
+    const cache = new DeliveryReplayCache({ maxEntries: 2, ttlMs: 60_000 });
+
+    const id1 = "01950000-0000-7000-8000-000000006041";
+    const id2 = "01950000-0000-7000-8000-000000006042";
+    const id3 = "01950000-0000-7000-8000-000000006043";
+
+    assert.equal(cache.markInFlight(id1, nowMs), true);
+    assert.equal(cache.markInFlight(id2, nowMs), true);
+    // Full of in_flight -> must return false and preserve both in_flight entries
+    assert.equal(cache.markInFlight(id3, nowMs), false);
+    assert.equal(cache.getState(id1, nowMs), "in_flight");
+    assert.equal(cache.getState(id2, nowMs), "in_flight");
+    assert.equal(cache.getState(id3, nowMs), null);
+
+    // Mark id1 done -> id3 evicts only done id1 and preserves in_flight id2
+    assert.equal(cache.markDone(id1, nowMs), true);
+    assert.equal(cache.markInFlight(id3, nowMs), true);
+    assert.equal(cache.getState(id1, nowMs), null);
+    assert.equal(cache.getState(id2, nowMs), "in_flight");
+    assert.equal(cache.getState(id3, nowMs), "in_flight");
+
+    // End-to-end webhook handler: 1-slot cache held in_flight -> 2nd delivery returns 503 without dispatching
+    let releaseFirst;
+    let dispatchedCount = 0;
+    const singleSlotCache = new DeliveryReplayCache({ maxEntries: 1, ttlMs: 60_000 });
+    const adapter = createSapNetSuiteAdapter({
+      offline: true,
+      dosLegalWebhookSecret: TEST_DOS_SECRET,
+      replayCache: singleSlotCache,
+      requireLegalWatchActionHandler: true,
+      onLegalWatchAction: async () => {
+        dispatchedCount += 1;
+        await new Promise((r) => {
+          releaseFirst = r;
+        });
+      },
+    });
+
+    const makeCall = (deliveryId) => {
+      const rawBody = JSON.stringify({
+        event_type: "business.risk.detected",
+        delivery_id: deliveryId,
+        occurred_at: "2026-07-01T12:00:00Z",
+        tax_code: "0309999999",
+        tax_status_code: "06",
+      });
+      return adapter.handleLegalWatchWebhook({
+        rawBody,
+        headers: {
+          "X-DOS-Legal-Timestamp": String(ts),
+          "X-DOS-Legal-Delivery-Id": deliveryId,
+          "X-DOS-Legal-Signature": signDosLegalWatchPayload(TEST_DOS_SECRET, ts, rawBody),
+        },
+        nowMs,
+      });
+    };
+
+    const p1 = makeCall(id1);
+    while (!releaseFirst) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const saturated = await makeCall(id2);
+    assert.equal(saturated.ok, false);
+    assert.equal(saturated.status, 503);
+    assert.equal(saturated.code, "WEBHOOK_CACHE_SATURATED");
+    assert.equal(dispatchedCount, 1, "Must NOT dispatch onLegalWatchAction when replay cache is full of in_flight entries");
+
+    releaseFirst();
+    const res1 = await p1;
+    assert.equal(res1.ok, true);
+  });
+
+  it("derives fdi_compliance_enriched from actual enrichment success (impactOk || caseLawOk)", async () => {
+    const nowMs = Date.parse("2026-07-01T12:00:00Z");
+    const ts = Math.floor(nowMs / 1000);
+    let failImpact = true;
+    let failCaseLaw = true;
+
+    const mockFetch = async (url) => {
+      if (String(url).includes("/compliance/impact")) {
+        if (failImpact) {
+          return new Response(JSON.stringify({ message: "Impact down" }), {
+            status: 503,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({ human_review_required: true, diff_summary: {} }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (String(url).includes("/case-law")) {
+        if (failCaseLaw) {
+          return new Response(JSON.stringify({ message: "Case law down" }), {
+            status: 503,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response("{}", { status: 404 });
+    };
+
+    const adapter = createSapNetSuiteAdapter({
+      apiKey: "dos_sk_mock_fdi_enrich_key",
+      dosLegalWebhookSecret: TEST_DOS_SECRET,
+      fetchImpl: mockFetch,
+    });
+
+    const sendLegal = (deliveryId, extra = {}) => {
+      const rawBody = JSON.stringify({
+        event_type: "legal.document.amended",
+        delivery_id: deliveryId,
+        occurred_at: "2026-07-01T12:00:00Z",
+        doc_uri: "vn/nd/2025/168-nd-cp",
+        domains: ["tax", "enterprise"],
+        ...extra,
+      });
+      return adapter.handleLegalWatchWebhook({
+        rawBody,
+        headers: {
+          "X-DOS-Legal-Timestamp": String(ts),
+          "X-DOS-Legal-Delivery-Id": deliveryId,
+          "X-DOS-Legal-Signature": signDosLegalWatchPayload(TEST_DOS_SECRET, ts, rawBody),
+        },
+        nowMs,
+      });
+    };
+
+    // Both upstream enrichment endpoints fail -> fdi_compliance_enriched MUST be false
+    const bothFailed = await sendLegal("01950000-0000-7000-8000-000000006051");
+    assert.equal(bothFailed.ok, true);
+    assert.equal(bothFailed.enrichment.fdi_compliance_enriched, false);
+    assert.ok(bothFailed.enrichment.warnings.some((w) => w.startsWith("COMPLIANCE_IMPACT_UNAVAILABLE:")));
+    assert.ok(bothFailed.enrichment.warnings.some((w) => w.startsWith("CASE_LAW_UNAVAILABLE:")));
+
+    // One enrichment endpoint succeeds -> fdi_compliance_enriched MUST be true
+    failCaseLaw = false;
+    const partialOk = await sendLegal("01950000-0000-7000-8000-000000006052");
+    assert.equal(partialOk.ok, true);
+    assert.equal(partialOk.enrichment.fdi_compliance_enriched, true);
+
+    // Event omitting doc_uri and node_uri (no enrichment calls made) -> fdi_compliance_enriched MUST be false
+    failImpact = false;
+    const rawNoUri = JSON.stringify({
+      event_type: "legal.document.amended",
+      delivery_id: "01950000-0000-7000-8000-000000006053",
+      occurred_at: "2026-07-01T12:00:00Z",
+      domains: ["tax"],
+    });
+    const noUriRes = await adapter.handleLegalWatchWebhook({
+      rawBody: rawNoUri,
+      headers: {
+        "X-DOS-Legal-Timestamp": String(ts),
+        "X-DOS-Legal-Delivery-Id": "01950000-0000-7000-8000-000000006053",
+        "X-DOS-Legal-Signature": signDosLegalWatchPayload(TEST_DOS_SECRET, ts, rawNoUri),
+      },
+      nowMs,
+    });
+    assert.equal(noUriRes.ok, true);
+    assert.equal(noUriRes.enrichment.fdi_compliance_enriched, false);
+  });
+
+  it("fails fast on oversized Content-Length before reading response body text", async () => {
+    let bodyReadCalled = false;
+    let bodyCancelCalled = false;
+
+    const fakeFetch = async () => ({
+      ok: true,
+      status: 200,
+      redirected: false,
+      headers: new Headers({ "content-length": String(100 * 1024 * 1024) }),
+      body: {
+        cancel: async () => {
+          bodyCancelCalled = true;
+        },
+        getReader: () => {
+          bodyReadCalled = true;
+          throw new Error("getReader must not be called when Content-Length exceeds maxResponseBytes");
+        },
+      },
+      text: async () => {
+        bodyReadCalled = true;
+        throw new Error("response.text() must not be called when Content-Length exceeds maxResponseBytes");
+      },
+    });
+
+    const res = await fetchJsonStrict("https://api.dos.ai/v1/law/catalog", {
+      maxResponseBytes: 1024,
+      fetchImpl: fakeFetch,
+    });
+
+    assert.equal(res.ok, false);
+    assert.equal(res.error.code, "UPSTREAM_RESPONSE_TOO_LARGE");
+    assert.equal(bodyReadCalled, false, "Must fail fast before buffering huge response body");
+    assert.equal(bodyCancelCalled, true);
   });
 });

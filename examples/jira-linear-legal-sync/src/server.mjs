@@ -194,13 +194,20 @@ export function createWebhookRequestHandler({
             now: new Date(now()),
           });
 
-      replayCache.markDone(verification.deliveryId, now());
+      const markedDone = replayCache.markDone(verification.deliveryId, now()) !== false;
       sendJson(res, 200, {
         ok: true,
         status: "processed",
         delivery_id: verification.deliveryId,
         event_type: verification.event.event_type,
         branch: verification.branch,
+        dedup_recorded: markedDone,
+        ...(!markedDone
+          ? {
+              warning:
+                "Delivery processed, but replay cache could not record completion because all slots are occupied by active in-flight deliveries.",
+            }
+          : {}),
         result: redactSecrets(syncResult, allSecretsToRedact),
         disclaimer: BILINGUAL_DISCLAIMER,
       });
