@@ -133,6 +133,7 @@ describe("examples/vn-customs-logistics-co-checker repo-level contract & hygiene
 
     const envSecretLines = readFileSync(join(STARTER_DIR, ".env.example"), "utf8")
       .split(/\r?\n/)
+      .map((line) => line.replace(/^#\s*/, "").trim())
       .filter((line) => /^[A-Z0-9_]*SECRET=/.test(line));
     assert.ok(envSecretLines.length >= 1);
     for (const line of envSecretLines) {

@@ -20,6 +20,7 @@ import {
   HS_TARIFF_REGIMES,
   MAX_HTTP_BODY_BYTES,
   PACKAGE_VERSION,
+  assertStrongSecret,
   buildSecurityHeaders,
   containsDosApiKey,
   redactSecrets,
@@ -546,7 +547,13 @@ export function createCustomsCheckerHttpServer(checkerOrConfig = {}, serverOptio
   const isInstance = checkerOrConfig instanceof VnCustomsCoChecker;
   const checker = isInstance ? checkerOrConfig : new VnCustomsCoChecker(checkerOrConfig);
   const maxBodyBytes = serverOptions.maxBodyBytes ?? MAX_HTTP_BODY_BYTES;
-  const requireWebhookSignature = Boolean(serverOptions.requireWebhookSignature);
+  const requireWebhookSignature =
+    serverOptions.requireWebhookSignature !== undefined
+      ? Boolean(serverOptions.requireWebhookSignature)
+      : Boolean(checker.webhookSecret);
+  if (requireWebhookSignature) {
+    assertStrongSecret(checker.webhookSecret, "CHECKER_WEBHOOK_SECRET");
+  }
   const nowMs = serverOptions.nowMs ?? (() => Date.now());
 
   return http.createServer((req, res) => {

@@ -44,21 +44,36 @@ function parseArgs(argv) {
     port: Number(process.env.CHECKER_PORT || 8789),
   };
 
+  const requireValue = (flag, nextVal) => {
+    if (!nextVal || nextVal.startsWith("-")) {
+      throw new Error(`Missing value for flag "${flag}".`);
+    }
+    return nextVal;
+  };
+
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--offline") opts.offline = true;
     else if (arg === "--json") opts.format = "json";
     else if (arg === "--markdown" || arg === "--md") opts.format = "markdown";
     else if (arg === "--csv") opts.format = "csv";
-    else if (arg === "--format" && argv[i + 1]) opts.format = String(argv[++i]).toLowerCase();
+    else if (arg === "--format") opts.format = String(requireValue(arg, argv[++i])).toLowerCase();
     else if (arg === "--serve") opts.serve = true;
     else if (arg === "--fail-on-hold") opts.failOnHold = true;
     else if (arg === "--verify-citations") opts.verifyCitations = true;
     else if (arg === "--help" || arg === "-h") opts.help = true;
-    else if (arg === "--input" && argv[i + 1]) opts.input = argv[++i];
-    else if (arg === "--out" && argv[i + 1]) opts.out = argv[++i];
-    else if (arg === "--host" && argv[i + 1]) opts.host = argv[++i];
-    else if (arg === "--port" && argv[i + 1]) opts.port = Number(argv[++i]);
+    else if (arg === "--input") opts.input = requireValue(arg, argv[++i]);
+    else if (arg === "--out") opts.out = requireValue(arg, argv[++i]);
+    else if (arg === "--host") opts.host = requireValue(arg, argv[++i]);
+    else if (arg === "--port") {
+      const p = Number(requireValue(arg, argv[++i]));
+      if (!Number.isInteger(p) || p < 0 || p > 65535) {
+        throw new Error(`Invalid port value: ${argv[i]}`);
+      }
+      opts.port = p;
+    } else {
+      throw new Error(`Unknown CLI argument: "${arg}". Run with --help for usage.`);
+    }
   }
   return opts;
 }

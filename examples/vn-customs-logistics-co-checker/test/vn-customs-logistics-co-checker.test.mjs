@@ -391,6 +391,19 @@ describe("3. Offline Compliance Batch Engine, DVCQG TTHC #545 Drift, VBHN & Repo
     assert.equal(unknownDocLine.decision, "HOLD");
     assert.ok(unknownDocLine.findings.some((f) => f.code === "CITED_STATUTE_UNVERIFIED"));
     assert.ok(!unknownDocLine.findings.some((f) => f.code === "CITED_STATUTE_EXPIRED"));
+
+    // Wrong issuing suffix (48/2024/NĐ-CP != 48/2024/QH15) must NOT match as supported
+    const wrongSuffixLine = await checker.evaluateShipmentLine({
+      line_id: "SUFFIX-1",
+      hs_code: "8517.13.00",
+      origin_country: "CN",
+      cif_value_vnd: 10_000_000,
+      fta_claimed: "MFN",
+      declaration_date: "2026-07-15",
+      cited_doc_number: "48/2024/NĐ-CP",
+    });
+    assert.equal(wrongSuffixLine.decision, "HOLD");
+    assert.ok(wrongSuffixLine.findings.some((f) => f.code === "CITED_STATUTE_UNVERIFIED"));
   });
 
   it("fails closed (HOLD) on invalid HS code, missing FX rate, unknown HS code, or unavailable FTA rate", async () => {
@@ -443,7 +456,7 @@ describe("3. Offline Compliance Batch Engine, DVCQG TTHC #545 Drift, VBHN & Repo
     assert.equal(unavailableFta.decision, "HOLD");
     assert.ok(unavailableFta.findings.some((f) => f.code === "CLAIMED_FTA_RATE_UNAVAILABLE"));
 
-    // Conflicting CIF USD vs CIF VND -> fail-closed HOLD
+    // Conflicting CIF USD vs CIF VND -> fail-closed HOLD (valid FX, missing FX, AND NaN FX)
     const conflictingCif = await checker.evaluateShipmentLine({
       line_id: "BAD-CIF-MIX",
       hs_code: "8517.13.00",
@@ -456,6 +469,66 @@ describe("3. Offline Compliance Batch Engine, DVCQG TTHC #545 Drift, VBHN & Repo
     });
     assert.equal(conflictingCif.decision, "HOLD");
     assert.ok(conflictingCif.findings.some((f) => f.code === "CIF_CURRENCY_MISMATCH"));
+
+    const mixedNoFx = await checker.evaluateShipmentLine({
+      line_id: "BAD-CIF-NOFX",
+      hs_code: "8517.13.00",
+      origin_country: "CN",
+      cif_value_usd: 40_000,
+      cif_value_vnd: 1_000_000,
+      fta_claimed: "MFN",
+      declaration_date: "2026-07-15",
+    });
+    assert.equal(mixedNoFx.decision, "HOLD");
+    assert.ok(mixedNoFx.findings.some((f) => f.code === "MISSING_OR_INVALID_FX_RATE"));
+
+    const mixedNanFx = await checker.evaluateShipmentLine({
+      line_id: "BAD-CIF-NANFX",
+      hs_code: "8517.13.00",
+      origin_country: "CN",
+      cif_value_usd: 40_000,
+      cif_value_vnd: 1_000_000,
+      fx_rate_vnd: Number.NaN,
+      fta_claimed: "MFN",
+      declaration_date: "2026-07-15",
+    });
+    assert.equal(mixedNanFx.decision, "HOLD");
+    assert.ok(mixedNanFx.findings.some((f) => f.code === "MISSING_OR_INVALID_FX_RATE"));
+
+    // Overriding published numeric SCT/VAT rates must WARN (never silently ALLOW zero tax)
+    const overrideMismatch = await checker.evaluateShipmentLine({
+      line_id: "OVR-MISMATCH",
+      hs_code: "8703.23.63",
+      origin_country: "TH",
+      cif_value_vnd: 765_000_000,
+      fta_claimed: "ATIGA",
+      co_form: "Form D",
+      co_number: "D-2026-01",
+      sct_rate_pct: 0,
+      vat_rate_pct: 0,
+      declaration_date: "2026-07-15",
+    });
+    assert.equal(overrideMismatch.decision, "WARN");
+    assert.equal(
+      overrideMismatch.findings.filter((f) => f.code === "TAX_RATE_OVERRIDE_MISMATCH").length,
+      2,
+    );
+
+    // Claiming NORMAL (22.5%) when MFN is 15% must WARN (SUBOPTIMAL_HIGHER_THAN_MFN)
+    const higherThanMfn = await checker.evaluateShipmentLine({
+      line_id: "HIGHER-MFN",
+      hs_code: "0901.21.10",
+      origin_country: "US",
+      cif_value_vnd: 100_000_000,
+      fta_claimed: "NORMAL",
+      declaration_date: "2026-07-15",
+    });
+    assert.equal(higherThanMfn.decision, "WARN");
+    assert.ok(higherThanMfn.findings.some((f) => f.code === "SUBOPTIMAL_HIGHER_THAN_MFN"));
+
+    // Offline searchHsCodes excludes entries whose valid_range does not cover as_of
+    const pre2023Search = await checker.searchHsCodes({ as_of: "2020-01-01" });
+    assert.equal(pre2023Search.data.items.length, 0);
 
     // Missing origin_country on MFN line must WARN (MISSING_ORIGIN_COUNTRY) and must NOT claim FTA eligibility
     const noOriginMfn = await checker.evaluateShipmentLine({
@@ -1028,9 +1101,10 @@ describe("5. Local HTTP Server (Routes, 413 Cap, Pre-HTTP dos_sk_, HMAC Webhook)
     const secret = "dos_whsec_customs_637_9a8b7c6d5e4f3210";
     const nowMs = Date.parse("2026-07-15T10:00:00Z");
     const ts = Math.floor(nowMs / 1000);
+    // Default requireWebhookSignature to true whenever webhookSecret is configured (no extra option needed)
     const server = createCustomsCheckerHttpServer(
       { offline: true, webhookSecret: secret },
-      { requireWebhookSignature: true, nowMs: () => nowMs },
+      { nowMs: () => nowMs },
     );
     const local = await startServer(server);
     try {
@@ -1131,5 +1205,16 @@ describe("5. Local HTTP Server (Routes, 413 Cap, Pre-HTTP dos_sk_, HMAC Webhook)
     const parsed = JSON.parse(jsonCli.stdout);
     assert.equal(parsed.declaration_id, "VNACCS-INV-2026-0715-01");
     assert.equal(parsed.decision, "WARN");
+
+    // Unknown CLI flag and missing flag value must exit non-zero
+    const badFlag = spawnSync(process.execPath, [cliPath, "--offline", "--fail-on-holds"], {
+      encoding: "utf8",
+    });
+    assert.notEqual(badFlag.status, 0);
+
+    const missingVal = spawnSync(process.execPath, [cliPath, "--offline", "--input"], {
+      encoding: "utf8",
+    });
+    assert.notEqual(missingVal.status, 0);
   });
 });

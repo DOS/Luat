@@ -786,7 +786,7 @@ export function getOfflineProcedure(codeOrSlug, asOfDate) {
 function buildOfflineCitationFixture(request) {
   const asOfDate = request.as_of_date || formatVietnamIsoDate();
   const doc = String(request.cited_doc_number || "").trim();
-  const upper = doc.toUpperCase();
+  const normDoc = doc.toUpperCase().replace(/\s+/g, "").replace(/Đ/g, "D");
   const vbhn = detectVbhnCitation(doc);
 
   if (vbhn.is_vbhn) {
@@ -812,7 +812,7 @@ function buildOfflineCitationFixture(request) {
     };
   }
 
-  if (/(?<!\d)01\/2021(?!\d)/.test(upper)) {
+  if (normDoc === "01/2021/ND-CP" || normDoc === "01/2021") {
     const expired = asOfDate >= DECREE_168_2025_EFFECTIVE_DATE;
     return {
       verdict: expired ? "expired" : "supported",
@@ -839,19 +839,19 @@ function buildOfflineCitationFixture(request) {
   }
 
   const KNOWN_STATUTES = [
-    { re: /(?<!\d)48\/2024(?!\d)/, num: "48/2024/QH15", uri: "vn/luat/2024/48-2024-qh15", eff: "2025-07-01", type: "luat", excerpt: "Luật Thuế giá trị gia tăng 2024 (hiệu lực từ 01/07/2025)." },
-    { re: /(?<!\d)181\/2025(?!\d)/, num: "181/2025/NĐ-CP", uri: "vn/nd/2025/181-nd-cp", eff: "2025-07-01", type: "nd", excerpt: "Nghị định 181/2025/NĐ-CP quy định chi tiết thi hành Luật Thuế GTGT 48/2024/QH15." },
-    { re: /(?<!\d)168\/2025(?!\d)/, num: "168/2025/NĐ-CP", uri: "vn/nd/2025/168-nd-cp", eff: "2025-07-01", type: "nd", excerpt: "Nghị định 168/2025/NĐ-CP về đăng ký doanh nghiệp (thay thế 01/2021/NĐ-CP)." },
-    { re: /(?<!\d)26\/2023(?!\d)/, num: "26/2023/NĐ-CP", uri: "vn/nd/2023/26-nd-cp", eff: "2023-07-15", type: "nd", excerpt: "Nghị định 26/2023/NĐ-CP về Biểu thuế xuất khẩu, Biểu thuế nhập khẩu ưu đãi (MFN)." },
-    { re: /(?<!\d)116\/2022(?!\d)/, num: "116/2022/NĐ-CP", uri: "vn/nd/2022/116-nd-cp", eff: "2022-12-30", type: "nd", excerpt: "Nghị định 116/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt EVFTA." },
-    { re: /(?<!\d)126\/2022(?!\d)/, num: "126/2022/NĐ-CP", uri: "vn/nd/2022/126-nd-cp", eff: "2022-12-30", type: "nd", excerpt: "Nghị định 126/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt ATIGA." },
-    { re: /(?<!\d)115\/2022(?!\d)/, num: "115/2022/NĐ-CP", uri: "vn/nd/2022/115-nd-cp", eff: "2022-12-30", type: "nd", excerpt: "Nghị định 115/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt CPTPP." },
-    { re: /(?<!\d)118\/2022(?!\d)/, num: "118/2022/NĐ-CP", uri: "vn/nd/2022/118-nd-cp", eff: "2022-12-30", type: "nd", excerpt: "Nghị định 118/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt ACFTA." },
-    { re: /(?<!\d)129\/2022(?!\d)/, num: "129/2022/NĐ-CP", uri: "vn/nd/2022/129-nd-cp", eff: "2022-12-30", type: "nd", excerpt: "Nghị định 129/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt RCEP." },
+    { keys: ["48/2024/QH15", "48/2024"], num: "48/2024/QH15", uri: "vn/luat/2024/48-2024-qh15", eff: "2025-07-01", type: "luat", excerpt: "Luật Thuế giá trị gia tăng 2024 (hiệu lực từ 01/07/2025)." },
+    { keys: ["181/2025/ND-CP", "181/2025"], num: "181/2025/NĐ-CP", uri: "vn/nd/2025/181-nd-cp", eff: "2025-07-01", type: "nd", excerpt: "Nghị định 181/2025/NĐ-CP quy định chi tiết thi hành Luật Thuế GTGT 48/2024/QH15." },
+    { keys: ["168/2025/ND-CP", "168/2025"], num: "168/2025/NĐ-CP", uri: "vn/nd/2025/168-nd-cp", eff: "2025-07-01", type: "nd", excerpt: "Nghị định 168/2025/NĐ-CP về đăng ký doanh nghiệp (thay thế 01/2021/NĐ-CP)." },
+    { keys: ["26/2023/ND-CP", "26/2023"], num: "26/2023/NĐ-CP", uri: "vn/nd/2023/26-nd-cp", eff: "2023-07-15", type: "nd", excerpt: "Nghị định 26/2023/NĐ-CP về Biểu thuế xuất khẩu, Biểu thuế nhập khẩu ưu đãi (MFN)." },
+    { keys: ["116/2022/ND-CP", "116/2022"], num: "116/2022/NĐ-CP", uri: "vn/nd/2022/116-nd-cp", eff: "2022-12-30", type: "nd", excerpt: "Nghị định 116/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt EVFTA." },
+    { keys: ["126/2022/ND-CP", "126/2022"], num: "126/2022/NĐ-CP", uri: "vn/nd/2022/126-nd-cp", eff: "2022-12-30", type: "nd", excerpt: "Nghị định 126/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt ATIGA." },
+    { keys: ["115/2022/ND-CP", "115/2022"], num: "115/2022/NĐ-CP", uri: "vn/nd/2022/115-nd-cp", eff: "2022-12-30", type: "nd", excerpt: "Nghị định 115/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt CPTPP." },
+    { keys: ["118/2022/ND-CP", "118/2022"], num: "118/2022/NĐ-CP", uri: "vn/nd/2022/118-nd-cp", eff: "2022-12-30", type: "nd", excerpt: "Nghị định 118/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt ACFTA." },
+    { keys: ["129/2022/ND-CP", "129/2022"], num: "129/2022/NĐ-CP", uri: "vn/nd/2022/129-nd-cp", eff: "2022-12-30", type: "nd", excerpt: "Nghị định 129/2022/NĐ-CP về Biểu thuế nhập khẩu ưu đãi đặc biệt RCEP." },
   ];
 
   for (const st of KNOWN_STATUTES) {
-    if (st.re.test(upper)) {
+    if (st.keys.includes(normDoc)) {
       const effective = asOfDate >= st.eff;
       return {
         verdict: effective ? "supported" : "not_yet_effective",
@@ -1086,6 +1086,7 @@ export class VnCustomsCoChecker {
       };
       const items = Object.values(OFFLINE_HS_CODES)
         .filter((entry) => {
+          if (!isDateInRange(entry.valid_range, asOf)) return false;
           if (chapter && entry.chapter !== chapter) return false;
           if (levelFilter !== null && entry.level !== levelFilter) return false;
           const activeRates = entry.rates.filter((r) => isDateInRange(r.valid_range, asOf));
@@ -1099,8 +1100,9 @@ export class VnCustomsCoChecker {
           );
         })
         .map((entry) => {
-          const mfn = findRateByRegime(entry.rates, "MFN");
-          const bestFta = entry.rates
+          const activeRates = entry.rates.filter((r) => isDateInRange(r.valid_range, asOf));
+          const mfn = findRateByRegime(activeRates, "MFN");
+          const bestFta = activeRates
             .filter((r) => isPreferentialFtaRegime(r.regime))
             .sort((a, b) => a.rate_pct - b.rate_pct)[0];
           return {
@@ -1668,7 +1670,14 @@ export class VnCustomsCoChecker {
             `Invalid cif_value_usd (${String(rawCifUsd)}). Must be a positive finite number.`,
             `Trị giá CIF (USD) không hợp lệ (${String(rawCifUsd)}). Phải là số dương hợp lệ.`,
           );
-        } else if (typeof rawFx === "number" && Number.isFinite(rawFx) && rawFx > 0 && rawFx <= MAX_FX_RATE_VND && cifValueVnd !== null) {
+        } else if (typeof rawFx !== "number" || !Number.isFinite(rawFx) || rawFx <= 0 || rawFx > MAX_FX_RATE_VND) {
+          addFinding(
+            "HOLD",
+            "MISSING_OR_INVALID_FX_RATE",
+            `HOLD — Both cif_value_usd and cif_value_vnd were provided without a valid fx_rate_vnd (got ${String(rawFx)}); cannot verify currency consistency.`,
+            `TẠM DỪNG (HOLD) — Khai báo đồng thời cif_value_usd và cif_value_vnd nhưng thiếu hoặc sai tỷ giá fx_rate_vnd (${String(rawFx)}); không thể đối chiếu khớp trị giá.`,
+          );
+        } else if (cifValueVnd !== null) {
           const expectedVnd = Math.round(rawCifUsd * rawFx);
           const toleranceVnd = Math.max(1000, Math.round(expectedVnd * 0.01));
           if (Math.abs(cifValueVnd - expectedVnd) > toleranceVnd) {
@@ -1779,6 +1788,19 @@ export class VnCustomsCoChecker {
           line.vat_rate_pct <= 100
         ) {
           vatRatePct = line.vat_rate_pct;
+          if (
+            vatEntry &&
+            typeof vatEntry.rate_pct === "number" &&
+            Number.isFinite(vatEntry.rate_pct) &&
+            vatRatePct !== vatEntry.rate_pct
+          ) {
+            addFinding(
+              "WARN",
+              "TAX_RATE_OVERRIDE_MISMATCH",
+              `WARN — Explicit vat_rate_pct override (${vatRatePct}%) differs from published VAT schedule (${vatEntry.rate_pct}%) for HS ${hsDetail.code_formatted}; confirm statutory reduction/exemption basis.`,
+              `CẢNH BÁO (WARN) — Thuế suất GTGT khai đè (${vatRatePct}%) khác với biểu thuế công bố (${vatEntry.rate_pct}%) cho mã HS ${hsDetail.code_formatted}; cần đối chiếu căn cứ giảm/miễn thuế.`,
+            );
+          }
         } else {
           taxRatesResolved = false;
           addFinding(
@@ -1809,6 +1831,19 @@ export class VnCustomsCoChecker {
           line.sct_rate_pct <= 500
         ) {
           sctRatePct = line.sct_rate_pct;
+          if (
+            sctEntry &&
+            typeof sctEntry.rate_pct === "number" &&
+            Number.isFinite(sctEntry.rate_pct) &&
+            sctRatePct !== sctEntry.rate_pct
+          ) {
+            addFinding(
+              "WARN",
+              "TAX_RATE_OVERRIDE_MISMATCH",
+              `WARN — Explicit sct_rate_pct override (${sctRatePct}%) differs from published SCT schedule (${sctEntry.rate_pct}%) for HS ${hsDetail.code_formatted}; verify Special Consumption Tax basis.`,
+              `CẢNH BÁO (WARN) — Thuế suất TTĐB khai đè (${sctRatePct}%) khác với biểu thuế công bố (${sctEntry.rate_pct}%) cho mã HS ${hsDetail.code_formatted}; cần đối chiếu căn cứ thuế TTĐB.`,
+            );
+          }
         } else {
           taxRatesResolved = false;
           addFinding(
@@ -1863,6 +1898,15 @@ export class VnCustomsCoChecker {
               source_url: claimedRateEntry.source_url ?? null,
             };
             mfnVsClaimedSavingsVnd = mfnCalc.total_tax_vnd - claimedCalc.total_tax_vnd;
+            if (claimedCalc.total_tax_vnd > mfnCalc.total_tax_vnd) {
+              const excessVnd = claimedCalc.total_tax_vnd - mfnCalc.total_tax_vnd;
+              addFinding(
+                "WARN",
+                "SUBOPTIMAL_HIGHER_THAN_MFN",
+                `WARN — Claimed regime ${ftaRegime} (${claimedRateEntry.rate_pct}%) costs ${excessVnd.toLocaleString("en-US")} VND more in total tax than MFN (${mfnRatePct}%). Verify MFN eligibility.`,
+                `CẢNH BÁO (WARN) — Biểu thuế khai báo ${ftaRegime} (${claimedRateEntry.rate_pct}%) có tổng thuế cao hơn MFN (${mfnRatePct}%) là ${excessVnd.toLocaleString("vi-VN")} VNĐ. Kiểm tra khả năng áp dụng MFN.`,
+              );
+            }
           }
         }
 
