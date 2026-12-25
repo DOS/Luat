@@ -1,6 +1,11 @@
 /**
  * Repo-level Contract & Hygiene Test Suite for `examples/ruby-rails` (Issue #651).
  *
+ * Wave v0.51.0 Stage A disjoint scope: this PR intentionally touches only
+ * `examples/ruby-rails/**` and `tests/ruby-rails.test.mjs`. Wiring this suite
+ * (with `ruby/setup-ruby` and `REQUIRE_RUBY_TESTS=1`) into `.github/workflows/ci.yml`
+ * and syncing `examples/README.md` / `README*.md` / `docs/**` is owned by Stage B (#654).
+ *
  * @license Apache-2.0
  */
 

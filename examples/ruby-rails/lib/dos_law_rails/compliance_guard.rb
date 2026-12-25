@@ -238,6 +238,16 @@ module DosLawRails
         )
       end
 
+      if summary["tax_code"].to_s.strip != tax_code.strip
+        return hold_invoice_result(
+          tax_code: tax_code.strip,
+          invoice_date: clean_date,
+          execution_gate_blocked: false,
+          reasons: ["INVOICE_RESPONSE_MISMATCH"],
+          warnings: ["Upstream business_risk_summary.tax_code '#{summary['tax_code']}' is missing or does not match requested tax_code '#{tax_code.strip}'; fail-closed HOLD_PAYMENT."]
+        )
+      end
+
       entity_profile = summary["entity_profile"]
       confirmed_signals = summary["confirmed_signals"]
       unless entity_profile.is_a?(Hash) && confirmed_signals.is_a?(Array)
@@ -907,6 +917,7 @@ module DosLawRails
           "decision" => "HOLD",
           "allowed" => false,
           "fail_closed" => true,
+          "human_review_required" => true,
           "normalized_hs_code" => nil,
           "regime" => nil,
           "is_fta_regime" => false,
@@ -925,6 +936,7 @@ module DosLawRails
           "decision" => "HOLD",
           "allowed" => false,
           "fail_closed" => true,
+          "human_review_required" => true,
           "normalized_hs_code" => normalized,
           "regime" => nil,
           "is_fta_regime" => false,
@@ -943,6 +955,7 @@ module DosLawRails
             "decision" => "HOLD",
             "allowed" => false,
             "fail_closed" => true,
+            "human_review_required" => true,
             "normalized_hs_code" => normalized,
             "regime" => nil,
             "is_fta_regime" => false,
@@ -961,6 +974,7 @@ module DosLawRails
           "decision" => "HOLD",
           "allowed" => false,
           "fail_closed" => true,
+          "human_review_required" => true,
           "normalized_hs_code" => normalized,
           "regime" => norm_regime,
           "is_fta_regime" => !norm_regime.nil? && Security.hs_fta_regime?(norm_regime),
@@ -979,6 +993,7 @@ module DosLawRails
           "decision" => "HOLD",
           "allowed" => false,
           "fail_closed" => true,
+          "human_review_required" => true,
           "normalized_hs_code" => normalized,
           "regime" => norm_regime,
           "is_fta_regime" => !norm_regime.nil? && Security.hs_fta_regime?(norm_regime),
@@ -1056,6 +1071,7 @@ module DosLawRails
         return {
           "decision" => "HOLD",
           "fail_closed" => true,
+          "human_review_required" => true,
           "reasons" => ["INVALID_PAYLOAD"],
           "warnings" => ["Compliance evaluation payload must be a JSON object."],
           "disclaimer" => DosLawRails::BILINGUAL_DISCLAIMER
@@ -1066,6 +1082,7 @@ module DosLawRails
         return {
           "decision" => "HOLD",
           "fail_closed" => true,
+          "human_review_required" => true,
           "reasons" => ["PRE_HTTP_SECRET_LEAK_BLOCKED"],
           "warnings" => ["Blocked payload containing a dos_sk_ API key."],
           "disclaimer" => DosLawRails::BILINGUAL_DISCLAIMER
@@ -1114,6 +1131,7 @@ module DosLawRails
           {
             "decision" => "HOLD",
             "fail_closed" => true,
+            "human_review_required" => true,
             "reasons" => ["UNSUPPORTED_EVALUATION_MODE"],
             "warnings" => ["Unsupported mode '#{mode}'; expected invoice_risk, regulatory_impact, citation, procedure_drift, or hs_tariff."],
             "disclaimer" => DosLawRails::BILINGUAL_DISCLAIMER

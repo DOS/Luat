@@ -342,6 +342,7 @@ class DosLawRailsTest < Minitest::Test
     assert_equal true, blocked["execution_gate_blocked"]
 
     clean_summary = {
+      "tax_code" => "0101234567",
       "overall_status" => "no_adverse_record",
       "confirmed_signals" => [],
       "entity_profile" => { "degraded" => false }
@@ -503,10 +504,11 @@ class DosLawRailsTest < Minitest::Test
       assert_equal "VERIFY_BEFORE_PAYMENT", dossier_cashless_warn["payment_action"]
     end
 
-    # business_risk_summary missing, missing entity_profile/confirmed_signals, degraded, abnormal, or active confirmed signal -> HOLD
+    # business_risk_summary missing, mismatched tax_code, missing entity_profile/confirmed_signals, degraded, abnormal, or active confirmed signal -> HOLD
     [
       clean_resp_2026.reject { |k, _| k == "business_risk_summary" },
-      clean_resp_2026.merge("business_risk_summary" => { "overall_status" => "no_adverse_record" }),
+      clean_resp_2026.merge("business_risk_summary" => clean_summary.merge("tax_code" => "0309999999")),
+      clean_resp_2026.merge("business_risk_summary" => { "tax_code" => "0101234567", "overall_status" => "no_adverse_record" }),
       clean_resp_2026.merge("business_risk_summary" => clean_summary.merge("entity_profile" => { "degraded" => true })),
       clean_resp_2026.merge("business_risk_summary" => clean_summary.merge("overall_status" => "tax_status_abnormal")),
       clean_resp_2026.merge("business_risk_summary" => clean_summary.merge("confirmed_signals" => [{ "is_active" => true }]))
@@ -900,7 +902,10 @@ class DosLawRailsTest < Minitest::Test
       }
     )
     assert_equal "HOLD", hs_mismatch["decision"]
+    assert_equal true, hs_mismatch["human_review_required"]
     assert_includes hs_mismatch["reasons"], "HS_CODE_MISMATCH"
+    assert_equal true, guard.evaluate("not_a_hash")["human_review_required"]
+    assert_equal true, guard.evaluate({ "mode" => "unknown_mode" })["human_review_required"]
   end
 
   # ---------------------------------------------------------------------------
@@ -1141,7 +1146,7 @@ class DosLawRailsTest < Minitest::Test
           "temporal_verdict" => "no_notice_recorded_verify_directly",
           "triggering_notices" => [],
           "applicable_regime" => { "gate4_approved" => true },
-          "business_risk_summary" => { "overall_status" => "no_adverse_record", "confirmed_signals" => [], "entity_profile" => { "degraded" => false } }
+          "business_risk_summary" => { "tax_code" => "0101234567", "overall_status" => "no_adverse_record", "confirmed_signals" => [], "entity_profile" => { "degraded" => false } }
         }
       })
       res5 = Net::HTTP.start(uri.host, uri.port) { |http| http.request(eval_req) }
