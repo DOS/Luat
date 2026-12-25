@@ -2253,5 +2253,33 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       assert.equal(audit.overall_verdict, "WARN", `Expected mandatory cashless WARN for: ${shortScaleBody}`);
       assert.equal(audit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
     }
+
+    // 45. Decimal-comma `6,5M` / `12,5M`, Vietnamese dot-thousands `Tổng cộng: 1.250M`, unaccented `trieu`/`ty`/`nghin`, and lowercase `m` (meters)
+    for (const [commaScaleBody, expected] of [
+      ["MST: 0101234567. Tổng cộng: 6,5M. Phí giao hàng: 200.000 VNĐ", 6_500_000],
+      ["MST: 0101234567. Thanh toán 6,5M VND. Phí giao hàng: 200.000 VNĐ", 6_500_000],
+      ["MST: 0101234567. Thanh toán VND 12,5M. Phí giao hàng: 200.000 VNĐ", 12_500_000],
+      ["MST: 0101234567. Tổng cộng: 1.250M", 1_250_000_000],
+      ["MST: 0101234567. Thanh toan hoa don 12 trieu dong, phi ship 200.000 VND", 12_000_000],
+      ["MST: 0101234567. Gia tri hop dong 1,2 ty dong", 1_200_000_000],
+      ["MST: 0101234567. Phi dich vu 6.500 nghin dong", 6_500_000],
+    ]) {
+      const ext = extractEmailEntities({ subject: "Hoa don", body: commaScaleBody });
+      assert.equal(ext.maxInvoiceAmountVnd, expected, `Expected ${expected} from: ${commaScaleBody}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Hoa don", body: commaScaleBody },
+        { offline: true, asOfDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN", `Expected mandatory cashless WARN for: ${commaScaleBody}`);
+      assert.equal(audit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+    }
+
+    // Lowercase `m` (meters) must NOT be parsed as millions of VND
+    const metersAudit = await auditEmailCompliance(
+      { subject: "Hóa đơn", body: "MST: 0101234567. Hóa đơn cáp mạng 305 m, Tổng: 25 m, giá 3.200.000 VNĐ." },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(metersAudit.overall_verdict, "ALLOW");
+    assert.equal(metersAudit.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 3_200_000);
   });
 });
