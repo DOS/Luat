@@ -16,8 +16,9 @@ export const LUAT_APP_PREFIX = "https://luat.app/";
 export const USER_AGENT = `dos-law-outlook-addin/${PACKAGE_VERSION}`;
 
 export const DEFAULT_TIMEOUT_MS = 15_000;
+export const DEFAULT_AUDIT_DEADLINE_MS = 25_000;
 export const DEFAULT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MiB
-export const MAX_REQUEST_BODY_BYTES = 64 * 1024; // 64 KiB for BFF JSON POST requests
+export const MAX_REQUEST_BODY_BYTES = 256 * 1024; // 256 KiB (safely accommodates 30k multi-byte UTF-8 chars)
 export const MAX_URL_LENGTH = 2048;
 
 export const MAX_EMAIL_BODY_CHARS = 30_000;
@@ -153,12 +154,17 @@ export function formatVietnamIsoDate(date = new Date()) {
 /**
  * Builds standard hardened HTTP security headers for static taskpane assets or API JSON responses.
  */
-export function buildSecurityHeaders({ noStore = true, contentType = null, isStaticAsset = false } = {}) {
+export function buildSecurityHeaders({
+  noStore = true,
+  contentType = null,
+  isStaticAsset = false,
+  crossOriginResourcePolicy = "same-origin",
+} = {}) {
   const headers = {
     "Content-Security-Policy": isStaticAsset ? STRICT_CSP_HEADER : API_CSP_HEADER,
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    "Cross-Origin-Resource-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": crossOriginResourcePolicy,
     "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
     "Cache-Control": noStore ? "no-store" : "no-cache",

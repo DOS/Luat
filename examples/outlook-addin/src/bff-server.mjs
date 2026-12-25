@@ -380,7 +380,7 @@ export function createBffRequestHandler({
     const sameSite = isHttps ? "None; Secure" : "Lax";
     const maxAge = clear ? "Max-Age=0" : "Max-Age=28800";
     const encoded = clear ? "" : encodeURIComponent(tokenValue);
-    return `${SESSION_COOKIE_NAME}=${encoded}; Path=/api/outlook; HttpOnly; SameSite=${sameSite}; ${maxAge}`;
+    return `${SESSION_COOKIE_NAME}=${encoded}; Path=/api; HttpOnly; SameSite=${sameSite}; ${maxAge}`;
   }
 
   function handleUpstreamError(res, err, corsHeaders) {
@@ -492,11 +492,13 @@ export function createBffRequestHandler({
         return;
       }
       const asset = staticCache.get(pathname);
+      const isIcon = pathname.startsWith("/icons/");
       res.writeHead(200, {
         ...buildSecurityHeaders({
           noStore: false,
           contentType: asset.contentType,
           isStaticAsset: true,
+          crossOriginResourcePolicy: isIcon ? "cross-origin" : "same-origin",
         }),
         "Content-Length": String(asset.body.byteLength),
       });

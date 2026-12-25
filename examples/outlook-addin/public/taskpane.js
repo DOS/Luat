@@ -411,23 +411,43 @@ export function renderAuditReportInto(container, report, currentLang = "vi", doc
   });
 
   const procNodes = (report.procedure_results || []).map((p) => {
-    const driftSummary =
-      Array.isArray(p.drift_alerts) && p.drift_alerts.length > 0
-        ? p.drift_alerts.map((a) => `${a.doc_number}: ${a.drift_message}`).join("; ")
-        : currentLang === "vi"
+    let driftSummary;
+    if (p.ok === false) {
+      driftSummary =
+        p.message ||
+        (currentLang === "vi"
+          ? "Không thể tra cứu thủ tục DVCQG — cần kiểm tra thủ công"
+          : "Unable to look up DVCQG procedure — verify manually");
+    } else if (Array.isArray(p.drift_alerts) && p.drift_alerts.length > 0) {
+      driftSummary = p.drift_alerts.map((a) => `${a.doc_number}: ${a.drift_message}`).join("; ");
+    } else if (p.has_drift_alert) {
+      driftSummary =
+        currentLang === "vi"
+          ? "Phát hiện cảnh báo trôi căn cứ pháp lý (cần đối chiếu chi tiết trên DVCQG)"
+          : "Legal-basis drift flagged (verify details directly on DVCQG)";
+    } else if (p.unlinked_basis_count > 0) {
+      driftSummary =
+        currentLang === "vi"
+          ? `Có ${p.unlinked_basis_count} căn cứ pháp lý chưa liên kết — cần rà soát trực tiếp trên DVCQG`
+          : `${p.unlinked_basis_count} unlinked legal basis item(s) — verify directly on DVCQG`;
+    } else {
+      driftSummary =
+        currentLang === "vi"
           ? "Không phát hiện trôi căn cứ pháp lý"
           : "No legal-basis drift detected";
+    }
     const link = createOfficialLink(
       p.source_url,
       currentLang === "vi" ? "Mở Cổng DVCQG" : "Open DVCQG Portal",
       doc
     );
+    const label = p.name ? `TTHC ${p.procedure_code} (${p.name})` : `TTHC ${p.procedure_code}`;
     return el(
       "li",
       { className: "finding-item" },
       [
         createBadge(p.decision, doc),
-        el("span", { text: `TTHC ${p.procedure_code} (${p.name || "N/A"}) — ${driftSummary}` }, [], doc),
+        el("span", { text: `${label} — ${driftSummary}` }, [], doc),
         link ? el("div", { className: "result-links" }, [link], doc) : null,
       ],
       doc
@@ -435,24 +455,26 @@ export function renderAuditReportInto(container, report, currentLang = "vi", doc
   });
 
   const hsNodes = (report.hs_results || []).map((h) => {
-    const ftaNote = h.co_reminder ? h.co_reminder[currentLang] : `MFN: ${h.mfn_rate_pct ?? "N/A"}%`;
     const links = [
       createOfficialLink(h.luat_url, "Luat.app", doc),
       createOfficialLink(h.source_url, currentLang === "vi" ? "Nguồn VBQPPL" : "Statutory Source", doc),
     ].filter(Boolean);
+    let summaryText;
+    if (h.ok === false) {
+      summaryText = `HS ${h.code_formatted || h.code} — ${
+        h.message || (currentLang === "vi" ? "Không tra cứu được biểu thuế HS" : "HS tariff lookup failed")
+      }`;
+    } else {
+      const desc = currentLang === "vi" ? h.description_vi : h.description_en || h.description_vi;
+      const ftaNote = h.co_reminder ? h.co_reminder[currentLang] : `MFN: ${h.mfn_rate_pct ?? "N/A"}%`;
+      summaryText = `HS ${h.code_formatted || h.code}${desc ? ` (${desc})` : ""} — ${ftaNote}`;
+    }
     return el(
       "li",
       { className: "finding-item" },
       [
         createBadge(h.decision, doc),
-        el(
-          "span",
-          {
-            text: `HS ${h.code_formatted || h.code} (${currentLang === "vi" ? h.description_vi : h.description_en || h.description_vi}) — ${ftaNote}`,
-          },
-          [],
-          doc
-        ),
+        el("span", { text: summaryText }, [], doc),
         links.length > 0 ? el("div", { className: "result-links" }, links, doc) : null,
       ],
       doc
@@ -499,6 +521,15 @@ export function renderAuditReportInto(container, report, currentLang = "vi", doc
     );
   });
 
+  const errorNodes = (report.errors || []).map((e) =>
+    el(
+      "li",
+      { className: "finding-item" },
+      [createBadge("HOLD", doc), el("span", { text: `[${e.scope}] ${e.target}: ${e.message}` }, [], doc)],
+      doc
+    )
+  );
+
   const sections = [
     renderSection(
       currentLang === "vi" ? "1. Trích dẫn văn bản & Cảnh báo VBHN" : "1. Statutory Citations & VBHN Warnings",
@@ -525,6 +556,10 @@ export function renderAuditReportInto(container, report, currentLang = "vi", doc
         ? "6. Hóa đơn điện tử & Ngưỡng 5.000.000 VNĐ (Luật 48/2024/QH15)"
         : "6. E-Invoice & 5,000,000 VND Cashless Gate (Law 48/2024/QH15)",
       invoiceNodes
+    ),
+    renderSection(
+      currentLang === "vi" ? "Lỗi kiểm tra upstream" : "Upstream Audit Errors",
+      errorNodes
     ),
   ].filter(Boolean);
 
@@ -572,7 +607,7 @@ function waitForOfficeReady(timeoutMs = 1500) {
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
-        resolve(Boolean(office?.context?.mailbox?.item));
+        resolve(Boolean(office?.context?.mailbox));
       }
     }, timeoutMs);
     try {
@@ -580,7 +615,7 @@ function waitForOfficeReady(timeoutMs = 1500) {
         if (!settled) {
           settled = true;
           clearTimeout(timer);
-          resolve(Boolean(office?.context?.mailbox?.item));
+          resolve(Boolean(office?.context?.mailbox));
         }
       });
     } catch {
@@ -634,11 +669,17 @@ function initTaskpaneUi() {
     errorAnnouncer.hidden = true;
   }
 
-  function resetAuditState() {
+  function resetAuditState({ clearEmailFields = false, keepSubmitDisabled = false } = {}) {
     activeGeneration += 1;
+    if (clearEmailFields) {
+      subjectInput.value = "";
+      senderInput.value = "";
+      bodyInput.value = "";
+    }
     invoiceAmountInput.value = "";
     auditResult.replaceChildren();
     auditResult.hidden = true;
+    auditSubmitBtn.disabled = Boolean(keepSubmitDisabled);
   }
 
   function applyLanguage(lang) {
@@ -676,22 +717,26 @@ function initTaskpaneUi() {
 
   async function populateFromOutlook() {
     clearError();
-    resetAuditState();
+    resetAuditState({ clearEmailFields: true, keepSubmitDisabled: true });
     const loadGen = activeGeneration;
     try {
       const active = await readActiveOutlookItem();
       if (loadGen !== activeGeneration) return;
       if (!active) {
+        if (!inOutlookHost) {
+          auditSubmitBtn.disabled = false;
+        }
         showError(
           currentLang === "vi"
-            ? "Không phát hiện email Outlook đang mở. Hãy dùng bộ chọn Email mẫu bên trên để kiểm tra."
-            : "No active Outlook message detected. Use the Sample Email switcher above to preview."
+            ? "Không phát hiện email Outlook đang mở. Hãy chọn một email hoặc dùng bộ chọn Email mẫu."
+            : "No active Outlook message selected. Open a message or use the Sample Email switcher."
         );
         return;
       }
       subjectInput.value = active.subject;
       senderInput.value = active.sender;
       bodyInput.value = active.body;
+      auditSubmitBtn.disabled = false;
       announceStatus(
         currentLang === "vi" ? "Đã đọc email Outlook (ReadItem)." : "Active Outlook email loaded (ReadItem)."
       );
@@ -799,6 +844,9 @@ function initTaskpaneUi() {
       }
 
       const data = await response.json();
+      if (submitGen !== activeGeneration) {
+        return;
+      }
       if (response.status === 401 && sessionPanel) {
         sessionPanel.hidden = false;
       }

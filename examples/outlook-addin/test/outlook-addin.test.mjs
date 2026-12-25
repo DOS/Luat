@@ -244,6 +244,29 @@ describe("examples/outlook-addin — Security Controls & Pre-HTTP Guards", () =>
     assert.ok(replacedArgs.length >= 2);
     assert.ok(replacedArgs.every((node) => node !== null && node !== undefined), "replaceChildren must never receive null");
 
+    // Verify failed procedure & HS lookups render error messages (never false "no drift" or "undefined")
+    const failedReport = {
+      overall_verdict: "HOLD",
+      as_of_date: "2026-02-01",
+      citation_results: [],
+      uri_results: [],
+      procedure_results: [
+        { ok: false, decision: "HOLD", procedure_code: "9.999999", has_drift_alert: true, drift_alerts: [], message: "Upstream 503 outage" },
+      ],
+      hs_results: [
+        { ok: false, decision: "WARN", code: "99999999", code_formatted: "9999.99.99", message: "HS 9999.99.99 not found" },
+      ],
+      supplier_results: [],
+      invoice_results: [],
+      errors: [{ scope: "procedure", target: "9.999999", message: "Upstream 503 outage" }],
+    };
+    const renderedFailed = renderAuditReportInto(fakeContainer, failedReport, "en", fakeDoc);
+    const failedText = JSON.stringify(renderedFailed);
+    assert.ok(failedText.includes("Upstream 503 outage"));
+    assert.ok(failedText.includes("HS 9999.99.99 not found"));
+    assert.ok(!failedText.includes("No legal-basis drift detected"));
+    assert.ok(!failedText.includes("(undefined)"));
+
     // Client-side truncation flag set before slicing
     const oversizedPayload = sanitizeEmailPayload({ subject: "Big", body: "X".repeat(31000) });
     assert.equal(oversizedPayload.body.length, 30000);
@@ -274,15 +297,21 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     assert.deepEqual(extracted.ftaRegimes, ["EVFTA"]);
     assert.equal(extracted.maxInvoiceAmountVnd, 6_500_000);
 
-    // Regression: common Vietnamese VND formats & parenthetical MST label
+    // Regression: common Vietnamese VND formats (including decimals) & parenthetical MST label
     const vnFormats = extractEmailEntities({
       subject: "Mã số thuế (MST): 0101234567",
-      body: "Tổng tiền: 6.500.000đ, đặt cọc VND 5,000,000, phí 6,5tr và hạn mức 1,2 tỷ.",
+      body:
+        "Tổng tiền: 6.500.000đ, hóa đơn 6,500,000.00 VND, phí 7.250.000,00 VNĐ, " +
+        "đặt cọc VND 5,000,000.00, thưởng 6,5tr và hạn mức 1,2 tỷ. " +
+        "Ngày ký 2025.07.01 cho lô hàng 0901.21.10.",
     });
     assert.deepEqual(vnFormats.taxCodes, ["0101234567"]);
     assert.ok(vnFormats.invoiceAmountsVnd.includes(6_500_000));
+    assert.ok(vnFormats.invoiceAmountsVnd.includes(7_250_000));
     assert.ok(vnFormats.invoiceAmountsVnd.includes(5_000_000));
     assert.ok(vnFormats.invoiceAmountsVnd.includes(1_200_000_000));
+    // Sentence-ending HS code extracted while dotted calendar date 2025.07.01 is excluded
+    assert.deepEqual(vnFormats.hsCodes, [{ code: "09012110", formatted: "0901.21.10" }]);
 
     // Regression: multi-citation article binding (never bleed previous statute's article)
     const multi1 = extractEmailEntities({
@@ -502,10 +531,11 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       assert.equal(chunkedStatus.status, 413);
       assert.equal(chunkedStatus.json.code, "PAYLOAD_TOO_LARGE");
 
-      // Served PNG icon asset from manifest.xml
+      // Served PNG icon asset from manifest.xml with cross-origin CORP for Outlook Web
       const iconResp = await fetch(`${baseUrl}/icons/icon-32.png`);
       assert.equal(iconResp.status, 200);
       assert.equal(iconResp.headers.get("content-type"), "image/png");
+      assert.equal(iconResp.headers.get("cross-origin-resource-policy"), "cross-origin");
 
       // 5. Audit email endpoint (HOLD, WARN, ALLOW)
       const auditResp = await fetch(`${baseUrl}/api/outlook/audit-email`, {
@@ -626,7 +656,15 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       const setCookie = sessResp.headers.get("set-cookie") || "";
       assert.ok(setCookie.includes("dos_bff_session="), "Expected HttpOnly session cookie");
       assert.ok(setCookie.includes("HttpOnly"));
+      assert.ok(setCookie.includes("Path=/api;"), "Cookie path must cover /api/healthz and /api/outlook/*");
       const cookiePair = setCookie.split(";")[0];
+
+      const healthWithCookie = await fetch(`${bffUrl}/api/healthz`, {
+        headers: { Cookie: cookiePair },
+      });
+      const healthCookieJson = await healthWithCookie.json();
+      assert.equal(healthCookieJson.session_required, true);
+      assert.equal(healthCookieJson.session_authenticated, true);
 
       const cookieAuthResp = await fetch(`${bffUrl}/api/outlook/procedures/1.001193`, {
         headers: { Cookie: cookiePair },
@@ -668,6 +706,21 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
           }),
         (err) => err?.code === "UPSTREAM_REDIRECT_BLOCKED"
       );
+
+      // Overall audit deadline fails closed to HOLD
+      const slowReport = await auditEmailCompliance(
+        { subject: "Slow", body: "Luật 59/2020/QH14" },
+        {
+          offline: false,
+          apiKey: serverSecret,
+          baseUrl: `${upstreamUrl}/v1/law`,
+          allowLoopback: true,
+          totalTimeoutMs: 25,
+          fetchImpl: () => new Promise(() => {}),
+        }
+      );
+      assert.equal(slowReport.overall_verdict, "HOLD");
+      assert.ok(slowReport.errors.some((e) => e.message.includes("deadline")));
     } finally {
       await closeServer(bffServer);
       await closeServer(mockUpstream);

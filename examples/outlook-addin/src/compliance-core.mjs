@@ -26,6 +26,7 @@ import {
   BILINGUAL_DISCLAIMER,
   buildLuatAppUriUrl,
   DECREE_168_2025_EFFECTIVE_DATE,
+  DEFAULT_AUDIT_DEADLINE_MS,
   DEFAULT_DOS_LAW_BASE_URL,
   DEFAULT_MAX_RESPONSE_BYTES,
   DEFAULT_TIMEOUT_MS,
@@ -115,6 +116,29 @@ function extractEnclosingClause(text, startIdx, endIdx, maxLen = 600) {
   return clause.length <= maxLen ? clause : clause.slice(0, maxLen).trim();
 }
 
+function looksLikeDottedCalendarDate(rawGrouped) {
+  const match = /^(\d{4})\.(\d{2})\.(\d{2})$/.exec(rawGrouped);
+  if (!match) return false;
+  const year = Number(match[1]);
+  if (year < 1900 || year > 2199) return false;
+  return isValidIsoDate(`${match[1]}-${match[2]}-${match[3]}`);
+}
+
+async function runBounded(items, concurrency, fn) {
+  const results = new Array(items.length);
+  let nextIdx = 0;
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  async function worker() {
+    while (true) {
+      const idx = nextIdx;
+      nextIdx += 1;
+      if (idx >= items.length) return;
+      results[idx] = await fn(items[idx], idx);
+    }
+  }
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  return results;
+}
 function parseVndAmountNumber(rawDigits) {
   const cleaned = String(rawDigits || "").replace(/[.,\s]/g, "");
   if (!/^\d{4,15}$/.test(cleaned)) return null;
@@ -295,10 +319,12 @@ export function extractEmailEntities(email, options = {}) {
     hsCodes.push({ code: digits, formatted: formatHsCode(digits) });
   };
 
-  // 5a. Grouped 6- or 8-digit HS codes (lookbehind-free)
-  const groupedHsRe = /(?:^|[^\d.])(\d{4}\.\d{2}(?:\.\d{2})?)(?![\d.])/g;
+  // 5a. Grouped 6- or 8-digit HS codes (lookbehind-free, allows sentence-ending period, skips dotted dates like 2025.07.01)
+  const groupedHsRe = /(?:^|[^\d.])(\d{4}\.\d{2}(?:\.\d{2})?)(?!\d|\.\d)/g;
   while ((m = groupedHsRe.exec(combined)) !== null) {
-    pushHs(m[1]);
+    if (!looksLikeDottedCalendarDate(m[1])) {
+      pushHs(m[1]);
+    }
   }
 
   // 5b. Labeled 4/6/8-digit HS codes
@@ -330,17 +356,17 @@ export function extractEmailEntities(email, options = {}) {
     invoiceAmountsVnd.push(val);
   };
 
-  // 7a. Suffix currency (`6.500.000 VNĐ`, `5,000,000 VND`, `6.500.000đ`, `12.000.000 đồng`, `6.500.000₫`)
+  // 7a. Suffix currency (`6.500.000 VNĐ`, `6,500,000.00 VND`, `6.500.000,00 VNĐ`, `6.500.000đ`, `12.000.000 đồng`, `6.500.000₫`)
   const fullVndRe =
-    /(?:^|[^\d])(\d{1,3}(?:[.,]\d{3})+|\d{5,15})[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ)(?![A-Za-z0-9À-ỹĐđ])/gi;
+    /(?:^|[^\d])(\d{1,3}(?:[.,]\d{3})+|\d{5,15})(?:[.,]\d{2})?[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ)(?![A-Za-z0-9À-ỹĐđ])/gi;
   while ((m = fullVndRe.exec(combined)) !== null) {
     const parsed = parseVndAmountNumber(m[1]);
     if (parsed !== null) pushAmount(parsed);
   }
 
-  // 7b. Prefix currency (`VND 6,500,000`, `VNĐ: 6.500.000`)
+  // 7b. Prefix currency (`VND 6,500,000`, `VND 6,500,000.00`, `VNĐ: 6.500.000,00`)
   const prefixVndRe =
-    /(?:^|[\s([,;:|])(?:VNĐ|VND)[ \t]{0,4}(?:[:][ \t]{0,4})?(\d{1,3}(?:[.,]\d{3})+|\d{5,15})(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:VNĐ|VND)[ \t]{0,4}(?:[:][ \t]{0,4})?(\d{1,3}(?:[.,]\d{3})+|\d{5,15})(?:[.,]\d{2})?(?!\d)/gi;
   while ((m = prefixVndRe.exec(combined)) !== null) {
     const parsed = parseVndAmountNumber(m[1]);
     if (parsed !== null) pushAmount(parsed);
@@ -1829,10 +1855,35 @@ export async function auditEmailCompliance(emailInput, options = {}) {
 
   let overallVerdict = inputTruncated || entitiesTruncated ? "WARN" : "ALLOW";
   const callErrors = [];
+  const concurrency = Math.min(Math.max(1, Number(options.concurrency) || 4), 8);
+  const totalTimeoutMs =
+    Number(options.totalTimeoutMs) > 0 ? Number(options.totalTimeoutMs) : DEFAULT_AUDIT_DEADLINE_MS;
+  const deadlineAt = Date.now() + totalTimeoutMs;
 
-  // 1. Audit statutory citations
-  const citationResults = [];
-  for (const cit of extracted.citations) {
+  function withAuditDeadline(promiseFactory) {
+    const remainingMs = deadlineAt - Date.now();
+    if (remainingMs <= 0) {
+      const err = new Error(`Overall email audit deadline (${totalTimeoutMs}ms) exceeded.`);
+      err.code = "AUDIT_DEADLINE_EXCEEDED";
+      return Promise.reject(err);
+    }
+    let timer;
+    return Promise.race([
+      Promise.resolve().then(promiseFactory),
+      new Promise((_resolve, reject) => {
+        timer = setTimeout(() => {
+          const err = new Error(`Overall email audit deadline (${totalTimeoutMs}ms) exceeded.`);
+          err.code = "AUDIT_DEADLINE_EXCEEDED";
+          reject(err);
+        }, remainingMs);
+      }),
+    ]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
+  }
+
+  // 1. Audit statutory citations (bounded concurrency + total audit deadline)
+  const citationResults = await runBounded(extracted.citations, concurrency, async (cit) => {
     try {
       const resp = offline
         ? getOfflineFixtureResponse(
@@ -1847,29 +1898,31 @@ export async function auditEmailCompliance(emailInput, options = {}) {
             null,
             asOfDate
           )
-        : await client.verifyCitation({
-            claimText: cit.claimText,
-            citedDocNumber: cit.citedDocNumber,
-            citedArticle: cit.citedArticle,
-            asOfDate,
-          });
+        : await withAuditDeadline(() =>
+            client.verifyCitation({
+              claimText: cit.claimText,
+              citedDocNumber: cit.citedDocNumber,
+              citedArticle: cit.citedArticle,
+              asOfDate,
+            })
+          );
       const classified = classifyCitationVerification(resp?.data, {
         isVbhn: cit.isVbhn,
         citedDocNumber: cit.citedDocNumber,
         lang,
       });
       overallVerdict = maxVerdict(overallVerdict, classified.decision);
-      citationResults.push({
+      return {
         raw: cit.raw,
         citedDocNumber: cit.citedDocNumber,
         citedArticle: cit.citedArticle,
         ...classified,
-      });
+      };
     } catch (err) {
       overallVerdict = maxVerdict(overallVerdict, "HOLD");
       const safeMsg = redactSecrets(err, secretsToRedact);
       callErrors.push({ scope: "citation", target: cit.citedDocNumber, message: safeMsg });
-      citationResults.push({
+      return {
         raw: cit.raw,
         citedDocNumber: cit.citedDocNumber,
         citedArticle: cit.citedArticle,
@@ -1878,13 +1931,12 @@ export async function auditEmailCompliance(emailInput, options = {}) {
         is_vbhn: cit.isVbhn,
         vbhn_warning: cit.isVbhn ? VBHN_WARNING_TEXT[lang] : "",
         warnings: [safeMsg],
-      });
+      };
     }
-  }
+  });
 
   // 2. Audit Canonical ELI/AKN URIs via /effectiveness
-  const uriResults = [];
-  for (const uri of extracted.canonicalUris) {
+  const uriResults = await runBounded(extracted.canonicalUris, concurrency, async (uri) => {
     try {
       const resp = offline
         ? getOfflineFixtureResponse(
@@ -1894,25 +1946,30 @@ export async function auditEmailCompliance(emailInput, options = {}) {
             null,
             asOfDate
           )
-        : await client.checkEffectiveness(uri, asOfDate);
+        : await withAuditDeadline(() => client.checkEffectiveness(uri, asOfDate));
       const classified = classifyEffectivenessStatus(resp?.data, { canonicalUri: uri, lang });
       overallVerdict = maxVerdict(overallVerdict, classified.decision);
-      uriResults.push({ uri, ...classified });
+      return { uri, ...classified };
     } catch (err) {
       overallVerdict = maxVerdict(overallVerdict, "HOLD");
       const safeMsg = redactSecrets(err, secretsToRedact);
       callErrors.push({ scope: "effectiveness", target: uri, message: safeMsg });
-      uriResults.push({ uri, decision: "HOLD", effectiveness_status: "error", warnings: [safeMsg] });
+      return { uri, decision: "HOLD", effectiveness_status: "error", warnings: [safeMsg] };
     }
-  }
+  });
 
   // 3. Audit DVCQG TTHC Procedures
-  const procedureResults = [];
-  for (const code of extracted.procedureCodes) {
+  const procedureResults = await runBounded(extracted.procedureCodes, concurrency, async (code) => {
     try {
       const resp = offline
-        ? getOfflineFixtureResponse("GET", `/procedures/${encodeURIComponent(code)}`, null, { as_of_date: asOfDate }, asOfDate)
-        : await client.getProcedure(code, asOfDate);
+        ? getOfflineFixtureResponse(
+            "GET",
+            `/procedures/${encodeURIComponent(code)}`,
+            null,
+            { as_of_date: asOfDate },
+            asOfDate
+          )
+        : await withAuditDeadline(() => client.getProcedure(code, asOfDate));
       const classified = resp?.ok
         ? classifyProcedureDrift(resp.data)
         : {
@@ -1926,12 +1983,12 @@ export async function auditEmailCompliance(emailInput, options = {}) {
             message: resp?.message || `Procedure ${code} not found.`,
           };
       overallVerdict = maxVerdict(overallVerdict, classified.decision);
-      procedureResults.push(classified);
+      return classified;
     } catch (err) {
       overallVerdict = maxVerdict(overallVerdict, "HOLD");
       const safeMsg = redactSecrets(err, secretsToRedact);
       callErrors.push({ scope: "procedure", target: code, message: safeMsg });
-      procedureResults.push({
+      return {
         ok: false,
         decision: "HOLD",
         procedure_code: code,
@@ -1939,18 +1996,23 @@ export async function auditEmailCompliance(emailInput, options = {}) {
         drift_alerts: [],
         source_url: null,
         message: safeMsg,
-      });
+      };
     }
-  }
+  });
 
   // 4. Audit HS / FTA Tariff Codes
-  const hsResults = [];
   const preferredFta = extracted.ftaRegimes[0] || null;
-  for (const hs of extracted.hsCodes) {
+  const hsResults = await runBounded(extracted.hsCodes, concurrency, async (hs) => {
     try {
       const resp = offline
-        ? getOfflineFixtureResponse("GET", `/hs-codes/${encodeURIComponent(hs.code)}`, null, { as_of: asOfDate }, asOfDate)
-        : await client.getHsTariff(hs.code, { regime: preferredFta, asOfDate });
+        ? getOfflineFixtureResponse(
+            "GET",
+            `/hs-codes/${encodeURIComponent(hs.code)}`,
+            null,
+            { as_of: asOfDate },
+            asOfDate
+          )
+        : await withAuditDeadline(() => client.getHsTariff(hs.code, { regime: preferredFta, asOfDate }));
       const normalized = resp?.ok
         ? normalizeHsTariffDetail(resp.data, preferredFta)
         : {
@@ -1964,43 +2026,45 @@ export async function auditEmailCompliance(emailInput, options = {}) {
             message: resp?.message || `HS code ${hs.formatted} not found.`,
           };
       overallVerdict = maxVerdict(overallVerdict, normalized.decision);
-      hsResults.push(normalized);
+      return normalized;
     } catch (err) {
-      overallVerdict = maxVerdict(overallVerdict, "WARN");
+      const isDeadline = err?.code === "AUDIT_DEADLINE_EXCEEDED";
+      overallVerdict = maxVerdict(overallVerdict, isDeadline ? "HOLD" : "WARN");
       const safeMsg = redactSecrets(err, secretsToRedact);
       callErrors.push({ scope: "hs_code", target: hs.code, message: safeMsg });
-      hsResults.push({
+      return {
         ok: false,
-        decision: "WARN",
+        decision: isDeadline ? "HOLD" : "WARN",
         code: hs.code,
         code_formatted: hs.formatted,
         rates: [],
         source_url: null,
         luat_url: null,
         message: safeMsg,
-      });
+      };
     }
-  }
+  });
 
   // 5. Audit Supplier MST Risk & Law 48/2024/QH15 5,000,000 VND Cashless Invoice Gate
   const supplierResults = [];
   const invoiceResults = [];
-  for (const taxCode of extracted.taxCodes) {
+  const taxAuditPairs = await runBounded(extracted.taxCodes, concurrency, async (taxCode) => {
     let businessDegraded = false;
+    let supplierEntry;
     try {
       const riskResp = offline
         ? getOfflineFixtureResponse("POST", "/risk/lookup", { tax_code: taxCode }, null, asOfDate)
-        : await client.lookupVendorRisk(taxCode);
+        : await withAuditDeadline(() => client.lookupVendorRisk(taxCode));
       const classifiedRisk = classifyVendorRisk(riskResp?.data);
       businessDegraded = classifiedRisk.degraded === true;
       overallVerdict = maxVerdict(overallVerdict, classifiedRisk.decision);
-      supplierResults.push(classifiedRisk);
+      supplierEntry = classifiedRisk;
     } catch (err) {
       businessDegraded = true;
       overallVerdict = maxVerdict(overallVerdict, "HOLD");
       const safeMsg = redactSecrets(err, secretsToRedact);
       callErrors.push({ scope: "supplier_risk", target: taxCode, message: safeMsg });
-      supplierResults.push({
+      supplierEntry = {
         decision: "HOLD",
         tax_code: taxCode,
         overall_status: "error",
@@ -2009,10 +2073,10 @@ export async function auditEmailCompliance(emailInput, options = {}) {
         official_deep_links: {},
         reason_en: safeMsg,
         reason_vi: safeMsg,
-      });
+      };
     }
 
-    // Run point-in-time invoice cashless gate whenever an invoice amount or explicit invoice date is present
+    let invoiceEntry = null;
     if (effectiveAmountVnd !== undefined || options.invoiceDate) {
       try {
         const invResp = offline
@@ -2029,13 +2093,15 @@ export async function auditEmailCompliance(emailInput, options = {}) {
               null,
               asOfDate
             )
-          : await client.checkInvoiceRisk({
-              taxCode,
-              invoiceDate,
-              invoiceAmountVnd: effectiveAmountVnd,
-              sameDayTotalVnd: effectiveSameDayVnd,
-              invoiceType: options.invoiceType || "vat_einvoice",
-            });
+          : await withAuditDeadline(() =>
+              client.checkInvoiceRisk({
+                taxCode,
+                invoiceDate,
+                invoiceAmountVnd: effectiveAmountVnd,
+                sameDayTotalVnd: effectiveSameDayVnd,
+                invoiceType: options.invoiceType || "vat_einvoice",
+              })
+            );
         const gate = evaluateInvoiceCashlessGate(invResp?.data, {
           invoiceDate,
           invoiceAmountVnd: effectiveAmountVnd,
@@ -2043,16 +2109,16 @@ export async function auditEmailCompliance(emailInput, options = {}) {
           businessSummaryDegraded: businessDegraded,
         });
         overallVerdict = maxVerdict(overallVerdict, gate.decision);
-        invoiceResults.push({
+        invoiceEntry = {
           tax_code: taxCode,
           invoice_date: invoiceDate,
           ...gate,
-        });
+        };
       } catch (err) {
         overallVerdict = maxVerdict(overallVerdict, "HOLD");
         const safeMsg = redactSecrets(err, secretsToRedact);
         callErrors.push({ scope: "invoice_risk", target: taxCode, message: safeMsg });
-        invoiceResults.push({
+        invoiceEntry = {
           tax_code: taxCode,
           invoice_date: invoiceDate,
           decision: "HOLD",
@@ -2067,9 +2133,15 @@ export async function auditEmailCompliance(emailInput, options = {}) {
             invoice_amount_vnd: effectiveAmountVnd ?? null,
             same_day_total_vnd: effectiveSameDayVnd ?? null,
           },
-        });
+        };
       }
     }
+    return { supplierEntry, invoiceEntry };
+  });
+
+  for (const pair of taxAuditPairs) {
+    if (pair?.supplierEntry) supplierResults.push(pair.supplierEntry);
+    if (pair?.invoiceEntry) invoiceResults.push(pair.invoiceEntry);
   }
 
   // 5b. Fail-closed cashless gate when an invoice amount or explicit invoiceDate is present but NO Supplier MST was found
