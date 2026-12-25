@@ -317,11 +317,11 @@ function cleanOptionalString(raw) {
 
 function parseOptionalAmountVnd(raw) {
   if (raw === undefined || raw === null) return undefined;
-  if (typeof raw === "boolean") return NaN;
   if (typeof raw === "number") {
     return Number.isFinite(raw) && raw >= 0 && raw <= MAX_AMOUNT_VND ? raw : NaN;
   }
-  const str = String(raw).trim();
+  if (typeof raw !== "string") return NaN;
+  const str = raw.trim();
   if (!str) return undefined;
   if (VN_DOT_THOUSANDS_RE.test(str) || !STRICT_DECIMAL_RE.test(str)) {
     return NaN;

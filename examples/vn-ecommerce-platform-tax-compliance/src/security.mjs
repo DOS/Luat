@@ -451,7 +451,7 @@ export function redactSecrets(text, extraSecrets = []) {
       /(["']?(?:authorization|x-api-key|api[_-]?key|dos_api_key|webhook_secret)["']?\s*[:=]\s*["']?)(?!Bearer(?:\s|%20|\+))[^\s"',;&}]+/gi,
       "$1[REDACTED]"
     )
-    .replace(/\bdos_(?:sk|pk|whsec)_[A-Za-z0-9_.-]+/gi, "[REDACTED_DOS_KEY]")
+    .replace(/dos_(?:sk|pk|whsec)_[A-Za-z0-9_.-]+/gi, "[REDACTED_DOS_KEY]")
     .replace(/\bwhsec_[A-Za-z0-9_.-]+/gi, "whsec_[REDACTED]")
     .replace(/\bv1=[0-9a-fA-F]{32,}\b/g, "v1=[REDACTED_SIG]")
     .replace(/\bsha256=[0-9a-fA-F]{32,}\b/gi, "sha256=[REDACTED_SIG]");
@@ -553,6 +553,7 @@ export function isSsrfBlockedHost(hostname) {
   }
   const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
   if (
+    normalized === "localhost" ||
     normalized === "metadata.google.internal" ||
     normalized === "metadata.goog" ||
     normalized === "metadata" ||

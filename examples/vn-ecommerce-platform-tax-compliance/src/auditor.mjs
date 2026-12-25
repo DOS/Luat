@@ -48,6 +48,7 @@ import {
   resolveSafeWorkspacePath,
   sanitizeOfficialLegalUrl,
   TOOL_NAME,
+  validateCanonicalUri,
   validateCanonicalUriSyntax,
   validateDosLawBaseUrl,
   validateIsoDate,
@@ -519,6 +520,19 @@ export function computeDecree117Withholding({
       expected_vat_vnd: 0,
       expected_pit_vnd: 0,
       expected_total_withheld_vnd: 0,
+    };
+  }
+
+  if (sellerType !== "household_business" && sellerType !== "individual") {
+    return {
+      withholding_applicable: null,
+      reason: "INSUFFICIENT_OR_INVALID_INPUTS",
+      decree_117_active: true,
+      vat_rate_pct: null,
+      pit_rate_pct: null,
+      expected_vat_vnd: null,
+      expected_pit_vnd: null,
+      expected_total_withheld_vnd: null,
     };
   }
 
@@ -1104,7 +1118,10 @@ export function buildOfflineEcommerceTaxImpact({
   if (validA > validB) {
     throw new Error(`date_a (${validA}) must be <= date_b (${validB})`);
   }
-  const normalizedUri = String(docUri || "vn/nd/2025/117-nd-cp").trim().toLowerCase();
+  const rawDocUri = String(docUri || "vn/nd/2025/117-nd-cp").trim().toLowerCase();
+  const normalizedUri = !validateCanonicalUriSyntax(rawDocUri)
+    ? validateCanonicalUri(rawDocUri)
+    : rawDocUri.split("#")[0];
   if (!SUPPORTED_OFFLINE_IMPACT_URIS.has(normalizedUri)) {
     return {
       mode: "offline_unverified",
@@ -1417,8 +1434,12 @@ export class DosLawEcommerceClient {
         cited_doc_number: docNumber,
         as_of_date: validDate,
       };
-      if (citation.citedArticle) {
-        payload.cited_article = String(citation.citedArticle).trim().slice(0, 128);
+      const trimmedArticle =
+        citation.citedArticle !== undefined && citation.citedArticle !== null
+          ? String(citation.citedArticle).trim().slice(0, 128)
+          : "";
+      if (trimmedArticle) {
+        payload.cited_article = trimmedArticle;
       }
       try {
         const res = await this.#post("/citations/verify", payload);
@@ -1742,11 +1763,7 @@ export class DosLawEcommerceClient {
 
   async checkEffectiveness(citation, asOfDate) {
     const validDate = validateIsoDate(asOfDate, "as_of_date");
-    const uri = String(citation.canonicalUri || citation.raw || "").trim().toLowerCase();
-    const syntaxErr = validateCanonicalUriSyntax(uri);
-    if (syntaxErr) {
-      throw new Error(syntaxErr);
-    }
+    const uri = validateCanonicalUri(citation.canonicalUri || citation.raw || "");
 
     const cacheKey = `eff:${uri}:${validDate}`;
     if (this.failedCache.has(cacheKey)) {
@@ -1998,19 +2015,25 @@ export class DosLawEcommerceClient {
     entityProfile = { entity_type: "llc", industry_code: "ecommerce_marketplace" },
     domains = ["tax", "ecommerce", "consumer_protection"],
   } = {}) {
-    const uriErr = validateCanonicalUriSyntax(docUri);
-    if (uriErr) throw new Error(uriErr);
+    const normalizedDocUri = validateCanonicalUri(docUri);
     const validA = validateIsoDate(dateA, "date_a");
     const validB = validateIsoDate(dateB, "date_b");
     if (validA > validB) {
       throw new Error(`date_a (${validA}) must be <= date_b (${validB})`);
     }
+    const cleanDomains = Array.isArray(domains)
+      ? domains
+          .filter((d) => typeof d === "string")
+          .map((d) => d.trim())
+          .filter(Boolean)
+          .slice(0, 20)
+      : [];
     const res = await this.#post("/compliance/impact", {
-      doc_uri: docUri.trim().toLowerCase(),
+      doc_uri: normalizedDocUri,
       date_a: validA,
       date_b: validB,
       entity_profile: sanitizeEntityProfile(entityProfile),
-      domains: Array.isArray(domains) && domains.length > 0 ? domains.slice(0, 20) : ["tax"],
+      domains: cleanDomains.length > 0 ? cleanDomains : ["tax"],
     });
     if (!res.ok || !res.data || typeof res.data !== "object") {
       throw new Error(
@@ -2790,7 +2813,10 @@ export async function auditSettlementBatch({
               en: "Require the HKD seller to enable e-invoice or platform-authorized e-invoice issuance.",
               vi: "Yêu cầu HKD kích hoạt hóa đơn điện tử hoặc ủy nhiệm lập hóa đơn điện tử qua sàn.",
             },
-            statutoryRefs: ["70/2025/NĐ-CP", timeline.operative_einvoice_decree],
+            statutoryRefs: [
+              timeline.operative_einvoice_decree,
+              ...(timeline.amending_einvoice_decree ? [timeline.amending_einvoice_decree] : []),
+            ],
           });
         } else if (highRevenueHkd && order.einvoice_issued !== true) {
           pushFinding({
@@ -2811,7 +2837,10 @@ export async function auditSettlementBatch({
               en: "Confirm and record einvoice_issued=true (or platform-authorized e-invoice) for this HKD seller.",
               vi: "Xác nhận và ghi nhận einvoice_issued=true (hoặc ủy nhiệm lập hóa đơn qua sàn) cho HKD này.",
             },
-            statutoryRefs: ["70/2025/NĐ-CP", timeline.operative_einvoice_decree],
+            statutoryRefs: [
+              timeline.operative_einvoice_decree,
+              ...(timeline.amending_einvoice_decree ? [timeline.amending_einvoice_decree] : []),
+            ],
           });
         } else if (
           !highRevenueHkd &&
@@ -2836,7 +2865,10 @@ export async function auditSettlementBatch({
               en: "Provide annual_revenue_vnd or confirm einvoice_issued=true.",
               vi: "Bổ sung annual_revenue_vnd hoặc xác nhận einvoice_issued=true.",
             },
-            statutoryRefs: ["70/2025/NĐ-CP", timeline.operative_einvoice_decree],
+            statutoryRefs: [
+              timeline.operative_einvoice_decree,
+              ...(timeline.amending_einvoice_decree ? [timeline.amending_einvoice_decree] : []),
+            ],
           });
         }
       }
@@ -2887,7 +2919,7 @@ export async function auditSettlementBatch({
             en: "Hold corporate exemption and verify the enterprise MST on https://tracuunnt.gdt.gov.vn/.",
             vi: "Tạm dừng miễn khấu trừ và xác minh lại MST doanh nghiệp trên https://tracuunnt.gdt.gov.vn/.",
           },
-          statutoryRefs: ["168/2025/NĐ-CP", "86/2024/TT-BTC"],
+          statutoryRefs: [timeline.enterprise_registration_decree, "86/2024/TT-BTC"],
         });
       } else {
         sellerIdStatus = {
@@ -3457,12 +3489,12 @@ function auditPolicyClauses(text, asOfDate) {
   // Evaluate per clause across joined paragraphs so hard-wrapped Markdown is caught while lawful exclusions stay clean.
   if (timeline.decree_117_2025_active) {
     const noWithholdEnRe =
-      /(?:(?:(?:does|do|will|shall)\s+not|(?:doesn|don|won|can)['’]t|\bcannot\b|\bnever\b|\bno\s+longer\b)\s+(?:(?:currently|presently|automatically)\s+)?(?:(?:collect|declare|remit)\s+(?:or|and)\s+)?(?:withholds?|deducts?)\b|(?:the\s+)?(?:platform|marketplace|operator|shopee|lazada|tiktok\s+shop|tiki|sendo)\s+(?:(?:(?:does|do|will|shall)\s+not|(?:doesn|don|won|can)['’]t|\bcannot\b|\bnever\b|\bno\s+longer\b)\s+(?:(?:currently|presently|automatically)\s+)?(?:collects?|declares?|remits?)\b|(?:is|are|will|shall)\s+not\s+(?:be\s+)?(?:responsible|liable|obligated|required)\s+(?:for|to)\s+(?:(?:vat\/pit|vat|pit|tax(?:es)?)\s+)?(?:collect(?:ing)?|declar(?:ing|e)|remit(?:ting)?)\b)|(?:is|are|will\s+be|shall\s+be)\s+not\s+(?:being\s+)?(?:withheld|deducted)\b|(?:isn|aren)['’]t\s+(?:being\s+)?(?:withheld|deducted)\b|\bnot\s+be\s+(?:withheld|deducted)\b|\bnot\s+(?:be\s+)?(?:responsible|liable|obligated|required)\s+(?:for|to)\s+(?:(?:vat\/pit|vat|pit|tax(?:es)?)\s+)?(?:(?:collect(?:ing)?|declar(?:ing|e)|remit(?:ting)?)\s+(?:or|and)\s+)?(?:withhold(?:ing)?|deduct(?:ing)?)\b|\bno\s+(?:vat\/pit|tax(?:es)?)\s+withholding\b)/iu;
+      /(?:(?:(?:does|do|will|shall)\s+not|(?:doesn|don|won|can)['’]t|\bcannot\b|\bnever\b|\bno\s+longer\b)\s+(?:(?:currently|presently|automatically)\s+)?(?:(?:collect|declare|remit)\s+(?:or|and)\s+)?(?:withholds?|deducts?)\b|(?:the\s+)?(?:platform|marketplace|operator|shopee|lazada|tiktok\s+shop|tiki|sendo)\s+(?:(?:(?:does|do|will|shall)\s+not|(?:doesn|don|won|can)['’]t|\bcannot\b|\bnever\b|\bno\s+longer\b)\s+(?:(?:currently|presently|automatically)\s+)?(?:collects?|declares?|remits?)\b|(?:is|are|will|shall)\s+not\s+(?:be\s+)?(?:responsible|liable|obligated|required)\s+(?:for|to)\s+(?:(?:vat\/pit|vat|pit|tax(?:es)?)\s+)?(?:collect(?:ing)?|declar(?:ing|e)|remit(?:ting)?)\b)|(?:is|are|will\s+be|shall\s+be)\s+not\s+(?:being\s+)?(?:withheld|deducted)\b|(?:isn|aren)['’]t\s+(?:being\s+)?(?:withheld|deducted)\b|(?:won|can)['’]t\s+be\s+(?:being\s+)?(?:withheld|deducted)\b|\bcannot\s+be\s+(?:being\s+)?(?:withheld|deducted)\b|\bnot\s+be\s+(?:withheld|deducted)\b|\bnot\s+(?:be\s+)?(?:responsible|liable|obligated|required)\s+(?:for|to)\s+(?:(?:vat\/pit|vat|pit|tax(?:es)?)\s+)?(?:(?:collect(?:ing)?|declar(?:ing|e)|remit(?:ting)?)\s+(?:or|and)\s+)?(?:withhold(?:ing)?|deduct(?:ing)?)\b|\bno\s+(?:vat\/pit|tax(?:es)?)\s+withholding\b)/iu;
     const noWithholdViVerbRe =
       /không\s+(?:còn\s+)?(?:(?:được|bị|phải|thực\s+hiện|tiến\s+hành|chịu\s+trách\s+nhiệm|có\s+trách\s+nhiệm|có\s+nghĩa\s+vụ)\s+){0,3}(?:(?:về|trong|đối\s+với)\s+)?(?:việc\s+)?(?:(?:kê\s+khai\s*(?:,|và|hay|hoặc)\s*)?khấu\s+trừ(?:\s*(?:,|và|hay|hoặc)\s*(?:kê\s+khai|nộp\s+thay|nộp)){0,3}|(?:kê\s+khai\s*(?:,|và|hay|hoặc)\s*)?nộp\s+thay|kê\s+khai\s+thay)/iu;
     const taxNounRe = /(?:thuế|\bgtgt\b|\btncn\b|\bvat\b|\bpit\b|\btax(?:es)?\b|117\/2025|decree\s+117|nghị\s+định\s+117)/iu;
     const anaphoricOrSubjectlessRefusalRe =
-      /(?:^\s*(?:(?:will|shall)\s+not\s+be|(?:is|are)\s+not|(?:isn|aren)['’]t|won['’]t\s+be|không\s+(?:còn\s+)?(?:được|bị))\s+(?:being\s+)?(?:withheld|deducted|khấu\s+trừ)|(?:withholds?|deducts?|collects?|declares?|remits?|khấu\s+trừ|nộp\s+thay)\s+(?:it|them|these|those|chúng)(?![\p{L}\p{N}]))/iu;
+      /(?:^\s*(?:(?:will|shall)\s+not\s+be|(?:is|are)\s+not|(?:isn|aren)['’]t|(?:won|can)['’]t\s+be|cannot\s+be|không\s+(?:còn\s+)?(?:được|bị))\s+(?:being\s+)?(?:withheld|deducted|khấu\s+trừ)|(?:withholds?|deducts?|collects?|declares?|remits?|khấu\s+trừ|nộp\s+thay)\s+(?:it|them|these|those|chúng)(?![\p{L}\p{N}]))/iu;
     const inputVatContextRe =
       /(?:\binput\s+vat\b|thuế\s+gtgt\s+đầu\s+vào|(?<!\p{L})đầu\s+vào(?!\p{L})|\bcash\s+invoices?\b|thanh\s+toán\s+tiền\s+mặt)/iu;
     const platformWithholdingActorRe =
@@ -3632,9 +3664,9 @@ function auditPolicyClauses(text, asOfDate) {
   if (timeline.hkd_law_108_art_52_active) {
     const presumptiveTermRe = /(?:thuế\s+khoán|presumptive\s+(?:lump[- ]sum\s+)?tax)/iu;
     const continuationRe =
-      /(?:\b(?:unchanged|continues?|remain(?:s)?\s+(?:in\s+force|applicable))\b|áp\s+dụng\s+bình\s+thường|tiếp\s+tục\s+(?:áp\s+dụng|nộp)|vẫn\s+(?:được\s+)?(?:áp\s+dụng|nộp|thực\s+hiện)|không\s+cần\s+hóa\s+đơn)/iu;
+      /(?:\b(?:unchanged|continues?|remain(?:s)?\s+(?:in\s+force|applicable))\b|áp\s+dụng\s+bình\s+thường|tiếp\s+tục\s+(?:áp\s+dụng|nộp)|vẫn\s+(?:còn\s+)?(?:được\s+)?(?:áp\s+dụng|nộp|thực\s+hiện)|không\s+cần\s+hóa\s+đơn)/iu;
     const negatedContinuationRe =
-      /(?:\b(?:no\s+longer|(?:does|do|will|shall)\s+not\s+(?:continue|remain|apply)|not\s+continue|discontinues?|abolished|ended|ceases?)\b|không\s+còn|không\s+tiếp\s+tục|chấm\s+dứt|bãi\s+bỏ)/iu;
+      /(?:\b(?:no\s+longer|(?:does|do|will|shall)\s+not\s+(?:continue|remain|apply)|not\s+continue|discontinues?|abolished|ended|ceases?)\b|không\s+còn|không\s+(?:(?:phải|cần|được)\s+)?tiếp\s+tục|chấm\s+dứt|bãi\s+bỏ)/iu;
     let presumptiveHit = null;
     for (const para of paragraphs) {
       if (presumptiveHit) break;

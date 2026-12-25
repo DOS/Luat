@@ -123,6 +123,20 @@ describe("Decree 117/2025/NĐ-CP Withholding Engine & Statutory Timelines", () =
     });
     assert.equal(nonPay.withholding_applicable, false);
     assert.equal(nonPay.reason, "NON_PAYMENT_PLATFORM_SELLER_SELF_DECLARE");
+
+    // Unknown/invalid sellerType must NOT compute mandatory withholding or inflate expected totals
+    const unknownSeller = computeDecree117Withholding({
+      sellerType: "unknown",
+      residencyStatus: "resident",
+      supplyCategory: "goods",
+      grossRevenueVnd: 10_000_000,
+      platformHasPayment: true,
+      settlementDate: "2026-07-15",
+    });
+    assert.equal(unknownSeller.withholding_applicable, null);
+    assert.equal(unknownSeller.reason, "INSUFFICIENT_OR_INVALID_INPUTS");
+    assert.equal(unknownSeller.expected_vat_vnd, null);
+    assert.equal(unknownSeller.expected_pit_vnd, null);
   });
 
   it("resolves point-in-time statutory timelines across 2024, 2025, and 2026 cutovers", () => {
@@ -775,7 +789,10 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       "VAT/PIT isn't withheld for household sellers.",
       "Taxes aren't withheld by the platform.",
       "VAT/PIT will not be withheld by the platform.",
+      "VAT/PIT won't be withheld by the platform for household sellers.",
+      "VAT/PIT cannot be withheld by the platform for household sellers.",
       "VAT and PIT are the seller's responsibility and will not be withheld by the platform.",
+      "VAT and PIT are the seller's responsibility and won't be withheld by the platform.",
       "Household sellers owe VAT/PIT but the platform does not withhold it.",
       "The platform does not withhold VAT/PIT from sellers issuing invoices to corporate buyers.",
       "The platform does not withhold VAT/PIT on cancelled orders or completed orders.",
@@ -809,6 +826,7 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       "Hộ kinh doanh tiếp tục áp dụng thuế khoán.",
       "Hộ kinh doanh vẫn nộp thuế khoán.",
       "Thuế khoán vẫn được áp dụng.",
+      "Thuế khoán vẫn còn áp dụng cho hộ kinh doanh.",
       "Household sellers continue to pay presumptive tax.",
       "Presumptive tax remains applicable and household sellers do not need e-invoices.",
       "Presumptive tax continues unchanged and household sellers no longer need e-invoices.",
@@ -845,6 +863,7 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       "MOIT online.gov.vn & refund policy.\nThe platform reports VAT and does not withhold seller payouts.",
       "MOIT online.gov.vn & refund policy.\nThe platform does not withhold VAT/PIT on cancelled orders.",
       "MOIT online.gov.vn & refund policy.\nSàn không khấu trừ thuế đối với đơn hàng bị hủy.",
+      "MOIT online.gov.vn & refund policy.\nHộ kinh doanh không phải tiếp tục nộp thuế khoán từ 01/01/2026.",
     ]) {
       const lawfulRes = await auditPolicyDocument({
         content: lawfulScopedDoc,
@@ -852,9 +871,13 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
         offline: true,
       });
       assert.equal(
-        lawfulRes.allFindings.some((f) => f.ruleId === "policy-decree-117-withholding-omitted"),
+        lawfulRes.allFindings.some(
+          (f) =>
+            f.ruleId === "policy-decree-117-withholding-omitted" ||
+            f.ruleId === "policy-law-108-2025-presumptive-legacy"
+        ),
         false,
-        `Lawful scoped policy must NOT trigger Decree 117 omission HOLD:\n${lawfulScopedDoc}`
+        `Lawful scoped policy must NOT trigger Decree 117 or Law 108 HOLD:\n${lawfulScopedDoc}`
       );
     }
 
@@ -908,6 +931,8 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
     );
 
     assert.equal(isSsrfBlockedHost("169.254.169.254"), true);
+    assert.equal(isSsrfBlockedHost("localhost"), true);
+    assert.equal(redactSecrets("prefix_dos_sk_live_abc123456"), "prefix_[REDACTED_DOS_KEY]");
     assert.equal(isSsrfBlockedHost("metadata.google.internal"), true);
     assert.equal(isSsrfBlockedHost("10.0.0.1"), true);
     assert.equal(isSsrfBlockedHost("::1"), true);
@@ -1734,10 +1759,28 @@ describe("Hardened Loopback HTTP Server & CLI", () => {
       const impactRes = await fetch(`${base}/v1/ecommerce-tax/compliance/impact`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ date_a: "2025-06-30", date_b: "2026-07-15" }),
+        body: JSON.stringify({
+          doc_uri: "vn/nd/2025/117-nd-cp#art5",
+          date_a: "2025-06-30",
+          date_b: "2026-07-15",
+        }),
       });
       assert.equal(impactRes.status, 200);
-      assert.equal((await impactRes.json()).impact.human_review_required, true);
+      const impactPayload = await impactRes.json();
+      assert.equal(impactPayload.impact.human_review_required, true);
+      assert.equal(impactPayload.impact.target_uri, "vn/nd/2025/117-nd-cp");
+      assert.equal(impactPayload.impact.impact_level, "high");
+
+      // #fragment on /effectiveness must also normalize to canonical URI
+      const effFragRes = await fetch(`${base}/v1/ecommerce-tax/effectiveness`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ doc_uri_or_node_uri: "vn/nd/2025/117-nd-cp#art5", as_of_date: "2026-07-15" }),
+      });
+      assert.equal(effFragRes.status, 200);
+      const effFragPayload = await effFragRes.json();
+      assert.equal(effFragPayload.result.status, "EFFECTIVE");
+      assert.equal(effFragPayload.result.canonicalUri, "vn/nd/2025/117-nd-cp");
 
       // Pre-cutover impact request omitting date_a clamps default date_a to date_b instead of 400
       const preImpactRes = await fetch(`${base}/v1/ecommerce-tax/compliance/impact`, {

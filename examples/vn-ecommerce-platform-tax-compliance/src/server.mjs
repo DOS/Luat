@@ -39,6 +39,7 @@ import {
   redactObjectDeep,
   redactSecrets,
   TOOL_NAME,
+  validateCanonicalUri,
   validateCanonicalUriSyntax,
   validateIsoDate,
   validateVietnamCccd,
@@ -669,11 +670,12 @@ export async function handleEcommerceTaxHttpRequest(config, req, res) {
       return;
     }
     try {
+      const normalizedUri = validateCanonicalUri(rawUri);
       const citation = {
         kind: "canonical_uri",
         raw: rawUri.trim(),
-        canonicalUri: rawUri.trim().toLowerCase(),
-        claimText: `Effectiveness check for ${rawUri.trim()}`,
+        canonicalUri: normalizedUri,
+        claimText: `Effectiveness check for ${normalizedUri}`,
         line: 1,
         invalidSyntax: false,
       };
@@ -755,7 +757,7 @@ export async function handleEcommerceTaxHttpRequest(config, req, res) {
     }
     const body = await parseJsonRequestBody(req, res, { maxBodyBytes, sendJson });
     if (!body) return;
-    const docUri = body.doc_uri || "vn/nd/2025/117-nd-cp";
+    let docUri = body.doc_uri || "vn/nd/2025/117-nd-cp";
     let dateA;
     let dateB;
     try {
@@ -766,8 +768,7 @@ export async function handleEcommerceTaxHttpRequest(config, req, res) {
       if (dateA > dateB) {
         throw new Error(`date_a (${dateA}) must be <= date_b (${dateB})`);
       }
-      const uriErr = validateCanonicalUriSyntax(docUri);
-      if (uriErr) throw new Error(uriErr);
+      docUri = validateCanonicalUri(docUri);
     } catch (err) {
       sendJson(400, {
         ok: false,
