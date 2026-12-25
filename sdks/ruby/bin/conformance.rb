@@ -1040,8 +1040,8 @@ def verify_mcp(
       tool_calls << ["get_template", -> { mcp.get_template(id: "proc:1.000123-mau-01", as_of_date: "2026-12-20") }]
     end
     if has_hs_tariff
-      tool_calls << ["search_hs_codes", -> { mcp.search_hs_codes(q: "máy vi tính", chapter: "84", level: 8, regime: "EVFTA", as_of: "2026-12-21", page: 1, limit: 10) }]
-      tool_calls << ["get_hs_tariff", -> { mcp.get_hs_tariff(code: "8471.30.20", regime: "EVFTA", as_of: "2026-12-21") }]
+      tool_calls << ["search_hs_codes", -> { mcp.search_hs_codes(query: "máy vi tính", chapter: "84", level: 8, regime: "EVFTA", as_of: "2026-12-21", limit: 10) }]
+      tool_calls << ["get_hs_tariff", -> { mcp.get_hs_tariff(hs_code: "8471.30.20", regime: "EVFTA", as_of: "2026-12-21") }]
     end
     if has_procedures
       tool_calls << ["search_procedures", -> { mcp.search_procedures(q: "hóa đơn điện tử", level: "ministry", agency_code: "G12", full_process: true, page: 1, page_size: 10) }]

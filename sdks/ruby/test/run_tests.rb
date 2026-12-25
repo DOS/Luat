@@ -635,8 +635,8 @@ r.test("MCP Client handles JSON + SSE responses, sticky Mcp-Session-Id, and all 
       mcp.get_template(id: "proc:1.000123-mau-01"),
       mcp.check_business_risk(tax_code: "0101234567"),
       mcp.check_invoice_vendor_risk(tax_code: "0101234567", invoice_date: "2026-01-15"),
-      mcp.search_hs_codes(q: "laptop", chapter: "84", level: 8),
-      mcp.get_hs_tariff(code: "8471.30.20", regime: "EVFTA"),
+      mcp.search_hs_codes(query: "laptop", chapter: "84", level: 8, regime: "EVFTA", limit: 10),
+      mcp.get_hs_tariff(hs_code: "8471.30.20", regime: "EVFTA", as_of: "2026-12-21"),
       mcp.search_procedures(q: "hóa đơn", level: "ministry"),
       mcp.get_procedure(code_or_slug: "1.002044"),
     ].each do |res|
@@ -751,6 +751,15 @@ r.test("BigDecimal/Rational numeric values serialize as JSON numbers (not string
   r.assert_raises(ArgumentError) { client.get_template_by_id("proc:1.000123-mau-01", "2026-12-20") }
   r.assert_raises(ArgumentError) { client.get_hs_code_detail("84713020", "EVFTA") }
 
+  # Malformed entity_profile rejected even when entity_profile_id is supplied
+  r.assert_raises(ArgumentError) do
+    client.check_obligations(entity_profile: "bad", entity_profile_id: "01950000-0000-7000-8000-000000000010", period_ym: "2026-07")
+  end
+
+  # UUID validation on delete_watch_subscription and delete_annotation (blocks ".." path traversal)
+  r.assert_raises(ArgumentError) { client.delete_watch_subscription("..") }
+  r.assert_raises(ArgumentError) { client.delete_annotation("..") }
+
   # Obfuscated loopback/private IP spellings rejected in webhook_url
   ["https://127.1/hook", "https://2130706433/hook", "https://localhost./hook", "https://0x7f000001/hook"].each do |bad_hook|
     r.assert_raises(ArgumentError, "Expected webhook_url rejection for #{bad_hook}") do
@@ -761,6 +770,9 @@ r.test("BigDecimal/Rational numeric values serialize as JSON numbers (not string
   mcp = DosLaw::McpClient.new(api_key: "dos_sk_num_test_1234", endpoint: "http://127.0.0.1:9/mcp/law", max_retries: 0, transport: fake_transport)
   r.assert_raises(ArgumentError) { mcp.get_recent_changes(since_date: "2026-01-01", domains: "tax") }
   r.assert_raises(ArgumentError) { mcp.get_related_laws(doc_uri: "vn/nd/2020/123-nd-cp", relation_types: "amends") }
+  r.assert_raises(ArgumentError) { mcp.check_obligations(entity_profile_id: "01950000-0000-7000-8000-000000000010", period_ym: "2026-07") }
+  r.assert_raises(ArgumentError) { mcp.search_hs_codes(q: "laptop") }
+  r.assert_raises(ArgumentError) { mcp.get_hs_tariff(hs_code: "84713020", cif_value: 1000) }
   mcp.check_obligations(entity_profile: { entity_type: "sme", annual_revenue_vnd: Rational(5_000_000_000, 1) }, period_ym: "2026-07")
   parsed_mcp_obl = JSON.parse(sent_bodies.last)
   r.assert_equal 5_000_000_000, parsed_mcp_obl.dig("params", "arguments", "entity_profile", "annual_revenue_vnd")

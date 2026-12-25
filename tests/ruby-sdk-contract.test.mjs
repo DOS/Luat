@@ -309,6 +309,35 @@ describe("Ruby 3.2+ SDK (sdks/ruby, dos-law gem) Contract & Conformance", () => 
         return;
       }
       if (msg.method === "tools/call") {
+        const toolSpec = mcpManifest.tools.find((tool) => tool.name === msg.params?.name);
+        const toolArgs = msg.params?.arguments ?? {};
+        if (!toolSpec) {
+          res.writeHead(400, { "content-type": "application/json" });
+          res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: `Unknown tool: ${msg.params?.name}` } }));
+          return;
+        }
+        const schema = toolSpec.inputSchema ?? {};
+        const requiredKeys = Array.isArray(schema.required) ? schema.required : [];
+        const allowedProps = new Set(Object.keys(schema.properties ?? {}));
+        const missingReq = requiredKeys.filter((k) => !(k in toolArgs));
+        const extraKeys =
+          schema.additionalProperties === false
+            ? Object.keys(toolArgs).filter((k) => !allowedProps.has(k))
+            : [];
+        if (missingReq.length > 0 || extraKeys.length > 0) {
+          res.writeHead(400, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: msg.id,
+              error: {
+                code: -32602,
+                message: `Schema mismatch for ${toolSpec.name}: missing=[${missingReq.join(",")}] extra=[${extraKeys.join(",")}]`,
+              },
+            })
+          );
+          return;
+        }
         const out = {
           ok: true,
           tool: msg.params.name,

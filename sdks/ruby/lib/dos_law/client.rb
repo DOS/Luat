@@ -232,7 +232,7 @@ module DosLaw
     def check_obligations(params)
       p = self.class.stringify_hash(params, "check_obligations")
       self.class.reject_tenant_org_id!(p, "check_obligations")
-      has_profile = p["entity_profile"].is_a?(Hash) && !p["entity_profile"].empty?
+      has_profile = p.key?("entity_profile") && !p["entity_profile"].nil?
       profile_id = self.class.optional_trimmed_string(p["entity_profile_id"])
       if !has_profile && profile_id.nil?
         raise ArgumentError, "DosLaw::Client#check_obligations requires either entity_profile or entity_profile_id"
@@ -266,10 +266,7 @@ module DosLaw
 
     # 16. DELETE /watch/subscriptions/{id} — Delete a Legal Watch subscription by UUID.
     def delete_watch_subscription(subscription_id)
-      clean_id = subscription_id.to_s.strip
-      if clean_id.empty?
-        raise ArgumentError, "DosLaw::Client#delete_watch_subscription requires a non-empty subscription_id"
-      end
+      clean_id = self.class.require_uuid(subscription_id, "subscription_id", "delete_watch_subscription")
       request("DELETE", "/watch/subscriptions/#{HttpTransport.percent_encode(clean_id)}", query: {}, body: nil, retryable: true)
     end
 
@@ -307,10 +304,7 @@ module DosLaw
 
     # 20. DELETE /annotations/{id} — Delete a tenant-isolated annotation by UUID.
     def delete_annotation(annotation_id)
-      clean_id = annotation_id.to_s.strip
-      if clean_id.empty?
-        raise ArgumentError, "DosLaw::Client#delete_annotation requires a non-empty annotation_id"
-      end
+      clean_id = self.class.require_uuid(annotation_id, "annotation_id", "delete_annotation")
       request("DELETE", "/annotations/#{HttpTransport.percent_encode(clean_id)}", query: {}, body: nil, retryable: true)
     end
 
@@ -969,41 +963,82 @@ module DosLaw
         payload
       end
 
+      def build_mcp_hs_code_search_payload(input)
+        p = stringify_hash(input, "MCP search_hs_codes")
+        reject_tenant_org_id!(p, "MCP search_hs_codes")
+
+        raw_query = p["query"]
+        unless raw_query.is_a?(String)
+          raise ArgumentError, "doslaw: MCP search_hs_codes requires a non-empty string query"
+        end
+        query = raw_query.strip
+        if query.empty? || query.length > 200
+          raise ArgumentError, "doslaw: MCP search_hs_codes query must be between 1 and 200 characters"
+        end
+
+        allowed_keys = %w[query chapter level regime as_of limit]
+        unknown = p.keys - allowed_keys
+        unless unknown.empty?
+          raise ArgumentError, "doslaw: MCP search_hs_codes unexpected parameter(s): #{unknown.join(", ")}"
+        end
+
+        payload = { "query" => query }
+
+        if p.key?("chapter") && !p["chapter"].nil?
+          raise ArgumentError, "doslaw: MCP search_hs_codes chapter must be a string" unless p["chapter"].is_a?(String)
+          chapter = p["chapter"].strip
+          unless Uri.valid_hs_chapter?(chapter)
+            raise ArgumentError, "doslaw: MCP search_hs_codes chapter must be a 2-digit ASCII string"
+          end
+          payload["chapter"] = chapter
+        end
+
+        if p.key?("level") && !p["level"].nil?
+          unless p["level"].is_a?(Integer) && Constants::HS_CODE_LEVELS.include?(p["level"])
+            raise ArgumentError, "doslaw: MCP search_hs_codes level must be 2, 4, 6, or 8"
+          end
+          payload["level"] = p["level"]
+        end
+
+        if p.key?("regime") && !p["regime"].nil?
+          payload["regime"] = validate_hs_tariff_regime(p["regime"], "MCP search_hs_codes")
+        end
+
+        if p.key?("as_of") && !p["as_of"].nil?
+          payload["as_of"] = require_iso_date(p, "as_of", "MCP search_hs_codes")
+        end
+
+        if p.key?("limit") && !p["limit"].nil?
+          unless p["limit"].is_a?(Integer) && p["limit"] >= 1 && p["limit"] <= 50
+            raise ArgumentError, "doslaw: MCP search_hs_codes limit must be an integer between 1 and 50"
+          end
+          payload["limit"] = p["limit"]
+        end
+
+        payload
+      end
+
       def build_get_hs_tariff_payload(input)
         p = stringify_hash(input, "MCP get_hs_tariff")
-        clean_code = require_normalized_hs_code(p["code"], "MCP get_hs_tariff")
-        payload = { "code" => clean_code }
+        reject_tenant_org_id!(p, "MCP get_hs_tariff")
+
+        calc_keys = %w[cif_value currency exchange_rate_vnd vat_rate_pct sct_rate_pct] & p.keys
+        unless calc_keys.empty?
+          raise ArgumentError,
+                "doslaw: MCP get_hs_tariff does not accept calculation field(s) #{calc_keys.join(", ")}; use REST Client#calculate_hs_tariff instead"
+        end
+
+        allowed_keys = %w[hs_code regime as_of]
+        unknown = p.keys - allowed_keys
+        unless unknown.empty?
+          raise ArgumentError, "doslaw: MCP get_hs_tariff unexpected parameter(s): #{unknown.join(", ")}"
+        end
+
+        clean_code = require_normalized_hs_code(p["hs_code"], "MCP get_hs_tariff")
+        payload = { "hs_code" => clean_code }
 
         payload["regime"] = validate_hs_tariff_regime(p["regime"], "MCP get_hs_tariff") if p.key?("regime") && !p["regime"].nil?
         payload["as_of"] = require_iso_date(p, "as_of", "MCP get_hs_tariff") if p.key?("as_of") && !p["as_of"].nil?
-
-        if p.key?("cif_value") && !p["cif_value"].nil?
-          payload["cif_value"] = normalize_json_number(p["cif_value"], "MCP get_hs_tariff cif_value", min: 0, max: 1e15, strict_positive: true)
-        end
-
-        currency = nil
-        if p.key?("currency") && !p["currency"].nil?
-          currency = validate_hs_tariff_currency(p["currency"], "MCP get_hs_tariff")
-          payload["currency"] = currency
-        end
-
-        exchange_rate = nil
-        if p.key?("exchange_rate_vnd") && !p["exchange_rate_vnd"].nil?
-          exchange_rate = normalize_json_number(p["exchange_rate_vnd"], "MCP get_hs_tariff exchange_rate_vnd", min: 0, max: 1e9, strict_positive: true)
-          payload["exchange_rate_vnd"] = exchange_rate
-        end
-
-        if currency == "USD" && exchange_rate.nil?
-          raise ArgumentError, "doslaw: MCP get_hs_tariff exchange_rate_vnd is required when currency is USD"
-        end
-
-        if p.key?("vat_rate_pct") && !p["vat_rate_pct"].nil?
-          payload["vat_rate_pct"] = normalize_json_number(p["vat_rate_pct"], "MCP get_hs_tariff vat_rate_pct", min: 0, max: 100)
-        end
-
-        if p.key?("sct_rate_pct") && !p["sct_rate_pct"].nil?
-          payload["sct_rate_pct"] = normalize_json_number(p["sct_rate_pct"], "MCP get_hs_tariff sct_rate_pct", min: 0, max: 500)
-        end
 
         payload
       end

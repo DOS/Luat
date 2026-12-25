@@ -236,18 +236,18 @@ module DosLaw
     def check_obligations(params)
       p = Client.stringify_hash(params, "MCP check_obligations")
       Client.reject_tenant_org_id!(p, "MCP check_obligations")
-      has_profile = p["entity_profile"].is_a?(Hash) && !p["entity_profile"].empty?
-      profile_id = Client.optional_trimmed_string(p["entity_profile_id"])
-      if !has_profile && profile_id.nil?
-        raise ArgumentError, "DosLaw::McpClient#check_obligations requires either entity_profile or entity_profile_id"
+      if p.key?("entity_profile_id")
+        raise ArgumentError, "DosLaw::McpClient#check_obligations does not accept entity_profile_id; pass entity_profile or use REST Client#check_obligations"
+      end
+      unless p.key?("entity_profile") && !p["entity_profile"].nil?
+        raise ArgumentError, "DosLaw::McpClient#check_obligations requires entity_profile"
       end
       period_ym = Client.require_non_empty_string(p, "period_ym", "MCP check_obligations")
 
-      args = { "period_ym" => period_ym }
-      if has_profile
-        args["entity_profile"] = Client.validate_entity_profile(p["entity_profile"], "MCP check_obligations")
-      end
-      args["entity_profile_id"] = profile_id if profile_id
+      args = {
+        "entity_profile" => Client.validate_entity_profile(p["entity_profile"], "MCP check_obligations"),
+        "period_ym" => period_ym,
+      }
       call_tool("check_obligations", args)
     end
 
@@ -285,8 +285,8 @@ module DosLaw
       call_tool("check_invoice_vendor_risk", Client.build_check_invoice_vendor_risk_payload(args))
     end
 
-    def search_hs_codes(input = {})
-      call_tool("search_hs_codes", Client.build_hs_code_search_payload(input))
+    def search_hs_codes(input)
+      call_tool("search_hs_codes", Client.build_mcp_hs_code_search_payload(input))
     end
 
     def get_hs_tariff(input)
