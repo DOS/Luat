@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Luat.app — Outlook Legal &amp; MST Compliance</title>
+  <link rel="stylesheet" href="./taskpane.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link" data-i18n="skipToMain">Chuyển tới nội dung chính</a>
+
+  <header class="app-header">
+    <div class="header-row">
+      <div class="brand">
+        <span class="brand-badge" aria-hidden="true">VN</span>
+        <div>
+          <h1 id="main-heading" class="app-title" data-i18n="appTitle">Luat.app · Outlook Compliance</h1>
+          <p class="app-subtitle" data-i18n="appSubtitle">ReadItem Taskpane · Enterprise BFF (Zero Client Keys)</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="host-mode-badge" class="mode-pill">Đang kết nối BFF…</span>
+        <button type="button" id="lang-toggle" class="lang-btn" aria-pressed="false">EN</button>
+      </div>
+    </div>
+
+    <aside class="disclaimer-banner" aria-label="Legal and tax advice disclaimer">
+      <p id="disclaimer-primary" class="disclaimer-text">
+        Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức và tham khảo luật sư hoặc chuyên gia thuế trước khi quyết định.
+      </p>
+      <p id="disclaimer-secondary" class="disclaimer-text disclaimer-secondary" lang="en">
+        Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
+      </p>
+    </aside>
+  </header>
+
+  <main id="main-content" class="app-main" tabindex="-1">
+    <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+    <div id="error-announcer" class="error-banner" role="alert" aria-live="assertive" hidden></div>
+
+    <!-- Optional Enterprise BFF Session Sign-In (shown only when BFF_SESSION_TOKEN is enabled; never accepts dos_sk_) -->
+    <section id="session-panel" class="panel" aria-labelledby="session-heading" hidden>
+      <h2 id="session-heading" class="panel-title" data-i18n="sessionHeading">Xác thực phiên BFF nội bộ</h2>
+      <p class="panel-desc" data-i18n="sessionDesc">
+        Máy chủ BFF yêu cầu mã phiên ngắn hạn để cấp cookie phiên HttpOnly. Không bao giờ nhập khóa API dos_sk_ tại đây.
+      </p>
+      <form id="session-form" method="POST" action="/api/outlook/session" aria-labelledby="session-heading" novalidate>
+        <div class="field-group">
+          <label for="session-token-input" data-i18n="sessionTokenLabel">Mã phiên BFF (không phải dos_sk_) *</label>
+          <input
+            type="password"
+            id="session-token-input"
+            name="session_token"
+            autocomplete="current-password"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            required
+          >
+        </div>
+        <div class="button-row">
+          <button type="submit" id="session-submit-btn" class="btn-primary" data-i18n="sessionSubmitBtn">Kích hoạt phiên HttpOnly</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel" aria-labelledby="scan-heading">
+      <div class="panel-header">
+        <h2 id="scan-heading" class="panel-title" data-i18n="scanHeading">Quét tuân thủ email Outlook</h2>
+        <span id="outlook-context-pill" class="context-pill" data-i18n="previewModeLabel">Chế độ xem trước ngoại tuyến</span>
+      </div>
+      <p class="panel-desc" data-i18n="scanDesc">
+        Đọc tiêu đề, người gửi và nội dung email hiện tại (quyền ReadItem) để rà soát trích dẫn văn bản (59/2020/QH14, 01/2021/NĐ-CP -&gt; 168/2025/NĐ-CP, VBHN), mã TTHC DVCQG, thuế HS/FTA và rủi ro MST + hóa đơn 5.000.000 VNĐ theo Luật 48/2024/QH15.
+      </p>
+
+      <!-- Shown automatically when opened outside Microsoft Outlook -->
+      <div id="sample-switcher-box" class="sample-box">
+        <label for="sample-select" data-i18n="sampleSelectLabel">Email mẫu (chế độ xem trước ngoài Outlook)</label>
+        <div class="sample-controls">
+          <select id="sample-select" name="sample_email">
+            <option value="hold_superseded_vendor">1. [HOLD] NCC rủi ro + NĐ 01/2021/NĐ-CP hết hiệu lực + VBHN + TTHC 2.002043 + HS 8517.13.00</option>
+            <option value="warn_cashless_5m">2. [WARN] Hóa đơn 6.500.000 VNĐ (Luật 48/2024/QH15) + MST 0101234567 + Luật 59/2020/QH14</option>
+            <option value="allow_compliant_contract">3. [ALLOW] Hợp đồng hợp lệ · 59/2020/QH14 + 168/2025/NĐ-CP + TTHC 1.001193 + HS 0901.21.10</option>
+          </select>
+          <button type="button" id="load-sample-btn" class="btn-secondary" data-i18n="loadSampleBtn">Nạp mẫu</button>
+        </div>
+      </div>
+
+      <form id="audit-form" method="POST" action="/api/outlook/audit-email" aria-labelledby="scan-heading" novalidate>
+        <div class="field-group">
+          <label for="email-subject" data-i18n="subjectLabel">Tiêu đề email *</label>
+          <input
+            type="text"
+            id="email-subject"
+            name="subject"
+            autocorrect="off"
+            spellcheck="false"
+            enterkeyhint="next"
+            required
+          >
+        </div>
+
+        <div class="field-group">
+          <label for="email-sender" data-i18n="senderLabel">Người gửi (chỉ đọc)</label>
+          <input
+            type="text"
+            id="email-sender"
+            name="sender"
+            autocomplete="email"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            enterkeyhint="next"
+          >
+        </div>
+
+        <div class="field-group">
+          <label for="email-body" data-i18n="bodyLabel">Nội dung email (văn bản thuần) *</label>
+          <span id="email-body-hint" class="field-hint" data-i18n="bodyHint">
+            Chỉ gửi văn bản thuần đã làm sạch tới BFF nội bộ. Không bao giờ nhập hoặc gửi khóa dos_sk_.
+          </span>
+          <textarea
+            id="email-body"
+            name="body"
+            rows="6"
+            aria-describedby="email-body-hint"
+            required
+          ></textarea>
+        </div>
+
+        <div class="field-grid">
+          <div class="field-group">
+            <label for="audit-as-of" data-i18n="asOfDateLabel">Ngày hiệu lực (VN)</label>
+            <input type="date" id="audit-as-of" name="as_of_date">
+          </div>
+          <div class="field-group">
+            <label for="invoice-date" data-i18n="invoiceDateLabel">Ngày lập hóa đơn (tùy chọn)</label>
+            <input type="date" id="invoice-date" name="invoice_date">
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="invoice-amount" data-i18n="invoiceAmountLabel">Giá trị hóa đơn (VNĐ, tùy chọn)</label>
+          <span id="invoice-amount-hint" class="field-hint" data-i18n="invoiceAmountHint">Để trống để tự tách từ email</span>
+          <input
+            type="text"
+            id="invoice-amount"
+            name="invoice_amount_vnd"
+            inputmode="numeric"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            enterkeyhint="done"
+            aria-describedby="invoice-amount-hint"
+          >
+        </div>
+
+        <div class="button-row">
+          <button type="button" id="read-outlook-btn" class="btn-secondary" data-i18n="readOutlookBtn">Đọc email Outlook</button>
+          <button type="submit" id="audit-submit-btn" class="btn-primary" data-i18n="auditSubmitBtn">Quét &amp; Kiểm tra Tuân thủ</button>
+        </div>
+      </form>
+
+      <div id="audit-result" class="result-card" hidden></div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <p data-i18n="footerNote">
+      Kiến trúc BFF không khóa API phía trình duyệt (Pre-HTTP dos_sk_ guard) · Quyền ReadItem · Nguồn: https://api.dos.ai/v1/law · https://dichvucong.gov.vn/ · https://luat.app/
+    </p>
+  </footer>
+
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script type="module" src="./taskpane.js"></script>
+</body>
+</html>
