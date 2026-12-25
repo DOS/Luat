@@ -477,10 +477,34 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
     );
     assert.ok(lpAptFindings.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"));
 
+    // 2c. Comma-separated leading stage anchors, dot-decimal percentages (10.5%, 30.5%, 70.5%, 98.5%),
+    //     multi-amount cash line, and đợt 10 guard
+    const commaAndDecimalFindings = evaluateRealEstateContractClauses(
+      [
+        "Đối tượng: Căn hộ hình thành trong tương lai.",
+        "Trước khi bàn giao nhà ở, Bên Mua thanh toán 80% giá trị hợp đồng.",
+        "Trước khi được cấp sổ hồng, Bên Mua thanh toán 100% giá trị hợp đồng.",
+        "Tại đợt 1, Bên Mua thanh toán 35% giá trị hợp đồng.",
+        "Tiền đặt cọc: 10.5% giá bán.",
+        "Thanh toán đợt 1: 30.5% giá trị hợp đồng.",
+        "Tổng thanh toán trước khi bàn giao: 70.5% giá trị hợp đồng.",
+        "Thanh toán 98.5% giá trị hợp đồng trước khi cấp sổ hồng.",
+        "Phí hồ sơ 3.000.000 đồng, đợt 2 thanh toán 500.000.000 đồng bằng tiền mặt.",
+      ],
+      "2026-07-01"
+    );
+    assert.equal(commaAndDecimalFindings.filter((f) => f.ruleId === "re-offplan-deposit-cap").length, 1);
+    assert.equal(commaAndDecimalFindings.filter((f) => f.ruleId === "re-offplan-initial-payment-cap").length, 2);
+    assert.equal(commaAndDecimalFindings.filter((f) => f.ruleId === "re-offplan-prehandover-cap").length, 2);
+    assert.equal(commaAndDecimalFindings.filter((f) => f.ruleId === "re-offplan-pre-lurc-cap").length, 2);
+    assert.equal(commaAndDecimalFindings.filter((f) => f.ruleId === "vat-48-2024-cashless-threshold").length, 1);
+
     // 3. Compliant phrasing must NOT false-HOLD:
     //    - "(đã bao gồm tiền đặt cọc): 30%"
     //    - "(chưa bao gồm tiền đặt cọc): 25%" with 5% deposit (total 30%)
     //    - "Sau khi đặt cọc, Bên Mua thanh toán đợt 1 là 25%"
+    //    - "Đợt 10: thanh toán lũy kế đến 70%" (must not match đợt 1)
+    //    - Internal & indirect early-deposit prohibitions ("Tiền đặt cọc không được thu trước khi...", "Chủ đầu tư không được yêu cầu Bên Mua đặt cọc...")
     //    - Statutory comparison mentioning FDI ("70% đối với chủ đầu tư trong nước, 50% đối với chủ đầu tư có vốn đầu tư nước ngoài")
     //    - Statutory recital mentioning "bán, cho thuê mua nhà ở" on a regular domestic sale contract
     //    - Ordinary Vietnamese prohibitions ("không được thu...", "không ghi giá...", "Không chấp nhận thanh toán bằng tiền mặt")
@@ -493,8 +517,11 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
         "Sau khi đặt cọc, Bên Mua thanh toán đợt 1 là 25% giá trị hợp đồng.",
         "Thanh toán đợt 1 (đã bao gồm tiền đặt cọc): 30% giá trị hợp đồng.",
         "Hoặc phương án B: Thanh toán lần đầu (chưa bao gồm tiền đặt cọc): 25% giá trị hợp đồng.",
+        "Đợt 10: thanh toán lũy kế đến 70% giá trị hợp đồng.",
         "Tổng số tiền thanh toán trước khi bàn giao không quá 70% đối với chủ đầu tư trong nước, 50% đối với chủ đầu tư có vốn đầu tư nước ngoài.",
         "Chủ đầu tư không được thu tiền đặt cọc trước khi dự án đủ điều kiện đưa vào kinh doanh.",
+        "Tiền đặt cọc không được thu trước khi dự án đủ điều kiện đưa vào kinh doanh.",
+        "Chủ đầu tư không được yêu cầu Bên Mua đặt cọc trước khi dự án đủ điều kiện.",
         "Hai bên cam kết không ghi giá thấp hơn thực tế.",
         "Không chấp nhận thanh toán bằng tiền mặt.",
       ],
@@ -505,6 +532,18 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
       0,
       `Expected zero false positives on compliant edge clauses, got: ${JSON.stringify(compliantEdgeFindings.map((f) => f.ruleId))}`
     );
+
+    // Empty .md file rejected fail-closed (never returns ALLOW)
+    const emptyTmp = mkdtempSync(join(tmpdir(), "vn-re-empty-"));
+    try {
+      writeFileSync(join(emptyTmp, "empty.md"), "   \n  ", "utf8");
+      await assert.rejects(
+        () => auditRealEstateDocument({ filePath: "empty.md", workspaceRoot: emptyTmp, offline: true }),
+        /empty or contains only whitespace/
+      );
+    } finally {
+      rmSync(emptyTmp, { recursive: true, force: true });
+    }
 
     // 4. Fail-closed batch gate: missing off-plan fields, omitted initial_payment_includes_deposit, omitted payment_method, and cash_amount_vnd > 0
     const incompleteBatch = await auditProjectBatch({

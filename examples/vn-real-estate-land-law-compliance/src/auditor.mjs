@@ -1621,31 +1621,27 @@ function makeUpstreamFailureFinding(
   };
 }
 
-function parseVndAmountFromText(lineNorm) {
-  // Matches e.g. "20.000.000 đồng", "5,000,000 vnd", "15 triệu đồng", "2 tỷ đồng"
-  const mFull = /(?<!\d)(\d{1,3}(?:[.,]\d{3})+|\d{6,15})\s*(?:đồng|vnd|vnđ)(?![\p{L}\p{N}])/iu.exec(
-    lineNorm
-  );
-  if (mFull) {
-    const digits = mFull[1].replace(/[.,]/g, "");
-    const val = Number(digits);
-    if (Number.isFinite(val)) return val;
+function parseMaxVndAmountFromText(lineNorm) {
+  let maxVal = null;
+  const record = (val) => {
+    if (Number.isFinite(val) && (maxVal === null || val > maxVal)) {
+      maxVal = val;
+    }
+  };
+  const fullRe = /(?<!\d)(\d{1,3}(?:[.,]\d{3})+|\d{6,15})\s*(?:đồng|vnd|vnđ)(?![\p{L}\p{N}])/giu;
+  let m;
+  while ((m = fullRe.exec(lineNorm)) !== null) {
+    record(Number(m[1].replace(/[.,]/g, "")));
   }
-  const mTrieu = /(?<!\d)(\d{1,6}(?:[.,]\d{1,2})?)\s*(?:triệu|million)\s*(?:đồng|vnd|vnđ)?/iu.exec(
-    lineNorm
-  );
-  if (mTrieu) {
-    const val = Number(mTrieu[1].replace(",", ".")) * 1_000_000;
-    if (Number.isFinite(val)) return Math.round(val);
+  const trieuRe = /(?<!\d)(\d{1,6}(?:[.,]\d{1,2})?)\s*(?:triệu|million)\s*(?:đồng|vnd|vnđ)?/giu;
+  while ((m = trieuRe.exec(lineNorm)) !== null) {
+    record(Math.round(Number(m[1].replace(",", ".")) * 1_000_000));
   }
-  const mTy = /(?<!\d)(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:tỷ|tỉ|billion)\s*(?:đồng|vnd|vnđ)?/iu.exec(
-    lineNorm
-  );
-  if (mTy) {
-    const val = Number(mTy[1].replace(",", ".")) * 1_000_000_000;
-    if (Number.isFinite(val)) return Math.round(val);
+  const tyRe = /(?<!\d)(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:tỷ|tỉ|billion)\s*(?:đồng|vnd|vnđ)?/giu;
+  while ((m = tyRe.exec(lineNorm)) !== null) {
+    record(Math.round(Number(m[1].replace(",", ".")) * 1_000_000_000));
   }
-  return null;
+  return maxVal;
 }
 
 function maskGroupedAmounts(lineNorm) {
@@ -1671,17 +1667,40 @@ function normalizeCompoundLurcPhrase(lineNorm) {
   );
 }
 
+const STAGE_ANCHOR_NO_PCT_RE =
+  /(?:trước\s+khi\s+bàn\s+giao|trước\s+khi[^.,;%\n]{0,70}?(?:giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|đợt\s*1(?!\d)|lần\s+đầu|(?<!sau\s+khi\s+)(?:tiền\s+)?đặt\s+cọc|prior\s+to\s+handover|before\s+handover|prior\s+to\s+(?:lurc|pink\s+book)|before\s+(?:lurc|pink\s+book)|initial\s+(?:installment|payment)|first\s+(?:installment|payment))/iu;
+const STAGE_OWN_ANCHOR_RE =
+  /(?:trước\s+khi\s+bàn\s+giao|trước\s+khi[^.,;%\n]{0,70}?(?:giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|đợt\s*\d|lần\s+đầu|đặt\s+cọc|prior\s+to|before\s+(?:handover|lurc|pink\s+book)|initial|first\s+(?:installment|payment)|deposit)/iu;
+
 function splitIntoClauses(lineNorm) {
-  const step1 = String(lineNorm ?? "").split(/[;.]+/);
+  // Never split inside decimal numbers like "10.5%" or "98.5%"
+  const sentenceSegs = String(lineNorm ?? "").split(/;+|\.(?!\d)|(?<!\d)\./);
   const clauses = [];
-  for (const seg of step1) {
-    // Split on conjunctions or commas introducing a new payment stage / party action
-    const subParts = seg.split(
-      /(?:\s+(?:và|hoặc|and|or)\s+|,\s+(?=(?:bên\s+(?:mua|bán)|chủ\s+đầu\s+tư|thanh\s+toán|đợt\s*\d|lần\s+đầu|đặt\s+cọc|tiền\s+đặt\s+cọc|trước\s+khi|tổng\s+số|sau\s+khi|nghiêm\s+cấm|cấm|initial|first|deposit|prior\s+to|before)))/iu
-    );
-    for (const part of subParts) {
-      const trimmed = part.trim();
-      if (trimmed) clauses.push(trimmed);
+  for (const seg of sentenceSegs) {
+    const rawParts = seg
+      .split(
+        /(?:\s+(?:và|hoặc|and|or)\s+|,\s+(?=(?:bên\s+(?:mua|bán)|chủ\s+đầu\s+tư|thanh\s+toán|đợt\s*\d|lần\s+đầu|đặt\s+cọc|tiền\s+đặt\s+cọc|trước\s+khi|tổng\s+số|sau\s+khi|nghiêm\s+cấm|cấm|initial|first|deposit|prior\s+to|before)))/iu
+      )
+      .map((p) => p.trim())
+      .filter(Boolean);
+
+    // Re-join a leading stage-anchor segment without `%` to the following `%` segment when the latter has no conflicting stage anchor
+    for (let j = 0; j < rawParts.length; j += 1) {
+      const curr = rawParts[j];
+      const next = rawParts[j + 1];
+      if (
+        next &&
+        !curr.includes("%") &&
+        !/^sau\s+khi\b/iu.test(curr) &&
+        STAGE_ANCHOR_NO_PCT_RE.test(curr) &&
+        next.includes("%") &&
+        !STAGE_OWN_ANCHOR_RE.test(next)
+      ) {
+        clauses.push(`${curr}, ${next}`);
+        j += 1;
+      } else {
+        clauses.push(curr);
+      }
     }
   }
   return clauses;
@@ -1751,7 +1770,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
   const OTHER_STAGE_IN_GAP_RE =
     /(?:đợt\s*\d|lần\s+đầu|bàn\s+giao|giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ|initial|first\s+(?:installment|payment)|handover|lurc|pink\s+book)/iu;
   const INITIAL_PAYMENT_CLAUSE_RE =
-    /(?:thanh\s+toán\s+(?:đợt\s*1|lần\s+đầu)|đợt\s*1|lần\s+đầu|initial\s+(?:installment|payment)|first\s+(?:installment|payment))[^.%\n]{0,80}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
+    /(?:thanh\s+toán\s+(?:đợt\s*1(?!\d)|lần\s+đầu)|đợt\s*1(?!\d)|lần\s+đầu|initial\s+(?:installment|payment)|first\s+(?:installment|payment))[^.%\n]{0,80}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
   const EXCLUDING_DEPOSIT_RE =
     /(?:chưa\s+bao\s+gồm\s+(?:cả\s+)?(?:tiền\s+)?đặt\s+cọc|không\s+bao\s+gồm\s+(?:cả\s+)?(?:tiền\s+)?đặt\s+cọc|exclud(?:ing|es)\s+(?:the\s+)?deposit|in\s+addition\s+to\s+(?:the\s+)?deposit)/iu;
   const PREHANDOVER_CLAUSE_RE =
@@ -1781,7 +1800,9 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
   const PRECEDING_STRICT_PROHIBITION_RE =
     /(?:nghiêm\s+cấm|cấm\s+(?:hành\s+vi\s+)?|strictly\s+prohibited|prohibited\s+from)\s*(?:[^.,;\n]{0,25})?$/iu;
   const PRECEDING_CLAUSE_NEGATION_RE =
-    /(?:nghiêm\s+cấm|cấm\s+(?:hành\s+vi\s+)?|không\s+(?:được(?:\s+phép)?|chấp\s+nhận|thu|ghi|kê\s+khai|lập|ký|áp\s+dụng|thỏa\s+thuận)|không|must\s+not|shall\s+not|may\s+not|prohibited\s+from|strictly\s+prohibited)\s*(?:(?:thu|tiền|việc|lập|ký|áp\s+dụng|miễn)\s*){0,3}$/iu;
+    /(?:nghiêm\s+cấm|cấm\s+(?:hành\s+vi\s+)?|không\s+(?:được(?:\s+phép)?|chấp\s+nhận|thu|ghi|kê\s+khai|lập|ký|áp\s+dụng|thỏa\s+thuận)|không|must\s+not|shall\s+not|may\s+not|prohibited\s+from|strictly\s+prohibited)\s*(?:(?:thu|nhận|tiền|việc|lập|ký|áp\s+dụng|miễn|yêu\s+cầu|đề\s+nghị|bên\s+mua|khách\s+hàng)\s*){0,5}$/iu;
+  const INTERNAL_PRE_ELIG_NEGATION_RE =
+    /(?:không\s+(?:được\s+)?(?:thu|nhận|yêu\s+cầu|chấp\s+nhận|phép)|nghiêm\s+cấm|cấm|must\s+not|shall\s+not|not\s+be\s+collected|prohibited)/iu;
 
   const hasPrecedingNegation = (clause, matchIndex, strictOnly = false) => {
     const prefix = clause.slice(Math.max(0, matchIndex - 55), matchIndex);
@@ -1829,6 +1850,9 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
       let preEligMatch;
       while ((preEligMatch = PRE_ELIGIBILITY_DEPOSIT_RE.exec(clause)) !== null) {
         if (hasPrecedingNegation(clause, preEligMatch.index, false)) continue;
+        // Also check internal negation between "đặt cọc" and "trước khi" (e.g. "Tiền đặt cọc không được thu trước khi dự án đủ điều kiện")
+        const beforeAnchorPart = preEligMatch[0].split(/(?:trước\s+khi|prior\s+to|before)/iu)[0] || "";
+        if (INTERNAL_PRE_ELIG_NEGATION_RE.test(beforeAnchorPart)) continue;
         findings.push({
           source: "clause",
           ruleId: "re-offplan-deposit-before-eligibility",
@@ -2102,7 +2126,8 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
 
     // 4. Cash payment clauses: mask grouped amounts, strip negated spans first, then match bounded-gap cash phrase
     const cashResidual = maskGroupedAmounts(norm).replace(CASH_NEGATED_SPAN_RE, " ");
-    if (CASH_PAYMENT_RE.test(cashResidual)) {
+    const cashMatch = CASH_PAYMENT_RE.exec(cashResidual);
+    if (cashMatch) {
       if (!isIndividualOnly) {
         findings.push({
           source: "clause",
@@ -2131,7 +2156,14 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
         });
       }
 
-      const parsedVnd = parseVndAmountFromText(norm);
+      // Parse VND amounts specifically from the cash-bearing clause (falling back to max amount on the line)
+      const rawCashSegments = norm.split(/[;,]+/);
+      const matchingRawCashSegs = rawCashSegments.filter((seg) =>
+        CASH_PAYMENT_RE.test(maskGroupedAmounts(seg).replace(CASH_NEGATED_SPAN_RE, " "))
+      );
+      const parsedVnd =
+        parseMaxVndAmountFromText(matchingRawCashSegs.join(" ")) ??
+        parseMaxVndAmountFromText(norm);
       const activeVatThreshold = postVat2025
         ? VAT_CASHLESS_THRESHOLD_2025_VND
         : VAT_CASHLESS_THRESHOLD_LEGACY_VND;
@@ -2982,12 +3014,15 @@ export async function auditRealEstateDocument({
       );
     }
     text = readFileSync(resolved.absPath, "utf8");
+    if (text.trim().length === 0) {
+      throw new Error(`Document file "${filePath}" is empty or contains only whitespace`);
+    }
     relPath = resolved.relPath;
     format = ext.slice(1);
     byteSize = st.size;
   } else if (typeof content === "string") {
     byteSize = Buffer.byteLength(content, "utf8");
-    if (byteSize === 0) {
+    if (byteSize === 0 || content.trim().length === 0) {
       throw new Error("Document content must be a non-empty string");
     }
     if (byteSize > MAX_DOCUMENT_BYTES) {
