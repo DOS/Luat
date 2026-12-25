@@ -651,6 +651,121 @@ r.test("MCP Client handles JSON + SSE responses, sticky Mcp-Session-Id, and all 
   end
 end
 
+# -----------------------------------------------------------------------------
+# 8. Regression Tests (Module Aliases, Invalid UTF-8 Bodies, BigDecimal/Rational,
+#    Non-Array Filters, and MCP Session Re-Initialization)
+# -----------------------------------------------------------------------------
+r.test("module_function aliases on Uri and TaxCode are callable as module methods") do
+  r.assert_equal true, DosLaw::Uri.is_valid_canonical_uri("vn/nd/2020/123-nd-cp/art-10")
+  r.assert_equal true, DosLaw::Uri.is_valid_document_uri("vn/nd/2020/123-nd-cp")
+  r.assert_equal true, DosLaw::Uri.is_valid_node_uri("vn/nd/2020/123-nd-cp/art-10")
+  r.assert_equal true, DosLaw::Uri.consolidated_legal_doc_ref?("vn/vbhn/2025/01-vbhn-vpqh")
+  r.assert_equal true, DosLaw::TaxCode.is_valid("0101234567")
+end
+
+r.test("invalid UTF-8 error bodies raise DosLaw::ApiError (never Encoding/ArgumentError) in REST and MCP") do
+  invalid_bytes = "502 Bad Gateway \xFF\xFE dos_sk_secret_12345".b
+  fake_transport = lambda do |_method, _url, _headers, _body, _timeout|
+    {
+      status: 502,
+      headers: { "content-type" => "text/html", "x-request-id" => "req_502_bin" },
+      body: invalid_bytes,
+    }
+  end
+
+  rest_client = DosLaw::Client.new(api_key: "dos_sk_secret_12345", base_url: "http://127.0.0.1:9/v1/law", max_retries: 0, transport: fake_transport)
+  rest_err = r.assert_raises(DosLaw::ApiError) { rest_client.get_entitlements }
+  r.assert_equal 502, rest_err.http_status
+  r.assert_equal "req_502_bin", rest_err.request_id
+  r.assert !rest_err.details["rawBody"].include?("dos_sk_secret_12345")
+  r.assert rest_err.details["rawBody"].valid_encoding?
+
+  mcp_client = DosLaw::McpClient.new(api_key: "dos_sk_secret_12345", endpoint: "http://127.0.0.1:9/mcp/law", max_retries: 0, transport: fake_transport)
+  mcp_err = r.assert_raises(DosLaw::ApiError) { mcp_client.ping }
+  r.assert_equal 502, mcp_err.http_status
+  r.assert_equal "req_502_bin", mcp_err.request_id
+  r.assert !mcp_err.message.include?("dos_sk_secret_12345")
+  r.assert mcp_err.message.valid_encoding?
+end
+
+r.test("BigDecimal/Rational numeric values serialize as JSON numbers (not strings) and non-Array filters raise ArgumentError") do
+  sent_bodies = []
+  fake_transport = lambda do |_method, _url, _headers, body, _timeout|
+    sent_bodies << body
+    { status: 200, headers: { "content-type" => "application/json" }, body: '{"ok":true}' }
+  end
+
+  client = DosLaw::Client.new(api_key: "dos_sk_num_test_1234", base_url: "http://127.0.0.1:9/v1/law", max_retries: 0, transport: fake_transport)
+
+  # Test Rational (integer and fractional) and BigDecimal if bundled
+  client.check_invoice_vendor_risk(
+    tax_code: "0101234567",
+    invoice_date: "2026-01-15",
+    invoice_amount_vnd: Rational(25_000_000, 1),
+    same_day_total_vnd: Rational(25, 2)
+  )
+  parsed_inv = JSON.parse(sent_bodies.last)
+  r.assert_equal 25_000_000, parsed_inv["invoice_amount_vnd"]
+  r.assert_equal 12.5, parsed_inv["same_day_total_vnd"]
+
+  begin
+    require "bigdecimal"
+    client.calculate_hs_tariff(
+      hs_code: "8471.30.20",
+      cif_value: BigDecimal("10000"),
+      currency: "USD",
+      exchange_rate_vnd: BigDecimal("25400.5"),
+      regime: "EVFTA"
+    )
+    parsed_hs = JSON.parse(sent_bodies.last)
+    r.assert_equal 10_000, parsed_hs["cif_value"]
+    r.assert_equal 25_400.5, parsed_hs["exchange_rate_vnd"]
+  rescue LoadError
+    # BigDecimal gem not installed in minimal Ruby environments; Rational already verified Numeric conversion.
+  end
+
+  # Complex rejected
+  r.assert_raises(ArgumentError) do
+    client.check_invoice_vendor_risk(tax_code: "0101234567", invoice_date: "2026-01-15", invoice_amount_vnd: Complex(1, 2))
+  end
+
+  # Non-Array domains / relation_types rejected instead of silently dropped
+  r.assert_raises(ArgumentError) { client.search_laws(query: "test", domains: "tax") }
+  r.assert_raises(ArgumentError) { client.get_recent_changes(since_date: "2026-01-01", domains: "tax") }
+  r.assert_raises(ArgumentError) { client.get_related_laws(doc_uri: "vn/nd/2020/123-nd-cp", relation_types: "amends") }
+
+  mcp = DosLaw::McpClient.new(api_key: "dos_sk_num_test_1234", endpoint: "http://127.0.0.1:9/mcp/law", max_retries: 0, transport: fake_transport)
+  r.assert_raises(ArgumentError) { mcp.get_recent_changes(since_date: "2026-01-01", domains: "tax") }
+  r.assert_raises(ArgumentError) { mcp.get_related_laws(doc_uri: "vn/nd/2020/123-nd-cp", relation_types: "amends") }
+end
+
+r.test("McpClient#initialize_session clears stale Mcp-Session-Id before sending initialize") do
+  seen_init_headers = []
+  sess_counter = 0
+  fake_transport = lambda do |_method, _url, headers, body, _timeout|
+    msg = JSON.parse(body)
+    if msg["method"] == "initialize"
+      seen_init_headers << headers.dup
+      sess_counter += 1
+      {
+        status: 200,
+        headers: { "content-type" => "application/json", "mcp-session-id" => "sess-#{sess_counter}" },
+        body: JSON.generate({ "jsonrpc" => "2.0", "id" => msg["id"], "result" => { "protocolVersion" => "2025-03-26" } }),
+      }
+    else
+      { status: 202, headers: {}, body: "" }
+    end
+  end
+
+  mcp = DosLaw::McpClient.new(api_key: "dos_sk_reinit_123456", endpoint: "http://127.0.0.1:9/mcp/law", max_retries: 0, transport: fake_transport)
+  mcp.initialize_session
+  r.assert_equal "sess-1", mcp.session_id
+  mcp.initialize_session
+  r.assert_equal "sess-2", mcp.session_id
+  r.assert_equal nil, seen_init_headers[0]["Mcp-Session-Id"]
+  r.assert_equal nil, seen_init_headers[1]["Mcp-Session-Id"]
+end
+
 if r.failed.empty?
   puts "OK: Ruby SDK test suite passed (#{r.passed}/#{r.passed} tests, Ruby #{RUBY_VERSION})."
   exit(0)

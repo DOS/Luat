@@ -76,8 +76,9 @@ module DosLaw
     alias to_s inspect
 
     # Perform the full MCP 2025-03-26 initialization handshake:
-    # sends `initialize` followed by `notifications/initialized`.
+    # clears any stale session ID, sends `initialize`, then `notifications/initialized`.
     def initialize_session
+      @session_id = nil
       result = rpc(
         "initialize",
         {
@@ -186,7 +187,9 @@ module DosLaw
       p = Client.stringify_hash(params, "MCP get_related_laws")
       doc_uri = Client.require_non_empty_string(p, "doc_uri", "MCP get_related_laws")
       args = { "doc_uri" => doc_uri }
-      args["relation_types"] = p["relation_types"].dup if p["relation_types"].is_a?(Array)
+      if p.key?("relation_types") && !p["relation_types"].nil?
+        args["relation_types"] = Client.require_string_array(p["relation_types"], "relation_types", "MCP get_related_laws")
+      end
       if p.key?("depth") && !p["depth"].nil?
         unless p["depth"].is_a?(Integer) && p["depth"] >= 1
           raise ArgumentError, "doslaw: MCP depth must be a positive integer"
@@ -200,7 +203,9 @@ module DosLaw
       p = Client.stringify_hash(params, "MCP get_recent_changes")
       since_date = Client.require_non_empty_string(p, "since_date", "MCP get_recent_changes")
       args = { "since_date" => since_date }
-      args["domains"] = p["domains"].dup if p["domains"].is_a?(Array)
+      if p.key?("domains") && !p["domains"].nil?
+        args["domains"] = Client.require_string_array(p["domains"], "domains", "MCP get_recent_changes")
+      end
       impact_level = Client.optional_trimmed_string(p["impact_level"])
       args["impact_level"] = impact_level if impact_level
       call_tool("get_recent_changes", args)
@@ -397,7 +402,7 @@ module DosLaw
       resp = @transport.call("POST", @endpoint, build_headers, payload, @timeout_seconds)
       status = (resp[:status] || resp["status"]).to_i
       resp_headers = HttpTransport.normalize_headers(resp[:headers] || resp["headers"] || {})
-      raw_body = (resp[:body] || resp["body"] || "").to_s
+      raw_body = (resp[:body] || resp["body"] || "").to_s.dup.force_encoding("UTF-8").scrub("\uFFFD")
 
       if resp_headers["mcp-session-id"] && !resp_headers["mcp-session-id"].empty?
         @session_id = resp_headers["mcp-session-id"]
@@ -428,7 +433,7 @@ module DosLaw
         resp = @transport.call("POST", @endpoint, build_headers, payload, @timeout_seconds)
         status = (resp[:status] || resp["status"]).to_i
         resp_headers = HttpTransport.normalize_headers(resp[:headers] || resp["headers"] || {})
-        raw_body = (resp[:body] || resp["body"] || "").to_s.dup.force_encoding("UTF-8")
+        raw_body = (resp[:body] || resp["body"] || "").to_s.dup.force_encoding("UTF-8").scrub("\uFFFD")
 
         if resp_headers["mcp-session-id"] && !resp_headers["mcp-session-id"].empty?
           @session_id = resp_headers["mcp-session-id"]

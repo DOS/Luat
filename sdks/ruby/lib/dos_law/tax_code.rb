@@ -27,6 +27,7 @@ module DosLaw
     end
 
     alias is_valid valid?
+    module_function :is_valid
 
     # Trim horizontal ASCII whitespace (" " and "\t") and validate a Vietnamese tax code.
     # Rejects newlines, Unicode digits, and invalid lengths.

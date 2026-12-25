@@ -153,8 +153,8 @@ module DosLaw
       p = self.class.stringify_hash(params, "get_related_laws")
       doc_uri = self.class.require_non_empty_string(p, "doc_uri", "get_related_laws")
       payload = { "doc_uri" => doc_uri }
-      if p["relation_types"].is_a?(Array)
-        payload["relation_types"] = p["relation_types"].dup
+      if p.key?("relation_types") && !p["relation_types"].nil?
+        payload["relation_types"] = self.class.require_string_array(p["relation_types"], "relation_types", "get_related_laws")
       end
       if p.key?("depth") && !p["depth"].nil?
         depth = p["depth"]
@@ -171,7 +171,9 @@ module DosLaw
       p = self.class.stringify_hash(params, "get_recent_changes")
       since_date = self.class.require_non_empty_string(p, "since_date", "get_recent_changes")
       payload = { "since_date" => since_date }
-      payload["domains"] = p["domains"].dup if p["domains"].is_a?(Array)
+      if p.key?("domains") && !p["domains"].nil?
+        payload["domains"] = self.class.require_string_array(p["domains"], "domains", "get_recent_changes")
+      end
       impact_level = self.class.optional_trimmed_string(p["impact_level"])
       payload["impact_level"] = impact_level if impact_level
       request("POST", "/recent-changes", query: {}, body: payload, retryable: true)
@@ -594,7 +596,9 @@ module DosLaw
         end
 
         payload = { "query" => query }
-        payload["domains"] = p["domains"].dup if p["domains"].is_a?(Array)
+        if p.key?("domains") && !p["domains"].nil?
+          payload["domains"] = require_string_array(p["domains"], "domains", "search_laws")
+        end
         as_of_date = optional_trimmed_string(p["as_of_date"])
         payload["as_of_date"] = as_of_date if as_of_date
 
@@ -924,10 +928,7 @@ module DosLaw
         p = stringify_hash(params, "calculate_hs_tariff")
         clean_code = require_normalized_hs_code(p["hs_code"], "calculate_hs_tariff")
 
-        cif = p["cif_value"]
-        if !cif.is_a?(Numeric) || !cif.to_f.finite? || cif <= 0 || cif > 1e15
-          raise ArgumentError, "doslaw: calculate_hs_tariff cif_value must be a finite number > 0 and <= 1e15"
-        end
+        cif = normalize_json_number(p["cif_value"], "calculate_hs_tariff cif_value", min: 0, max: 1e15, strict_positive: true)
 
         currency = "VND"
         if p.key?("currency") && !p["currency"].nil?
@@ -936,11 +937,7 @@ module DosLaw
 
         exchange_rate = nil
         if p.key?("exchange_rate_vnd") && !p["exchange_rate_vnd"].nil?
-          ex = p["exchange_rate_vnd"]
-          if !ex.is_a?(Numeric) || !ex.to_f.finite? || ex <= 0 || ex > 1e9
-            raise ArgumentError, "doslaw: calculate_hs_tariff exchange_rate_vnd must be a finite number > 0 and <= 1e9"
-          end
-          exchange_rate = ex
+          exchange_rate = normalize_json_number(p["exchange_rate_vnd"], "calculate_hs_tariff exchange_rate_vnd", min: 0, max: 1e9, strict_positive: true)
         end
         if currency == "USD" && exchange_rate.nil?
           raise ArgumentError, "doslaw: calculate_hs_tariff exchange_rate_vnd is required when currency is USD"
@@ -960,19 +957,11 @@ module DosLaw
         payload["exchange_rate_vnd"] = exchange_rate unless exchange_rate.nil?
 
         if p.key?("vat_rate_pct") && !p["vat_rate_pct"].nil?
-          vat = p["vat_rate_pct"]
-          if !vat.is_a?(Numeric) || !vat.to_f.finite? || vat < 0 || vat > 100
-            raise ArgumentError, "doslaw: calculate_hs_tariff vat_rate_pct must be a finite number between 0 and 100"
-          end
-          payload["vat_rate_pct"] = vat
+          payload["vat_rate_pct"] = normalize_json_number(p["vat_rate_pct"], "calculate_hs_tariff vat_rate_pct", min: 0, max: 100)
         end
 
         if p.key?("sct_rate_pct") && !p["sct_rate_pct"].nil?
-          sct = p["sct_rate_pct"]
-          if !sct.is_a?(Numeric) || !sct.to_f.finite? || sct < 0 || sct > 500
-            raise ArgumentError, "doslaw: calculate_hs_tariff sct_rate_pct must be a finite number between 0 and 500"
-          end
-          payload["sct_rate_pct"] = sct
+          payload["sct_rate_pct"] = normalize_json_number(p["sct_rate_pct"], "calculate_hs_tariff sct_rate_pct", min: 0, max: 500)
         end
 
         if p.key?("as_of") && !p["as_of"].nil?
@@ -991,11 +980,7 @@ module DosLaw
         payload["as_of"] = require_iso_date(p, "as_of", "MCP get_hs_tariff") if p.key?("as_of") && !p["as_of"].nil?
 
         if p.key?("cif_value") && !p["cif_value"].nil?
-          cif = p["cif_value"]
-          if !cif.is_a?(Numeric) || !cif.to_f.finite? || cif <= 0 || cif > 1e15
-            raise ArgumentError, "doslaw: MCP get_hs_tariff cif_value must be a finite number > 0 and <= 1e15"
-          end
-          payload["cif_value"] = cif
+          payload["cif_value"] = normalize_json_number(p["cif_value"], "MCP get_hs_tariff cif_value", min: 0, max: 1e15, strict_positive: true)
         end
 
         currency = nil
@@ -1006,12 +991,8 @@ module DosLaw
 
         exchange_rate = nil
         if p.key?("exchange_rate_vnd") && !p["exchange_rate_vnd"].nil?
-          ex = p["exchange_rate_vnd"]
-          if !ex.is_a?(Numeric) || !ex.to_f.finite? || ex <= 0 || ex > 1e9
-            raise ArgumentError, "doslaw: MCP get_hs_tariff exchange_rate_vnd must be a finite number > 0 and <= 1e9"
-          end
-          exchange_rate = ex
-          payload["exchange_rate_vnd"] = ex
+          exchange_rate = normalize_json_number(p["exchange_rate_vnd"], "MCP get_hs_tariff exchange_rate_vnd", min: 0, max: 1e9, strict_positive: true)
+          payload["exchange_rate_vnd"] = exchange_rate
         end
 
         if currency == "USD" && exchange_rate.nil?
@@ -1019,19 +1000,11 @@ module DosLaw
         end
 
         if p.key?("vat_rate_pct") && !p["vat_rate_pct"].nil?
-          vat = p["vat_rate_pct"]
-          if !vat.is_a?(Numeric) || !vat.to_f.finite? || vat < 0 || vat > 100
-            raise ArgumentError, "doslaw: MCP get_hs_tariff vat_rate_pct must be a finite number between 0 and 100"
-          end
-          payload["vat_rate_pct"] = vat
+          payload["vat_rate_pct"] = normalize_json_number(p["vat_rate_pct"], "MCP get_hs_tariff vat_rate_pct", min: 0, max: 100)
         end
 
         if p.key?("sct_rate_pct") && !p["sct_rate_pct"].nil?
-          sct = p["sct_rate_pct"]
-          if !sct.is_a?(Numeric) || !sct.to_f.finite? || sct < 0 || sct > 500
-            raise ArgumentError, "doslaw: MCP get_hs_tariff sct_rate_pct must be a finite number between 0 and 500"
-          end
-          payload["sct_rate_pct"] = sct
+          payload["sct_rate_pct"] = normalize_json_number(p["sct_rate_pct"], "MCP get_hs_tariff sct_rate_pct", min: 0, max: 500)
         end
 
         payload
@@ -1233,11 +1206,7 @@ module DosLaw
         %w[invoice_amount_vnd same_day_total_vnd].each do |num_key|
           next unless p.key?(num_key) && !p[num_key].nil?
 
-          val = p[num_key]
-          if !val.is_a?(Numeric) || !val.to_f.finite? || val < 0
-            raise ArgumentError, "doslaw: check_invoice_vendor_risk #{num_key} must be a non-negative finite number"
-          end
-          payload[num_key] = val
+          payload[num_key] = normalize_json_number(p[num_key], "check_invoice_vendor_risk #{num_key}", min: 0)
         end
 
         invoice_type = optional_trimmed_string(p["invoice_type"])
@@ -1339,11 +1308,11 @@ module DosLaw
         end
 
         if p.key?("annual_revenue_vnd") && !p["annual_revenue_vnd"].nil?
-          rev = p["annual_revenue_vnd"]
-          if !rev.is_a?(Numeric) || !rev.to_f.finite? || rev < 0
-            raise ArgumentError, "doslaw: #{method_name} entity_profile annual_revenue_vnd must be a non-negative finite number"
-          end
-          normalized["annual_revenue_vnd"] = rev
+          normalized["annual_revenue_vnd"] = normalize_json_number(
+            p["annual_revenue_vnd"],
+            "#{method_name} entity_profile annual_revenue_vnd",
+            min: 0
+          )
         end
 
         if p.key?("employee_count") && !p["employee_count"].nil?
@@ -1421,6 +1390,46 @@ module DosLaw
           raise ArgumentError, "doslaw: #{method_name} requires a non-empty #{key}"
         end
         val.strip
+      end
+
+      def require_string_array(raw, field_name, method_name)
+        unless raw.is_a?(Array)
+          raise ArgumentError, "doslaw: #{method_name} #{field_name} must be an Array of non-empty strings"
+        end
+        raw.map do |item|
+          if !item.is_a?(String) || item.strip.empty?
+            raise ArgumentError, "doslaw: #{method_name} #{field_name} must contain only non-empty strings"
+          end
+          item.strip
+        end
+      end
+
+      # Validate and normalize real Numeric values (including BigDecimal/Rational) into
+      # JSON-serializable Integer or Float values matching OpenAPI `type: number`.
+      def normalize_json_number(val, field_name, min: nil, max: nil, strict_positive: false)
+        if !val.is_a?(Numeric) || val.is_a?(Complex)
+          raise ArgumentError, "doslaw: #{field_name} must be a finite real number"
+        end
+
+        as_float = val.to_f
+        unless as_float.finite?
+          raise ArgumentError, "doslaw: #{field_name} must be a finite real number"
+        end
+
+        if strict_positive && val <= 0
+          raise ArgumentError, "doslaw: #{field_name} must be > 0"
+        end
+        if !min.nil? && !strict_positive && val < min
+          raise ArgumentError, "doslaw: #{field_name} must be >= #{min}"
+        end
+        if !max.nil? && val > max
+          raise ArgumentError, "doslaw: #{field_name} must be <= #{max}"
+        end
+
+        return val if val.is_a?(Integer) || val.is_a?(Float)
+
+        int_val = val.to_i
+        val == int_val ? int_val : as_float
       end
 
       def optional_trimmed_string(val)
@@ -1530,7 +1539,8 @@ module DosLaw
         decoded = nil
         unless raw_body.empty?
           decoded = begin
-            JSON.parse(raw_body.dup.force_encoding("UTF-8"))
+            utf8_body = raw_body.dup.force_encoding("UTF-8")
+            utf8_body.valid_encoding? ? JSON.parse(utf8_body) : nil
           rescue JSON::ParserError
             nil
           end
@@ -1611,7 +1621,8 @@ module DosLaw
         decoded = nil
         unless raw_body.empty?
           decoded = begin
-            JSON.parse(raw_body.dup.force_encoding("UTF-8"))
+            utf8_body = raw_body.dup.force_encoding("UTF-8")
+            utf8_body.valid_encoding? ? JSON.parse(utf8_body) : nil
           rescue JSON::ParserError
             nil
           end
@@ -1648,7 +1659,7 @@ module DosLaw
       if !decoded.nil?
         details["body"] = decoded
       elsif !raw_body.empty?
-        details["rawBody"] = raw_body.dup.force_encoding("UTF-8")
+        details["rawBody"] = raw_body.dup.force_encoding("UTF-8").scrub("\uFFFD")
       end
 
       ApiError.new(

@@ -164,6 +164,7 @@ module DosLaw
     end
 
     alias is_valid_canonical_uri valid_canonical_uri?
+    module_function :is_valid_canonical_uri
 
     def valid_document_uri?(uri)
       parsed = parse_canonical_uri(uri)
@@ -171,12 +172,14 @@ module DosLaw
     end
 
     alias is_valid_document_uri valid_document_uri?
+    module_function :is_valid_document_uri
 
     def valid_node_uri?(uri)
       valid_canonical_uri?(uri)
     end
 
     alias is_valid_node_uri valid_node_uri?
+    module_function :is_valid_node_uri
 
     # Extract the parent document URI (`vn/{doc_type}/{year}/{normalized_number}`) from any valid URI.
     def extract_document_uri(uri)
@@ -243,6 +246,7 @@ module DosLaw
     end
 
     alias consolidated_legal_doc_ref? is_consolidated_legal_doc_ref
+    module_function :consolidated_legal_doc_ref?
 
     # Validate a Supreme Court Precedent (Án lệ) slug (1..160 lowercase kebab-case ASCII chars).
     def valid_case_law_slug?(slug)

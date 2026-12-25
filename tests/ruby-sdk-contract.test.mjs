@@ -189,6 +189,9 @@ describe("Ruby 3.2+ SDK (sdks/ruby, dos-law gem) Contract & Conformance", () => 
   it("executes Ruby test suite, gem build, and conformance runner when Ruby >= 3.2 is installed", async (t) => {
     const rubyInfo = findRuby32Plus();
     if (!rubyInfo) {
+      if (process.env.CI) {
+        assert.fail("Ruby >= 3.2.0 is required in CI to execute Ruby SDK tests and conformance");
+      }
       t.skip("Ruby >= 3.2.0 not found in PATH or Homebrew");
       return;
     }

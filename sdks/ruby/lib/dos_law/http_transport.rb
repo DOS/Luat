@@ -219,7 +219,8 @@ module DosLaw
     # Never follows redirects automatically and scrubs secrets from transport errors.
     def send_http_request(method:, url:, headers:, body: nil, timeout_seconds: DEFAULT_TIMEOUT_SECONDS, redact_secrets: [])
       uri = URI.parse(url)
-      http = Net::HTTP.new(uri.host, uri.port)
+      http = Net::HTTP.new(uri.hostname, uri.port)
+      http.max_retries = 0 if http.respond_to?(:max_retries=)
       if uri.scheme == "https"
         http.use_ssl = true
         http.verify_mode = OpenSSL::SSL::VERIFY_PEER

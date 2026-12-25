@@ -126,6 +126,8 @@ class DosLawWebhooksController < ActionController::API
     render json: { status: "processed", delivery_id: verified[:delivery_id], event_type: event["event_type"] }
   rescue DosLaw::ApiError => e
     render json: { error: e.error_code, message: e.message }, status: :unauthorized
+  rescue ArgumentError => e
+    render json: { error: "INVALID_PAYLOAD", message: e.message }, status: :bad_request
   end
 end
 ```

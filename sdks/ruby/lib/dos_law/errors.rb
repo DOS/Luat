@@ -58,12 +58,21 @@ module DosLaw
     end
 
     # Scrub API keys, Bearer tokens, and explicit secrets from error strings.
+    # Safely scrubs invalid UTF-8 / binary byte sequences before applying regexes.
     def self.sanitize_string(value, extra_secrets = [])
       sanitized = value.to_s.dup
+      if sanitized.encoding == Encoding::ASCII_8BIT
+        sanitized = sanitized.force_encoding(Encoding::UTF_8)
+      elsif sanitized.encoding != Encoding::UTF_8
+        sanitized = sanitized.encode(Encoding::UTF_8, invalid: :replace, undef: :replace, replace: "\uFFFD")
+      end
+      sanitized = sanitized.scrub("\uFFFD") unless sanitized.valid_encoding?
+
       Array(extra_secrets).each do |secret|
         next if secret.nil? || secret.empty?
 
-        sanitized = sanitized.gsub(secret, "[REDACTED]") if sanitized.include?(secret)
+        safe_secret = secret.to_s.encode(Encoding::UTF_8, invalid: :replace, undef: :replace, replace: "\uFFFD")
+        sanitized = sanitized.gsub(safe_secret, "[REDACTED]") if sanitized.include?(safe_secret)
       end
 
       sanitized = sanitized.gsub(BEARER_PATTERN, '\1[REDACTED]')
