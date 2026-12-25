@@ -4702,4 +4702,722 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       rmSync(tempOut, { recursive: true, force: true });
     }
   });
+
+  it("renders Interactive Regulatory Impact Diff Playground (#regulatory-impact-playground) with 4 presets, strict date_a <= date_b validation, #11148 impact_basis & VBHN separation, zero tenant_org_id, mcp/tools.json schema parity, zero innerHTML/lookbehinds & EN/VI disclaimer", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-reg-impact-"));
+    try {
+      buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      const css = readFileSync(join(REPO_ROOT, "site/styles.css"), "utf8");
+
+      // Strict hygiene: zero innerHTML/outerHTML/document.write, zero regex lookbehinds, zero network, zero CDN
+      assert.equal(
+        /\b(?:innerHTML|outerHTML)\b|document\.write\b/.test(appJs),
+        false,
+        "site/app.js must never use innerHTML/outerHTML/document.write"
+      );
+      assert.equal(
+        /\(\?<[=!]/.test(appJs),
+        false,
+        "site/app.js must contain zero regex lookbehinds (Safari <16.4 safe)"
+      );
+      assert.equal(
+        /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\b|navigator\.sendBeacon\b/.test(appJs),
+        false,
+        "site/app.js must remain 100% zero-network"
+      );
+      assert.equal(/https?:\/\//i.test(css), false, "site/styles.css must contain zero external CDNs");
+
+      const { document, portal } = bootPortalInVm(html, appJs);
+
+      // Required DOM elements & accessible controls exist
+      for (const id of [
+        "regulatory-impact-playground",
+        "reg-impact-heading",
+        "reg-impact-disclaimer",
+        "reg-impact-form",
+        "reg-impact-uri-input",
+        "reg-impact-date-a-input",
+        "reg-impact-date-b-input",
+        "reg-impact-entity-type-select",
+        "reg-impact-tax-method-select",
+        "reg-impact-domains-select",
+        "reg-impact-env-select",
+        "reg-impact-test-no-change-btn",
+        "reg-impact-test-unmapped-btn",
+        "reg-impact-test-inverted-btn",
+        "reg-impact-reset-btn",
+        "reg-impact-status-announcer",
+        "reg-impact-summary-output",
+        "reg-impact-deltas-output",
+        "reg-impact-snippet-tabs",
+        "reg-impact-snippets-output",
+        "reg-impact-tab-rest",
+        "reg-impact-tab-mcp",
+        "reg-impact-tab-cli",
+        "reg-impact-tab-sdk",
+      ]) {
+        assert.ok(document.getElementById(id), `Missing regulatory impact playground element #${id}`);
+      }
+
+      // 4 presets exist
+      assert.deepEqual(Object.keys(portal.REG_IMPACT_PRESETS), [
+        "enterprise_545",
+        "vat_cashless_5m",
+        "social_insurance_bhxh",
+        "einvoice_decree_254",
+      ]);
+
+      // Load canonical mcp/tools.json schema for assess_regulatory_impact
+      const mcpManifest = JSON.parse(readFileSync(join(REPO_ROOT, "mcp/tools.json"), "utf8"));
+      const toolsList = mcpManifest.tools || mcpManifest;
+      const impactTool = toolsList.find((t) => t.name === "assess_regulatory_impact");
+      assert.ok(impactTool, "mcp/tools.json must define assess_regulatory_impact");
+
+      const allowedInputKeys = new Set(Object.keys(impactTool.inputSchema.properties));
+      const allowedProfileKeys = new Set(
+        Object.keys(impactTool.inputSchema.properties.entity_profile.properties)
+      );
+      const allowedOutputKeys = new Set(Object.keys(impactTool.outputSchema.properties));
+      const requiredOutputKeys = impactTool.outputSchema.required;
+      const allowedDiffKeys = new Set(
+        Object.keys(impactTool.outputSchema.properties.diff_summary.properties)
+      );
+
+      const assertStrictSchemaParity = (evalRes, label) => {
+        assert.equal(evalRes.valid, true, `${label}: expected valid evaluation`);
+        const req = evalRes.requestPayload;
+        assert.ok(req && typeof req === "object", `${label}: missing requestPayload`);
+        assert.equal("tenant_org_id" in req, false, `${label}: tenant_org_id MUST NEVER appear in payload`);
+        assert.equal(
+          JSON.stringify(req).includes("tenant_org_id"),
+          false,
+          `${label}: tenant_org_id MUST NEVER appear anywhere in request JSON`
+        );
+        for (const k of Object.keys(req)) {
+          assert.ok(allowedInputKeys.has(k), `${label}: disallowed extra input key ${k}`);
+        }
+        assert.ok("node_uri" in req || "doc_uri" in req, `${label}: must emit node_uri or doc_uri`);
+        assert.ok("date_a" in req && "date_b" in req, `${label}: must emit date_a and date_b`);
+        assert.ok(req.date_a <= req.date_b, `${label}: must enforce date_a <= date_b`);
+        assert.ok(req.entity_profile && typeof req.entity_profile === "object", `${label}: missing entity_profile`);
+        for (const pk of Object.keys(req.entity_profile)) {
+          assert.ok(allowedProfileKeys.has(pk), `${label}: disallowed extra entity_profile key ${pk}`);
+        }
+
+        const resp = evalRes.response;
+        assert.ok(resp && typeof resp === "object", `${label}: missing response`);
+        for (const rk of requiredOutputKeys) {
+          assert.ok(rk in resp, `${label}: response missing required key ${rk}`);
+        }
+        for (const k of Object.keys(resp)) {
+          assert.ok(allowedOutputKeys.has(k), `${label}: disallowed extra response key ${k}`);
+        }
+        assert.equal(resp.human_review_required, true, `${label}: human_review_required must be true`);
+        for (const dk of Object.keys(resp.diff_summary)) {
+          assert.ok(allowedDiffKeys.has(dk), `${label}: disallowed extra diff_summary key ${dk}`);
+        }
+        // Strictly zero VBHN inside operative_amending_acts
+        for (const act of resp.diff_summary.operative_amending_acts || []) {
+          assert.equal(
+            portal.isConsolidatedLegalDocRef(act.doc_uri, act.doc_number),
+            false,
+            `${label}: VBHN must NEVER appear in operative_amending_acts (${act.doc_uri})`
+          );
+        }
+      };
+
+      // Preset 1: Enterprise Registration (2025-06-30 -> 2025-07-01, #545)
+      const p1 = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "enterprise_545",
+          targetUri: "vn/nd/2021/01-2021-nd-cp",
+          dateA: "2025-06-30",
+          dateB: "2025-07-01",
+          entityType: "llc",
+          taxMethod: "deduction",
+          domains: "enterprise,business-registration",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(p1, "Preset 1 enterprise_545");
+      assert.equal(p1.requestPayload.doc_uri, "vn/nd/2021/01-2021-nd-cp");
+      assert.equal("node_uri" in p1.requestPayload, false);
+      assert.equal(p1.response.impact_basis, "mapped_obligations");
+      assert.equal(p1.response.impact_level, "high");
+      assert.ok(p1.response.added_obligations.length >= 1);
+      assert.ok(p1.response.modified_obligations.length >= 1);
+      assert.ok(p1.response.removed_obligations.length >= 1);
+      assert.equal(p1.response.diff_summary.operative_amending_acts.length, 1);
+      assert.equal(p1.response.diff_summary.operative_amending_acts[0].doc_number, "168/2025/NĐ-CP");
+      assert.equal(p1.response.diff_summary.amending_doc_number, "168/2025/NĐ-CP");
+      assert.equal(p1.response.diff_summary.amending_doc_uri, "vn/nd/2025/168-2025-nd-cp");
+      assert.equal(p1.response.diff_summary.consolidated_source_doc_number, "05/VBHN-BKHĐT");
+      assert.ok(p1.response.transition_notes.some((n) => n.includes("76/2025/QH15") && n.includes("68/2025/TT-BTC")));
+
+      // Preset 1 targeting Law 59/2020 filters operative_amending_acts strictly to Law 76/2025/QH15 with distinct version IDs
+      const p1Law59 = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "enterprise_545",
+          targetUri: "vn/luat/2020/59-2020-qh14",
+          dateA: "2025-06-30",
+          dateB: "2025-07-01",
+          entityType: "llc",
+          taxMethod: "deduction",
+          domains: "enterprise,business-registration",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(p1Law59, "Preset 1 Law 59/2020 primary amending act");
+      assert.equal(p1Law59.response.diff_summary.operative_amending_acts.length, 1);
+      assert.equal(p1Law59.response.diff_summary.operative_amending_acts[0].doc_number, "76/2025/QH15");
+      assert.equal(p1Law59.response.diff_summary.amending_doc_number, "76/2025/QH15");
+      assert.notEqual(
+        p1Law59.response.diff_summary.version_a_id,
+        p1.response.diff_summary.version_a_id
+      );
+      assert.notEqual(
+        p1Law59.response.diff_summary.version_b_id,
+        p1.response.diff_summary.version_b_id
+      );
+
+      // Preset 2: VAT & 5M VND Cashless Threshold (Law 13/2008 -> 48/2024/QH15)
+      const p2 = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "vat_cashless_5m",
+          targetUri: "vn/luat/2008/13-2008-qh12/art-12/cl-2",
+          dateA: "2025-06-30",
+          dateB: "2025-07-01",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "tax,vat",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(p2, "Preset 2 vat_cashless_5m");
+      assert.equal(p2.requestPayload.node_uri, "vn/luat/2008/13-2008-qh12/art-12/cl-2");
+      assert.equal(p2.response.impact_basis, "mapped_obligations");
+      assert.equal(p2.response.impact_level, "high");
+      assert.ok(
+        p2.response.diff_summary.operative_amending_acts.some((a) => a.doc_number === "48/2024/QH15")
+      );
+      assert.equal(p2.response.diff_summary.amending_doc_number, "48/2024/QH15");
+      assert.equal(
+        p2.response.diff_summary.operative_amending_acts.some((a) => a.relation_type === "implements"),
+        false,
+        "operative_amending_acts must not include implementing decrees (relation_type: implements)"
+      );
+      assert.ok(
+        p2.response.modified_obligations.some(
+          (m) =>
+            m.before.details_jsonb.threshold_vnd === 20000000 &&
+            m.after.details_jsonb.threshold_vnd === 5000000
+        )
+      );
+
+      // Preset 3: Social Insurance BHXH (Law 58/2014 -> Law 41/2024/QH15)
+      const p3 = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "social_insurance_bhxh",
+          targetUri: "vn/luat/2014/58-2014-qh13/art-2/cl-1",
+          dateA: "2025-06-30",
+          dateB: "2025-07-01",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "labor,social-insurance",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(p3, "Preset 3 social_insurance_bhxh");
+      assert.equal(p3.response.impact_basis, "mapped_obligations");
+      assert.equal(p3.response.impact_level, "high");
+      assert.ok(
+        p3.response.diff_summary.operative_amending_acts.some((a) => a.doc_number === "41/2024/QH15")
+      );
+      assert.ok(
+        p3.response.added_obligations.some((o) => o.rule_code === "BHXH_PART_TIME_MANDATORY_2025")
+      );
+      assert.ok(
+        p3.response.added_obligations.some((o) => o.rule_code === "BHXH_MANAGER_AND_HKD_OWNER_2025")
+      );
+
+      // Preset 4: E-Invoice Decree Cutover (2026-06-30 -> 2026-07-01, Decree 123/2020 & 70/2025 -> 254/2026)
+      const p4 = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "einvoice_decree_254",
+          targetUri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          dateA: "2026-06-30",
+          dateB: "2026-07-01",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "tax,e-invoices",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(p4, "Preset 4 einvoice_decree_254");
+      assert.equal(p4.response.impact_basis, "mapped_obligations");
+      assert.equal(p4.response.impact_level, "high");
+      assert.ok(
+        p4.response.diff_summary.operative_amending_acts.some((a) => a.doc_number === "254/2026/NĐ-CP")
+      );
+      assert.equal(p4.response.diff_summary.consolidated_source_doc_number, "12/VBHN-BTC");
+
+      // Preset 4 spanning both 2025-06-01 (Decree 70) and 2026-07-01 (Decree 254) -> critical impact with both acts
+      const p4Multi = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "einvoice_decree_254",
+          targetUri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          dateA: "2025-01-01",
+          dateB: "2026-07-01",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "tax,e-invoices",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(p4Multi, "Preset 4 multi-cutover");
+      assert.equal(p4Multi.response.impact_level, "critical");
+      assert.equal(p4Multi.response.diff_summary.operative_amending_acts.length, 2);
+
+      // #11148 State 1: no_change (same regime window before cutover or date_a === date_b)
+      const p4NoChange = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "einvoice_decree_254",
+          targetUri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          dateA: "2026-01-01",
+          dateB: "2026-06-30",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "tax,e-invoices",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(p4NoChange, "no_change window");
+      assert.equal(p4NoChange.response.impact_basis, "no_change");
+      assert.equal(p4NoChange.response.impact_level, "none");
+      assert.equal(p4NoChange.response.diff_summary.changed, false);
+      assert.equal(p4NoChange.response.diff_summary.operative_amending_acts.length, 0);
+      assert.equal(p4NoChange.response.added_obligations.length, 0);
+
+      // #11148 State 2: unmapped_text_change (text changed, zero mapped rules — NEVER fabricate "low")
+      const p4Unmapped = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "einvoice_decree_254",
+          targetUri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          dateA: "2026-06-30",
+          dateB: "2026-07-01",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "customs",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(p4Unmapped, "unmapped_text_change domain filter");
+      assert.equal(p4Unmapped.response.impact_basis, "unmapped_text_change");
+      assert.equal(p4Unmapped.response.diff_summary.changed, true);
+      assert.notEqual(p4Unmapped.response.impact_level, "low");
+      assert.notEqual(p4Unmapped.response.impact_level, "none");
+      assert.equal(p4Unmapped.response.added_obligations.length, 0);
+      assert.equal(p4Unmapped.response.modified_obligations.length, 0);
+      assert.equal(p4Unmapped.response.removed_obligations.length, 0);
+      assert.ok(p4Unmapped.response.warnings.some((w) => w.includes("unmapped_text_change")));
+
+      // Regression (P1): per-obligation domain filtering on partial overlap (tax,vat on e-invoice & tax,e-invoices on VAT)
+      const p4PartialDomain = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "einvoice_decree_254",
+          targetUri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          dateA: "2026-06-30",
+          dateB: "2026-07-01",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "tax,vat",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(p4PartialDomain, "e-invoice partial-overlap domains=tax,vat");
+      assert.equal(p4PartialDomain.response.impact_basis, "mapped_obligations");
+      assert.equal(p4PartialDomain.response.added_obligations.length, 0);
+      assert.equal(p4PartialDomain.response.removed_obligations.length, 0);
+      assert.deepEqual(p4PartialDomain.response.affected_rule_codes, ["EINVOICE_SCHEMA_AND_TRANSMISSION"]);
+
+      const p2PartialDomain = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "vat_cashless_5m",
+          targetUri: "vn/luat/2008/13-2008-qh12/art-12/cl-2",
+          dateA: "2025-06-30",
+          dateB: "2025-07-01",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "tax,e-invoices",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(p2PartialDomain, "VAT partial-overlap domains=tax,e-invoices");
+      assert.equal(p2PartialDomain.response.added_obligations.length, 0);
+      assert.equal(p2PartialDomain.response.removed_obligations.length, 0);
+      assert.deepEqual(p2PartialDomain.response.affected_rule_codes, ["VAT_CASHLESS_DEDUCTION_THRESHOLD"]);
+
+      // Regression (P1): tax_method filtering on VAT input-deduction rules (direct/presumptive -> unmapped_text_change; omitted -> mapped)
+      for (const nonDedMethod of ["direct", "presumptive"]) {
+        const vatNonDed = portal.evaluateRegulatoryImpact(
+          {
+            presetId: "vat_cashless_5m",
+            targetUri: "vn/luat/2008/13-2008-qh12/art-12/cl-2",
+            dateA: "2025-06-30",
+            dateB: "2025-07-01",
+            entityType: "sme",
+            taxMethod: nonDedMethod,
+            domains: "tax,vat",
+          },
+          "en"
+        );
+        assertStrictSchemaParity(vatNonDed, `VAT tax_method=${nonDedMethod}`);
+        assert.equal(vatNonDed.response.impact_basis, "unmapped_text_change");
+        assert.equal(vatNonDed.response.affected_rule_codes.length, 0);
+      }
+      const vatOmittedTax = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "vat_cashless_5m",
+          targetUri: "vn/luat/2008/13-2008-qh12/art-12/cl-2",
+          dateA: "2025-06-30",
+          dateB: "2025-07-01",
+          entityType: "sme",
+          taxMethod: "",
+          domains: "tax,vat",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(vatOmittedTax, "VAT omitted tax_method");
+      assert.equal(vatOmittedTax.response.impact_basis, "mapped_obligations");
+      assert.equal("tax_method" in vatOmittedTax.requestPayload.entity_profile, false);
+
+      // Regression (P2): date-aware per-regime version_a_id / version_b_id and VBHN effective_date gating
+      const p4PostCutover = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "einvoice_decree_254",
+          targetUri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          dateA: "2026-08-01",
+          dateB: "2026-09-01",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "tax,e-invoices",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(p4PostCutover, "e-invoice post-cutover no_change");
+      assert.equal(p4PostCutover.response.impact_basis, "no_change");
+      assert.equal(p4PostCutover.response.diff_summary.version_a_id, "01950000-0000-7000-8000-000000002542");
+      assert.equal(p4PostCutover.response.diff_summary.version_b_id, "01950000-0000-7000-8000-000000002542");
+
+      const p4BetweenCutovers = portal.evaluateRegulatoryImpact(
+        {
+          presetId: "einvoice_decree_254",
+          targetUri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          dateA: "2025-01-01",
+          dateB: "2025-06-30",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "tax,e-invoices",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(p4BetweenCutovers, "e-invoice between-cutovers (Decree 70 only, before 12/VBHN-BTC)");
+      assert.equal(p4BetweenCutovers.response.diff_summary.version_a_id, "01950000-0000-7000-8000-000000002540");
+      assert.equal(p4BetweenCutovers.response.diff_summary.version_b_id, "01950000-0000-7000-8000-000000002541");
+      assert.equal(p4BetweenCutovers.response.diff_summary.consolidated_source_doc_number, null);
+      assert.equal(p4BetweenCutovers.response.diff_summary.consolidated_source_doc_uri, null);
+
+      // Regression (P1): windows outside verified offline coverage fail closed to unmapped_text_change (never false no_change)
+      for (const [label, uri, dateA, dateB] of [
+        ["Law 48/2024 (Law 149/2025 window)", "vn/luat/2024/48-2024-qh15", "2025-12-31", "2026-01-01"],
+        ["Decree 123/2020 (Decree 41/2022 window)", "vn/nd/2020/123-nd-cp", "2022-06-01", "2022-07-01"],
+        ["Law 13/2008 (Law 31/2013 window)", "vn/luat/2008/13-2008-qh12", "2013-12-31", "2014-01-01"],
+      ]) {
+        const outOfWindow = portal.evaluateRegulatoryImpact(
+          {
+            targetUri: uri,
+            dateA,
+            dateB,
+            entityType: "sme",
+            taxMethod: "deduction",
+            domains: "",
+          },
+          "en"
+        );
+        assertStrictSchemaParity(outOfWindow, label);
+        assert.equal(outOfWindow.outsideOfflineCoverage, true);
+        assert.equal(
+          outOfWindow.response.impact_basis,
+          "unmapped_text_change",
+          `${label}: must fail closed to unmapped_text_change instead of fabricating no_change`
+        );
+        assert.equal(outOfWindow.response.diff_summary.version_a_id, null);
+        assert.equal(outOfWindow.response.diff_summary.version_b_id, null);
+        assert.deepEqual(outOfWindow.response.source_version_ids, []);
+      }
+
+      // Regression (P1): mixed window (partly outside offline coverage AND crossing known cutovers) emits partial-coverage warning & null version_a_id
+      const mixedCoverageRes = portal.evaluateRegulatoryImpact(
+        {
+          targetUri: "vn/nd/2020/123-nd-cp",
+          dateA: "2022-06-01",
+          dateB: "2026-07-01",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "tax,e-invoices",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(mixedCoverageRes, "Decree 123/2020 mixed offline coverage 2022-06-01 -> 2026-07-01");
+      assert.equal(mixedCoverageRes.outsideOfflineCoverage, true);
+      assert.equal(mixedCoverageRes.response.diff_summary.version_a_id, null);
+      assert.equal(mixedCoverageRes.response.diff_summary.version_b_id, "01950000-0000-7000-8000-000000002542");
+      assert.deepEqual(mixedCoverageRes.response.source_version_ids, ["01950000-0000-7000-8000-000000002542"]);
+      assert.ok(
+        mixedCoverageRes.response.warnings.some((w) => w.includes("Partial offline coverage")),
+        "Mixed coverage window must emit Partial offline coverage warning"
+      );
+
+      // Regression (P1): successor documents never inherit predecessor cutovers or falsely replace themselves
+      for (const [label, uri, dateA, dateB] of [
+        ["Decree 254/2026 before entry into force", "vn/nd/2026/254-nd-cp", "2025-01-01", "2025-06-30"],
+        ["Law 48/2024 across 2025-07-01", "vn/luat/2024/48-2024-qh15", "2025-06-30", "2025-07-01"],
+        ["Law 41/2024 across 2025-07-01", "vn/luat/2024/41-2024-qh15", "2025-06-30", "2025-07-01"],
+      ]) {
+        const succRes = portal.evaluateRegulatoryImpact(
+          {
+            targetUri: uri,
+            dateA,
+            dateB,
+            entityType: "sme",
+            taxMethod: "deduction",
+            domains: "",
+          },
+          "en"
+        );
+        assertStrictSchemaParity(succRes, label);
+        assert.equal(succRes.response.impact_basis, "unmapped_text_change");
+        assert.equal(
+          succRes.response.diff_summary.operative_amending_acts.some((a) => a.doc_uri === uri),
+          false,
+          `${label}: successor URI must never be listed as replacing itself`
+        );
+        assert.equal(succRes.response.diff_summary.operative_amending_acts.length, 0);
+      }
+
+      // #11148 VBHN separation guard: strips misclassified VBHN from operative_amending_acts
+      assert.equal(portal.isConsolidatedLegalDocRef("vn/vbhn/2025/12-vbhn-btc", "12/VBHN-BTC"), true);
+      assert.equal(portal.isConsolidatedLegalDocRef("vn/nd/2026/254-nd-cp", "254/2026/NĐ-CP"), false);
+      const sepTest = portal.separateOperativeFromConsolidated({
+        operative_amending_acts: [
+          { doc_uri: "vn/vbhn/2025/12-vbhn-btc", doc_number: "12/VBHN-BTC", effective_date: "2025-08-01" },
+          { doc_uri: "vn/nd/2026/254-nd-cp", doc_number: "254/2026/NĐ-CP", effective_date: "2026-07-01" },
+        ],
+        consolidated_source_doc_uri: "vn/vbhn/2025/12-vbhn-btc",
+        consolidated_source_doc_number: "12/VBHN-BTC",
+        consolidated_source_effective_date: "2025-08-01",
+      });
+      assert.equal(sepTest.operativeActs.length, 1);
+      assert.equal(sepTest.operativeActs[0].doc_uri, "vn/nd/2026/254-nd-cp");
+      assert.equal(sepTest.consolidatedRefs.length, 1);
+      assert.equal(sepTest.consolidatedRefs[0].doc_uri, "vn/vbhn/2025/12-vbhn-btc");
+
+      // Direct VBHN URI as target_uri warns that VBHN is non-operative reference-only
+      const vbhnTargetRes = portal.evaluateRegulatoryImpact(
+        {
+          targetUri: "vn/vbhn/2025/12-vbhn-btc",
+          dateA: "2025-08-01",
+          dateB: "2026-07-01",
+          entityType: "sme",
+          taxMethod: "deduction",
+          domains: "",
+        },
+        "en"
+      );
+      assertStrictSchemaParity(vbhnTargetRes, "VBHN target_uri warning");
+      assert.equal(vbhnTargetRes.targetIsVbhn, true);
+      assert.ok(vbhnTargetRes.response.warnings.some((w) => w.includes("VBHN")));
+
+      // Strict fail-closed date_a > date_b and invalid calendar date validation
+      const invertedRes = portal.evaluateRegulatoryImpact({
+        presetId: "enterprise_545",
+        targetUri: "vn/nd/2021/01-2021-nd-cp",
+        dateA: "2025-07-01",
+        dateB: "2025-06-30",
+        entityType: "llc",
+        taxMethod: "deduction",
+        domains: "enterprise",
+      });
+      assert.equal(invertedRes.valid, false);
+      assert.ok(invertedRes.errors.includes("DATE_RANGE_INVERTED"));
+      assert.equal(portal.buildRegulatoryImpactSnippets(invertedRes).valid, false);
+
+      const badDateAndUri = portal.evaluateRegulatoryImpact({
+        targetUri: "vn/nd/2021/01-2021-nd-cp#bad-fragment",
+        dateA: "2025-02-30",
+        dateB: "2025-13-01",
+        entityType: "invalid_type",
+        taxMethod: "cash_only",
+      });
+      assert.equal(badDateAndUri.valid, false);
+      assert.ok(badDateAndUri.errors.includes("INVALID_TARGET_URI"));
+      assert.ok(badDateAndUri.errors.includes("INVALID_DATE_A"));
+      assert.ok(badDateAndUri.errors.includes("INVALID_DATE_B"));
+      assert.ok(badDateAndUri.errors.includes("INVALID_ENTITY_TYPE"));
+      assert.ok(badDateAndUri.errors.includes("INVALID_TAX_METHOD"));
+
+      // Verify all 4 copyable snippets (REST, MCP, CLI, SDK) for strict schema parity & zero tenant_org_id
+      const prodSnips = portal.buildRegulatoryImpactSnippets(p4, { env: "prod" });
+      assert.equal(prodSnips.valid, true);
+      assert.ok(prodSnips.snippets.rest.includes("https://api.dos.ai/v1/law/compliance/impact"));
+      assert.ok(prodSnips.snippets.mcp.includes("MCP-Protocol-Version: 2025-03-26"));
+      assert.ok(prodSnips.snippets.cli.includes("dos-law-check mcp-test"));
+      assert.ok(prodSnips.snippets.cli.includes("dos-law-check rest-check"));
+      assert.ok(prodSnips.snippets.sdk.includes("@dos.ai/law"));
+      assert.ok(prodSnips.snippets.sdk.includes("isConsolidatedLegalDocRef"));
+      assert.ok(prodSnips.snippets.sdk.includes("from dos_law import DosLawClient, is_consolidated_legal_doc_ref"));
+
+      // Parse REST --data-raw payload and verify strict schema + zero tenant_org_id
+      const restMatch = prodSnips.snippets.rest.match(/--data-raw '((?:[^']|'\\'')*)'/);
+      assert.ok(restMatch, "REST snippet must contain POSIX single-quoted --data-raw JSON");
+      const restBody = JSON.parse(restMatch[1].replace(/'\\''/g, "'"));
+      assert.equal("tenant_org_id" in restBody, false);
+      for (const k of Object.keys(restBody)) {
+        assert.ok(allowedInputKeys.has(k), `Disallowed extra REST body key ${k}`);
+      }
+
+      // Parse MCP --data-raw JSON-RPC payload and verify strict schema against mcp/tools.json
+      const mcpMatch = prodSnips.snippets.mcp.match(/--data-raw '((?:[^']|'\\'')*)'/);
+      assert.ok(mcpMatch, "MCP snippet must contain POSIX single-quoted --data-raw JSON-RPC");
+      const mcpRpc = JSON.parse(mcpMatch[1].replace(/'\\''/g, "'"));
+      assert.equal(mcpRpc.jsonrpc, "2.0");
+      assert.equal(mcpRpc.method, "tools/call");
+      assert.equal(mcpRpc.params.name, "assess_regulatory_impact");
+      assert.equal("tenant_org_id" in mcpRpc.params.arguments, false);
+      for (const k of Object.keys(mcpRpc.params.arguments)) {
+        assert.ok(allowedInputKeys.has(k), `Disallowed extra MCP argument key ${k}`);
+      }
+      for (const pk of Object.keys(mcpRpc.params.arguments.entity_profile)) {
+        assert.ok(allowedProfileKeys.has(pk), `Disallowed extra MCP entity_profile key ${pk}`);
+      }
+
+      // DOM interactions across all 4 presets, quick-test buttons, tabs, Beta switch & EN/VI disclaimers
+      const summaryOut = document.getElementById("reg-impact-summary-output");
+      const deltasOut = document.getElementById("reg-impact-deltas-output");
+      const snippetsOut = document.getElementById("reg-impact-snippets-output");
+      const dateAInput = document.getElementById("reg-impact-date-a-input");
+      const dateBInput = document.getElementById("reg-impact-date-b-input");
+
+      for (const [presetKey, expectedSummary, expectedDelta] of [
+        ["enterprise_545", "168/2025/NĐ-CP", "ENT_BENEFICIAL_OWNERSHIP_2025"],
+        ["vat_cashless_5m", "48/2024/QH15", "VAT_CASHLESS_DEDUCTION_THRESHOLD"],
+        ["social_insurance_bhxh", "41/2024/QH15", "BHXH_PART_TIME_MANDATORY_2025"],
+        ["einvoice_decree_254", "254/2026/NĐ-CP", "EINVOICE_DEC254_CUTOVER_2026"],
+      ]) {
+        document.querySelector(`.reg-impact-preset-btn[data-reg-impact-preset="${presetKey}"]`).click();
+        assert.ok(summaryOut.textContent.includes(expectedSummary), `${presetKey} summary missing ${expectedSummary}`);
+        assert.ok(summaryOut.textContent.includes("mapped_obligations"));
+        assert.ok(summaryOut.textContent.includes("human_review_required: true"));
+        assert.ok(summaryOut.textContent.includes("VBHN"));
+        assert.ok(deltasOut.textContent.includes(expectedDelta), `${presetKey} deltas missing ${expectedDelta}`);
+      }
+
+      // Quick-test button: no_change (both on preset and on custom non-preset URI)
+      document.getElementById("reg-impact-test-no-change-btn").click();
+      assert.ok(summaryOut.textContent.includes("no_change"));
+      assert.ok(summaryOut.textContent.includes("NONE"));
+
+      const uriInput = document.getElementById("reg-impact-uri-input");
+      uriInput.value = "vn/luat/2025/91-2025-qh15";
+      uriInput.dispatchEvent({ type: "input", target: uriInput });
+      document.getElementById("reg-impact-test-no-change-btn").click();
+      assert.equal(dateAInput.value, dateBInput.value);
+      assert.ok(summaryOut.textContent.includes("no_change"));
+      assert.ok(summaryOut.textContent.includes("NONE"));
+
+      // Restore preset before testing unmapped_text_change
+      document.getElementById("reg-impact-reset-btn").click();
+
+      // Quick-test button: unmapped_text_change (#11148) — works even when a different preset's URI is typed
+      document.querySelector('.reg-impact-preset-btn[data-reg-impact-preset="enterprise_545"]').click();
+      uriInput.value = "vn/nd/2020/123-nd-cp";
+      uriInput.dispatchEvent({ type: "input", target: uriInput });
+      document.getElementById("reg-impact-test-unmapped-btn").click();
+      assert.equal(dateAInput.value, "2026-06-30");
+      assert.equal(dateBInput.value, "2026-07-01");
+      assert.ok(summaryOut.textContent.includes("unmapped_text_change"));
+
+      // Restore Preset 4 before inverted-date test
+      document.querySelector('.reg-impact-preset-btn[data-reg-impact-preset="einvoice_decree_254"]').click();
+
+      // Quick-test button: inverted dates (date_a > date_b) -> sets aria-invalid="true" on BOTH dates and blocks snippets
+      document.getElementById("reg-impact-test-inverted-btn").click();
+      assert.equal(dateAInput.getAttribute("aria-invalid"), "true");
+      assert.equal(dateBInput.getAttribute("aria-invalid"), "true");
+      assert.ok(summaryOut.textContent.includes("DATE_RANGE_INVERTED"));
+      assert.equal(snippetsOut.textContent.includes("curl -sS"), false);
+
+      // Reset preset and click all 4 snippet tabs + Beta gateway switch
+      document.getElementById("reg-impact-reset-btn").click();
+      assert.equal(dateAInput.getAttribute("aria-invalid"), "false");
+      assert.equal(dateBInput.getAttribute("aria-invalid"), "false");
+      for (const [tabKey, expectedSub] of [
+        ["rest", "https://api.dos.ai/v1/law/compliance/impact"],
+        ["mcp", '"name":"assess_regulatory_impact"'],
+        ["cli", "dos-law-check mcp-test"],
+        ["sdk", "assessRegulatoryImpact"],
+      ]) {
+        document.getElementById(`reg-impact-tab-${tabKey}`).click();
+        assert.equal(
+          document.getElementById(`reg-impact-tab-${tabKey}`).getAttribute("aria-selected"),
+          "true"
+        );
+        assert.ok(snippetsOut.textContent.includes(expectedSub));
+        assert.equal(/dos_sk_[A-Za-z0-9]{20,}/.test(snippetsOut.textContent), false);
+        assert.equal(snippetsOut.textContent.includes('"tenant_org_id"'), false);
+      }
+
+      const envSelect = document.getElementById("reg-impact-env-select");
+      envSelect.value = "beta";
+      envSelect.dispatchEvent({ type: "change", target: envSelect });
+      document.getElementById("reg-impact-tab-rest").click();
+      assert.ok(snippetsOut.textContent.includes("https://beta-api.dos.ai/v1/law/compliance/impact"));
+
+      // Verify EN/VI mandatory non-legal & non-tax advice disclaimers
+      const disclaimerEl = document.getElementById("reg-impact-disclaimer");
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));
+      assert.ok(disclaimerEl.textContent.includes("không thay thế tư vấn chuyên môn"));
+
+      portal.setLanguage("en", false);
+      assert.ok(disclaimerEl.textContent.includes("not legal advice"));
+      assert.ok(disclaimerEl.textContent.includes("not tax advice"));
+      assert.ok(disclaimerEl.textContent.includes("not professional advice"));
+      assert.ok(summaryOut.textContent.includes("mapped_obligations"));
+
+      // Regression (P1 DOM): uncovered windows MUST NOT claim "No operative amending or superseding acts took effect"
+      for (const [uri, dateA, dateB] of [
+        ["vn/nd/2020/123-nd-cp", "2022-06-01", "2022-07-01"],
+        ["vn/luat/2024/48-2024-qh15", "2025-12-31", "2026-01-01"],
+      ]) {
+        uriInput.value = uri;
+        dateAInput.value = dateA;
+        dateBInput.value = dateB;
+        dateBInput.dispatchEvent({ type: "input", target: dateBInput });
+        assert.equal(
+          summaryOut.textContent.includes("No operative amending or superseding acts took effect"),
+          false,
+          `${uri} (${dateA}->${dateB}) must not assert no operative acts when unverified offline`
+        );
+        assert.ok(
+          summaryOut.textContent.includes("unverified offline"),
+          `${uri} (${dateA}->${dateB}) must render unverified-offline operative acts note`
+        );
+      }
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
 });

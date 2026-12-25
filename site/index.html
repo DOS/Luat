@@ -2262,6 +2262,226 @@
               </div>
             </article>
 
+            <article id="regulatory-impact-playground" class="track-card">
+              <div class="track-header">
+                <h3 id="reg-impact-heading" data-i18n="regImpactTitle">Sân chơi So sánh Tác động Pháp lý Trước–Sau (POST /v1/law/compliance/impact · #regulatory-impact-playground)</h3>
+                <span class="badge badge-free" data-i18n="badgeClientOnly">● 100% Trình duyệt</span>
+              </div>
+              <p class="track-desc" data-i18n="regImpactDesc">
+                Mô phỏng 100% trên trình duyệt (0 kết nối mạng) cho <code>POST /v1/law/compliance/impact</code> và công cụ MCP <code>assess_regulatory_impact</code> giữa hai mốc ngày <code>date_a</code> → <code>date_b</code> (bắt buộc <code>date_a &lt;= date_b</code>): tách bạch rõ ràng <code>impact_basis</code> (<code>mapped_obligations</code> | <code>unmapped_text_change</code> | <code>no_change</code> theo quy chuẩn <code>#11148</code>), phân tách văn bản sửa đổi có hiệu lực (<code>operative_amending_acts</code>) khỏi Văn bản hợp nhất tham khảo (<code>VBHN</code>), gắn <code>human_review_required: true</code>, giữ <code>tenant_org_id</code> gắn chặt phía server và sinh đoạn mã POSIX shell-escaped cho REST, MCP, CLI và SDK TypeScript / Python.
+              </p>
+
+              <div id="reg-impact-disclaimer" class="callout callout-warn" role="note">
+                <strong data-i18n="regImpactDisclaimerTitle">Miễn trừ trách nhiệm pháp lý &amp; thuế:</strong>
+                <span data-i18n="regImpactDisclaimerBody">
+                  Lưu ý: Sân chơi đánh giá tác động pháp lý offline này chỉ phục vụ mô phỏng kỹ thuật và tích hợp hệ thống tuân thủ — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Mọi kết quả luôn gắn cờ human_review_required: true; luôn đối chiếu trực tiếp qua api.dos.ai (POST /v1/law/compliance/impact, MCP assess_regulatory_impact) và tham vấn luật sư / chuyên gia thuế trước khi áp dụng cho doanh nghiệp.
+                </span>
+              </div>
+
+              <div class="playground-presets">
+                <span class="preset-label" data-i18n="regImpactPresetsLabel">4 kịch bản đối chiếu tác động pháp lý trước–sau mẫu:</span>
+                <div class="filter-pills" role="group" aria-label="Chọn kịch bản đánh giá tác động pháp lý" data-i18n-aria="regImpactPresetsAria">
+                  <button type="button" class="pill-btn reg-impact-preset-btn" data-reg-impact-preset="enterprise_545" aria-pressed="true" data-i18n="regImpactPresetEnterprise">1. Đăng ký DN 2025-07-01 (#545 · 59/2020→76/2025 &amp; 01/2021→168/2025)</button>
+                  <button type="button" class="pill-btn reg-impact-preset-btn" data-reg-impact-preset="vat_cashless_5m" aria-pressed="false" data-i18n="regImpactPresetVat">2. Thuế GTGT &amp; Ngưỡng 5M VND (13/2008 → 48/2024/QH15)</button>
+                  <button type="button" class="pill-btn reg-impact-preset-btn" data-reg-impact-preset="social_insurance_bhxh" aria-pressed="false" data-i18n="regImpactPresetBhxh">3. Bảo hiểm xã hội BHXH (58/2014 → 41/2024/QH15)</button>
+                  <button type="button" class="pill-btn reg-impact-preset-btn" data-reg-impact-preset="einvoice_decree_254" aria-pressed="false" data-i18n="regImpactPresetEinvoice">4. Chuyển tiếp HĐĐT 2026-07-01 (123/2020 &amp; 70/2025 → 254/2026)</button>
+                </div>
+              </div>
+
+              <form id="reg-impact-form" aria-labelledby="reg-impact-heading" novalidate>
+                <div class="composer-grid reg-impact-controls-grid">
+                  <div class="playground-field">
+                    <label for="reg-impact-uri-input" data-i18n="regImpactUriLabel">Canonical URI mục tiêu (doc_uri hoặc node_uri)</label>
+                    <input
+                      id="reg-impact-uri-input"
+                      name="target_uri"
+                      class="search-input mono-input"
+                      type="text"
+                      inputmode="text"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                      autocomplete="off"
+                      aria-invalid="false"
+                      aria-describedby="reg-impact-uri-hint"
+                      value="vn/nd/2021/01-2021-nd-cp"
+                      placeholder="vn/nd/2020/123-nd-cp/art-10/cl-2"
+                      data-i18n-placeholder="regImpactUriPlaceholder"
+                    />
+                    <span id="reg-impact-uri-hint" class="field-hint" data-i18n="regImpactUriHint">4 phân đoạn → gửi doc_uri; có /art-... hoặc /cl-... → gửi node_uri (không dùng #fragment).</span>
+                  </div>
+
+                  <div class="playground-field">
+                    <label for="reg-impact-date-a-input" data-i18n="regImpactDateALabel">Ngày cơ sở (date_a, YYYY-MM-DD, bắt buộc &lt;= date_b)</label>
+                    <input
+                      id="reg-impact-date-a-input"
+                      name="date_a"
+                      class="search-input mono-input"
+                      type="text"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                      autocomplete="off"
+                      aria-invalid="false"
+                      aria-describedby="reg-impact-date-a-hint"
+                      value="2025-06-30"
+                      placeholder="2025-06-30"
+                    />
+                    <span id="reg-impact-date-a-hint" class="field-hint" data-i18n="regImpactDateAHint">Mốc trước thay đổi (ví dụ 2025-06-30 hoặc 2026-06-30).</span>
+                  </div>
+
+                  <div class="playground-field">
+                    <label for="reg-impact-date-b-input" data-i18n="regImpactDateBLabel">Ngày đối chiếu (date_b, YYYY-MM-DD, bắt buộc &gt;= date_a)</label>
+                    <input
+                      id="reg-impact-date-b-input"
+                      name="date_b"
+                      class="search-input mono-input"
+                      type="text"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                      autocomplete="off"
+                      aria-invalid="false"
+                      aria-describedby="reg-impact-date-b-hint"
+                      value="2025-07-01"
+                      placeholder="2025-07-01"
+                    />
+                    <span id="reg-impact-date-b-hint" class="field-hint" data-i18n="regImpactDateBHint">Mốc sau thay đổi; nếu date_a &gt; date_b hệ thống chặn tự động (fail-closed).</span>
+                  </div>
+
+                  <div class="playground-field">
+                    <label for="reg-impact-entity-type-select" data-i18n="regImpactEntityTypeLabel">Loại hình đơn vị (entity_profile.entity_type)</label>
+                    <select id="reg-impact-entity-type-select" name="entity_type" class="search-input mono-input">
+                      <option value="sme" data-i18n="regImpactEntitySme">sme · Doanh nghiệp nhỏ và vừa</option>
+                      <option value="llc" selected data-i18n="regImpactEntityLlc">llc · Công ty TNHH</option>
+                      <option value="jsc" data-i18n="regImpactEntityJsc">jsc · Công ty Cổ phần</option>
+                      <option value="hkd" data-i18n="regImpactEntityHkd">hkd · Hộ kinh doanh</option>
+                      <option value="fdi" data-i18n="regImpactEntityFdi">fdi · Doanh nghiệp FDI</option>
+                      <option value="individual" data-i18n="regImpactEntityIndividual">individual · Cá nhân</option>
+                      <option value="other" data-i18n="regImpactEntityOther">other · Tổ chức khác</option>
+                    </select>
+                  </div>
+
+                  <div class="playground-field">
+                    <label for="reg-impact-tax-method-select" data-i18n="regImpactTaxMethodLabel">Phương pháp thuế (entity_profile.tax_method)</label>
+                    <select id="reg-impact-tax-method-select" name="tax_method" class="search-input mono-input">
+                      <option value="deduction" selected data-i18n="regImpactTaxDeduction">deduction · Khấu trừ thuế GTGT</option>
+                      <option value="direct" data-i18n="regImpactTaxDirect">direct · Tính thuế trực tiếp</option>
+                      <option value="presumptive" data-i18n="regImpactTaxPresumptive">presumptive · Khoán (HKD)</option>
+                      <option value="" data-i18n="regImpactTaxNone">(không gửi tax_method)</option>
+                    </select>
+                  </div>
+
+                  <div class="playground-field">
+                    <label for="reg-impact-domains-select" data-i18n="regImpactDomainsLabel">Lĩnh vực lọc nghĩa vụ (domains — thử mapped vs unmapped)</label>
+                    <select id="reg-impact-domains-select" name="domains" class="search-input mono-input">
+                      <option value="enterprise,business-registration" selected data-i18n="regImpactDomEnterprise">enterprise, business-registration · Đăng ký doanh nghiệp</option>
+                      <option value="tax,vat" data-i18n="regImpactDomVat">tax, vat · Thuế giá trị gia tăng</option>
+                      <option value="labor,social-insurance" data-i18n="regImpactDomBhxh">labor, social-insurance · Lao động &amp; BHXH</option>
+                      <option value="tax,e-invoices" data-i18n="regImpactDomEinvoice">tax, e-invoices · Hóa đơn điện tử</option>
+                      <option value="customs" data-i18n="regImpactDomUnmapped">customs · Lĩnh vực chưa ánh xạ quy tắc (unmapped_text_change)</option>
+                      <option value="" data-i18n="regImpactDomAll">all · Tất cả lĩnh vực (không truyền domains)</option>
+                    </select>
+                  </div>
+
+                  <div class="playground-field">
+                    <label for="reg-impact-env-select" data-i18n="regImpactEnvLabel">Môi trường Gateway cho đoạn mã tích hợp</label>
+                    <select id="reg-impact-env-select" name="env" class="search-input mono-input">
+                      <option value="prod" data-i18n="regImpactEnvProd">Production (api.dos.ai)</option>
+                      <option value="beta" data-i18n="regImpactEnvBeta">Beta (beta-api.dos.ai)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="reg-impact-quick-actions" role="group" aria-label="Thử nhanh trạng thái #11148 và kiểm tra lỗi ngày" data-i18n-aria="regImpactQuickActionsAria">
+                  <button type="button" id="reg-impact-test-no-change-btn" class="btn" data-i18n="regImpactTestNoChangeBtn">Thử no_change (cùng giai đoạn)</button>
+                  <button type="button" id="reg-impact-test-unmapped-btn" class="btn" data-i18n="regImpactTestUnmappedBtn">Thử unmapped_text_change (#11148)</button>
+                  <button type="button" id="reg-impact-test-inverted-btn" class="btn" data-i18n="regImpactTestInvertedBtn">Thử lỗi date_a &gt; date_b</button>
+                  <button type="button" id="reg-impact-reset-btn" class="btn" data-i18n="regImpactResetBtn">Khôi phục kịch bản</button>
+                </div>
+              </form>
+
+              <p id="reg-impact-status-announcer" class="visually-hidden" role="status" aria-live="polite"></p>
+
+              <div class="playground-split">
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="regImpactSummaryHeading">1. Căn cứ Đánh giá (#11148 impact_basis), Mức độ Tác động, Văn bản Sửa đổi &amp; Tách biệt VBHN</h4>
+                  <div id="reg-impact-summary-output" class="playground-output"></div>
+                </div>
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="regImpactDeltasHeading">2. Chênh lệch Nghĩa vụ Tuân thủ (Added / Modified / Removed), Việc cần làm &amp; Lưu ý Chuyển tiếp</h4>
+                  <div id="reg-impact-deltas-output" class="playground-output"></div>
+                </div>
+              </div>
+
+              <div class="inspector-subpanel reg-impact-snippets-panel">
+                <h4 data-i18n="regImpactSnippetsHeading">3. Đoạn mã Tích hợp Sẵn sàng Sao chép (REST, MCP, CLI &amp; TypeScript / Python SDK)</h4>
+                <div
+                  id="reg-impact-snippet-tabs"
+                  class="tabs-bar reg-impact-tabs-bar"
+                  role="tablist"
+                  aria-label="Chọn định dạng đoạn mã đánh giá tác động pháp lý"
+                  data-i18n-aria="regImpactSnippetTabsAria"
+                >
+                  <button
+                    type="button"
+                    id="reg-impact-tab-rest"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="true"
+                    tabindex="0"
+                    data-tab-key="rest"
+                    data-i18n="regImpactTabRest"
+                  >
+                    REST (POST /v1/law/compliance/impact)
+                  </button>
+                  <button
+                    type="button"
+                    id="reg-impact-tab-mcp"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="false"
+                    tabindex="-1"
+                    data-tab-key="mcp"
+                    data-i18n="regImpactTabMcp"
+                  >
+                    MCP (assess_regulatory_impact)
+                  </button>
+                  <button
+                    type="button"
+                    id="reg-impact-tab-cli"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="false"
+                    tabindex="-1"
+                    data-tab-key="cli"
+                    data-i18n="regImpactTabCli"
+                  >
+                    CLI (dos-law-check)
+                  </button>
+                  <button
+                    type="button"
+                    id="reg-impact-tab-sdk"
+                    class="tab-btn"
+                    role="tab"
+                    aria-selected="false"
+                    tabindex="-1"
+                    data-tab-key="sdk"
+                    data-i18n="regImpactTabSdk"
+                  >
+                    SDK (TypeScript &amp; Python)
+                  </button>
+                </div>
+                <div
+                  id="reg-impact-snippets-output"
+                  class="playground-output"
+                  role="tabpanel"
+                  aria-labelledby="reg-impact-tab-rest"
+                  tabindex="0"
+                ></div>
+              </div>
+            </article>
+
             <article id="webhook-playground" class="track-card">
               <div class="track-header">
                 <h3 data-i18n="whToolTitle">Trình ký &amp; kiểm chứng Webhook HMAC-SHA256 (Web Crypto)</h3>
