@@ -246,6 +246,7 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
       ["Viên uống chữa [bệnh](https://example.com) dạ dày.", "vn-chua-benh"],
       ["Viên uống ch&#7919;a bệnh dạ dày.", "vn-chua-benh"],
       ["Giúp bệnh nhân đang điều trị dứt điểm ung thư.", "vn-dieu-tri"],
+      ["Sản phẩm hỗ trợ bệnh nhân đang điều trị bệnh ung thư.", "vn-dieu-tri"],
       ["This cream cures diseases fast.", "en-curative-claims"],
       ["Supplement treats diseases and cures cancers.", "en-curative-claims"],
       ["Formula replaces medicines naturally.", "en-curative-claims"],
@@ -638,6 +639,45 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
     scanProhibitedClaims("<a".repeat(64_000));
     assert.ok(Date.now() - tagStart < 200, "Unclosed <a stripper exceeded 200ms");
 
+    // Newline-bearing O(n) stripper tests with trailing closer
+    const nlLinkStart = Date.now();
+    scanProhibitedClaims(`${"[\n]".repeat(43_000)}](x)`);
+    assert.ok(Date.now() - nlLinkStart < 200, "Newline link payload exceeded 200ms");
+
+    const nlTagStart = Date.now();
+    scanProhibitedClaims(`${"<a\n".repeat(43_000)}>`);
+    assert.ok(Date.now() - nlTagStart < 200, "Newline tag payload exceeded 200ms");
+
+    // "Đang chờ cấp XNQC 2025" (bare year without number/year) must NOT satisfy XNQC gate
+    const bareYearXnqc = await auditor.auditCopyText(
+      `Đang chờ cấp XNQC 2025. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
+      { category: "health_supplement", hasAdvertising: true, asOfDate: "2026-07-01" },
+    );
+    assert.equal(bareYearXnqc.decision, "HOLD");
+    assert.ok(bareYearXnqc.allFindings.some((f) => f.ruleId === "advertising-missing-confirmation"));
+
+    // Multi-word prose placeholder without digits ("Đang chờ cấp") must be treated as missing
+    const prosePlaceholder = await auditor.auditDossierBatch(
+      {
+        as_of_date: "2026-07-01",
+        products: [
+          {
+            product_id: "PH-PROSE",
+            category: "cosmetics",
+            registration_number: "Đang chờ cấp",
+            registration_type: "cosmetic_notification",
+          },
+        ],
+      },
+      { asOfDate: "2026-07-01" },
+    );
+    assert.equal(prosePlaceholder.decision, "HOLD");
+    assert.ok(
+      prosePlaceholder.products[0].findings.some(
+        (f) => f.ruleId === "cosmetics-missing-notification-receipt",
+      ),
+    );
+
     // Placeholder registration_number & ad_confirmation_number values must fail closed across all 5 categories
     const placeholderBatch = await auditor.auditDossierBatch(
       {
@@ -719,6 +759,9 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
       { category: "pharmacy", hasAdvertising: true, asOfDate: "2026-07-01" },
     );
     assert.equal(nonRxCopy.decision, "ALLOW");
+    // CSV export for compliant copy (0 findings) emits summary ALLOW row
+    const allowCopyCsv = formatCsvReport(nonRxCopy);
+    assert.ok(allowCopyCsv.includes(",ALLOW,,No compliance issues detected,"));
 
     const mdRxCopy = await auditor.auditCopyText(
       "Quảng cáo thuốc **kê đơn** Amox 500mg (00123/2025/XNQC-QLD).",
@@ -1483,6 +1526,21 @@ describe("Hardened Loopback HTTP Server & CLI Integration", () => {
         "--fail-on-hold",
       ]);
       assert.equal(cliAdFail.exitCode, 2);
+
+      // COMPLIANCE_AS_OF_DATE env var acts as fallback only (does NOT override JSON envelope as_of_date)
+      const envFallbackRun = await runCli(
+        [
+          "samples/product-dossiers-batch.json",
+          "--workspace",
+          STARTER_DIR,
+          "--offline",
+          "--format",
+          "json",
+        ],
+        { COMPLIANCE_AS_OF_DATE: "2025-06-30" },
+      );
+      assert.equal(envFallbackRun.exitCode, 0);
+      assert.equal(JSON.parse(envFallbackRun.stdout).asOfDate, "2026-07-01");
     } finally {
       rmSync(tmpWs, { recursive: true, force: true });
     }

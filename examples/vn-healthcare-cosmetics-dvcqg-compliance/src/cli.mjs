@@ -67,7 +67,8 @@ export function parseCliArgs(argv, env = process.env) {
     workspaceRoot: process.cwd(),
     format: "summary",
     lang: "bilingual",
-    asOfDate: env.COMPLIANCE_AS_OF_DATE || null,
+    asOfDate: null,
+    fallbackAsOfDate: env.COMPLIANCE_AS_OF_DATE || null,
     category: null,
     advertising: false,
     offline: env.COMPLIANCE_OFFLINE === "true",
@@ -292,7 +293,7 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
       });
       const server = createHealthcareComplianceServer(auditor, {
         requireWebhookSignature: Boolean(webhookSecret),
-        defaultAsOfDate: opts.asOfDate,
+        defaultAsOfDate: opts.asOfDate ?? opts.fallbackAsOfDate,
       });
       await new Promise((resolveListen, rejectListen) => {
         server.once("error", rejectListen);
@@ -316,7 +317,7 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
           stderr: `Error: Pass --offline to run the sample demo, or specify a target file (.csv|.json|.md|.txt) / --serve.\n\n${getHelpText()}\n`,
         };
       }
-      const demoDate = opts.asOfDate || "2026-07-01";
+      const demoDate = opts.asOfDate || opts.fallbackAsOfDate || "2026-07-01";
       const dossiersReport = await auditProductDossiers({
         filePath: join("samples", "product-dossiers-batch.csv"),
         workspaceRoot: STARTER_ROOT,
@@ -404,6 +405,7 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
       category: opts.category,
       hasAdvertising: opts.advertising,
       asOfDate: opts.asOfDate,
+      fallbackAsOfDate: opts.fallbackAsOfDate,
       offline: opts.offline,
       apiKey,
       baseUrl: opts.baseUrl,

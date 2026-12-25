@@ -344,17 +344,21 @@ export function formatCsvReport(report, { secretsToRedact = [] } = {}) {
     "statutory_refs",
   ];
   const targetName = safe.document?.relPath || safe.batch?.relPath || "copy-document";
-  const rows = (safe.allFindings || []).map((f) => [
-    f.productId || targetName,
-    f.line || 1,
-    f.severity || "medium",
-    f.ruleId || "",
-    f.category || "",
-    safe.decision || "HOLD",
-    f.excerpt || "",
-    pickLocalizedText(f.title, "en"),
-    Array.isArray(f.statutoryRefs) ? f.statutoryRefs.join(";") : "",
-  ]);
+  const findings = Array.isArray(safe.allFindings) ? safe.allFindings : [];
+  const rows =
+    findings.length > 0
+      ? findings.map((f) => [
+          f.productId || targetName,
+          f.line || 1,
+          f.severity || "medium",
+          f.ruleId || "",
+          f.category || "",
+          safe.decision || "HOLD",
+          f.excerpt || "",
+          pickLocalizedText(f.title, "en"),
+          Array.isArray(f.statutoryRefs) ? f.statutoryRefs.join(";") : "",
+        ])
+      : [[targetName, 1, "none", "", "", safe.decision || "ALLOW", "", "No compliance issues detected", ""]];
   return serializeCsv(headers, rows);
 }
 

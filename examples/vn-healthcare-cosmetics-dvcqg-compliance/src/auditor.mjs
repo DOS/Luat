@@ -214,43 +214,46 @@ function stripHtmlCommentsLinear(text, collapseInline) {
   return out;
 }
 
-function stripHtmlTagsLinear(text, collapseInline) {
+function stripHtmlTagsLineLinear(line, collapseInline) {
   let out = "";
   let pos = 0;
-  while (pos < text.length) {
-    const start = text.indexOf("<", pos);
+  let nextGt = -1;
+  while (pos < line.length) {
+    const start = line.indexOf("<", pos);
     if (start === -1) {
-      out += text.slice(pos);
+      out += line.slice(pos);
       break;
     }
-    const nextChar = text[start + 1];
+    const nextChar = line[start + 1];
     const isTagStart =
       nextChar !== undefined &&
       (/[a-zA-Z]/.test(nextChar) ||
-        (nextChar === "/" && text[start + 2] !== undefined && /[a-zA-Z]/.test(text[start + 2])));
+        (nextChar === "/" && line[start + 2] !== undefined && /[a-zA-Z]/.test(line[start + 2])));
     if (!isTagStart) {
-      out += text.slice(pos, start + 1);
+      out += line.slice(pos, start + 1);
       pos = start + 1;
       continue;
     }
-    const end = text.indexOf(">", start + 1);
-    if (end === -1) {
-      // No closing '>' left in input — stop searching immediately (strict O(n))
-      out += text.slice(pos);
+    if (nextGt <= start) {
+      nextGt = line.indexOf(">", start + 1);
+    }
+    if (nextGt === -1) {
+      out += line.slice(pos);
       break;
     }
-    const nlIdx = text.indexOf("\n", start + 1);
-    if (nlIdx !== -1 && nlIdx < end) {
-      // Tag does not span newline; advance past '<' linearly
-      out += text.slice(pos, start + 1);
-      pos = start + 1;
-      continue;
-    }
-    out += text.slice(pos, start);
-    out += collapseInline ? "" : " ".repeat(end - start + 1);
-    pos = end + 1;
+    out += line.slice(pos, start);
+    out += collapseInline ? "" : " ".repeat(nextGt - start + 1);
+    pos = nextGt + 1;
   }
   return out;
+}
+
+function stripHtmlTagsLinear(text, collapseInline) {
+  if (!text.includes("<")) return text;
+  return text
+    .split("\n")
+    .map((line) => (line.includes("<") ? stripHtmlTagsLineLinear(line, collapseInline) : line))
+    .join("\n");
 }
 
 function decodeHtmlEntitiesLinear(text) {
@@ -277,37 +280,44 @@ function decodeHtmlEntitiesLinear(text) {
   });
 }
 
-function unwrapMarkdownLinksLinear(text) {
+function unwrapMarkdownLinksLineLinear(line) {
   let out = "";
   let pos = 0;
-  while (pos < text.length) {
-    const openBracket = text.indexOf("[", pos);
+  let nextCloseBracket = -1;
+  let nextCloseParen = -1;
+  while (pos < line.length) {
+    const openBracket = line.indexOf("[", pos);
     if (openBracket === -1) {
-      out += text.slice(pos);
+      out += line.slice(pos);
       break;
     }
-    const closeBracket = text.indexOf("](", openBracket + 1);
-    if (closeBracket === -1) {
-      out += text.slice(pos);
+    if (nextCloseBracket <= openBracket) {
+      nextCloseBracket = line.indexOf("](", openBracket + 1);
+    }
+    if (nextCloseBracket === -1) {
+      out += line.slice(pos);
       break;
     }
-    const closeParen = text.indexOf(")", closeBracket + 2);
-    if (closeParen === -1) {
-      out += text.slice(pos);
+    if (nextCloseParen <= nextCloseBracket + 1) {
+      nextCloseParen = line.indexOf(")", nextCloseBracket + 2);
+    }
+    if (nextCloseParen === -1) {
+      out += line.slice(pos);
       break;
     }
-    const label = text.slice(openBracket + 1, closeBracket);
-    const urlPart = text.slice(closeBracket + 2, closeParen);
-    if (label.includes("\n") || urlPart.includes("\n")) {
-      out += text.slice(pos, openBracket + 1);
-      pos = openBracket + 1;
-      continue;
-    }
-    out += text.slice(pos, openBracket);
-    out += label;
-    pos = closeParen + 1;
+    out += line.slice(pos, openBracket);
+    out += line.slice(openBracket + 1, nextCloseBracket);
+    pos = nextCloseParen + 1;
   }
   return out;
+}
+
+function unwrapMarkdownLinksLinear(text) {
+  if (!text.includes("](")) return text;
+  return text
+    .split("\n")
+    .map((line) => (line.includes("](") ? unwrapMarkdownLinksLineLinear(line) : line))
+    .join("\n");
 }
 
 /**
@@ -328,7 +338,7 @@ function stripMarkupPreservingLines(nfcText, { collapseInline = false } = {}) {
 }
 
 const PATIENT_SAFETY_CAUTION_RE =
-  /(?:người|bệnh\s+nhân)\s+đang\s+(?:được\s+)?(?:điều\s+trị|chữa\s+trị)(?:\s+bệnh)?(?!\s+(?:dứt\s+điểm|khỏi|tận\s+gốc|triệt\s+để|ung\s+thư|tiểu\s+đường|(?:cao\s+)?huyết\s+áp))/giu;
+  /(?:người|bệnh\s+nhân)\s+đang\s+(?:được\s+)?(?:điều\s+trị|chữa\s+trị)(?!\s+(?:bệnh\s+)?(?:dứt\s+điểm|khỏi|tận\s+gốc|triệt\s+để|ung\s+thư|tiểu\s+đường|(?:cao\s+)?huyết\s+áp))(?:\s+bệnh)?/giu;
 
 /**
  * Strip the exact negated mandatory disclaimer phrase and standard patient safety cautions
@@ -3161,7 +3171,7 @@ export class VnHealthcareDvcqgAuditor {
     if (hasAdvertising) {
       const nfcCopy = String(rawText ?? "").normalize("NFC");
       const hasXnqcRef =
-        /(?:\b\d{1,6}\/\d{4}\/(?:[A-ZĐ]{2,12}-)?XNQC(?:-[A-ZĐ]{2,12})?\b|\bXNQC[-:\s#]+\d{1,6}(?:\/\d{2,4})?(?:\/[A-Z0-9Đ-]+)?\b|giấy\s+xác\s+nhận\s+nội\s+dung\s+quảng\s+cáo\s*(?:[:#-]\s*)?`?\d{1,6}\/\d{4}\/[A-Z0-9Đ-]{2,})/iu.test(
+        /(?:\b\d{1,6}\/\d{4}\/(?:[A-ZĐ]{2,12}-)?XNQC(?:-[A-ZĐ]{2,12})?\b|\bXNQC[-:\s#]+\d{1,6}\/\d{4}(?:\/[A-Z0-9Đ-]+)?\b|giấy\s+xác\s+nhận\s+nội\s+dung\s+quảng\s+cáo\s*(?:[:#-]\s*)?`?\d{1,6}\/\d{4}\/[A-Z0-9Đ-]{2,})/iu.test(
           nfcCopy,
         );
       const hasDeviceDisclosureRef =
@@ -3447,6 +3457,7 @@ export async function auditProductDossiers({
   filePath,
   workspaceRoot = process.cwd(),
   asOfDate = null,
+  fallbackAsOfDate = null,
   offline = false,
   apiKey = "",
   baseUrl = DEFAULT_API_BASE_URL,
@@ -3476,6 +3487,7 @@ export async function auditProductDossiers({
   return auditor.auditDossierBatch(raw, {
     format,
     asOfDate,
+    fallbackAsOfDate,
     relPath: safe.relPath,
     nowMs,
   });
@@ -3487,6 +3499,7 @@ export async function auditCopyDocument({
   category = null,
   hasAdvertising = false,
   asOfDate = null,
+  fallbackAsOfDate = null,
   offline = false,
   apiKey = "",
   baseUrl = DEFAULT_API_BASE_URL,
@@ -3515,7 +3528,7 @@ export async function auditCopyDocument({
     relPath: safe.relPath,
     category,
     hasAdvertising,
-    asOfDate,
+    asOfDate: asOfDate ?? fallbackAsOfDate,
     nowMs,
   });
 }

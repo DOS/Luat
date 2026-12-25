@@ -303,6 +303,8 @@ function cleanOptionalIdentifier(raw, fieldName) {
   const val = cleanOptionalString(raw, fieldName);
   if (!val) return null;
   if (/^[-–—_.\/\\0]+$/.test(val)) return null;
+  // Real MOH/DOH registration, notification, self-declaration, circulation & XNQC numbers always contain digits
+  if (!/\d/.test(val)) return null;
   const slug = normalizeSlugKey(val.replace(/\//g, "_"));
   if (!slug || PLACEHOLDER_IDENTIFIER_SLUGS.has(slug)) {
     return null;
