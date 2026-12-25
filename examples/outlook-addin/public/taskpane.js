@@ -171,9 +171,13 @@ export function assertNoClientDosApiKey(value, seen = new WeakSet()) {
  * Records `client_truncated: true` if any input field exceeded its limit before slicing.
  */
 export function sanitizeEmailPayload({ subject = "", sender = "", body = "" } = {}) {
-  const cleanedSubject = String(subject || "").replace(ASCII_CONTROL_RE, "");
-  const cleanedSender = String(sender || "").replace(ASCII_CONTROL_RE, "");
-  const cleanedBody = String(body || "").replace(ASCII_CONTROL_RE, "");
+  const cleanStr = (v) =>
+    String(v || "")
+      .replace(ASCII_CONTROL_RE, "")
+      .replace(/[\u00A0\u2000-\u200A\u202F]/g, " ");
+  const cleanedSubject = cleanStr(subject);
+  const cleanedSender = cleanStr(sender);
+  const cleanedBody = cleanStr(body);
   const clientTruncated =
     cleanedSubject.length > 1000 || cleanedSender.length > 500 || cleanedBody.length > 30000;
 
@@ -357,10 +361,11 @@ function formatVnd(amount, lang = "vi") {
  */
 export function renderAuditReportInto(container, report, currentLang = "vi", doc = globalThis.document) {
   const tone = classifyVerdictTone(report.overall_verdict);
+  const modeTag = report.mode === "offline" ? " [Offline Fixtures]" : report.mode === "live" ? " [Live API]" : "";
   const verdictHeading =
     currentLang === "vi"
-      ? `Kết luận tổng thể: ${report.overall_verdict} (Ngày đối chiếu: ${report.as_of_date})`
-      : `Overall Verdict: ${report.overall_verdict} (As of: ${report.as_of_date})`;
+      ? `Kết luận tổng thể: ${report.overall_verdict}${modeTag} (Ngày đối chiếu: ${report.as_of_date})`
+      : `Overall Verdict: ${report.overall_verdict}${modeTag} (As of: ${report.as_of_date})`;
 
   function renderSection(title, items) {
     if (!items || items.length === 0) return null;
@@ -525,7 +530,10 @@ export function renderAuditReportInto(container, report, currentLang = "vi", doc
     el(
       "li",
       { className: "finding-item" },
-      [createBadge("HOLD", doc), el("span", { text: `[${e.scope}] ${e.target}: ${e.message}` }, [], doc)],
+      [
+        createBadge(e.decision || "HOLD", doc),
+        el("span", { text: `[${e.scope}] ${e.target}: ${e.message}` }, [], doc),
+      ],
       doc
     )
   );
@@ -596,38 +604,12 @@ export function renderAuditReportInto(container, report, currentLang = "vi", doc
   return children;
 }
 
-function waitForOfficeReady(timeoutMs = 1500) {
-  return new Promise((resolve) => {
-    const office = globalThis.Office;
-    if (!office || typeof office.onReady !== "function") {
-      resolve(false);
-      return;
-    }
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        resolve(Boolean(office?.context?.mailbox));
-      }
-    }, timeoutMs);
-    try {
-      office.onReady(() => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          resolve(Boolean(office?.context?.mailbox));
-        }
-      });
-    } catch {
-      clearTimeout(timer);
-      resolve(false);
-    }
-  });
-}
-
 function initTaskpaneUi() {
   let currentLang = "vi";
   let inOutlookHost = false;
+  let itemChangedRegistered = false;
+  let bffHealthMode = "connecting";
+  let inMemorySessionToken = "";
   let activeGeneration = 0;
 
   const langToggleBtn = document.getElementById("lang-toggle");
@@ -669,6 +651,18 @@ function initTaskpaneUi() {
     errorAnnouncer.hidden = true;
   }
 
+  function renderModeBadge() {
+    if (bffHealthMode === "offline") {
+      modeBadge.textContent = "BFF · Offline Fixtures";
+    } else if (bffHealthMode === "live") {
+      modeBadge.textContent = "BFF · Live DOS API";
+    } else if (bffHealthMode === "disconnected") {
+      modeBadge.textContent = "BFF · Disconnected";
+    } else {
+      modeBadge.textContent = TRANSLATIONS[currentLang].connectingBff;
+    }
+  }
+
   function resetAuditState({ clearEmailFields = false, keepSubmitDisabled = false } = {}) {
     activeGeneration += 1;
     if (clearEmailFields) {
@@ -692,6 +686,7 @@ function initTaskpaneUi() {
         node.textContent = dict[key];
       }
     }
+    renderModeBadge();
     contextPill.textContent = inOutlookHost ? dict.outlookLiveLabel : dict.previewModeLabel;
     disclaimerPrimary.textContent = DISCLAIMERS[currentLang];
     disclaimerPrimary.lang = currentLang;
@@ -699,6 +694,18 @@ function initTaskpaneUi() {
     disclaimerSecondary.lang = currentLang === "vi" ? "en" : "vi";
     langToggleBtn.textContent = currentLang === "vi" ? "EN" : "VI";
     langToggleBtn.setAttribute("aria-pressed", currentLang === "en" ? "true" : "false");
+  }
+
+  function activateOutlookHostMode() {
+    inOutlookHost = true;
+    sampleBox.hidden = true;
+    applyLanguage(currentLang);
+    if (!itemChangedRegistered) {
+      itemChangedRegistered = registerItemChangedHandler(() => {
+        populateFromOutlook();
+      });
+    }
+    populateFromOutlook();
   }
 
   function loadSelectedSample() {
@@ -772,6 +779,8 @@ function initTaskpaneUi() {
         if (!resp.ok || !data?.ok) {
           throw new Error(data?.message || `Session sign-in failed (HTTP ${resp.status})`);
         }
+        // Keep in-memory Bearer fallback for iframes without third-party/partitioned cookie support
+        inMemorySessionToken = token;
         sessionTokenInput.value = "";
         sessionPanel.hidden = true;
         announceStatus(
@@ -829,13 +838,18 @@ function initTaskpaneUi() {
       };
       assertNoClientDosApiKey(payload);
 
+      const headers = {
+        "Content-Type": "application/json; charset=utf-8",
+        Accept: "application/json",
+      };
+      if (inMemorySessionToken) {
+        headers.Authorization = `Bearer ${inMemorySessionToken}`;
+      }
+
       const response = await fetch("/api/outlook/audit-email", {
         method: "POST",
         credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json; charset=utf-8",
-          Accept: "application/json",
-        },
+        headers,
         body: JSON.stringify(payload),
       });
 
@@ -883,28 +897,46 @@ function initTaskpaneUi() {
       if (sessionPanel) {
         sessionPanel.hidden = !(health?.session_required && !health?.session_authenticated);
       }
-      modeBadge.textContent =
-        health?.mode === "offline" ? "BFF · Offline Fixtures" : "BFF · Live DOS API";
+      bffHealthMode = health?.mode === "offline" ? "offline" : "live";
+      renderModeBadge();
     })
     .catch((err) => {
-      modeBadge.textContent = "BFF · Disconnected";
+      bffHealthMode = "disconnected";
+      renderModeBadge();
       showError(err instanceof Error ? err.message : String(err));
     });
 
-  waitForOfficeReady().then((hasOutlookItem) => {
-    inOutlookHost = hasOutlookItem;
-    applyLanguage(currentLang);
-    if (inOutlookHost) {
-      sampleBox.hidden = true;
-      registerItemChangedHandler(() => {
-        populateFromOutlook();
+  // Support both timely and late Office.onReady callbacks (never drop pinned-pane ItemChanged)
+  const office = globalThis.Office;
+  let bootedPreviewFallback = false;
+  if (office && typeof office.onReady === "function") {
+    const fallbackTimer = setTimeout(() => {
+      if (!inOutlookHost && !bootedPreviewFallback) {
+        bootedPreviewFallback = true;
+        sampleBox.hidden = false;
+        loadSelectedSample();
+      }
+    }, 1500);
+    try {
+      office.onReady(() => {
+        clearTimeout(fallbackTimer);
+        if (office?.context?.mailbox) {
+          activateOutlookHostMode();
+        } else if (!bootedPreviewFallback) {
+          bootedPreviewFallback = true;
+          sampleBox.hidden = false;
+          loadSelectedSample();
+        }
       });
-      populateFromOutlook();
-    } else {
+    } catch {
+      clearTimeout(fallbackTimer);
       sampleBox.hidden = false;
       loadSelectedSample();
     }
-  });
+  } else {
+    sampleBox.hidden = false;
+    loadSelectedSample();
+  }
 }
 
 if (typeof document !== "undefined" && typeof window !== "undefined") {

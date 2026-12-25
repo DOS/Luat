@@ -63,6 +63,35 @@ const PUBLIC_DIR = join(STARTER_ROOT, "public");
 
 const POSITIVE_INT_RE = /^\d+$/;
 const SESSION_COOKIE_NAME = "dos_bff_session";
+const MAX_JSON_NESTING_DEPTH = 32;
+
+function exceedsJsonNestingDepth(rawText, maxDepth = MAX_JSON_NESTING_DEPTH) {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < rawText.length; i += 1) {
+    const ch = rawText[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === "{" || ch === "[") {
+      depth += 1;
+      if (depth > maxDepth) return true;
+    } else if (ch === "}" || ch === "]") {
+      depth -= 1;
+    }
+  }
+  return false;
+}
 
 const STATIC_ASSETS = Object.freeze({
   "/": { file: join(PUBLIC_DIR, "taskpane.html"), contentType: "text/html; charset=utf-8" },
@@ -213,6 +242,15 @@ async function readJsonBodyBounded(req, maxBytes) {
           status: 400,
           code: "EMPTY_JSON_BODY",
           message: "Request JSON body is required.",
+        });
+        return;
+      }
+      if (exceedsJsonNestingDepth(rawText, MAX_JSON_NESTING_DEPTH)) {
+        finish({
+          ok: false,
+          status: 400,
+          code: "JSON_TOO_DEEP",
+          message: `JSON nesting depth exceeds maximum allowed limit (${MAX_JSON_NESTING_DEPTH}).`,
         });
         return;
       }
@@ -377,7 +415,7 @@ export function createBffRequestHandler({
     const isHttps =
       Boolean(req.socket?.encrypted) ||
       String(req.headers["x-forwarded-proto"] || "").toLowerCase() === "https";
-    const sameSite = isHttps ? "None; Secure" : "Lax";
+    const sameSite = isHttps ? "None; Secure; Partitioned" : "Lax";
     const maxAge = clear ? "Max-Age=0" : "Max-Age=28800";
     const encoded = clear ? "" : encodeURIComponent(tokenValue);
     return `${SESSION_COOKIE_NAME}=${encoded}; Path=/api; HttpOnly; SameSite=${sameSite}; ${maxAge}`;
@@ -414,9 +452,7 @@ export function createBffRequestHandler({
     );
   }
 
-  return async function handleRequest(req, res) {
-    const corsHeaders = buildCorsHeaders(req);
-
+  async function dispatchRequest(req, res, corsHeaders) {
     // Pre-HTTP dos_sk_ guard on headers & URL before any routing
     if (rejectClientDosKeyIfPresent(req, res, corsHeaders)) {
       closeExcessRequestBodyAfterResponse(req, res);
@@ -1062,6 +1098,26 @@ export function createBffRequestHandler({
       corsHeaders,
       allSecretsToRedact
     );
+  }
+
+  return function handleRequest(req, res) {
+    const corsHeaders = buildCorsHeaders(req);
+    Promise.resolve(dispatchRequest(req, res, corsHeaders)).catch((err) => {
+      sendJson(
+        res,
+        500,
+        {
+          ok: false,
+          degraded: true,
+          decision: "HOLD",
+          code: "INTERNAL_BFF_ERROR",
+          message: err instanceof Error ? err.message : "Unexpected BFF error.",
+          disclaimer: BILINGUAL_DISCLAIMER,
+        },
+        corsHeaders,
+        allSecretsToRedact
+      );
+    });
   };
 }
 

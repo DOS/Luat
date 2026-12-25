@@ -239,53 +239,65 @@ function matchesDosKeyRawOrDecoded(raw) {
 }
 
 /**
- * Returns true if any nested string, URL, Headers/Map/Set/URLSearchParams entry,
- * or property contains a raw or percent-encoded `dos_sk_` API key prefix.
+ * Iteratively checks whether any nested string, URL, Headers/Map/Set/URLSearchParams entry,
+ * or object property contains a raw or percent-encoded `dos_sk_` API key prefix.
+ * Uses an explicit work stack (zero call-stack recursion — immune to deeply nested JSON DoS).
  */
-export function containsDosApiKey(value, seen = new WeakSet()) {
-  if (typeof value === "string") {
-    return matchesDosKeyRawOrDecoded(value);
-  }
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-  if (value instanceof URL) {
-    return matchesDosKeyRawOrDecoded(value.href);
-  }
-  if (seen.has(value)) {
-    return false;
-  }
-  seen.add(value);
-  if (Array.isArray(value)) {
-    return value.some((item) => containsDosApiKey(item, seen));
-  }
-  if (typeof Headers !== "undefined" && value instanceof Headers) {
-    for (const [k, v] of value.entries()) {
-      if (matchesDosKeyRawOrDecoded(k) || matchesDosKeyRawOrDecoded(v)) return true;
+export function containsDosApiKey(value) {
+  const seen = new WeakSet();
+  const stack = [value];
+
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (typeof current === "string") {
+      if (matchesDosKeyRawOrDecoded(current)) return true;
+      continue;
     }
-    return false;
-  }
-  if (value instanceof URLSearchParams) {
-    for (const [k, v] of value.entries()) {
-      if (matchesDosKeyRawOrDecoded(k) || matchesDosKeyRawOrDecoded(v)) return true;
+    if (!current || typeof current !== "object") {
+      continue;
     }
-    return false;
-  }
-  if (value instanceof Map) {
-    for (const [k, v] of value.entries()) {
-      if (containsDosApiKey(k, seen) || containsDosApiKey(v, seen)) return true;
+    if (current instanceof URL) {
+      if (matchesDosKeyRawOrDecoded(current.href)) return true;
+      continue;
     }
-    return false;
-  }
-  if (value instanceof Set) {
-    for (const item of value.values()) {
-      if (containsDosApiKey(item, seen)) return true;
+    if (seen.has(current)) {
+      continue;
     }
-    return false;
-  }
-  for (const [k, v] of Object.entries(value)) {
-    if (matchesDosKeyRawOrDecoded(k) || containsDosApiKey(v, seen)) {
-      return true;
+    seen.add(current);
+
+    if (Array.isArray(current)) {
+      for (let i = 0; i < current.length; i += 1) {
+        stack.push(current[i]);
+      }
+      continue;
+    }
+    if (typeof Headers !== "undefined" && current instanceof Headers) {
+      for (const [k, v] of current.entries()) {
+        if (matchesDosKeyRawOrDecoded(k) || matchesDosKeyRawOrDecoded(v)) return true;
+      }
+      continue;
+    }
+    if (current instanceof URLSearchParams) {
+      for (const [k, v] of current.entries()) {
+        if (matchesDosKeyRawOrDecoded(k) || matchesDosKeyRawOrDecoded(v)) return true;
+      }
+      continue;
+    }
+    if (current instanceof Map) {
+      for (const [k, v] of current.entries()) {
+        stack.push(k, v);
+      }
+      continue;
+    }
+    if (current instanceof Set) {
+      for (const item of current.values()) {
+        stack.push(item);
+      }
+      continue;
+    }
+    for (const [k, v] of Object.entries(current)) {
+      if (matchesDosKeyRawOrDecoded(k)) return true;
+      stack.push(v);
     }
   }
   return false;
@@ -599,11 +611,15 @@ export function sanitizeOfficialDeepLinks(rawLinks) {
 }
 
 /**
- * Strips unsafe ASCII control characters from email metadata/body strings before auditing.
+ * Strips unsafe ASCII control characters and normalizes Unicode non-breaking/narrow spaces
+ * (e.g. U+00A0 from HTML `&nbsp;` / `Intl.NumberFormat` and U+202F) into regular spaces.
  */
 export function sanitizePlainText(value, maxChars = MAX_EMAIL_BODY_CHARS) {
   if (typeof value !== "string") return "";
-  const cleaned = value.normalize("NFC").replace(ASCII_CONTROL_RE, "");
+  const cleaned = value
+    .normalize("NFC")
+    .replace(ASCII_CONTROL_RE, "")
+    .replace(/[\u00A0\u2000-\u200A\u202F]/g, " ");
   return cleaned.length > maxChars ? cleaned.slice(0, maxChars) : cleaned;
 }
 

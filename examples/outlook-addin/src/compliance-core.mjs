@@ -262,7 +262,14 @@ export function extractEmailEntities(email, options = {}) {
         /^[ \t]{0,4}(?:,|tại|\()?[ \t]{0,4}((?:Điểm[ \t]{1,4}[a-zđ][ \t]{1,4})?(?:Khoản[ \t]{1,4}\d{1,3}[a-z]?[ \t]{1,4})?Điều[ \t]{1,4}\d{1,4}[a-z]?)(?=\s|[).,;:\n!?]|$)/i
       );
       if (trailMatch) {
-        citedArticle = trailMatch[1].trim();
+        const afterArticle = afterWindow.slice(trailMatch.index + trailMatch[0].length);
+        const belongsToNextStatute =
+          /^[ \t]{1,4}(?:Luật|Nghị[ \t]{1,4}định|Thông[ \t]{1,4}tư|Quyết[ \t]{1,4}định|Nghị[ \t]{1,4}quyết|Pháp[ \t]{1,4}lệnh|Bộ[ \t]{1,4}luật|\d{1,5}\/\d{4}\/)/i.test(
+            afterArticle
+          );
+        if (!belongsToNextStatute) {
+          citedArticle = trailMatch[1].trim();
+        }
       }
     }
 
@@ -319,8 +326,9 @@ export function extractEmailEntities(email, options = {}) {
     hsCodes.push({ code: digits, formatted: formatHsCode(digits) });
   };
 
-  // 5a. Grouped 6- or 8-digit HS codes (lookbehind-free, allows sentence-ending period, skips dotted dates like 2025.07.01)
-  const groupedHsRe = /(?:^|[^\d.])(\d{4}\.\d{2}(?:\.\d{2})?)(?!\d|\.\d)/g;
+  // 5a. Unlabeled grouped 8-digit HS codes only (`XXXX.XX.XX`), allowing sentence-ending period
+  // and skipping dotted calendar dates (`2025.07.01`); avoids false positives on decimals like `USD 1500.00`.
+  const groupedHsRe = /(?:^|[^\d.])(\d{4}\.\d{2}\.\d{2})(?!\d|\.\d)/g;
   while ((m = groupedHsRe.exec(combined)) !== null) {
     if (!looksLikeDottedCalendarDate(m[1])) {
       pushHs(m[1]);
@@ -372,7 +380,17 @@ export function extractEmailEntities(email, options = {}) {
     if (parsed !== null) pushAmount(parsed);
   }
 
-  // 7c. Million shorthand (`6,5tr`, `6.5 triệu`, `6,5 triệu VNĐ`, `12tr đồng`)
+  // 7c. Million shorthand (`6,5tr`, `6.5 triệu`, `6,5 triệu VNĐ`, `12tr đồng`, and compact `6tr5` / `12tr25`)
+  const compactMillionVndRe =
+    /(?:^|[^\d])(\d{1,5})tr(\d{1,3})(?:[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ))?(?![A-Za-z0-9À-ỹĐđ])/gi;
+  while ((m = compactMillionVndRe.exec(combined)) !== null) {
+    const whole = Number(m[1]);
+    const frac = Number(`0.${m[2]}`);
+    if (Number.isFinite(whole) && Number.isFinite(frac) && whole + frac > 0) {
+      pushAmount(Math.round((whole + frac) * 1_000_000));
+    }
+  }
+
   const millionVndRe =
     /(?:^|[^\d])(\d{1,5}(?:[.,]\d{1,2})?)[ \t]{0,4}(?:triệu|tr)(?:[ \t]{0,4}(?:VNĐ|VND|đồng|₫|đ))?(?![A-Za-z0-9À-ỹĐđ])/gi;
   while ((m = millionVndRe.exec(combined)) !== null) {
@@ -1921,7 +1939,7 @@ export async function auditEmailCompliance(emailInput, options = {}) {
     } catch (err) {
       overallVerdict = maxVerdict(overallVerdict, "HOLD");
       const safeMsg = redactSecrets(err, secretsToRedact);
-      callErrors.push({ scope: "citation", target: cit.citedDocNumber, message: safeMsg });
+      callErrors.push({ scope: "citation", target: cit.citedDocNumber, decision: "HOLD", message: safeMsg });
       return {
         raw: cit.raw,
         citedDocNumber: cit.citedDocNumber,
@@ -1953,7 +1971,7 @@ export async function auditEmailCompliance(emailInput, options = {}) {
     } catch (err) {
       overallVerdict = maxVerdict(overallVerdict, "HOLD");
       const safeMsg = redactSecrets(err, secretsToRedact);
-      callErrors.push({ scope: "effectiveness", target: uri, message: safeMsg });
+      callErrors.push({ scope: "effectiveness", target: uri, decision: "HOLD", message: safeMsg });
       return { uri, decision: "HOLD", effectiveness_status: "error", warnings: [safeMsg] };
     }
   });
@@ -1987,7 +2005,7 @@ export async function auditEmailCompliance(emailInput, options = {}) {
     } catch (err) {
       overallVerdict = maxVerdict(overallVerdict, "HOLD");
       const safeMsg = redactSecrets(err, secretsToRedact);
-      callErrors.push({ scope: "procedure", target: code, message: safeMsg });
+      callErrors.push({ scope: "procedure", target: code, decision: "HOLD", message: safeMsg });
       return {
         ok: false,
         decision: "HOLD",
@@ -2029,9 +2047,10 @@ export async function auditEmailCompliance(emailInput, options = {}) {
       return normalized;
     } catch (err) {
       const isDeadline = err?.code === "AUDIT_DEADLINE_EXCEEDED";
-      overallVerdict = maxVerdict(overallVerdict, isDeadline ? "HOLD" : "WARN");
+      const hsErrDecision = isDeadline ? "HOLD" : "WARN";
+      overallVerdict = maxVerdict(overallVerdict, hsErrDecision);
       const safeMsg = redactSecrets(err, secretsToRedact);
-      callErrors.push({ scope: "hs_code", target: hs.code, message: safeMsg });
+      callErrors.push({ scope: "hs_code", target: hs.code, decision: hsErrDecision, message: safeMsg });
       return {
         ok: false,
         decision: isDeadline ? "HOLD" : "WARN",
@@ -2063,7 +2082,7 @@ export async function auditEmailCompliance(emailInput, options = {}) {
       businessDegraded = true;
       overallVerdict = maxVerdict(overallVerdict, "HOLD");
       const safeMsg = redactSecrets(err, secretsToRedact);
-      callErrors.push({ scope: "supplier_risk", target: taxCode, message: safeMsg });
+      callErrors.push({ scope: "supplier_risk", target: taxCode, decision: "HOLD", message: safeMsg });
       supplierEntry = {
         decision: "HOLD",
         tax_code: taxCode,
@@ -2117,7 +2136,7 @@ export async function auditEmailCompliance(emailInput, options = {}) {
       } catch (err) {
         overallVerdict = maxVerdict(overallVerdict, "HOLD");
         const safeMsg = redactSecrets(err, secretsToRedact);
-        callErrors.push({ scope: "invoice_risk", target: taxCode, message: safeMsg });
+        callErrors.push({ scope: "invoice_risk", target: taxCode, decision: "HOLD", message: safeMsg });
         invoiceEntry = {
           tax_code: taxCode,
           invoice_date: invoiceDate,

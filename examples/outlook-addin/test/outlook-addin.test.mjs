@@ -147,6 +147,11 @@ describe("examples/outlook-addin — Security Controls & Pre-HTTP Guards", () =>
     assert.equal(containsDosApiKey({ nested: [{ a: "Bearer dos_sk_mock_999" }] }), true);
     assert.equal(containsDosApiKey({ subject: "Luật 59/2020/QH14" }), false);
 
+    // Regression (P0): iterative containsDosApiKey handles 20,000-deep nested array without RangeError
+    let deepArr = ["safe"];
+    for (let i = 0; i < 20_000; i += 1) deepArr = [deepArr];
+    assert.equal(containsDosApiKey(deepArr), false);
+
     assert.throws(() => assertNoClientDosApiKey({ body: "please use dos_sk_test_000" }));
     assert.throws(() => assertNoClientDosApiKey({ body: "%64os_sk_test_000" }));
     assert.throws(() => sanitizeEmailPayload({ subject: "Key", body: "dos_sk_test_111" }));
@@ -258,7 +263,7 @@ describe("examples/outlook-addin — Security Controls & Pre-HTTP Guards", () =>
       ],
       supplier_results: [],
       invoice_results: [],
-      errors: [{ scope: "procedure", target: "9.999999", message: "Upstream 503 outage" }],
+      errors: [{ scope: "hs_code", target: "99999999", decision: "WARN", message: "HS 9999.99.99 not found" }],
     };
     const renderedFailed = renderAuditReportInto(fakeContainer, failedReport, "en", fakeDoc);
     const failedText = JSON.stringify(renderedFailed);
@@ -266,6 +271,9 @@ describe("examples/outlook-addin — Security Controls & Pre-HTTP Guards", () =>
     assert.ok(failedText.includes("HS 9999.99.99 not found"));
     assert.ok(!failedText.includes("No legal-basis drift detected"));
     assert.ok(!failedText.includes("(undefined)"));
+    // Verify non-deadline HS error renders WARN badge, not hardcoded HOLD
+    const errSection = renderedFailed[renderedFailed.length - 1];
+    assert.equal(errSection.children[1].children[0].children[0].textContent, "WARN");
 
     // Client-side truncation flag set before slicing
     const oversizedPayload = sanitizeEmailPayload({ subject: "Big", body: "X".repeat(31000) });
@@ -321,6 +329,21 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     assert.equal(multi1.citations[0].citedArticle, "Điều 10");
     assert.equal(multi1.citations[1].citedDocNumber, "48/2024/QH15");
     assert.equal(multi1.citations[1].citedArticle, "");
+
+    // Regression: NBSP (U+00A0 / U+202F), compact 6tr5, decimal USD 1500.00 exclusion, and trailing article guard
+    const nbspFormats = extractEmailEntities({
+      subject: "MST:\u00A00101234567",
+      body:
+        "Thanh toán 6.500.000\u00A0₫ và phí 6tr5 (giá trị USD 1500.00). " +
+        "Căn cứ Luật 59/2020/QH14, Điều 5 Luật 48/2024/QH15.",
+    });
+    assert.deepEqual(nbspFormats.taxCodes, ["0101234567"]);
+    assert.ok(nbspFormats.invoiceAmountsVnd.includes(6_500_000));
+    assert.deepEqual(nbspFormats.hsCodes, []);
+    assert.equal(nbspFormats.citations[0].citedDocNumber, "59/2020/QH14");
+    assert.equal(nbspFormats.citations[0].citedArticle, "");
+    assert.equal(nbspFormats.citations[1].citedDocNumber, "48/2024/QH15");
+    assert.equal(nbspFormats.citations[1].citedArticle, "Điều 5");
 
     const multi2 = extractEmailEntities({
       body: "Theo Điều 5 Luật 59/2020/QH14 và Điều 10 Luật 48/2024/QH15.",
@@ -531,6 +554,16 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       assert.equal(chunkedStatus.status, 413);
       assert.equal(chunkedStatus.json.code, "PAYLOAD_TOO_LARGE");
 
+      // 4b. Deeply nested JSON (P0 DoS regression) -> 400 JSON_TOO_DEEP, server stays alive
+      const deepJson = `{"a":${"[".repeat(500)}1${"]".repeat(500)}}`;
+      const deepResp = await fetch(`${baseUrl}/api/outlook/audit-email`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: deepJson,
+      });
+      assert.equal(deepResp.status, 400);
+      assert.equal((await deepResp.json()).code, "JSON_TOO_DEEP");
+
       // Served PNG icon asset from manifest.xml with cross-origin CORP for Outlook Web
       const iconResp = await fetch(`${baseUrl}/icons/icon-32.png`);
       assert.equal(iconResp.status, 200);
@@ -649,13 +682,14 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       // HttpOnly cookie session exchange (`POST /api/outlook/session`) -> authenticated access -> logout
       const sessResp = await fetch(`${bffUrl}/api/outlook/session`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Forwarded-Proto": "https" },
         body: JSON.stringify({ session_token: "session_outlook_valid_token" }),
       });
       assert.equal(sessResp.status, 200);
       const setCookie = sessResp.headers.get("set-cookie") || "";
       assert.ok(setCookie.includes("dos_bff_session="), "Expected HttpOnly session cookie");
       assert.ok(setCookie.includes("HttpOnly"));
+      assert.ok(setCookie.includes("Partitioned"), "HTTPS cookie must include CHIPS Partitioned attribute");
       assert.ok(setCookie.includes("Path=/api;"), "Cookie path must cover /api/healthz and /api/outlook/*");
       const cookiePair = setCookie.split(";")[0];
 
