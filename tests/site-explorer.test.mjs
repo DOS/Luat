@@ -5951,14 +5951,46 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         contractDate: "2024-07-01",
         developerType: "domestic",
         contractValueVnd: 4_000_000_000,
-        depositPct: 5,
+        depositPct: 10,
         initialPct: 30,
         preHandoverPct: 70,
         preCertPct: 95,
-        paymentMethod: "bank_transfer",
+        paymentMethod: "cash",
       });
       assert.equal(rePreCutover.is_post_triple_law_cutover, false);
-      assert.equal(rePreCutover.gate, "WARN");
+      assert.equal(rePreCutover.gate, "WARN", "Pre-2024-08-01 contract with 10% deposit & cash must WARN (not HOLD) for post-cutover 29/2023 rules");
+      assert.equal(rePreCutover.checks.find((c) => c.id === "deposit_cap").status, "WARN");
+      assert.equal(rePreCutover.checks.find((c) => c.id === "non_cash_enterprise_gate").status, "WARN");
+      assert.equal(rePreCutover.as_of_date, "2024-07-01");
+
+      // Fail-closed validation: malformed/impossible/empty dates & empty/negative numeric fields -> HOLD
+      for (const badDate of ["", "abc", "2026-02-30"]) {
+        const badRe = portal.evaluateRealEstateCompliance({
+          contractDate: badDate,
+          developerType: "domestic",
+          contractValueVnd: 5_000_000_000,
+          depositPct: 5,
+          initialPct: 30,
+          preHandoverPct: 70,
+          preCertPct: 95,
+          paymentMethod: "bank_transfer",
+        });
+        assert.equal(badRe.gate, "HOLD", `Expected fail-closed HOLD for invalid contractDate "${badDate}"`);
+      }
+      assert.equal(
+        portal.evaluateRealEstateCompliance({
+          contractDate: "2026-06-15",
+          developerType: "domestic",
+          contractValueVnd: 5_000_000_000,
+          depositPct: "",
+          initialPct: 30,
+          preHandoverPct: 70,
+          preCertPct: 95,
+          paymentMethod: "bank_transfer",
+        }).gate,
+        "HOLD",
+        "Cleared depositPct must fail-closed HOLD instead of coercing to 0"
+      );
 
       // 2. Domain 2: FinTech & AML (14/2022/QH15, 11/2023/QĐ-TTg, 52/2024/NĐ-CP, 2345/QĐ-NHNN, 48/2024/QH15)
       const ftBioHold = portal.evaluateFintechAmlCompliance({
@@ -5972,6 +6004,39 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(ftBioHold.biometric_required, true);
       assert.equal(ftBioHold.biometric_blocked, true);
 
+      // Exact SBV 2345 Type B vs Type C boundaries: (10M, 20M) -> Type B; (9M, 21M) -> Type C biometric required
+      const ftTypeBBoundary = portal.evaluateFintechAmlCompliance({
+        txAmountVnd: 10_000_000,
+        dailyTotalVnd: 20_000_000,
+        channel: "online_transfer",
+        biometric: "unverified",
+        suspicious: "none",
+      });
+      assert.equal(ftTypeBBoundary.biometric_required, false);
+      assert.equal(ftTypeBBoundary.gate, "ALLOW");
+
+      const ftDailyTypeC = portal.evaluateFintechAmlCompliance({
+        txAmountVnd: 9_000_000,
+        dailyTotalVnd: 21_000_000,
+        channel: "online_transfer",
+        biometric: "unverified",
+        suspicious: "none",
+      });
+      assert.equal(ftDailyTypeC.biometric_required, true);
+      assert.equal(ftDailyTypeC.gate, "HOLD");
+
+      assert.equal(
+        portal.evaluateFintechAmlCompliance({
+          txAmountVnd: "",
+          dailyTotalVnd: 10_000_000,
+          channel: "online_transfer",
+          biometric: "verified",
+          suspicious: "none",
+        }).gate,
+        "HOLD",
+        "Cleared txAmountVnd must fail-closed HOLD"
+      );
+
       const ftAmlWarn = portal.evaluateFintechAmlCompliance({
         txAmountVnd: 400_000_000,
         dailyTotalVnd: 400_000_000,
@@ -5983,7 +6048,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(ftAmlWarn.aml_large_tx_triggered, true);
 
       const ftCashHold = portal.evaluateFintechAmlCompliance({
-        txAmountVnd: 5_000_000,
+        txAmountVnd: 3_000_000,
         dailyTotalVnd: 5_000_000,
         channel: "cash",
         biometric: "unverified",
@@ -6001,6 +6066,38 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         });
         assert.equal(res.gate, "ALLOW", `Expected ALLOW for clean ${catKey}`);
       }
+      // Comma-form VI disclaimer & standard EN disclaimer forms must NOT false-positive
+      for (const validCopy of [
+        "Hỗ trợ tiêu hóa. Thực phẩm này không phải là thuốc, không có tác dụng thay thế thuốc chữa bệnh.",
+        "Daily immune support. Not a medicine / not intended to replace medicine.",
+        "Daily immune support. Not a medicine and does not replace medicine.",
+        "This product is not a medicine. It does not replace medicine.",
+      ]) {
+        const res = portal.evaluateHealthcareCompliance({ category: "health_supplement", adCopy: validCopy });
+        assert.equal(res.gate, "ALLOW", `Valid disclaimer must ALLOW: ${validCopy}`);
+        assert.equal(res.matched_claims.length, 0);
+      }
+      // Regression: bypass attempts & NFD decomposed Vietnamese must HOLD
+      for (const bypassCopy of [
+        "This product is not a medicine, it cures cancer, and does not replace medicine.",
+        "Viên uống thay thế thuốc chữa bệnh tiểu đường! Lưu ý không có tác dụng phụ.",
+        "Not a medicine, replaces medicine.",
+        "Hỗ trợ " + "chữa khỏi".normalize("NFD") + " viêm da. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+      ]) {
+        const res = portal.evaluateHealthcareCompliance({ category: "health_supplement", adCopy: bypassCopy });
+        assert.equal(res.gate, "HOLD", `Bypass/NFD copy must HOLD: ${bypassCopy}`);
+      }
+
+      // Category-specific healthcare snippets follow selected category
+      const medCdEval = portal.evaluateHealthcareCompliance({
+        category: "medical_device_cd",
+        adCopy: "Thiết bị chẩn đoán hình ảnh hỗ trợ điều trị lâm sàng đạt ISO 13485.",
+      });
+      assert.equal(medCdEval.gate, "ALLOW");
+      const medCdSnips = portal.buildVnIndustrySnippets("healthcare", medCdEval, { env: "prod" });
+      assert.ok(medCdSnips.snippets.mcp.includes("loại C D"));
+      assert.ok(medCdSnips.snippets.rest.includes("98/2021/NĐ-CP"));
+
       const hcBreach = portal.evaluateHealthcareCompliance({
         category: "health_supplement",
         adCopy: "Đặc trị chữa khỏi ung thư và cam kết khỏi 100%, bác sĩ khuyên dùng.",
@@ -6075,6 +6172,49 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(ecTransNonRes.vat_withheld_vnd, 3_000_000);
       assert.equal(ecTransNonRes.pit_withheld_vnd, 2_000_000);
 
+      // E-Commerce pre-cutover, non-payment platform, empty revenue & invalid date fail-closed
+      const ecPreCutover = portal.evaluateEcommerceTaxCompliance({
+        category: "goods",
+        residency: "resident",
+        revenueVnd: 100_000_000,
+        paymentEnabled: "yes",
+        txDate: "2025-05-15",
+      });
+      assert.equal(ecPreCutover.gate, "WARN");
+      assert.equal(ecPreCutover.withholding_applies, false);
+      assert.equal(ecPreCutover.total_withheld_vnd, 0);
+
+      const ecNoPay = portal.evaluateEcommerceTaxCompliance({
+        category: "goods",
+        residency: "resident",
+        revenueVnd: 100_000_000,
+        paymentEnabled: "no",
+        txDate: "2026-06-15",
+      });
+      assert.equal(ecNoPay.gate, "WARN");
+      assert.equal(ecNoPay.withholding_applies, false);
+
+      assert.equal(
+        portal.evaluateEcommerceTaxCompliance({
+          category: "goods",
+          residency: "resident",
+          revenueVnd: "",
+          paymentEnabled: "yes",
+          txDate: "2026-06-15",
+        }).gate,
+        "HOLD"
+      );
+      assert.equal(
+        portal.evaluateEcommerceTaxCompliance({
+          category: "goods",
+          residency: "resident",
+          revenueVnd: 100_000_000,
+          paymentEnabled: "yes",
+          txDate: "2026-02-30",
+        }).gate,
+        "HOLD"
+      );
+
       const ecCorp = portal.evaluateEcommerceTaxCompliance({
         category: "corporate",
         residency: "resident",
@@ -6088,6 +6228,11 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(ecCorp.net_seller_payout_vnd, 500_000_000);
       assert.ok(ecCorp.legal_basis.includes("vn/nd/2026/254-nd-cp"));
 
+      // Verify dynamic as_of_date propagation in effectiveness snippets
+      const rePreSnips = portal.buildVnIndustrySnippets("real_estate", rePreCutover, { env: "prod" });
+      assert.ok(rePreSnips.snippets.rest.includes('"as_of_date":"2024-07-01"'));
+      assert.ok(rePreSnips.snippets.mcp.includes('"as_of_date":"2024-07-01"'));
+
       // Validate EVERY Canonical ELI/AKN URI emitted across all 4 domains
       for (const res of [reAllow, reFdiHold, rePreCutover, ftBioHold, ftAmlWarn, ftCashHold, hcBreach, ecGoodsRes, ecCorp]) {
         for (const uri of res.legal_basis) {
@@ -6096,8 +6241,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         }
       }
 
-      // 5. DOM & WAI-ARIA tabs + snippet tabs + Beta env + disclaimers (VI & EN)
+      // 5. DOM & WAI-ARIA tabs + keyboard nav + snippet tabs + Beta env + disclaimers (VI & EN)
       const domainPanel = document.getElementById("vn-ind-domain-panel");
+      const domainTabsBar = document.getElementById("vn-ind-domain-tabs");
       const resultOut = document.getElementById("vn-ind-result-output");
       const snippetsOut = document.getElementById("vn-ind-snippets-output");
 
@@ -6111,15 +6257,23 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         assert.ok(resultOut.textContent.length > 0);
       }
 
-      // Corporate MST disables residency selector in DOM
+      // Keyboard ArrowRight / Home navigation on #vn-ind-domain-tabs
+      const tabRealEstate = document.getElementById("vn-ind-tab-real_estate");
+      tabRealEstate.click();
+      tabRealEstate.focus();
+      domainTabsBar.dispatchEvent({ type: "keydown", key: "ArrowRight", target: tabRealEstate });
+      assert.equal(document.getElementById("vn-ind-tab-fintech_aml").getAttribute("aria-selected"), "true");
+      assert.equal(domainPanel.getAttribute("aria-labelledby"), "vn-ind-tab-fintech_aml");
+
+      // Corporate MST disables residency selector & routes REST snippet to canonical POST /v1/law/risk/lookup
       portal.applyVnIndustryPreset("ec_corporate_mst", true);
       assert.equal(document.getElementById("vn-ind-ec-residency").disabled, true);
 
       // Snippet tabs: CLI / REST / MCP + $DOS_API_KEY hygiene + Beta toggle
       for (const [tabKey, expectedSub] of [
         ["cli", "$DOS_API_KEY"],
-        ["rest", "https://api.dos.ai/v1/law/"],
-        ["mcp", '"method":"tools/call"'],
+        ["rest", "https://api.dos.ai/v1/law/risk/lookup"],
+        ["mcp", '"name":"check_business_risk"'],
       ]) {
         const tabBtn = document.getElementById(`vn-ind-snippet-tab-${tabKey}`);
         assert.equal(tabBtn.getAttribute("aria-controls"), "vn-ind-snippets-output");
@@ -6136,7 +6290,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       envSelect.value = "beta";
       envSelect.dispatchEvent({ type: "change", target: envSelect });
       document.getElementById("vn-ind-snippet-tab-rest").click();
-      assert.ok(snippetsOut.textContent.includes("https://beta-api.dos.ai/v1/law/"));
+      assert.ok(snippetsOut.textContent.includes("https://beta-api.dos.ai/v1/law/risk/lookup"));
+      document.getElementById("vn-ind-snippet-tab-cli").click();
+      assert.ok(snippetsOut.textContent.includes("--base-url 'https://beta-api.dos.ai/v1/law'"));
 
       // Verify VI & EN non-legal / non-medical / non-tax disclaimers
       const disclaimerEl = document.getElementById("vn-ind-disclaimer");
