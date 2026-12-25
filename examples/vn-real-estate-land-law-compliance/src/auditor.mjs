@@ -1725,9 +1725,9 @@ function normalizeCompoundLurcPhrase(lineNorm) {
 }
 
 const STAGE_ANCHOR_NO_PCT_RE =
-  /(?:trước\s+khi\s+bàn\s+giao|trước\s+khi[^.,;%\n]{0,70}?(?:giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|đợt\s*1(?!\d)|lần\s+đầu|(?<!sau\s+khi\s+)(?:tiền\s+)?đặt\s+cọc|prior\s+to\s+handover|before\s+handover|prior\s+to\s+(?:lurc|pink\s+book)|before\s+(?:lurc|pink\s+book)|initial\s+(?:installment|payment)|first\s+(?:installment|payment))/iu;
+  /(?:trước\s+(?:(?:khi|thời\s+điểm|ngày)\s+)?bàn\s+giao|trước\s+khi[^.,;%\n]{0,70}?(?:giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|đợt\s*1(?!\d)|lần\s+đầu|(?<!sau\s+khi\s+)(?:tiền\s+)?đặt\s+cọc|prior\s+to\s+handover|before\s+handover|prior\s+to\s+(?:lurc|pink\s+book)|before\s+(?:lurc|pink\s+book)|initial\s+(?:installment|payment)|first\s+(?:installment|payment))/iu;
 const STAGE_OWN_ANCHOR_RE =
-  /(?:trước\s+khi\s+bàn\s+giao|trước\s+khi[^.,;%\n]{0,70}?(?:giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|đợt\s*\d|lần\s+đầu|đặt\s+cọc|prior\s+to|before\s+(?:handover|lurc|pink\s+book)|initial|first\s+(?:installment|payment)|deposit)/iu;
+  /(?:trước\s+(?:(?:khi|thời\s+điểm|ngày)\s+)?bàn\s+giao|trước\s+khi[^.,;%\n]{0,70}?(?:giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|đợt\s*\d|lần\s+đầu|đặt\s+cọc|prior\s+to|before\s+(?:handover|lurc|pink\s+book)|initial|first\s+(?:installment|payment)|deposit)/iu;
 const PENALTY_OR_INTEREST_CONTEXT_RE =
   /(?:lãi\s+suất|tiền\s+lãi|(?<![\p{L}\p{N}])lãi(?![\p{L}\p{N}])|phạt|bồi\s+thường|chậm\s+thanh\s+toán|chậm\s+hoàn\s+trả|\binterest(?:\s+rate)?\b|\bpenalty\b|\blate\s+fee\b)/iu;
 const RATE_UNIT_SUFFIX_RE = /^\s*\/\s*(?:năm|tháng|ngày|year|month|day)(?![\p{L}\p{N}])/iu;
@@ -1868,16 +1868,19 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
       )
   );
 
-  // Extract unit/contract sale price in VND (excluding project investment totals; conflicting prices become ambiguous)
+  // Extract unit/contract sale price in VND (excluding project investment totals & installment/deposit segments; conflicting prices become ambiguous)
   const CONTRACT_PRICE_LINE_RE =
     /(?:giá\s+bán|giá\s+mua\s+bán|giá\s+thuê\s+mua|tổng\s+giá\s+trị\s+hợp\s+đồng|giá\s+trị\s+hợp\s+đồng|sale\s+price|contract\s+(?:price|value))/iu;
   const PROJECT_INVESTMENT_EXCLUDE_RE =
     /(?:(?:tổng\s+)?(?:mức|giá\s+trị|vốn)\s+đầu\s+tư|đầu\s+tư\s+dự\s+án|quy\s+mô\s+dự\s+án|project\s+investment)/iu;
+  const INSTALLMENT_OR_DEPOSIT_SEG_RE =
+    /(?:đặt\s+cọc|đợt\s*\d|lần\s+đầu|\binstallment\b|\bdeposit\b)/iu;
   let contractPriceVnd = null;
   let contractPriceAmbiguous = false;
   for (const line of normalizedLines) {
     for (const seg of line.split(/;+|,\s+/u)) {
       if (PROJECT_INVESTMENT_EXCLUDE_RE.test(seg)) continue;
+      if (seg.includes("%") || INSTALLMENT_OR_DEPOSIT_SEG_RE.test(seg)) continue;
       if (CONTRACT_PRICE_LINE_RE.test(seg)) {
         const parsed = parseVndAmountsWithAmbiguity(seg);
         if (parsed.ambiguous) {
@@ -1900,6 +1903,11 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
     /(?:đợt\s*\d|lần\s+đầu|bàn\s+giao|giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ|initial|first\s+(?:installment|payment)|handover|lurc|pink\s+book)/iu;
   const INITIAL_PAYMENT_CLAUSE_RE =
     /(?:thanh\s+toán\s+(?:đợt\s*1(?!\d)|lần\s+đầu)|đợt\s*1(?!\d)|lần\s+đầu|initial\s+(?:installment|payment)|first\s+(?:installment|payment))[^.%\n]{0,80}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%|(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^.%\n]{0,70}?(?:trong\s+|cho\s+|tại\s+|ở\s+|for\s+|in\s+)?(?:đợt\s*1(?!\d)|lần\s+đầu|initial\s+(?:installment|payment)|first\s+(?:installment|payment))/giu;
+  const INSTALLMENT_RANGE_RE =
+    /(?:đợt|installment)\s*(\d{1,2})\s*(?:đến|tới|-|–|to)\s*(?:(?:đợt|installment)\s*)?(\d{1,2})(?!\d)[^.%\n]{0,60}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
+  const INSTALLMENT_LIST_RE =
+    /(?:đợt|installment)\s*((?:\d{1,2}\s*,\s*)+\d{1,2})(?!\d)[^.%\n]{0,60}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
+  const PER_INSTALLMENT_MODIFIER_RE = /(?:mỗi\s+(?:đợt|lần)|từng\s+đợt|\beach\b|\bper\s+installment\b)/iu;
   const NUMBERED_INSTALLMENT_RE =
     /(?:đợt|installment)\s*(\d{1,2})(?!\d)[^.%\n]{0,70}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%|(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^.%\n]{0,50}?(?:trong\s+|cho\s+|tại\s+|ở\s+)?(?:đợt|installment)\s*(\d{1,2})(?!\d)/giu;
   const AT_OR_POST_HANDOVER_RE =
@@ -1907,7 +1915,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
   const EXCLUDING_DEPOSIT_RE =
     /(?:(?:chưa|không)\s+bao\s+gồm\s+(?:cả\s+)?(?:(?:số|khoản)\s+)?(?:tiền\s+)?đặt\s+cọc|exclud(?:ing|es)\s+(?:the\s+)?(?:deposit\s+amount|deposit)|in\s+addition\s+to\s+(?:the\s+)?(?:deposit\s+amount|deposit))/iu;
   const PREHANDOVER_CLAUSE_RE =
-    /(?:trước\s+khi\s+bàn\s+giao|prior\s+to\s+handover|before\s+handover)[^.%\n]{0,70}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%|(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^.%\n]{0,70}?(?:trước\s+khi\s+bàn\s+giao|prior\s+to\s+handover|before\s+handover)/giu;
+    /(?:trước\s+(?:(?:khi|thời\s+điểm|ngày)\s+)?bàn\s+giao|prior\s+to\s+handover|before\s+handover)[^.%\n]{0,70}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%|(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^.%\n]{0,70}?(?:trước\s+(?:(?:khi|thời\s+điểm|ngày)\s+)?bàn\s+giao|prior\s+to\s+handover|before\s+handover)/giu;
   const LURC_ANCHOR =
     "(?:trước\\s+khi[^.,;%\\n]{0,70}?(?:(?:được\\s+)?(?:cấp|nhận)\\s+)?(?:giấy\\s+chứng\\s+nhận|sổ\\s+hồng|sổ\\s+đỏ)|(?:prior\\s+to|before)[^.,;%\\n]{0,50}?(?:lurc|pink\\s+book|certificate(?:\\s+of\\s+land\\s+use)?(?:\\s+issuance)?))";
   const PRE_LURC_CLAUSE_RE = new RegExp(
@@ -1920,17 +1928,17 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
     /(?:đặt\s+cọc[^.;\n]{0,80}?trước\s+khi[^.;\n]{0,50}?(?:đủ\s+điều\s+kiện|thông\s+báo\s+đủ\s+điều\s+kiện)|trước\s+khi[^.;\n]{0,50}?(?:đủ\s+điều\s+kiện|thông\s+báo\s+đủ\s+điều\s+kiện)[^.;\n]{0,70}?đặt\s+cọc|giữ\s+chỗ\s+không\s+hoàn\s+lại\s+trước\s+khi\s+đủ\s+điều\s+kiện|deposit\s+(?:collected\s+)?(?:prior\s+to|before)\s+(?:sales\s+)?eligibility|(?:prior\s+to|before)\s+(?:sales\s+)?eligibility[^.;\n]{0,60}?deposit)/giu;
 
   const ELIGIBILITY_POSITIVE_RE =
-    /(?:(?<!(?:chưa|không)\s+)(?:đã\s+có|kèm\s+theo|được\s+cấp|căn\s+cứ)[^.\n]{0,50}?(?:văn\s+bản\s+)?(?:thông\s+báo\s+)?đủ\s+điều\s+kiện|(?:dự\s+án|nhà\s+ở)\s+đã\s+đủ\s+điều\s+kiện\s+(?:đưa\s+vào\s+kinh\s+doanh|bán|mở\s+bán)|sales\s+eligibility\s+notice\s+(?:issued|obtained|attached))/iu;
+    /(?:(?<!(?:chưa|không)\s+)(?:đã\s+có|kèm\s+theo|được\s+cấp|căn\s+cứ)(?:(?!(?<![\p{L}\p{N}])(?:chưa|không|nhưng|song|mà)(?![\p{L}\p{N}]))[^.\n]){0,50}?(?:văn\s+bản\s+)?(?:thông\s+báo\s+)?đủ\s+điều\s+kiện|(?:dự\s+án|nhà\s+ở)\s+đã\s+đủ\s+điều\s+kiện\s+(?:đưa\s+vào\s+kinh\s+doanh|bán|mở\s+bán)|sales\s+eligibility\s+notice\s+(?:issued|obtained|attached))/iu;
   const ELIGIBILITY_MISSING_EXPLICIT_RE =
-    /(?:(?:(?:chưa|không)\s+(?:có|được\s+cấp|nhận\s+được)|thiếu)\s+(?:văn\s+bản\s+)?(?:thông\s+báo\s+)?đủ\s+điều\s+kiện|without\s+(?:a\s+)?sales\s+eligibility\s+notice)/iu;
+    /(?:(?:(?:chưa|không)\s+(?:có|được\s+cấp|nhận\s+được)|thiếu)\s+(?:văn\s+bản\s+)?(?:thông\s+báo\s+)?đủ\s+điều\s+kiện|(?:chưa|không)\s+đủ\s+điều\s+kiện\s+(?:đưa\s+vào\s+kinh\s+doanh|bán|mở\s+bán|kinh\s+doanh)|without\s+(?:a\s+)?sales\s+eligibility\s+notice|not\s+(?:yet\s+)?eligible\s+for\s+sale)/iu;
   const BANK_GUARANTEE_POSITIVE_RE =
     /(?:(?<!(?:chưa|không)\s+)(?:(?:đã\s+)?được\s+ngân\s+hàng[^.\n]{0,45}?bảo\s+lãnh|chấp\s+thuận\s+cấp\s+bảo\s+lãnh|thư\s+bảo\s+lãnh\s+ngân\s+hàng|cung\s+cấp\s+(?:quyền\s+)?lựa\s+chọn[^.\n]{0,45}?bảo\s+lãnh)|bank\s+guarantee\s+(?:approval|letter|offered|option))/iu;
 
   const CASH_PAYMENT_RE =
     /(?:(?:thanh\s+toán|nộp|thu|trả|chi\s+trả|đặt\s+cọc|nhận|giao)[^.,;\n]{0,80}?(?:bằng\s+)?tiền\s+mặt|(?:phương\s+thức|hình\s+thức)\s+thanh\s+toán[^.;\n]{0,80}?tiền\s+mặt|tiền\s+mặt\s+(?:được\s+chấp\s+nhận|là\s+phương\s+thức|có\s+thể\s+được\s+(?:dùng|sử\s+dụng))|(?:dùng|sử\s+dụng)\s+tiền\s+mặt[^.,;\n]{0,60}?(?:để\s+)?(?:thanh\s+toán|đặt\s+cọc|chi\s+trả|trả)|pay(?:ment|able|s)?[^.,;\n]{0,60}?(?:in|by)\s+cash|\bpayment\s+methods?[^.;\n]{0,60}?\bcash\b|\bcash\s+is\s+accepted\b|\bcash\s+payment\b)/iu;
-  // Stop negated span at Unicode-bounded contrastive words ("mà", "nhưng", "phí", "đối với", "chuyển khoản")
+  // Stop negated span at Unicode-bounded contrastive/mandatory words ("mà", "nhưng", "phí", "phải", "chỉ", "và", "đối với", "chuyển khoản")
   const CASH_NEGATED_SPAN_RE =
-    /(?:(?:thanh\s+toán\s+)?không\s+(?:bằng\s+)?tiền\s+mặt|tiền\s+mặt\s+không\s+(?:được\s+)?chấp\s+nhận|(?:không\s+(?:được\s+(?:phép\s+)?)?(?:chấp\s+nhận|áp\s+dụng|cho\s+phép|thanh\s+toán|nộp|thu|trả|chi\s+trả|đặt\s+cọc|nhận|giao|dùng|sử\s+dụng)|nghiêm\s+cấm|cấm)(?:(?!(?<![\p{L}\p{N}])(?:mà|nhưng|song|hoặc|phí|but|however|instead|fee)(?![\p{L}\p{N}])|chuyển\s+khoản|đối\s+với)[^.,;\n]){0,75}?(?:bằng\s+)?tiền\s+mặt|non[\s-]?cash(?:\s+payment)?|cashless(?:\s+payment)?|no\s+cash\s+payment|\bcash\s+is\s+not\s+accepted\b|(?:must|shall|will|may)\s+not\s+(?:pay|be\s+(?:made|paid|settled|accepted))(?:(?!(?<![\p{L}\p{N}])(?:but|however|instead|fee)(?![\p{L}\p{N}]))[^.,;\n]){0,50}?(?:in|by)\s+cash)/giu;
+    /(?:(?:thanh\s+toán\s+)?không\s+(?:bằng\s+)?tiền\s+mặt|tiền\s+mặt\s+không\s+(?:được\s+)?chấp\s+nhận|(?:không\s+(?:được\s+(?:phép\s+)?)?(?:chấp\s+nhận|áp\s+dụng|cho\s+phép|thanh\s+toán|nộp|thu|trả|chi\s+trả|đặt\s+cọc|nhận|giao|dùng|sử\s+dụng)|nghiêm\s+cấm|cấm)(?:(?!(?<![\p{L}\p{N}])(?:mà|nhưng|song|hoặc|phí|phải|chỉ|và|but|however|instead|fee|must|shall|only|and)(?![\p{L}\p{N}])|chuyển\s+khoản|đối\s+với)[^.,;\n]){0,75}?(?:bằng\s+)?tiền\s+mặt|non[\s-]?cash(?:\s+payment)?|cashless(?:\s+payment)?|no\s+cash\s+payment|\bcash\s+is\s+not\s+accepted\b|(?:must|shall|will|may)\s+not\s+(?:pay|be\s+(?:made|paid|settled|accepted))(?:(?!(?<![\p{L}\p{N}])(?:but|however|instead|fee|must|shall|only|and)(?![\p{L}\p{N}]))[^.,;\n]){0,50}?(?:in|by)\s+cash)/giu;
 
   const NO_BANK_GUARANTEE_RE =
     /(?:miễn\s+nghĩa\s+vụ\s+bảo\s+lãnh\s+ngân\s+hàng\s+của\s+chủ\s+đầu\s+tư|không\s+có\s+bảo\s+lãnh\s+ngân\s+hàng|(?:chưa|không)\s+được\s+ngân\s+hàng[^.,;\n]{0,45}?bảo\s+lãnh|(?:chưa|không)\s+có\s+(?:văn\s+bản\s+)?chấp\s+thuận\s+cấp\s+bảo\s+lãnh|chủ\s+đầu\s+tư\s+(?:không|chưa)\s+(?:cấp|cung\s+cấp|thực\s+hiện)\s+bảo\s+lãnh\s+ngân\s+hàng|no\s+bank\s+guarantee\s+(?:is\s+)?(?:provided|offered)|developer\s+waives\s+bank\s+guarantee)/giu;
@@ -2033,6 +2041,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
   let hasBankGuaranteeEvidence = false;
   let hasExplicitMissingBankGuarantee = false;
   let installment1ExcludesDeposit = false;
+  let hasUnresolvedInstallmentRange = false;
   const preHandoverInstallments = new Map(); // installmentNum -> { pct, line, excerpt }
 
   for (let i = 0; i < lines.length; i += 1) {
@@ -2224,18 +2233,79 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
           }
         }
 
-        // Collect numbered pre-handover installments (e.g. Đợt 1: 30%, Đợt 2: 25%, Đợt 3: 25% trước khi bàn giao -> sum 80%)
+        // Collect numbered pre-handover installments — expanding ranges ("Đợt 2 đến đợt 5: mỗi đợt 15%") & lists ("Đợt 2, 3, 4: mỗi đợt 20%")
         if (!AT_OR_POST_HANDOVER_RE.test(clause) && !/lũy\s+kế|cumulative/iu.test(clause)) {
-          NUMBERED_INSTALLMENT_RE.lastIndex = 0;
-          let numInstMatch;
-          while ((numInstMatch = NUMBERED_INSTALLMENT_RE.exec(clause)) !== null) {
-            if (hasPrecedingNegation(clause, numInstMatch.index, true)) continue;
-            if (isPenaltyOrInterestMatch(clause, numInstMatch.index, numInstMatch.index + numInstMatch[0].length)) continue;
-            const instNo = Number(numInstMatch[1] || numInstMatch[4]);
-            const instPct = Number((numInstMatch[2] || numInstMatch[3]).replace(",", "."));
-            if (Number.isInteger(instNo) && instNo >= 1 && Number.isFinite(instPct) && instPct > 0 && instPct <= 100) {
-              if (!preHandoverInstallments.has(instNo)) {
-                preHandoverInstallments.set(instNo, { pct: instPct, line: lineNum, excerpt });
+          let handledRangeOrList = false;
+
+          INSTALLMENT_RANGE_RE.lastIndex = 0;
+          let rangeMatch;
+          while ((rangeMatch = INSTALLMENT_RANGE_RE.exec(clause)) !== null) {
+            if (hasPrecedingNegation(clause, rangeMatch.index, true)) continue;
+            if (isPenaltyOrInterestMatch(clause, rangeMatch.index, rangeMatch.index + rangeMatch[0].length)) continue;
+            handledRangeOrList = true;
+            const startNo = Number(rangeMatch[1]);
+            const endNo = Number(rangeMatch[2]);
+            const pct = Number(rangeMatch[3].replace(",", "."));
+            if (
+              PER_INSTALLMENT_MODIFIER_RE.test(clause) &&
+              Number.isInteger(startNo) &&
+              Number.isInteger(endNo) &&
+              endNo > startNo &&
+              endNo - startNo <= 24 &&
+              Number.isFinite(pct) &&
+              pct > 0 &&
+              pct <= 100
+            ) {
+              for (let k = startNo; k <= endNo; k += 1) {
+                if (!preHandoverInstallments.has(k)) {
+                  preHandoverInstallments.set(k, { pct, line: lineNum, excerpt });
+                }
+              }
+            } else {
+              hasUnresolvedInstallmentRange = true;
+            }
+          }
+
+          INSTALLMENT_LIST_RE.lastIndex = 0;
+          let listMatch;
+          while ((listMatch = INSTALLMENT_LIST_RE.exec(clause)) !== null) {
+            if (hasPrecedingNegation(clause, listMatch.index, true)) continue;
+            if (isPenaltyOrInterestMatch(clause, listMatch.index, listMatch.index + listMatch[0].length)) continue;
+            handledRangeOrList = true;
+            const nums = listMatch[1]
+              .split(",")
+              .map((s) => Number(s.trim()))
+              .filter((n) => Number.isInteger(n) && n >= 1 && n <= 99);
+            const pct = Number(listMatch[2].replace(",", "."));
+            if (
+              PER_INSTALLMENT_MODIFIER_RE.test(clause) &&
+              nums.length >= 2 &&
+              Number.isFinite(pct) &&
+              pct > 0 &&
+              pct <= 100
+            ) {
+              for (const k of nums) {
+                if (!preHandoverInstallments.has(k)) {
+                  preHandoverInstallments.set(k, { pct, line: lineNum, excerpt });
+                }
+              }
+            } else {
+              hasUnresolvedInstallmentRange = true;
+            }
+          }
+
+          if (!handledRangeOrList) {
+            NUMBERED_INSTALLMENT_RE.lastIndex = 0;
+            let numInstMatch;
+            while ((numInstMatch = NUMBERED_INSTALLMENT_RE.exec(clause)) !== null) {
+              if (hasPrecedingNegation(clause, numInstMatch.index, true)) continue;
+              if (isPenaltyOrInterestMatch(clause, numInstMatch.index, numInstMatch.index + numInstMatch[0].length)) continue;
+              const instNo = Number(numInstMatch[1] || numInstMatch[4]);
+              const instPct = Number((numInstMatch[2] || numInstMatch[3]).replace(",", "."));
+              if (Number.isInteger(instNo) && instNo >= 1 && Number.isFinite(instPct) && instPct > 0 && instPct <= 100) {
+                if (!preHandoverInstallments.has(instNo)) {
+                  preHandoverInstallments.set(instNo, { pct: instPct, line: lineNum, excerpt });
+                }
               }
             }
           }
@@ -2554,7 +2624,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
 
   // Post-pass for off-plan contracts: sum multi-line pre-handover installments and enforce fail-closed insufficient-data WARN
   if (isOffPlanContext) {
-    if (preHandoverInstallments.size >= 2) {
+    if (preHandoverInstallments.size >= 2 && !hasUnresolvedInstallmentRange) {
       hasEvaluatedPreHandoverCap = true;
       if (!hasPreHandoverCapFinding) {
         const sortedEntries = Array.from(preHandoverInstallments.entries()).sort((a, b) => a[0] - b[0]);

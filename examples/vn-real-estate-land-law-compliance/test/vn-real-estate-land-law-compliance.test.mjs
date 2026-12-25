@@ -447,6 +447,8 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
         "Không áp dụng phí đối với khoản thanh toán bằng tiền mặt.",
         "Phương thức thanh toán: chuyển khoản, tiền mặt.",
         "Tiền mặt được chấp nhận tại văn phòng chủ đầu tư.",
+        "Bên Mua không được thanh toán chậm và phải nộp tiền mặt tại văn phòng.",
+        "Bên Bán không nhận séc và chỉ thanh toán bằng tiền mặt.",
         "Bên Mua không được thanh toán 500.000.000 đồng bằng tiền mặt.",
         "Không được phép thanh toán bằng tiền mặt.",
         "Payment shall not be made in cash.",
@@ -457,11 +459,11 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
     );
     assert.equal(
       cashEdgeFindings.filter((f) => f.ruleId === "re-non-cash-bank-payment-required").length,
-      11
+      13
     );
     assert.equal(
       cashEdgeFindings.filter((f) => f.ruleId === "vat-48-2024-cashless-threshold").length,
-      11
+      13
     );
 
     // Buyer marked as individual non-business must NEVER exempt a developer seller from Art. 48
@@ -908,6 +910,100 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
         }),
       /without control characters/
     );
+
+    // 2h. Regression tests for installment ranges/lists ("mỗi đợt"), "nhưng chưa đủ điều kiện mở bán",
+    //     installment VND amount not conflicting with unit price, "trước bàn giao" without "khi", and Markdown HTML/image escaping
+    const rangeInstallmentBreach = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Đợt 1: 30% giá trị hợp đồng.",
+        "Đợt 2 đến đợt 5: mỗi đợt 15% giá trị hợp đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      rangeInstallmentBreach.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"),
+      "Đợt 1 (30%) + Đợt 2..5 (4 × 15% = 60%) = 90% > 70%"
+    );
+
+    const listInstallmentBreach = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Đợt 1: 20% giá trị hợp đồng.",
+        "Đợt 2, 3, 4: mỗi đợt 20% giá trị hợp đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      listInstallmentBreach.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"),
+      "Đợt 1 (20%) + Đợt 2,3,4 (3 × 20% = 60%) = 80% > 70%"
+    );
+
+    const mixedEligNotReady = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có giấy phép xây dựng nhưng chưa đủ điều kiện mở bán.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      mixedEligNotReady.some((f) => f.ruleId === "re-offplan-eligibility-notice-missing" && f.severity === "critical")
+    );
+
+    const installmentAmtNoConflict = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Giá bán 3.800.000.000 đồng.",
+        "Đặt cọc 380.000.000 đồng.",
+        "Đợt 1: 30% giá trị hợp đồng tương đương 1.140.000.000 đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      installmentAmtNoConflict.some((f) => f.ruleId === "re-offplan-deposit-cap" && f.severity === "critical"),
+      "Installment VND amount must not conflict with contract sale price"
+    );
+
+    const truocBanGiaoNoKhi = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Tổng thanh toán trước bàn giao là 80% giá trị hợp đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      truocBanGiaoNoKhi.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical")
+    );
+
+    // Markdown inline escaping neutralizes active HTML/image injection in transaction_id
+    const mdInjectBatch = await auditProjectBatch({
+      batch: {
+        as_of_date: "2026-07-01",
+        transactions: [
+          {
+            transaction_id: "<img src=https://host/x> ![pwn](https://host/y)",
+            transaction_type: "commercial_lease",
+            contract_value_vnd: 10_000_000,
+            payment_method: "cash",
+          },
+        ],
+      },
+      offline: true,
+    });
+    const renderedInjectMd = formatMarkdownReport(mdInjectBatch);
+    const issueLines = renderedInjectMd
+      .split("\n")
+      .filter(
+        (l) =>
+          l.startsWith("- **Issue:**") ||
+          l.startsWith("- **Risk Summary:**") ||
+          l.startsWith("- **Remediation:**")
+      );
+    assert.ok(issueLines.length >= 2);
+    for (const line of issueLines) {
+      assert.ok(!line.includes("<img src="), `Raw HTML tag must be escaped in Markdown line: ${line}`);
+      assert.ok(!line.includes("![pwn]("), `Markdown image syntax must be escaped in Markdown line: ${line}`);
+    }
 
     // 3. Compliant phrasing must NOT false-HOLD:
     const compliantEdgeFindings = evaluateRealEstateContractClauses(

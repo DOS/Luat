@@ -283,6 +283,13 @@ function escapeMdCell(raw) {
 function escapeMdInline(raw) {
   return String(raw ?? "")
     .replace(/[\r\n\u0000-\u001F\u007F]+/g, " ")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/!/g, "&#33;")
+    .replace(/\[/g, "\\[")
+    .replace(/\]/g, "\\]")
+    .replace(/`/g, "'")
     .trim();
 }
 
