@@ -168,6 +168,13 @@ async function main() {
     return;
   }
 
+  if (!offline) {
+    console.error("Error: Pass --offline to run the offline sample demo, or use --serve / --input.");
+    printHelp();
+    process.exitCode = 1;
+    return;
+  }
+
   await runOfflineDemo(bridge, { json: opts.json });
 }
 

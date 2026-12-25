@@ -70,7 +70,8 @@ export function normalizePaymentMethod(raw) {
   }
 
   // Fail closed on negated / unpaid / pending payment phrases (e.g. "Chưa chuyển khoản", "Không chuyển khoản")
-  if (/\b(?:chua|khong|not|unpaid|pending|none|no)\b/.test(normalized)) {
+  // Note: omit bare "no" because diacritic-stripped Vietnamese "nợ" (debt, e.g. "Bù trừ công nợ") becomes "no".
+  if (/\b(?:chua|khong|not|unpaid|pending|none)\b/.test(normalized)) {
     return { method: "unknown", cashless_verified: false, raw: rawStr };
   }
 

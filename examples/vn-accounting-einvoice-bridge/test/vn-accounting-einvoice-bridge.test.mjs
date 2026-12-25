@@ -206,6 +206,9 @@ describe("Statutory E-Invoice Timeline & Law 48/2024/QH15 Cashless Gate", () => 
     }
     assert.equal(normalizePaymentMethod("Không dùng tiền mặt").cashless_verified, true);
     assert.equal(normalizePaymentMethod("Chuyển khoản").cashless_verified, true);
+    const debtOffset = normalizePaymentMethod("Bù trừ công nợ");
+    assert.equal(debtOffset.method, "offset");
+    assert.equal(debtOffset.cashless_verified, true);
   });
 
   it("flags VBHN consolidated texts as non-operative editorial references", () => {
@@ -927,6 +930,59 @@ describe("HTTP Loopback Server, Upstream Redirect/5xx Fail-Closed & CLI Executio
         );
         return;
       }
+      if (mode === "upcoming_notice") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        const upcoming = [
+          {
+            notice_type: "tax_coercive_invoice_suspension",
+            notice_number: "TB-2026/CCT-UPCOMING-01",
+            notice_date: "2026-07-20",
+            is_active: true,
+            source_url: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+          },
+        ];
+        if (req.url?.endsWith("/risk/lookup")) {
+          res.end(
+            JSON.stringify({
+              tax_code: "0101234567",
+              evaluated_at: "2026-07-15T10:00:00Z",
+              entity_profile: { degraded: false },
+              overall_status: "no_adverse_record",
+              confirmed_signals: [],
+              upcoming_notices: upcoming,
+              fuzzy_candidates: [],
+              official_deep_links: { gdt: "https://tracuunnt.gdt.gov.vn/", spoof: "https://evil.example/" },
+              coverage_disclaimers: ["Reference only."],
+            }),
+          );
+          return;
+        }
+        res.end(
+          JSON.stringify({
+            tax_code: "0101234567",
+            invoice_date: "2026-07-15",
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: {
+              regime_label: "Nghị định 181/2025/NĐ-CP",
+              gate4_approved: true,
+              cashless_threshold_vnd: 5_000_000,
+              cashless_proof_required: "mandatory",
+            },
+            earliest_subsequent_adverse_notice_date: null,
+            triggering_notices: [],
+            statutory_citations: [],
+            explanatory_dossier_checklist: [],
+            warnings: [],
+            business_risk_summary: {
+              overall_status: "no_adverse_record",
+              confirmed_signals: [],
+              upcoming_notices: upcoming,
+              entity_profile: { degraded: false },
+            },
+          }),
+        );
+        return;
+      }
       res.writeHead(503, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: { message: "Upstream temporarily unavailable" } }));
     });
@@ -971,6 +1027,24 @@ describe("HTTP Loopback Server, Upstream Redirect/5xx Fail-Closed & CLI Executio
       assert.equal(resNullRegime.decision, "HOLD");
       assert.equal(resNullRegime.block_posting, true);
       assert.ok(resNullRegime.reasons_en.some((r) => r.includes("EXECUTION_GATE_BLOCKED")));
+
+      // P1 regression: upcoming_notices escalates to WARN on both invoice & supplier MST paths
+      mode = "upcoming_notice";
+      const invUpcoming = await liveBridge.handlePlatformEvent("misa_amis", {
+        tax_code: "0101234567",
+        invoice_date: "2026-07-15",
+        total_amount_vnd: 12_000_000,
+        payment_method: "Bù trừ công nợ",
+      });
+      assert.equal(invUpcoming.decision, "WARN");
+      assert.equal(invUpcoming.vendor_risk.upcoming_notices.length, 1);
+
+      const mstUpcoming = await liveBridge.handlePlatformEvent("fast_accounting", {
+        ma_so_thue: "0101234567",
+        ma_dvcs: "FAST-01",
+      });
+      assert.equal(mstUpcoming.decision, "WARN");
+      assert.equal(mstUpcoming.results[0].vendor_risk.upcoming_notices.length, 1);
     } finally {
       await stopServer(mockUpstream);
     }

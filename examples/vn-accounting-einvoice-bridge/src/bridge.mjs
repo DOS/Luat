@@ -279,7 +279,8 @@ export function evaluateCashlessPaymentGate({
   const hasAuthoritativeSameDayTotal =
     typeof sameDayTotalVnd === "number" &&
     Number.isFinite(sameDayTotalVnd) &&
-    (typeof totalAmountVnd !== "number" || sameDayTotalVnd >= totalAmountVnd);
+    (typeof totalAmountVnd !== "number" || sameDayTotalVnd >= totalAmountVnd) &&
+    (typeof knownSameDayMinVnd !== "number" || sameDayTotalVnd >= knownSameDayMinVnd);
 
   if (effectiveAmount === null) {
     return {
@@ -1414,10 +1415,16 @@ export class VnAccountingComplianceBridge {
           verdict === "verification_required_unapproved_rule" ||
           (!einvoiceRegime.out_of_modern_window && regime?.gate4_approved !== true);
         const overallStatus = data.business_risk_summary?.overall_status ?? null;
+        const entityDegradedFlag = data.business_risk_summary?.entity_profile?.degraded;
+        const upcomingNotices = Array.isArray(data.business_risk_summary?.upcoming_notices)
+          ? data.business_risk_summary.upcoming_notices
+          : [];
+        const hasAdverseUpcomingNotice = hasActiveAdverseSignal(upcomingNotices);
         const hasInconsistentAdverseSignals =
           (Array.isArray(data.triggering_notices) && data.triggering_notices.length > 0) ||
           hasActiveAdverseSignal(data.business_risk_summary?.confirmed_signals) ||
-          (overallStatus !== null && overallStatus !== "no_adverse_record");
+          overallStatus !== "no_adverse_record" ||
+          entityDegradedFlag !== false;
 
         dossierChecklist = Array.isArray(data.explanatory_dossier_checklist)
           ? data.explanatory_dossier_checklist
@@ -1430,6 +1437,7 @@ export class VnAccountingComplianceBridge {
           earliest_subsequent_adverse_notice_date:
             data.earliest_subsequent_adverse_notice_date ?? null,
           triggering_notices: data.triggering_notices ?? [],
+          upcoming_notices: upcomingNotices,
           statutory_citations: data.statutory_citations ?? [],
           warnings,
         };
@@ -1473,6 +1481,14 @@ export class VnAccountingComplianceBridge {
             reasonsEn.push(
               `HOLD — Upstream response includes active adverse notices/signals or abnormal status (${overallStatus ?? "adverse_signal"}) despite clean verdict — blocked fail-closed.`,
             );
+          } else if (hasAdverseUpcomingNotice) {
+            decision = raiseDecision(decision, "WARN");
+            reasonsVi.push(
+              `CẢNH BÁO (WARN) — MST nhà cung cấp có ${upcomingNotices.length} thông báo rủi ro sắp có hiệu lực (upcoming_notices). Rà soát hồ sơ thanh toán và theo dõi sát trước khi hạch toán.`,
+            );
+            reasonsEn.push(
+              `WARN — Supplier MST has ${upcomingNotices.length} scheduled upcoming adverse notice(s) (upcoming_notices). Review economic substance and monitor closely before posting.`,
+            );
           } else {
             reasonsVi.push(
               "Chưa ghi nhận cảnh báo rủi ro công khai cho MST nhà cung cấp — vẫn cần đối chiếu file XML trên https://hoadondientu.gdt.gov.vn/.",
@@ -1515,13 +1531,16 @@ export class VnAccountingComplianceBridge {
         vendorRiskSummary = { ok: false, error: lookupRes.error };
       } else {
         const data = lookupRes.data;
-        const degraded = data.entity_profile?.degraded === true;
+        const degraded = data.entity_profile?.degraded !== false;
         const activeAdverse = hasActiveAdverseSignal(data.confirmed_signals);
+        const upcomingNotices = Array.isArray(data.upcoming_notices) ? data.upcoming_notices : [];
+        const hasAdverseUpcomingNotice = hasActiveAdverseSignal(upcomingNotices);
         vendorRiskSummary = {
           ok: true,
           overall_status: data.overall_status,
           degraded,
           confirmed_signals: data.confirmed_signals ?? [],
+          upcoming_notices: upcomingNotices,
           entity_profile: data.entity_profile ?? null,
         };
         if (
@@ -1535,6 +1554,14 @@ export class VnAccountingComplianceBridge {
           );
           reasonsEn.push(
             `HOLD — Supplier MST ${voucher.tax_code} flagged (${data.overall_status}${degraded ? ", degraded" : ""}).`,
+          );
+        } else if (hasAdverseUpcomingNotice) {
+          decision = raiseDecision(decision, "WARN");
+          reasonsVi.push(
+            `CẢNH BÁO (WARN) — MST ${voucher.tax_code} có ${upcomingNotices.length} thông báo rủi ro sắp tới (upcoming_notices). Kiểm tra kỹ trước khi giao dịch/hạch toán.`,
+          );
+          reasonsEn.push(
+            `WARN — Supplier MST ${voucher.tax_code} has ${upcomingNotices.length} upcoming adverse notice(s). Review closely before onboarding or posting.`,
           );
         } else {
           reasonsVi.push(
