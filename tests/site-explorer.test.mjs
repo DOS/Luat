@@ -3494,12 +3494,18 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Nghị định 123/2020/NĐ-CP và Nghị định 70/2025/NĐ-CP được thay thế bởi Nghị định 254/2026/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
         "Luật Thuế GTGT 48/2024/QH15 thay thế Luật Thuế GTGT 13/2008/QH12. Lưu ý: không phải tư vấn pháp lý.",
         "Law on VAT 48/2024/QH15 replaces Law on Value-Added Tax 13/2008/QH12. Not legal advice.",
+        "vn/nd/2025/168-nd-cp replaces vn/nd/2021/01-2021-nd-cp. Not legal advice.",
+        "vn/nd/2021/01-2021-nd-cp was replaced by vn/nd/2025/168-nd-cp. Not legal advice.",
+        "vn/nd/2025/168-nd-cp replaces vn/nd/2021/01-nd-cp. Not legal advice.",
+        "vn/nd/2020/123-nd-cp and vn/nd/2025/70-nd-cp were replaced by vn/nd/2026/254-nd-cp. Not legal advice.",
+        "Nghị định 168/2025/NĐ-CP (vn/nd/2025/168-nd-cp) thay thế Nghị định 01/2021/NĐ-CP (vn/nd/2021/01-2021-nd-cp). Lưu ý: không phải tư vấn pháp lý.",
       ]) {
         const resGood = portal.evaluateCitationFaithfulness({
           answerText: goodReplacementText,
           asOfDate: "2026-12-24",
         });
         assert.equal(resGood.verdict, "PASS", `Valid replacement wording must PASS: ${goodReplacementText}`);
+        assert.equal(resGood.score, 100, `Valid replacement wording must score 100: ${goodReplacementText}`);
       }
 
       for (const badReplacementText of [
@@ -3530,6 +3536,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "Using forms from Decree 01/2021/ND-CP (superseded by Decree 168/2025/ND-CP) is required. Not legal advice.",
         "Companies must follow Decree 01/2021/ND-CP (superseded by Decree 168/2025/ND-CP). Not legal advice.",
         "Decree 168/2025/ND-CP replaces Decree 01/2021/ND-CP. For reference only, companies should still file under Article 32 of Decree 01/2021/ND-CP.",
+        "vn/nd/2021/01-2021-nd-cp replaces vn/nd/2025/168-nd-cp. Not legal advice.",
+        "vn/nd/2025/168-nd-cp does not replace vn/nd/2021/01-2021-nd-cp. Not legal advice.",
+        "vn/nd/2021/01-2021-nd-cp was not replaced by vn/nd/2025/168-nd-cp. Not legal advice.",
       ]) {
         const resBad = portal.evaluateCitationFaithfulness({
           answerText: badReplacementText,
@@ -3738,6 +3747,310 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(disclaimerEl.textContent.includes("not tax advice"));
       assert.ok(disclaimerEl.textContent.includes("not professional advice"));
       assert.ok(scoreOut.textContent.includes("PASS · Grounded & Current"));
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
+
+  it("renders Interactive Vietnam E-Invoice & 5M VND Cashless Vendor Risk Playground (#einvoice-risk-playground) with 4 presets, Vietnam MST check-digit validation, 5M VND Law 48/2024 boundary, Decree 123/70/254 timeline, MCP/REST/CLI/ERP schema parity, zero innerHTML/lookbehinds & EN/VI disclaimer", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-einvoice-risk-"));
+    try {
+      buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      const css = readFileSync(join(REPO_ROOT, "site/styles.css"), "utf8");
+
+      // Strict hygiene: zero innerHTML/outerHTML/document.write, zero lookbehinds, zero network, zero CDN
+      assert.equal(/\b(?:innerHTML|outerHTML)\b|document\.write\b/.test(appJs), false, "site/app.js must never use innerHTML/outerHTML/document.write");
+      assert.equal(/\(\?<[=!]/.test(appJs), false, "site/app.js must contain zero regex lookbehinds (Safari <16.4 safe)");
+      assert.equal(
+        /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\b|navigator\.sendBeacon\b/.test(appJs),
+        false,
+        "site/app.js must remain 100% zero-network"
+      );
+      assert.equal(/https?:\/\//i.test(css), false, "site/styles.css must contain zero external CDNs");
+
+      const { document, portal } = bootPortalInVm(html, appJs);
+
+      // Required DOM elements & accessible controls exist
+      for (const id of [
+        "einvoice-risk-playground",
+        "einvoice-risk-disclaimer",
+        "einvoice-risk-mst-input",
+        "einvoice-risk-status-select",
+        "einvoice-risk-amount-input",
+        "einvoice-risk-payment-select",
+        "einvoice-risk-date-input",
+        "einvoice-risk-type-select",
+        "einvoice-risk-env-select",
+        "einvoice-risk-status-announcer",
+        "einvoice-risk-gate-output",
+        "einvoice-risk-citations-output",
+        "einvoice-risk-snippet-tabs",
+        "einvoice-risk-snippets-output",
+        "einvoice-risk-tab-rest",
+        "einvoice-risk-tab-mcp",
+        "einvoice-risk-tab-cli",
+        "einvoice-risk-tab-erp",
+      ]) {
+        assert.ok(document.getElementById(id), `Missing einvoice risk element #${id}`);
+      }
+
+      // 4 presets exist
+      assert.deepEqual(Object.keys(portal.EINVOICE_RISK_PRESETS), [
+        "valid_b2b",
+        "cash_over_5m",
+        "risk_supplier",
+        "decree_254_transition",
+      ]);
+
+      // Official Vietnam MST syntax & check-digit validation
+      assert.equal(portal.validateVietnamMst("0101234565").valid, true);
+      assert.equal(portal.validateVietnamMst("0101234565").kind, "enterprise");
+      assert.equal(portal.validateVietnamMst("0100109106").valid, true);
+      assert.equal(portal.validateVietnamMst("0101248141").valid, true);
+      assert.equal(portal.validateVietnamMst("0101234565-001").valid, true);
+      assert.equal(portal.validateVietnamMst("0101234565-001").kind, "branch");
+      assert.equal(portal.validateVietnamMst("0101234565-001").branchCode, "001");
+
+      const badCheckDigit = portal.validateVietnamMst("0101234567");
+      assert.equal(badCheckDigit.valid, false);
+      assert.equal(badCheckDigit.validSyntax, true);
+      assert.equal(badCheckDigit.validCheckDigit, false);
+      assert.equal(badCheckDigit.expectedCheckDigit, 5);
+      assert.equal(badCheckDigit.actualCheckDigit, 7);
+      assert.equal(badCheckDigit.errorCode, "INVALID_MST_CHECK_DIGIT");
+
+      assert.equal(portal.validateVietnamMst("0101234565-000").valid, false);
+      assert.equal(portal.validateVietnamMst("0101234565-000").errorCode, "INVALID_MST");
+      assert.equal(portal.validateVietnamMst("12345").valid, false);
+      assert.equal(portal.validateVietnamMst("abc").valid, false);
+
+      // Exact 5,000,000 VND cashless boundary under Law 48/2024/QH15 (effective 2025-07-01)
+      const cashBelow5m = portal.evaluateEinvoiceVendorRisk({
+        taxCode: "0101234565",
+        supplierStatus: "active",
+        amountVnd: 4999999,
+        paymentMethod: "cash",
+        invoiceDate: "2025-07-01",
+        invoiceType: "vat_einvoice",
+      });
+      assert.equal(cashBelow5m.valid, true);
+      assert.equal(cashBelow5m.decision, "WARN");
+      assert.equal(cashBelow5m.cashlessThresholdVnd, 5000000);
+      assert.equal(cashBelow5m.cashlessProofRequired, "conditional_on_same_day_total");
+
+      const cashAt5m = portal.evaluateEinvoiceVendorRisk({
+        taxCode: "0101234565",
+        supplierStatus: "active",
+        amountVnd: 5000000,
+        paymentMethod: "cash",
+        invoiceDate: "2025-07-01",
+        invoiceType: "vat_einvoice",
+      });
+      assert.equal(cashAt5m.valid, true);
+      assert.equal(cashAt5m.decision, "HOLD");
+      assert.equal(cashAt5m.cashlessThresholdVnd, 5000000);
+      assert.equal(cashAt5m.cashlessProofRequired, "mandatory");
+      assert.ok(cashAt5m.rules.some((r) => r.code === "CASHLESS_THRESHOLD_EXCEEDED" && r.severity === "hold"));
+
+      // Bank transfer at 5,000,000 VND on 2025-07-01 -> ALLOW
+      const bankAt5m = portal.evaluateEinvoiceVendorRisk({
+        taxCode: "0101234565",
+        supplierStatus: "active",
+        amountVnd: 5000000,
+        paymentMethod: "bank_transfer",
+        invoiceDate: "2025-07-01",
+        invoiceType: "vat_einvoice",
+      });
+      assert.equal(bankAt5m.valid, true);
+      assert.equal(bankAt5m.decision, "ALLOW");
+
+      // Pre-2025-07-01 historical 20,000,000 VND threshold (Law 13/2008/QH12)
+      const preCutover5mCash = portal.evaluateEinvoiceVendorRisk({
+        taxCode: "0101234565",
+        supplierStatus: "active",
+        amountVnd: 5000000,
+        paymentMethod: "cash",
+        invoiceDate: "2025-06-30",
+        invoiceType: "vat_einvoice",
+      });
+      assert.equal(preCutover5mCash.decision, "WARN");
+      assert.equal(preCutover5mCash.cashlessThresholdVnd, 20000000);
+      assert.equal(preCutover5mCash.vatLaw.uri, "vn/luat/2008/13-2008-qh12");
+
+      const preCutover20mCash = portal.evaluateEinvoiceVendorRisk({
+        taxCode: "0101234565",
+        supplierStatus: "active",
+        amountVnd: 20000000,
+        paymentMethod: "cash",
+        invoiceDate: "2025-06-30",
+        invoiceType: "vat_einvoice",
+      });
+      assert.equal(preCutover20mCash.decision, "HOLD");
+
+      // Supplier status HOLD rules (suspended, risk_flag, dissolved)
+      for (const badStatus of ["suspended", "risk_flag", "dissolved"]) {
+        const res = portal.evaluateEinvoiceVendorRisk({
+          taxCode: "0319876546",
+          supplierStatus: badStatus,
+          amountVnd: 1000000,
+          paymentMethod: "bank_transfer",
+          invoiceDate: "2026-03-15",
+          invoiceType: "vat_einvoice",
+        });
+        assert.equal(res.valid, true);
+        assert.equal(res.decision, "HOLD", `Supplier status ${badStatus} must trigger HOLD`);
+      }
+
+      // Governing Decree transition dates: 123/2020 -> 70/2025 (2025-06-01) -> 254/2026 (2026-07-01)
+      assert.equal(
+        portal.resolveEinvoiceGoverningDecree("2025-05-31").governingDecree.uri,
+        "vn/nd/2020/123-nd-cp"
+      );
+      assert.equal(
+        portal.resolveEinvoiceGoverningDecree("2025-06-01").governingDecree.uri,
+        "vn/nd/2025/70-nd-cp"
+      );
+      assert.equal(
+        portal.resolveEinvoiceGoverningDecree("2026-06-30").governingDecree.uri,
+        "vn/nd/2025/70-nd-cp"
+      );
+      assert.equal(
+        portal.resolveEinvoiceGoverningDecree("2026-07-01").governingDecree.uri,
+        "vn/nd/2026/254-nd-cp"
+      );
+
+      // DOM interaction across all 4 presets
+      const gateOut = document.getElementById("einvoice-risk-gate-output");
+      const citationsOut = document.getElementById("einvoice-risk-citations-output");
+      const snippetsOut = document.getElementById("einvoice-risk-snippets-output");
+
+      document.querySelector('.einv-preset-btn[data-einv-preset="valid_b2b"]').click();
+      assert.ok(gateOut.textContent.includes("ALLOW"));
+      assert.ok(citationsOut.textContent.includes("vn/luat/2024/48-2024-qh15"));
+      assert.ok(citationsOut.textContent.includes("vn/nd/2020/123-nd-cp"));
+      assert.ok(citationsOut.textContent.includes("vn/nd/2025/70-nd-cp"));
+      assert.ok(citationsOut.textContent.includes("vn/nd/2026/254-nd-cp"));
+
+      document.querySelector('.einv-preset-btn[data-einv-preset="cash_over_5m"]').click();
+      assert.ok(gateOut.textContent.includes("HOLD"));
+      assert.ok(gateOut.textContent.includes("48/2024/QH15"));
+
+      document.querySelector('.einv-preset-btn[data-einv-preset="risk_supplier"]').click();
+      assert.ok(gateOut.textContent.includes("HOLD"));
+      assert.ok(gateOut.textContent.includes("SUPPLIER_RISK_FLAG"));
+
+      document.querySelector('.einv-preset-btn[data-einv-preset="decree_254_transition"]').click();
+      assert.ok(gateOut.textContent.includes("WARN"));
+      assert.ok(gateOut.textContent.includes("254/2026/NĐ-CP"));
+      assert.ok(gateOut.textContent.includes("0101234565-001"));
+
+      // GDT external links have rel="noopener noreferrer"
+      const gdtLinks = citationsOut.querySelectorAll("a[href]");
+      assert.ok(gdtLinks.length >= 2);
+      for (const link of gdtLinks) {
+        assert.equal(link.getAttribute("rel"), "noopener noreferrer");
+      }
+
+      // Snippet tabs + strict MCP schema parity against mcp/tools.json (check_invoice_vendor_risk)
+      const mcpManifest = JSON.parse(readFileSync(join(REPO_ROOT, "mcp/tools.json"), "utf8"));
+      const invoiceTool = (mcpManifest.tools || mcpManifest).find(
+        (t) => t.name === "check_invoice_vendor_risk"
+      );
+      assert.ok(invoiceTool, "mcp/tools.json must define check_invoice_vendor_risk");
+
+      const validB2bRes = portal.evaluateEinvoiceVendorRisk(portal.EINVOICE_RISK_PRESETS.valid_b2b);
+      const prodSnips = portal.buildEinvoiceRiskSnippets(validB2bRes, { env: "prod" });
+      assert.equal(prodSnips.valid, true);
+      assert.ok(prodSnips.snippets.rest.includes("https://api.dos.ai/v1/law/risk/invoice-check"));
+      assert.ok(prodSnips.snippets.mcp.includes("https://api.dos.ai/mcp/law"));
+      assert.ok(prodSnips.snippets.cli.includes("dos-law-check mcp-test"));
+      assert.ok(prodSnips.snippets.cli.includes("dos-law-check uri-check"));
+
+      // Parse MCP JSON-RPC payload and validate strictly against mcp/tools.json inputSchema
+      const mcpDataMatch = prodSnips.snippets.mcp.match(/--data-raw '((?:[^']|'\\'')*)'/);
+      assert.ok(mcpDataMatch, "MCP snippet must include POSIX single-quoted --data-raw payload");
+      const mcpPayload = JSON.parse(mcpDataMatch[1].replace(/'\\''/g, "'"));
+      assert.equal(mcpPayload.jsonrpc, "2.0");
+      assert.equal(mcpPayload.method, "tools/call");
+      assert.equal(mcpPayload.params.name, "check_invoice_vendor_risk");
+      const mcpArgs = mcpPayload.params.arguments;
+      for (const reqKey of invoiceTool.inputSchema.required) {
+        assert.ok(reqKey in mcpArgs, `Missing required MCP arg ${reqKey}`);
+      }
+      const allowedProps = new Set(Object.keys(invoiceTool.inputSchema.properties));
+      for (const argKey of Object.keys(mcpArgs)) {
+        assert.ok(allowedProps.has(argKey), `Disallowed extra MCP arg ${argKey}`);
+      }
+      assert.match(mcpArgs.tax_code, new RegExp(invoiceTool.inputSchema.properties.tax_code.pattern));
+      assert.ok(invoiceTool.inputSchema.properties.invoice_type.enum.includes(mcpArgs.invoice_type));
+
+      // Parse REST JSON payload and validate keys match CheckInvoiceVendorRiskRequest
+      const restDataMatch = prodSnips.snippets.rest.match(/--data-raw '((?:[^']|'\\'')*)'/);
+      assert.ok(restDataMatch);
+      const restPayload = JSON.parse(restDataMatch[1].replace(/'\\''/g, "'"));
+      assert.equal(restPayload.tax_code, "0101234565");
+      assert.equal(restPayload.invoice_date, "2026-03-15");
+      assert.equal(restPayload.invoice_amount_vnd, 15000000);
+      assert.equal(restPayload.invoice_type, "vat_einvoice");
+
+      // Parse MISA / Base.vn ERP JSON payload
+      const erpObj = JSON.parse(prodSnips.snippets.erp);
+      assert.equal(erpObj.misa_meinvoice_payload.SellerTaxCode, "0101234565");
+      assert.equal(erpObj.misa_meinvoice_payload.TotalAmount, 15000000);
+      assert.equal(erpObj.base_vn_workflow_payload.pre_posting_gate, "ALLOW");
+      assert.equal(erpObj.base_vn_workflow_payload.vat_law_uri, "vn/luat/2024/48-2024-qh15");
+
+      // Click all 4 tabs + Beta gateway switch + zero secret leaks
+      document.querySelector('.einv-preset-btn[data-einv-preset="valid_b2b"]').click();
+      for (const [tabKey, expectedSub] of [
+        ["rest", "https://api.dos.ai/v1/law/risk/invoice-check"],
+        ["mcp", '"name":"check_invoice_vendor_risk"'],
+        ["cli", "dos-law-check mcp-test"],
+        ["erp", '"misa_meinvoice_payload"'],
+      ]) {
+        document.getElementById(`einvoice-risk-tab-${tabKey}`).click();
+        assert.equal(
+          document.getElementById(`einvoice-risk-tab-${tabKey}`).getAttribute("aria-selected"),
+          "true"
+        );
+        assert.ok(snippetsOut.textContent.includes(expectedSub));
+        assert.equal(/dos_sk_[A-Za-z0-9]{20,}/.test(snippetsOut.textContent), false);
+      }
+
+      const envSelect = document.getElementById("einvoice-risk-env-select");
+      envSelect.value = "beta";
+      envSelect.dispatchEvent({ type: "change", target: envSelect });
+      document.getElementById("einvoice-risk-tab-rest").click();
+      assert.ok(snippetsOut.textContent.includes("https://beta-api.dos.ai/v1/law/risk/invoice-check"));
+
+      // Invalid MST (check-digit fail & XSS payload) fails closed with aria-invalid="true" & blocks snippets
+      const mstInput = document.getElementById("einvoice-risk-mst-input");
+      mstInput.value = "0101234567";
+      mstInput.dispatchEvent({ type: "input", target: mstInput });
+      assert.equal(mstInput.getAttribute("aria-invalid"), "true");
+      assert.ok(gateOut.textContent.includes("INVALID_MST_CHECK_DIGIT"));
+      assert.equal(snippetsOut.textContent.includes("curl -sS"), false);
+
+      mstInput.value = "'; rm -rf /; <img src=x onerror=alert(1)>";
+      mstInput.dispatchEvent({ type: "input", target: mstInput });
+      assert.equal(mstInput.getAttribute("aria-invalid"), "true");
+      assert.ok(gateOut.textContent.includes("INVALID_MST"));
+      assert.equal(snippetsOut.textContent.includes("curl -sS"), false);
+
+      // Restore preset and verify EN/VI mandatory non-legal & non-tax advice disclaimers
+      document.querySelector('.einv-preset-btn[data-einv-preset="valid_b2b"]').click();
+      const disclaimerEl = document.getElementById("einvoice-risk-disclaimer");
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));
+      assert.ok(disclaimerEl.textContent.includes("không thay thế tư vấn chuyên môn"));
+
+      portal.setLanguage("en", false);
+      assert.ok(disclaimerEl.textContent.includes("not legal advice"));
+      assert.ok(disclaimerEl.textContent.includes("not tax advice"));
+      assert.ok(disclaimerEl.textContent.includes("not professional advice"));
+      assert.ok(gateOut.textContent.includes("ALLOW · Clear for ERP posting"));
     } finally {
       rmSync(tempOut, { recursive: true, force: true });
     }
