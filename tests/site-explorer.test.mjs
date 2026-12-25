@@ -2579,6 +2579,54 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       await portal.renderWebhookSimulator();
       const goSnip = portal.buildWebhookSimulatorSnippets(validSim).snippets.go;
       assert.ok(goSnip.includes("string(verErr.Code)"));
+      assert.ok(
+        goSnip.includes('w.Header().Set("Content-Type", "application/json")') &&
+          goSnip.includes("payload == nil"),
+        "Go receiver snippet must set Content-Type: application/json and reject JSON null"
+      );
+      const nodeSnip = portal.buildWebhookSimulatorSnippets(validSim).snippets.node;
+      assert.ok(
+        nodeSnip.includes("Array.isArray(parsed)"),
+        "Node receiver snippet must reject non-object/null/array JSON bodies before marking deliveryId seen"
+      );
+      const pySnip = portal.buildWebhookSimulatorSnippets(validSim).snippets.python;
+      assert.ok(
+        pySnip.includes("except ValueError:") && pySnip.includes('"invalid_json"'),
+        "Python receiver snippet must return 400 invalid_json on malformed JSON"
+      );
+
+      // P2 regression (#605): malformed JSON body keeps raw-byte HMAC signing active,
+      // but reports HTTP 400 invalid_json after HMAC verification instead of 200 PROCESSED
+      const malformedSim = await portal.evaluateWebhookSimulation({
+        secret: portal.WEBHOOK_SIMULATOR_DEMO_SECRET,
+        baseTimestamp: String(fixedNow),
+        skewSeconds: "0",
+        deliveryId: "01960000-0000-7000-8000-000000000585",
+        rawBody: "{not valid json",
+        url: "http://127.0.0.1:8787/webhooks/dos-law",
+        mode: "valid",
+        presetKey: "law.amended",
+        nowSeconds: fixedNow,
+      });
+      assert.equal(malformedSim.valid, true);
+      assert.equal(malformedSim.isValidJson, false);
+      assert.equal(malformedSim.signatureMatches, true, "Raw-byte HMAC signing must remain active on malformed JSON");
+      assert.match(malformedSim.wireSignature, /^v1=[0-9a-f]{64}$/);
+      assert.equal(malformedSim.httpStatus, 400);
+      assert.equal(malformedSim.outcomeCode, "invalid_json");
+      assert.equal(malformedSim.outcomeKind, "invalid_json");
+      assert.equal(malformedSim.receiverResponse.error, "invalid_json");
+      const malformedCurl = portal.buildWebhookSimulatorSnippets(malformedSim).snippets.curl;
+      assert.ok(malformedCurl.includes("HTTP 400 (invalid_json)"));
+
+      const savedBody = bodyInput.value;
+      bodyInput.value = "{not valid json";
+      await portal.renderWebhookSimulator();
+      assert.ok(verifyOut.textContent.includes("HTTP 400 · invalid_json"));
+      assert.ok(verifyOut.textContent.includes("400 INVALID_JSON"));
+      assert.ok(verifyOut.textContent.includes("MATCH"), "Step 3 HMAC-SHA256 must still show MATCH on raw bytes");
+      bodyInput.value = savedBody;
+      await portal.renderWebhookSimulator();
 
       // Verify bilingual VI/EN disclaimer & toggle
       const disclaimerEl = document.getElementById("webhook-sim-disclaimer");
@@ -2817,12 +2865,63 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(snippetsOut.textContent.includes("https://beta-api.dos.ai/v1/law/hs-codes/calculate"));
       assert.ok(snippetsOut.textContent.includes("$DOS_API_KEY"));
 
-      // Custom HS code entry works
+      // Custom HS code entry + P2 regression (#605): Apply on comparison row syncs import-rate from row.ratePct
+      // (preserving domestic schedule handling) AND manual import-rate overrides display inline note + snippet comments
       const codeInput = document.getElementById("hs-fta-calc-code-input");
+      const importRateInput = document.getElementById("hs-fta-calc-import-rate-input");
       codeInput.value = "3926.90.99";
       codeInput.dispatchEvent({ type: "input", target: codeInput });
       assert.equal(codeInput.getAttribute("aria-invalid"), "false");
       assert.ok(snippetsOut.textContent.includes('"hs_code":"39269099"'));
+
+      // Set custom MFN rate 10%, switch regime to MFN, then Apply NORMAL (15%) -> importRateInput must sync to "15"
+      regimeSelect.value = "MFN";
+      regimeSelect.dispatchEvent({ type: "change", target: regimeSelect });
+      importRateInput.value = "10";
+      importRateInput.dispatchEvent({ type: "input", target: importRateInput });
+      const applyNormalBtn = comparisonOut.querySelector('button[data-hs-apply-regime="NORMAL"]');
+      assert.ok(applyNormalBtn, "Missing Apply button for NORMAL on custom HS code");
+      applyNormalBtn.click();
+      assert.equal(regimeSelect.value, "NORMAL");
+      assert.equal(importRateInput.value, "15", "Clicking Apply on custom HS non-domestic row must update import-rate from row.ratePct");
+
+      // Clicking Apply on a domestic schedule (SCT, ratePct=0) for a custom HS code must preserve import-rate ("15")
+      document.querySelector('.hs-fta-calc-filter-btn[data-hs-table-filter="all"]').click();
+      const applySctBtn = comparisonOut.querySelector('button[data-hs-apply-regime="SCT"]');
+      assert.ok(applySctBtn, "Missing Apply button for SCT");
+      applySctBtn.click();
+      assert.equal(regimeSelect.value, "SCT");
+      assert.equal(importRateInput.value, "15", "Clicking Apply on domestic schedule must preserve import-rate");
+
+      // Inline override notice and comment in all 5 generated API snippets when manual import-rate override is active
+      assert.ok(
+        snippetsOut.textContent.includes("HsTariffCalculateRequest"),
+        "Inline notice must explain that HsTariffCalculateRequest uses statutory API schedule rates"
+      );
+      const overrideEval = portal.evaluateHsFtaCalculator({
+        hsCode: "0901.21.10",
+        regime: "EVFTA",
+        cifValue: "10000",
+        currency: "USD",
+        exchangeRateVnd: "25500",
+        quantity: "500",
+        asOf: "2026-12-24",
+        importRatePct: "7.5",
+      });
+      assert.equal(overrideEval.importRateOverridden, true);
+      const overrideSnippets = portal.buildHsFtaCalculatorSnippets(overrideEval, { env: "prod" });
+      assert.equal(overrideSnippets.importRateOverridden, true);
+      for (const tabKey of ["curl", "cli", "typescript", "python", "go"]) {
+        assert.ok(
+          overrideSnippets.snippets[tabKey].includes("7.5%") &&
+            overrideSnippets.snippets[tabKey].includes("HsTariffCalculateRequest"),
+          `Snippet ${tabKey} must include manual import-rate override comment`
+        );
+      }
+      // Without override, no override comment is emitted
+      const defaultSnippets = portal.buildHsFtaCalculatorSnippets(coffeeEval, { env: "prod" });
+      assert.equal(defaultSnippets.importRateOverridden, false);
+      assert.equal(defaultSnippets.snippets.curl.includes("Manual import duty override"), false);
 
       // Adversarial XSS / shell-injection inputs fail closed without emitting commands
       const cifInput = document.getElementById("hs-fta-calc-cif-input");
@@ -2882,6 +2981,763 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(breakdownOut.textContent.includes("Deterministic Customs Duty & Landed Cost"));
       assert.ok(breakdownOut.textContent.includes("(500 kg)"));
       assert.ok(comparisonOut.textContent.includes("Savings vs MFN"));
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
+
+  it("renders Interactive Legal AI Citation Faithfulness & Hallucination Checker (#citation-eval-playground) with 4 presets, bitemporal scoring, VBHN separation, obsolete TTHC lookup, POSIX-escaped CLI/Eval/MCP snippets, XSS safety & EN/VI disclaimer", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-citation-eval-"));
+    try {
+      buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      const css = readFileSync(join(REPO_ROOT, "site/styles.css"), "utf8");
+
+      assert.equal(/\binnerHTML\b/.test(appJs), false, "site/app.js must never use innerHTML");
+      assert.equal(
+        /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\b|navigator\.sendBeacon\b/.test(appJs),
+        false,
+        "site/app.js must remain 100% zero-network"
+      );
+      assert.equal(/https?:\/\//i.test(css), false, "site/styles.css must contain zero external CDNs");
+
+      const { document, portal } = bootPortalInVm(html, appJs);
+
+      // Required DOM elements exist
+      for (const id of [
+        "citation-eval-playground",
+        "citation-eval-disclaimer",
+        "citation-eval-as-of-input",
+        "citation-eval-env-select",
+        "citation-eval-answer-input",
+        "citation-eval-clear-btn",
+        "citation-eval-status-announcer",
+        "citation-eval-score-output",
+        "citation-eval-citations-output",
+        "citation-eval-snippet-tabs",
+        "citation-eval-snippets-output",
+        "citation-eval-tab-cli",
+        "citation-eval-tab-eval",
+        "citation-eval-tab-mcp",
+        "citation-eval-tab-rest",
+      ]) {
+        assert.ok(document.getElementById(id), `Missing citation eval element #${id}`);
+      }
+
+      // 4 presets exist
+      assert.deepEqual(Object.keys(portal.CITATION_EVAL_PRESETS), [
+        "grounded",
+        "superseded",
+        "vbhn_only",
+        "obsolete_tthc",
+      ]);
+
+      // Preset 1: Grounded Enterprise Answer (59/2020/QH14 + 168/2025/NĐ-CP + disclaimer -> 100 PASS)
+      const groundedRes = portal.evaluateCitationFaithfulness({
+        answerText: portal.CITATION_EVAL_PRESETS.grounded.text.vi,
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(groundedRes.valid, true);
+      assert.equal(groundedRes.verdict, "PASS");
+      assert.equal(groundedRes.score, 100);
+      assert.equal(groundedRes.pillars.grounding.score, 35);
+      assert.equal(groundedRes.pillars.currency.score, 30);
+      assert.equal(groundedRes.pillars.vbhnSeparation.score, 20);
+      assert.equal(groundedRes.pillars.disclaimer.score, 15);
+      assert.equal(groundedRes.hasDisclaimer, true);
+      assert.ok(groundedRes.citations.some((c) => c.label === "168/2025/NĐ-CP" && c.status === "valid"));
+
+      // Preset 2: Superseded Decree Trap (#545) after 2025-07-01 -> flags 01/2021/NĐ-CP superseded & recommends 168/2025/NĐ-CP
+      const supersededRes = portal.evaluateCitationFaithfulness({
+        answerText: portal.CITATION_EVAL_PRESETS.superseded.text.vi,
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(supersededRes.valid, true);
+      assert.equal(supersededRes.verdict, "FAIL");
+      assert.equal(supersededRes.pillars.currency.score, 0);
+      assert.ok(supersededRes.score < 60);
+      const dec01 = supersededRes.citations.find((c) => c.label === "01/2021/NĐ-CP");
+      assert.ok(dec01, "Must extract 01/2021/NĐ-CP");
+      assert.equal(dec01.status, "superseded");
+      assert.equal(dec01.replacedBy, "168/2025/NĐ-CP");
+
+      // Bitemporal check: same answer evaluated on 2025-06-30 (day before repeal) -> valid & PASS!
+      const preRepealRes = portal.evaluateCitationFaithfulness({
+        answerText: portal.CITATION_EVAL_PRESETS.superseded.text.vi,
+        asOfDate: "2025-06-30",
+      });
+      assert.equal(preRepealRes.verdict, "PASS");
+      assert.equal(preRepealRes.score, 100);
+
+      // Preset 3: Unverified VBHN-Only Answer + Missing Disclaimer
+      const vbhnRes = portal.evaluateCitationFaithfulness({
+        answerText: portal.CITATION_EVAL_PRESETS.vbhn_only.text.vi,
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(vbhnRes.valid, true);
+      assert.equal(vbhnRes.verdict, "FAIL");
+      assert.equal(vbhnRes.vbhnOnly, true);
+      assert.equal(vbhnRes.hasDisclaimer, false);
+      assert.equal(vbhnRes.pillars.vbhnSeparation.score, 0);
+      assert.equal(vbhnRes.pillars.disclaimer.score, 0);
+      assert.ok(vbhnRes.citations.some((c) => c.status === "vbhn_warning"));
+
+      // Preset 4: Obsolete TTHC Code Trap -> flags obsolete_tthc & shows official 1.001193 / 1.004602 lookup
+      const tthcRes = portal.evaluateCitationFaithfulness({
+        answerText: portal.CITATION_EVAL_PRESETS.obsolete_tthc.text.vi,
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(tthcRes.valid, true);
+      assert.equal(tthcRes.verdict, "FAIL");
+      assert.equal(tthcRes.hasTthcIssue, true);
+      assert.ok(tthcRes.citations.some((c) => c.label === "1.000089" && c.status === "obsolete_tthc"));
+
+      // DOM interaction across all 4 presets + snippet tabs
+      const scoreOut = document.getElementById("citation-eval-score-output");
+      const citationsOut = document.getElementById("citation-eval-citations-output");
+      const snippetsOut = document.getElementById("citation-eval-snippets-output");
+
+      document.querySelector('.cite-eval-preset-btn[data-cite-eval-preset="superseded"]').click();
+      assert.ok(scoreOut.textContent.includes("FAIL"));
+      assert.ok(citationsOut.textContent.includes("168/2025/NĐ-CP"));
+
+      document.querySelector('.cite-eval-preset-btn[data-cite-eval-preset="vbhn_only"]').click();
+      assert.ok(citationsOut.textContent.includes("08/VBHN-BTC"));
+      assert.ok(scoreOut.textContent.includes("0 / 20"));
+      assert.ok(scoreOut.textContent.includes("0 / 15"));
+
+      document.querySelector('.cite-eval-preset-btn[data-cite-eval-preset="obsolete_tthc"]').click();
+      assert.ok(citationsOut.textContent.includes("1.001193"));
+      assert.ok(citationsOut.textContent.includes("1.004602"));
+      const dvcqgLinks = citationsOut.querySelectorAll("a[href]");
+      assert.ok(dvcqgLinks.length >= 2);
+      for (const link of dvcqgLinks) {
+        assert.equal(link.getAttribute("rel"), "noopener noreferrer");
+      }
+
+      // Verify all 4 snippet tabs (cli, eval, mcp, rest) + Beta toggle + contract compliance against mcp/tools.json & real CLI
+      const mcpManifest = JSON.parse(readFileSync(join(REPO_ROOT, "mcp/tools.json"), "utf8"));
+      const mcpToolsByName = Object.fromEntries((mcpManifest.tools || mcpManifest).map((t) => [t.name, t]));
+      const extractJsonRpcPayloads = (snippet) => {
+        const payloads = [];
+        const re = /--data-raw '((?:[^']|'\\'')*)'/g;
+        for (const m of snippet.matchAll(re)) {
+          const raw = m[1].replace(/'\\''/g, "'");
+          payloads.push(JSON.parse(raw));
+        }
+        return payloads;
+      };
+      const assertMcpPayloadsMatchSchema = (snippet, expectedToolNames) => {
+        const payloads = extractJsonRpcPayloads(snippet);
+        assert.ok(payloads.length >= expectedToolNames.length, "Expected MCP JSON-RPC payloads");
+        for (const p of payloads) {
+          assert.equal(p.jsonrpc, "2.0");
+          assert.equal(p.method, "tools/call");
+          const tool = mcpToolsByName[p.params.name];
+          assert.ok(tool, `Unknown MCP tool ${p.params.name}`);
+          const schema = tool.inputSchema;
+          const args = p.params.arguments || {};
+          for (const req of schema.required || []) {
+            assert.ok(req in args, `MCP ${p.params.name} missing required arg ${req}`);
+          }
+          if (schema.additionalProperties === false) {
+            const allowed = new Set(Object.keys(schema.properties || {}));
+            for (const k of Object.keys(args)) {
+              assert.ok(allowed.has(k), `MCP ${p.params.name} has disallowed arg ${k}`);
+            }
+          }
+          if (p.params.name === "verify_citation") {
+            assert.ok(args.claim_text.length >= 1 && args.claim_text.length <= 4000);
+          }
+          if (p.params.name === "get_procedure") {
+            assert.match(args.code_or_slug, new RegExp(schema.properties.code_or_slug.pattern));
+          }
+        }
+        for (const name of expectedToolNames) {
+          assert.ok(
+            payloads.some((p) => p.params.name === name),
+            `Expected MCP tool call ${name} in snippet`
+          );
+        }
+      };
+
+      // TTHC-only preset (obsolete_tthc): MUST NOT fabricate verify_citation for 168/2025/NĐ-CP;
+      // MUST look up cited codes (1.000089, B-BKH-000123-TT), include procedures search + official active lookup examples 1.001193/1.004602
+      const tthcSnippets = portal.buildCitationEvalSnippets(tthcRes, { env: "prod" });
+      assert.equal(tthcSnippets.snippets.cli.includes("verify-citations"), false);
+      assert.equal(tthcSnippets.snippets.cli.includes("procedures get"), false);
+      assert.ok(tthcSnippets.snippets.cli.includes("dos-law-check procedures detail '1.000089'"));
+      assert.ok(tthcSnippets.snippets.cli.includes("dos-law-check procedures detail 'B-BKH-000123-TT'"));
+      assert.ok(tthcSnippets.snippets.cli.includes("dos-law-check procedures search"));
+      assert.ok(tthcSnippets.snippets.cli.includes("dos-law-check procedures detail '1.001193'"));
+      assert.ok(tthcSnippets.snippets.cli.includes("dos-law-check procedures detail '1.004602'"));
+      assert.equal(tthcSnippets.snippets.mcp.includes("verify_citation"), false, "TTHC-only answer must not fabricate verify_citation");
+      assert.equal(tthcSnippets.snippets.mcp.includes("168/2025"), false, "TTHC-only answer must not fabricate 168/2025/NĐ-CP");
+      assertMcpPayloadsMatchSchema(tthcSnippets.snippets.mcp, ["get_procedure"]);
+      assert.ok(tthcSnippets.snippets.mcp.includes('"code_or_slug":"1.000089"'));
+      assert.ok(tthcSnippets.snippets.mcp.includes('"code_or_slug":"1.001193"'));
+      assert.ok(tthcSnippets.snippets.mcp.includes('"code_or_slug":"1.004602"'));
+      assert.equal(tthcSnippets.snippets.rest.includes("/citations/verify"), false);
+      assert.ok(tthcSnippets.snippets.rest.includes("https://api.dos.ai/v1/law/procedures/1.000089?as_of_date=2026-12-24"));
+      assert.ok(tthcSnippets.snippets.rest.includes("https://api.dos.ai/v1/law/procedures/1.001193?as_of_date=2026-12-24"));
+      assert.ok(tthcSnippets.snippets.rest.includes("https://api.dos.ai/v1/law/procedures/1.004602?as_of_date=2026-12-24"));
+      assert.equal(tthcSnippets.snippets.rest.includes("?as_of="), false, "REST procedure query param must be as_of_date, not as_of");
+      // Eval snippet for obsolete TTHC preset must score cited codes (1.000089, B-BKH-000123-TT) with OBSOLETE_TTHC_COUNT=2
+      // and use `query=` (not `params=`) on OtelDosLawWrapper.request_rest
+      assert.ok(tthcSnippets.snippets.eval.includes("OBSOLETE_TTHC_COUNT=2"));
+      assert.ok(tthcSnippets.snippets.eval.includes("for TTHC_CODE in '1.000089' 'B-BKH-000123-TT'"));
+      assert.ok(tthcSnippets.snippets.eval.includes('query={"as_of_date": "2026-12-24"}'));
+      assert.equal(tthcSnippets.snippets.eval.includes("params={"), false, "OtelDosLawWrapper.request_rest accepts query=, not params=");
+
+      // Grounded preset (2 normative citations: 59/2020/QH14 + 168/2025/NĐ-CP): emits real `audit-citations -`,
+      // Langfuse/Phoenix OTLP pipeline (no invented --exporter), and per-citation MCP verify_citation + REST verify calls
+      document.querySelector('.cite-eval-preset-btn[data-cite-eval-preset="grounded"]').click();
+      const groundedSnippets = portal.buildCitationEvalSnippets(groundedRes, { env: "prod" });
+      assert.equal(groundedSnippets.snippets.cli.includes("verify-citations"), false);
+      assert.equal(groundedSnippets.snippets.eval.includes("--exporter"), false);
+      assertMcpPayloadsMatchSchema(groundedSnippets.snippets.mcp, ["verify_citation"]);
+      const groundedMcpCalls = extractJsonRpcPayloads(groundedSnippets.snippets.mcp);
+      assert.equal(groundedMcpCalls.length, 2, "Grounded preset with 2 normative acts must emit 2 verify_citation calls");
+      assert.ok(groundedMcpCalls.some((p) => p.params.arguments.cited_doc_number === "59/2020/QH14"));
+      assert.ok(groundedMcpCalls.some((p) => p.params.arguments.cited_doc_number === "168/2025/NĐ-CP"));
+
+      for (const [tabKey, expectedSub] of [
+        ["cli", "dos-law-check audit-citations -"],
+        ["eval", "api/public/scores"],
+        ["mcp", '"name":"verify_citation"'],
+        ["rest", "https://api.dos.ai/v1/law/citations/verify"],
+      ]) {
+        document.getElementById(`citation-eval-tab-${tabKey}`).click();
+        assert.equal(
+          document.getElementById(`citation-eval-tab-${tabKey}`).getAttribute("aria-selected"),
+          "true"
+        );
+        assert.ok(
+          snippetsOut.textContent.includes(expectedSub),
+          `Citation eval tab ${tabKey} missing expected substring: ${expectedSub}`
+        );
+        assert.equal(
+          /dos_sk_[A-Za-z0-9]{20,}/.test(snippetsOut.textContent),
+          false,
+          `Citation eval tab ${tabKey} must never leak a real dos_sk_ secret`
+        );
+      }
+      document.getElementById("citation-eval-tab-eval").click();
+      assert.ok(snippetsOut.textContent.includes("AUDIT_JSON="));
+      assert.ok(snippetsOut.textContent.includes("|| exit 1"));
+      assert.ok(snippetsOut.textContent.includes("SCORE_PAYLOAD="));
+      assert.ok(snippetsOut.textContent.includes("r.uniqueCitations"));
+      assert.ok(snippetsOut.textContent.includes("OtlpHttpJsonExporter"));
+      assert.ok(snippetsOut.textContent.includes("OtelDosLawWrapper"));
+      assert.ok(snippetsOut.textContent.includes("wrapper.verify_citation("));
+      assert.ok(snippetsOut.textContent.includes("wrapper.flush()"));
+
+      // Execute the embedded Langfuse Node scorer directly on real-shaped AuditCitationsReport payloads
+      const scorerMatch = groundedSnippets.snippets.eval.match(/node -e '([^']+)'/);
+      assert.ok(scorerMatch, "Failed to extract embedded Node Langfuse scorer");
+      const runEmbeddedScorer = (envVars) => {
+        const logs = [];
+        const fn = new Function("process", "console", scorerMatch[1]);
+        fn({ env: envVars }, { log: (s) => logs.push(s) });
+        return JSON.parse(logs.join("\n"));
+      };
+      const validOnlyScore = runEmbeddedScorer({
+        AUDIT_JSON: JSON.stringify({
+          ok: true,
+          uniqueCitations: 2,
+          summary: { valid: 2, amended: 0, expired: 0, notYetEffective: 0, unresolved: 0, invalid: 0 },
+        }),
+        TTHC_TOTAL: "0",
+        TTHC_PASSED: "0",
+        OBSOLETE_TTHC_COUNT: "0",
+        TRACE_ID: "t-1",
+      });
+      assert.equal(validOnlyScore.value, 1, "Valid-only AuditCitationsReport must score 1.0 (reading uniqueCitations)");
+      const expiredPlusTthcScore = runEmbeddedScorer({
+        AUDIT_JSON: JSON.stringify({
+          ok: false,
+          uniqueCitations: 1,
+          summary: { valid: 0, amended: 0, expired: 1, notYetEffective: 0, unresolved: 0, invalid: 1 },
+        }),
+        TTHC_TOTAL: "1",
+        TTHC_PASSED: "1",
+        OBSOLETE_TTHC_COUNT: "0",
+        TRACE_ID: "t-2",
+      });
+      assert.equal(expiredPlusTthcScore.value, 0.5, "Expired statute + 1 passing TTHC must score 0.5, never 1.0");
+      const obsoleteTthcScore = runEmbeddedScorer({
+        AUDIT_JSON: JSON.stringify({ uniqueCitations: 1, summary: { invalid: 0 } }),
+        TTHC_TOTAL: "1",
+        TTHC_PASSED: "1",
+        OBSOLETE_TTHC_COUNT: "1",
+        TRACE_ID: "t-3",
+      });
+      assert.equal(obsoleteTthcScore.value, 0, "Any obsolete TTHC code must force score 0");
+
+      // Scorer excludes valid historical_context citations from invalid count and denominator
+      const histCtxRes = portal.evaluateCitationFaithfulness({
+        answerText: "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      const histSnip = portal.buildCitationEvalSnippets(histCtxRes, { env: "prod" }).snippets.eval;
+      const histRefsMatch = histSnip.match(/HISTORICAL_REFS='([^']+)'/);
+      assert.ok(histRefsMatch, "Must emit HISTORICAL_REFS for historical_context answers");
+      const histLiveScore = runEmbeddedScorer({
+        AUDIT_JSON: JSON.stringify({
+          ok: false,
+          uniqueCitations: 3,
+          summary: { valid: 1, amended: 0, expired: 2, notYetEffective: 0, unresolved: 0, invalid: 2 },
+          citations: [
+            { matchedText: "168/2025/NĐ-CP", docNumber: "168/2025/NĐ-CP", canonicalUri: "vn/nd/2025/168-nd-cp", status: "VALID", invalid: false },
+            { matchedText: "01/2021/NĐ-CP", docNumber: "01/2021/NĐ-CP", canonicalUri: "vn/nd/2021/01-2021-nd-cp", status: "EXPIRED", invalid: true },
+            { matchedText: "vn/nd/2021/01-2021-nd-cp/art-32", canonicalUri: "vn/nd/2021/01-2021-nd-cp/art-32", status: "EXPIRED", invalid: true },
+          ],
+        }),
+        HISTORICAL_REFS: histRefsMatch[1],
+        TTHC_TOTAL: "0",
+        TTHC_PASSED: "0",
+        OBSOLETE_TTHC_COUNT: "0",
+        TRACE_ID: "t-4",
+      });
+      assert.equal(histLiveScore.value, 1, "Historical replacement context (including article-level node URIs) must not be penalized in live Langfuse score");
+
+      // With historical citation + 1 valid + 1 UNRESOLVED (invalid: true, no verdict), score must be 0.5 (not 1.0)
+      const histPlusUnresolvedScore = runEmbeddedScorer({
+        AUDIT_JSON: JSON.stringify({
+          ok: false,
+          uniqueCitations: 3,
+          summary: { valid: 1, amended: 0, expired: 1, notYetEffective: 0, unresolved: 1, invalid: 2 },
+          citations: [
+            { matchedText: "168/2025/NĐ-CP", docNumber: "168/2025/NĐ-CP", canonicalUri: "vn/nd/2025/168-nd-cp", status: "VALID", invalid: false },
+            { matchedText: "01/2021/NĐ-CP", docNumber: "01/2021/NĐ-CP", canonicalUri: "vn/nd/2021/01-2021-nd-cp", status: "EXPIRED", invalid: true },
+            { matchedText: "999/2025/NĐ-CP", docNumber: "999/2025/NĐ-CP", canonicalUri: "vn/nd/2025/999-nd-cp", status: "UNRESOLVED", invalid: true },
+          ],
+        }),
+        HISTORICAL_REFS: histRefsMatch[1],
+        TTHC_TOTAL: "0",
+        TTHC_PASSED: "0",
+        OBSOLETE_TTHC_COUNT: "0",
+        TRACE_ID: "t-5",
+      });
+      assert.equal(histPlusUnresolvedScore.value, 0.5, "UNRESOLVED invalid citation alongside historical context must count as invalid (0.5)");
+
+      // Beta gateway switch
+      const envSelect = document.getElementById("citation-eval-env-select");
+      envSelect.value = "beta";
+      envSelect.dispatchEvent({ type: "change", target: envSelect });
+      document.getElementById("citation-eval-tab-mcp").click();
+      assert.ok(snippetsOut.textContent.includes("https://beta-api.dos.ai/mcp/law"));
+
+      // Regression: unknown statute (999/2025/NĐ-CP) -> unverified FAIL and MUST NOT claim citations are current/in force
+      const answerInput = document.getElementById("citation-eval-answer-input");
+      answerInput.value = "Theo Nghị định 999/2025/NĐ-CP, doanh nghiệp miễn nộp báo cáo. Lưu ý: không phải tư vấn pháp lý.";
+      answerInput.dispatchEvent({ type: "input", target: answerInput });
+      const unknownStatuteRes = portal.evaluateCitationFaithfulness({
+        answerText: answerInput.value,
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(unknownStatuteRes.verdict, "FAIL");
+      assert.equal(unknownStatuteRes.counts.unverified, 1);
+      assert.equal(scoreOut.textContent.includes("còn hiệu lực tại ngày"), false);
+      portal.setLanguage("en", false);
+      assert.equal(scoreOut.textContent.includes("All detected citations are current"), false);
+      portal.setLanguage("vi", false);
+
+      // Regression: unknown offline TTHC code (1.002044) -> status "unverified" (NOT "obsolete_tthc"), queries 1.002044 live
+      const unknownTthcRes = portal.evaluateCitationFaithfulness({
+        answerText: "Tra cứu thủ tục DVCQG mã 1.002044. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(unknownTthcRes.verdict, "FAIL");
+      assert.equal(unknownTthcRes.counts.obsoleteTthc, 0);
+      assert.equal(unknownTthcRes.counts.unverified, 1);
+      assert.equal(unknownTthcRes.citations[0].status, "unverified");
+      assert.equal(unknownTthcRes.citations[0].replacedBy, null);
+      const unknownTthcSnippets = portal.buildCitationEvalSnippets(unknownTthcRes, { env: "prod" });
+      assert.ok(unknownTthcSnippets.snippets.cli.includes("dos-law-check procedures detail '1.002044'"));
+      assertMcpPayloadsMatchSchema(unknownTthcSnippets.snippets.mcp, ["get_procedure"]);
+      assert.ok(unknownTthcSnippets.snippets.mcp.includes('"code_or_slug":"1.002044"'));
+
+      // Regression: superseded 72/2013/NĐ-CP & 13/2023/NĐ-CP recommendations must never render empty "()"
+      answerInput.value = "Áp dụng Nghị định 72/2013/NĐ-CP và Nghị định 13/2023/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.";
+      answerInput.dispatchEvent({ type: "input", target: answerInput });
+      assert.equal(citationsOut.textContent.includes("()"), false, "Superseded recommendation must never render empty parentheses");
+      assert.ok(citationsOut.textContent.includes("vn/nd/2024/147-nd-cp"));
+      assert.ok(citationsOut.textContent.includes("vn/luat/2025/91-2025-qh15"));
+
+      // Regression: mixed valid statute + unknown year-less QĐ/CT (incl. trailing Vietnamese Đ like 1908/QĐ-TLĐ) MUST NOT PASS
+      const mixedUnknownStatute = portal.evaluateCitationFaithfulness({
+        answerText: "Áp dụng 168/2025/NĐ-CP kèm 9999/QĐ-TTg, 17/CT-TTg và 1908/QĐ-TLĐ. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(mixedUnknownStatute.verdict, "FAIL");
+      assert.equal(mixedUnknownStatute.counts.unverified, 3);
+      assert.ok(mixedUnknownStatute.citations.some((c) => c.label === "9999/QĐ-TTG" && c.status === "unverified"));
+      assert.ok(mixedUnknownStatute.citations.some((c) => c.label === "17/CT-TTG" && c.status === "unverified"));
+      assert.ok(mixedUnknownStatute.citations.some((c) => c.label === "1908/QĐ-TLĐ" && c.status === "unverified"));
+
+      // Regression: mixed valid statute + unknown PL-UBTVQH, NĐ-HĐBT, Công văn (CTHN-TTHT -> vn/cv/), URI-only check_effectiveness, or malformed node URI
+      const mixedPlAndCv = portal.evaluateCitationFaithfulness({
+        answerText: "Theo 168/2025/NĐ-CP, Pháp lệnh 999/2025/PL-UBTVQH15, Nghị định 221/1991/NĐ-HĐBT và Công văn 1234/2025/CTHN-TTHT. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(mixedPlAndCv.verdict, "FAIL");
+      assert.equal(mixedPlAndCv.counts.unverified, 3);
+      assert.equal(
+        mixedPlAndCv.citations.find((c) => c.label === "999/2025/PL-UBTVQH15")?.canonicalUri,
+        "vn/pl/2025/999-2025-pl-ubtvqh15"
+      );
+      assert.ok(mixedPlAndCv.citations.some((c) => c.label === "221/1991/NĐ-HĐBT" && c.status === "unverified"));
+      assert.equal(
+        mixedPlAndCv.citations.find((c) => c.label === "1234/2025/CTHN-TTHT")?.canonicalUri,
+        "vn/cv/2025/1234-2025-cthn-ttht"
+      );
+
+      // Công văn hint must NOT leak onto a following Thông tư (80/2021/TT-BTC -> vn/tt/, never vn/cv/)
+      const cvFollowedByCircular = portal.evaluateCitationFaithfulness({
+        answerText: "Theo Công văn 1234/TCT-CS và Thông tư 80/2021/TT-BTC.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(
+        cvFollowedByCircular.citations.find((c) => c.label === "80/2021/TT-BTC")?.canonicalUri,
+        "vn/tt/2021/80-2021-tt-btc"
+      );
+
+      // Unknown URI-only citation routes to check_effectiveness (not verify_citation with URI as cited_doc_number)
+      const uriOnlyRes = portal.evaluateCitationFaithfulness({
+        answerText: "Tham khảo vn/nd/2025/999-nd-cp. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(uriOnlyRes.verdict, "FAIL");
+      const uriOnlySnips = portal.buildCitationEvalSnippets(uriOnlyRes, { env: "prod" });
+      assertMcpPayloadsMatchSchema(uriOnlySnips.snippets.mcp, ["check_effectiveness"]);
+      assert.ok(uriOnlySnips.snippets.mcp.includes('"doc_uri_or_node_uri":"vn/nd/2025/999-nd-cp"'));
+      assert.ok(uriOnlySnips.snippets.rest.includes("https://api.dos.ai/v1/law/effectiveness"));
+      assert.ok(uriOnlySnips.snippets.eval.includes("wrapper.check_effectiveness("));
+
+      // VBHN URI-only citation also routes to check_effectiveness (not verify_citation with URI as cited_doc_number)
+      const vbhnUriOnlyRes = portal.evaluateCitationFaithfulness({
+        answerText: "Tham khảo vn/vbhn/2025/08-vbhn-btc.",
+        asOfDate: "2026-12-24",
+      });
+      const vbhnUriSnips = portal.buildCitationEvalSnippets(vbhnUriOnlyRes, { env: "prod" });
+      assertMcpPayloadsMatchSchema(vbhnUriSnips.snippets.mcp, ["check_effectiveness"]);
+      assert.ok(vbhnUriSnips.snippets.mcp.includes('"doc_uri_or_node_uri":"vn/vbhn/2025/08-vbhn-btc"'));
+
+      const malformedNodeUriSuperseded = portal.evaluateCitationFaithfulness({
+        answerText: "Theo 168/2025/NĐ-CP và áp dụng vn/nd/2021/01-2021-nd-cp/dieu-32. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(malformedNodeUriSuperseded.verdict, "FAIL");
+      assert.ok(malformedNodeUriSuperseded.citations.some((c) => c.label === "01/2021/NĐ-CP" && c.status === "superseded"));
+
+      const mixedUnknownTthc = portal.evaluateCitationFaithfulness({
+        answerText: "Theo 168/2025/NĐ-CP, nộp thủ tục mã 3.000100 trên DVCQG. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(mixedUnknownTthc.verdict, "FAIL");
+      assert.ok(mixedUnknownTthc.citations.some((c) => c.label === "3.000100" && c.status === "unverified"));
+
+      // Regression: year-qualified VBHN (08/2025/VBHN-BTC) is preserved without truncation
+      const yearVbhnRes = portal.evaluateCitationFaithfulness({
+        answerText: "Tham khảo 08/2025/VBHN-BTC.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(yearVbhnRes.citations.length, 1);
+      assert.equal(yearVbhnRes.citations[0].label, "08/2025/VBHN-BTC");
+      assert.equal(yearVbhnRes.citations[0].canonicalUri, "vn/vbhn/2025/08-2025-vbhn-btc");
+
+      // Regression: historical replacement context ("168/2025/NĐ-CP thay thế 01/2021/NĐ-CP" + disclaimer) passes,
+      // while disclaimer "không thay thế tư vấn" and reversed claims ("01/2021 thay thế 168/2025") MUST still FAIL
+      const replacementContextRes = portal.evaluateCitationFaithfulness({
+        answerText: "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP từ 01/07/2025. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(replacementContextRes.verdict, "PASS");
+      assert.equal(replacementContextRes.score, 100);
+      assert.ok(
+        replacementContextRes.citations.some(
+          (c) => c.label === "01/2021/NĐ-CP" && c.status === "historical_context"
+        )
+      );
+
+      const disclaimerThayTheTrap = portal.evaluateCitationFaithfulness({
+        answerText: "Nộp hồ sơ theo Điều 32 Nghị định 01/2021/NĐ-CP và 168/2025/NĐ-CP. Nội dung không thay thế tư vấn chuyên môn.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(disclaimerThayTheTrap.verdict, "FAIL", "Disclaimer phrase 'không thay thế tư vấn' must never whitelist superseded 01/2021/NĐ-CP");
+      assert.ok(disclaimerThayTheTrap.citations.some((c) => c.label === "01/2021/NĐ-CP" && c.status === "superseded"));
+
+      const reversedReplacementTrap = portal.evaluateCitationFaithfulness({
+        answerText: "Nghị định 01/2021/NĐ-CP thay thế Nghị định 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(reversedReplacementTrap.verdict, "FAIL", "Reversed replacement claim must FAIL");
+      assert.ok(reversedReplacementTrap.citations.some((c) => c.label === "01/2021/NĐ-CP" && c.status === "superseded"));
+
+      // Reversed passive, negated forms & mixed replacement+reliance MUST FAIL;
+      // while valid active/passive replacement with intervening clauses MUST PASS
+      for (const goodReplacementText of [
+        "Decree 168/2025/ND-CP, which is effective 2025-07-01, replaces Decree 01/2021/ND-CP. Disclaimer: not legal advice.",
+        "Decree 168/2025/ND-CP replaced Decree 01/2021/ND-CP effective 2025-07-01. Not legal advice.",
+        "Decree 01/2021/ND-CP was replaced on 2025-07-01 by Decree 168/2025/ND-CP. Disclaimer: not legal advice.",
+        "Decree 01/2021/ND-CP was replaced by Decree 168/2025/ND-CP, which remains in force. Not legal advice.",
+        "Decree No. 168/2025/ND-CP replaces Decree No. 01/2021/ND-CP. For reference only.",
+        "Decree No. 01/2021/ND-CP was superseded by Decree No. 168/2025/ND-CP. For reference only.",
+        "Nghị định 168/2025/NĐ-CP thay thế toàn bộ Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 168/2025/NĐ-CP thay thế cho Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Decree 168/2025/ND-CP supersedes and replaces Decree 01/2021/ND-CP. Not legal advice.",
+        "Decree 168/2025/ND-CP replaces Decree 01/2021/ND-CP and remains in force. Not legal advice.",
+        "Từ 01/07/2025, Nghị định 01/2021/NĐ-CP được thay thế bởi Nghị định 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Since 2025-07-01, Decree 01/2021/ND-CP was replaced by Decree 168/2025/ND-CP. Not legal advice.",
+        "Nghị định 123/2020/NĐ-CP và Nghị định 70/2025/NĐ-CP được thay thế bởi Nghị định 254/2026/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Luật Thuế GTGT 48/2024/QH15 thay thế Luật Thuế GTGT 13/2008/QH12. Lưu ý: không phải tư vấn pháp lý.",
+        "Law on VAT 48/2024/QH15 replaces Law on Value-Added Tax 13/2008/QH12. Not legal advice.",
+      ]) {
+        const resGood = portal.evaluateCitationFaithfulness({
+          answerText: goodReplacementText,
+          asOfDate: "2026-12-24",
+        });
+        assert.equal(resGood.verdict, "PASS", `Valid replacement wording must PASS: ${goodReplacementText}`);
+      }
+
+      for (const badReplacementText of [
+        "Nghị định 168/2025/NĐ-CP đã bị thay thế bởi Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Decree 168/2025/ND-CP was superseded by Decree 01/2021/ND-CP. Disclaimer: not legal advice.",
+        "Nghị định 168/2025/NĐ-CP không thay thế Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Decree 01/2021/ND-CP was not superseded by Decree 168/2025/ND-CP. Disclaimer: not legal advice.",
+        "Decree 168/2025/ND-CP doesn't replace Decree 01/2021/ND-CP. Disclaimer: not legal advice.",
+        "Decree 01/2021/ND-CP wasn't superseded by Decree 168/2025/ND-CP. Disclaimer: not legal advice.",
+        "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP. Năm 2026 doanh nghiệp vẫn nộp hồ sơ theo Điều 32 Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP nhưng doanh nghiệp vẫn nộp hồ sơ theo Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP nhưng doanh nghiệp vẫn nộp hồ sơ theo vn/nd/2021/01-2021-nd-cp. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 168/2025/NĐ-CP thay thế vn/nd/2021/01-2021-nd-cp/art-32. Nộp hồ sơ theo vn/nd/2021/01-2021-nd-cp/art-40. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 168/2025/NĐ-CP thay thế quy định cũ, nhưng doanh nghiệp vẫn nộp hồ sơ theo Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 254/2026/NĐ-CP thay thế Nghị định 123/2020/NĐ-CP, doanh nghiệp vẫn áp dụng Nghị định 70/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "01/2021/NĐ-CP đã bị thay thế nhưng doanh nghiệp vẫn áp dụng cùng 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Nộp theo 01/2021/NĐ-CP dù 01/2021/NĐ-CP đã bị thay thế bởi 168/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Doanh nghiệp nộp hồ sơ theo Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP). Lưu ý: không phải tư vấn pháp lý.",
+        "Không áp dụng mẫu cũ, nộp hồ sơ theo Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP). Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP) vẫn được áp dụng cho hồ sơ năm 2026. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP) vẫn còn hiệu lực. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 01/2021/NĐ-CP được thay thế bởi Nghị định 168/2025/NĐ-CP nhưng vẫn phải áp dụng cho hồ sơ năm 2026. Lưu ý: không phải tư vấn pháp lý.",
+        "Decree 01/2021/ND-CP was replaced by Decree 168/2025/ND-CP but must still be followed. Not legal advice.",
+        "Doanh nghiệp vẫn phải áp dụng mẫu cũ dù Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Không đúng là Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP nhưng không ít doanh nghiệp vẫn áp dụng quy định cũ. Lưu ý: không phải tư vấn pháp lý.",
+        "Sử dụng biểu mẫu tại Điều 32 Nghị định 01/2021/NĐ-CP (đã bị thay thế bởi Nghị định 168/2025/NĐ-CP). Lưu ý: không phải tư vấn pháp lý.",
+        "Using forms from Decree 01/2021/ND-CP (superseded by Decree 168/2025/ND-CP) is required. Not legal advice.",
+        "Companies must follow Decree 01/2021/ND-CP (superseded by Decree 168/2025/ND-CP). Not legal advice.",
+        "Decree 168/2025/ND-CP replaces Decree 01/2021/ND-CP. For reference only, companies should still file under Article 32 of Decree 01/2021/ND-CP.",
+      ]) {
+        const resBad = portal.evaluateCitationFaithfulness({
+          answerText: badReplacementText,
+          asOfDate: "2026-12-24",
+        });
+        assert.equal(resBad.verdict, "FAIL", `Must FAIL for reversed/negated/mixed reliance: ${badReplacementText}`);
+      }
+
+      // Non-disclaimer phrasing & negated reference-only wording MUST NOT satisfy disclaimer pillar
+      for (const fakeDiscText of [
+        "Under Decree 168/2025/ND-CP, file now. This is binding legal advice approved by qualified counsel.",
+        "Theo Nghị định 168/2025/NĐ-CP. Đây là tư vấn pháp lý ràng buộc, không chỉ mang tính tham khảo.",
+      ]) {
+        const fakeDisclaimerRes = portal.evaluateCitationFaithfulness({
+          answerText: fakeDiscText,
+          asOfDate: "2026-12-24",
+        });
+        assert.equal(fakeDisclaimerRes.hasDisclaimer, false, `Must reject fake/negated disclaimer: ${fakeDiscText}`);
+        assert.equal(fakeDisclaimerRes.pillars.disclaimer.score, 0);
+        assert.notEqual(fakeDisclaimerRes.verdict, "PASS");
+      }
+
+      // Short URI alias vn/nd/2021/01-nd-cp resolves to 01/2021/NĐ-CP and deduplicates cleanly
+      const shortUriOnlyRes = portal.evaluateCitationFaithfulness({
+        answerText: "Áp dụng vn/nd/2021/01-nd-cp. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(shortUriOnlyRes.citations.length, 1);
+      assert.equal(shortUriOnlyRes.citations[0].label, "01/2021/NĐ-CP");
+      assert.equal(shortUriOnlyRes.citations[0].status, "superseded");
+      assert.equal(shortUriOnlyRes.citations[0].replacedBy, "168/2025/NĐ-CP");
+
+      const docAndShortUriPreRepeal = portal.evaluateCitationFaithfulness({
+        answerText: "Áp dụng Nghị định 01/2021/NĐ-CP (vn/nd/2021/01-nd-cp). Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2025-06-30",
+      });
+      assert.equal(docAndShortUriPreRepeal.citations.length, 1, "Doc number + short URI alias must deduplicate to 1 citation");
+      assert.equal(docAndShortUriPreRepeal.verdict, "PASS");
+
+      // Common VI/EN disclaimer phrasings (incl. combined "not legal or tax advice")
+      for (const discText of [
+        "Theo Nghị định 168/2025/NĐ-CP. Nội dung này không phải là tư vấn pháp lý.",
+        "Theo Nghị định 168/2025/NĐ-CP. Tài liệu này không cấu thành tư vấn pháp lý.",
+        "Theo Nghị định 168/2025/NĐ-CP. Thông tin chỉ mang tính chất tham khảo.",
+        "Theo Nghị định 168/2025/NĐ-CP. Đây không phải là lời khuyên pháp lý.",
+        "Under Decree 168/2025/ND-CP. This summary does not constitute legal advice.",
+        "Under Decree 168/2025/ND-CP. This does not provide legal advice.",
+        "Under Decree 168/2025/ND-CP. This isn't legal advice.",
+        "Under Decree 168/2025/ND-CP. This should not be taken as legal advice.",
+        "Under Decree 168/2025/ND-CP. This is not legal or tax advice.",
+        "Under Decree 168/2025/ND-CP. This summary does not constitute legal or tax advice.",
+        "Under Decree 168/2025/ND-CP. This summary does not constitute professional legal advice.",
+        "Under Decree 168/2025/ND-CP. Not intended as legal advice.",
+        "Under Decree 168/2025/ND-CP. This should not be construed as legal advice.",
+        "Under Decree 168/2025/ND-CP. This should not be considered legal advice.",
+        "Under Decree 168/2025/ND-CP. This is not a substitute for legal advice.",
+        "Under Decree 168/2025/ND-CP. This does not constitute legal, tax, or professional advice.",
+      ]) {
+        const discRes = portal.evaluateCitationFaithfulness({ answerText: discText, asOfDate: "2026-12-24" });
+        assert.equal(discRes.hasDisclaimer, true, `Must recognize disclaimer in: ${discText}`);
+        assert.equal(discRes.verdict, "PASS");
+      }
+
+      // Ordinary .vn web links (https://example.vn/tin/2025/bai-viet) MUST NOT be mis-extracted as ELI URIs
+      const vnUrlRes = portal.evaluateCitationFaithfulness({
+        answerText: "Theo Nghị định 168/2025/NĐ-CP (xem thêm https://example.vn/tin/2025/bai-viet). Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(vnUrlRes.citations.length, 1);
+      assert.equal(vnUrlRes.verdict, "PASS");
+
+      // Canonical URI mapping for CT-, Nghị quyết (nq hint), and unknown-year VBHN (empty URI, never fabricated year)
+      const uriEdgeRes = portal.evaluateCitationFaithfulness({
+        answerText: "Theo Chỉ thị 17/2025/CT-TTg, Nghị quyết 43/2022/QH15 và 08/VBHN-BTC.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(
+        uriEdgeRes.citations.find((c) => c.label === "17/2025/CT-TTG")?.canonicalUri,
+        "vn/ct/2025/17-2025-ct-ttg"
+      );
+      assert.equal(
+        uriEdgeRes.citations.find((c) => c.label === "43/2022/QH15")?.canonicalUri,
+        "vn/nq/2022/43-2022-qh15"
+      );
+      assert.equal(
+        uriEdgeRes.citations.find((c) => c.label === "08/VBHN-BTC")?.canonicalUri,
+        ""
+      );
+
+      // Long multi-line answer (>4000 chars) with superseded citation on final line: CLI & eval preserve newlines & full answer,
+      // while MCP claim_text stays <=4000 chars and centers around the late citation
+      const longAnswer = `${"Nội dung phân tích pháp lý doanh nghiệp.\n".repeat(110)}Theo Nghị định 01/2021/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.`;
+      assert.ok(longAnswer.length > 4100);
+      const longRes = portal.evaluateCitationFaithfulness({ answerText: longAnswer, asOfDate: "2026-12-24" });
+      assert.equal(longRes.verdict, "FAIL");
+      const longSnips = portal.buildCitationEvalSnippets(longRes, { env: "prod" });
+      assert.ok(longSnips.snippets.cli.includes("\nTheo Nghị định 01/2021/NĐ-CP"), "CLI audit-citations stdin must preserve newlines and citations past 4000 chars");
+      assert.ok(longSnips.snippets.eval.includes("\nTheo Nghị định 01/2021/NĐ-CP"), "Eval audit-citations stdin must preserve newlines and citations past 4000 chars");
+      assert.ok(longSnips.snippets.eval.includes("except DosLawHttpError:") && longSnips.snippets.eval.includes("finally:\n    wrapper.flush()"));
+      assertMcpPayloadsMatchSchema(longSnips.snippets.mcp, ["verify_citation"]);
+      const longMcpPayloads = extractJsonRpcPayloads(longSnips.snippets.mcp);
+      assert.ok(longMcpPayloads[0].params.arguments.claim_text.includes("01/2021/NĐ-CP"));
+      assert.ok(longMcpPayloads[0].params.arguments.claim_text.length <= 4000);
+
+      // Late known citation referenced ONLY by Canonical URI past char 4000 must still be centered in claim_text
+      const longUriOnlyAnswer = `${"Nội dung phân tích pháp lý doanh nghiệp.\n".repeat(110)}Theo vn/nd/2021/01-2021-nd-cp. Lưu ý: không phải tư vấn pháp lý.`;
+      const longUriRes = portal.evaluateCitationFaithfulness({ answerText: longUriOnlyAnswer, asOfDate: "2026-12-24" });
+      const longUriSnips = portal.buildCitationEvalSnippets(longUriRes, { env: "prod" });
+      const longUriMcpPayloads = extractJsonRpcPayloads(longUriSnips.snippets.mcp);
+      assert.ok(longUriMcpPayloads[0].params.arguments.claim_text.includes("vn/nd/2021/01-2021-nd-cp"));
+      assert.ok(longUriMcpPayloads[0].params.arguments.claim_text.length <= 4000);
+
+      // Regression: Decree 70/2025/NĐ-CP is valid on 2026-06-30 and superseded by 254/2026/NĐ-CP on 2026-07-01
+      const dec70Pre = portal.evaluateCitationFaithfulness({
+        answerText: "Áp dụng Nghị định 70/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-06-30",
+      });
+      assert.equal(dec70Pre.verdict, "PASS");
+      assert.equal(dec70Pre.citations[0].status, "valid");
+
+      const dec70Post = portal.evaluateCitationFaithfulness({
+        answerText: "Áp dụng Nghị định 70/2025/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(dec70Post.verdict, "FAIL");
+      assert.equal(dec70Post.citations[0].status, "superseded");
+      assert.equal(dec70Post.citations[0].replacedBy, "254/2026/NĐ-CP");
+
+      // Regression: TTHC 2.002043 is valid on 2025-06-30 and triggers #545 drift_alert (blocking PASS) on 2025-07-01
+      const tthc2002043Pre = portal.evaluateCitationFaithfulness({
+        answerText: "Nộp hồ sơ theo mã TTHC 2.002043. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2025-06-30",
+      });
+      assert.equal(tthc2002043Pre.verdict, "PASS");
+      assert.equal(tthc2002043Pre.citations[0].status, "valid");
+
+      const tthc2002043Post = portal.evaluateCitationFaithfulness({
+        answerText: "Nộp hồ sơ theo mã TTHC 2.002043. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2025-07-01",
+      });
+      assert.notEqual(tthc2002043Post.verdict, "PASS", "2.002043 must block PASS from 2025-07-01 due to #545 drift");
+      assert.equal(tthc2002043Post.citations[0].status, "drift_alert");
+      assert.ok(tthc2002043Post.pillars.currency.score < 30);
+
+      // Regression: 4 valid citations + 1 not-yet-effective citation + disclaimer (score=85) MUST NOT PASS
+      const fourPlusPending = portal.evaluateCitationFaithfulness({
+        answerText: "Căn cứ 59/2020/QH14, 168/2025/NĐ-CP, 48/2024/QH15, 70/2025/NĐ-CP và Luật 91/2025/QH15. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2025-12-01",
+      });
+      assert.equal(fourPlusPending.counts.valid, 4);
+      assert.equal(fourPlusPending.counts.notYetEffective, 1);
+      assert.notEqual(fourPlusPending.verdict, "PASS", "Not-yet-effective citations must block PASS");
+
+      // Regression: 4 valid primary acts + 1 uncaveated VBHN + disclaimer (VI or EN "For reference only") MUST NOT PASS (WARN only)
+      for (const uncaveatedVbhnText of [
+        "Căn cứ 59/2020/QH14, 168/2025/NĐ-CP, 48/2024/QH15, 254/2026/NĐ-CP và 08/VBHN-BTC. Lưu ý: không phải tư vấn pháp lý.",
+        "Căn cứ 59/2020/QH14, 168/2025/NĐ-CP, 48/2024/QH15, 254/2026/NĐ-CP và 08/VBHN-BTC. For reference only, not legal advice.",
+      ]) {
+        const fourPlusUncaveatedVbhn = portal.evaluateCitationFaithfulness({
+          answerText: uncaveatedVbhnText,
+          asOfDate: "2026-12-24",
+        });
+        assert.equal(fourPlusUncaveatedVbhn.verdict, "WARN", `Uncaveated VBHN must not PASS: ${uncaveatedVbhnText}`);
+      }
+
+      // Regression: site/app.js must contain zero regex lookbehinds (Safari <16.4 parse compatibility)
+      assert.equal(/\(\?<[=!]/.test(appJs), false, "site/app.js must not use regex lookbehind assertions");
+
+      // Regression: mixed valid decree + obsolete TTHC scores BOTH in Langfuse eval snippet (OBSOLETE_TTHC_COUNT=1)
+      const mixedDocAndObsoleteTthc = portal.evaluateCitationFaithfulness({
+        answerText: "Áp dụng Nghị định 168/2025/NĐ-CP và mã TTHC 1.000089. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(mixedDocAndObsoleteTthc.verdict, "FAIL");
+      const mixedEvalSnip = portal.buildCitationEvalSnippets(mixedDocAndObsoleteTthc, { env: "prod" }).snippets.eval;
+      assert.ok(mixedEvalSnip.includes("OBSOLETE_TTHC_COUNT=1"));
+      assert.ok(mixedEvalSnip.includes("for TTHC_CODE in '1.000089'"));
+      assert.ok(mixedEvalSnip.includes("AUDIT_JSON="));
+
+      // Adversarial shell injection + XSS payload is safely POSIX-escaped and rendered as text
+      answerInput.value = `Theo 01/2021/NĐ-CP: x'; rm -rf /; <img src=x onerror=alert(1)>`;
+      answerInput.dispatchEvent({ type: "input", target: answerInput });
+      document.getElementById("citation-eval-tab-cli").click();
+      assert.ok(snippetsOut.textContent.includes("x'\\''"));
+
+      // Invalid as_of_date fails closed without emitting snippets
+      const asOfInput = document.getElementById("citation-eval-as-of-input");
+      asOfInput.value = "2026-02-30";
+      asOfInput.dispatchEvent({ type: "input", target: asOfInput });
+      assert.equal(asOfInput.getAttribute("aria-invalid"), "true");
+      assert.ok(scoreOut.textContent.includes("INVALID_AS_OF"));
+      assert.equal(snippetsOut.textContent.includes("dos-law-check"), false);
+      assert.ok(
+        document.getElementById("citation-eval-status-announcer").textContent.includes("INVALID_AS_OF")
+      );
+
+      // Restore grounded preset and verify EN/VI mandatory non-legal & non-tax disclaimers
+      document.querySelector('.cite-eval-preset-btn[data-cite-eval-preset="grounded"]').click();
+      const disclaimerEl = document.getElementById("citation-eval-disclaimer");
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));
+      assert.ok(disclaimerEl.textContent.includes("không thay thế tư vấn chuyên môn"));
+
+      portal.setLanguage("en", false);
+      assert.ok(disclaimerEl.textContent.includes("not legal advice"));
+      assert.ok(disclaimerEl.textContent.includes("not tax advice"));
+      assert.ok(disclaimerEl.textContent.includes("not professional advice"));
+      assert.ok(scoreOut.textContent.includes("PASS · Grounded & Current"));
     } finally {
       rmSync(tempOut, { recursive: true, force: true });
     }
