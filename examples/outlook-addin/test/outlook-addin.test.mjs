@@ -711,6 +711,40 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     assert.equal(noFalseFxAddress.overall_verdict, "ALLOW");
     assert.equal(noFalseFxAddress.foreign_currency_warning, null);
 
+    // Regression (P1/P2): grouped decimal totals (`6.500.000,00`, `6,500,000.00`), `US$12,000` / `USD12,000`, `MST là ...`, and street address after MST
+    const groupedDecAudit = await auditEmailCompliance(
+      {
+        subject: "Hóa đơn",
+        body: "MST: 0101234567 - 123 Nguyễn Trãi, Hà Nội. Phí giao hàng 200.000 VNĐ. Tổng cộng: 6.500.000,00.",
+      },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.deepEqual(groupedDecAudit.extracted.tax_codes, ["0101234567"]);
+    assert.equal(groupedDecAudit.overall_verdict, "WARN");
+    assert.equal(groupedDecAudit.invoice_results[0].cashless_gate.invoice_amount_vnd, 6_500_000);
+
+    const enGroupedDecAudit = await auditEmailCompliance(
+      {
+        subject: "Invoice",
+        body: "Tax code is 0101234567. Delivery 200,000 VND. Invoice total: 6,500,000.00.",
+      },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.deepEqual(enGroupedDecAudit.extracted.tax_codes, ["0101234567"]);
+    assert.equal(enGroupedDecAudit.overall_verdict, "WARN");
+    assert.equal(enGroupedDecAudit.invoice_results[0].cashless_gate.invoice_amount_vnd, 6_500_000);
+
+    const usDollarPrefixAudit = await auditEmailCompliance(
+      {
+        subject: "Contract",
+        body: "Mã số thuế là 0101234567. Contract value US$12,000 and USD12,000, phí chuyển khoản 500.000 VNĐ.",
+      },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.deepEqual(usDollarPrefixAudit.extracted.tax_codes, ["0101234567"]);
+    assert.equal(usDollarPrefixAudit.overall_verdict, "WARN");
+    assert.ok(usDollarPrefixAudit.foreign_currency_warning?.en);
+
     // Regression (P1): mixed foreign-currency contract (12,000 USD) + small 500k VND fee raises WARN (never ALLOW)
     const mixedCurrencyAudit = await auditEmailCompliance(
       {
