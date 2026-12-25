@@ -92,8 +92,8 @@ function buildMockToolResult(toolName, args, faults) {
         return {
           result: buildToolTextResult({
             query_as_of_date: asOf,
-            answer_mode: "insufficient_evidence",
-            confidence: 0,
+            answer_mode: "knowledge",
+            confidence: "insufficient_evidence",
             evidence: [],
             wiki_context: [],
             warnings: [
@@ -105,8 +105,8 @@ function buildMockToolResult(toolName, args, faults) {
       return {
         result: buildToolTextResult({
           query_as_of_date: asOf,
-          answer_mode: "grounded",
-          confidence: 0.94,
+          answer_mode: "knowledge",
+          confidence: "high",
           evidence: [
             {
               node_uri: "vn/nd/2020/123-nd-cp/art-11",
@@ -189,8 +189,8 @@ function buildMockToolResult(toolName, args, faults) {
             effective_on_date: null,
             evidence_pack: {
               query_as_of_date: asOf,
-              answer_mode: "insufficient_evidence",
-              confidence: 0,
+              answer_mode: "knowledge",
+              confidence: "insufficient_evidence",
               evidence: [],
               wiki_context: [],
               warnings: ["Không tìm thấy văn bản 9999/2099/NĐ-CP trong hệ thống pháp luật."],
@@ -206,8 +206,8 @@ function buildMockToolResult(toolName, args, faults) {
             effective_on_date: false,
             evidence_pack: {
               query_as_of_date: asOf,
-              answer_mode: "grounded",
-              confidence: 0.98,
+              answer_mode: "knowledge",
+              confidence: "high",
               evidence: [
                 {
                   node_uri: "vn/nd/2021/01-nd-cp",
@@ -229,8 +229,8 @@ function buildMockToolResult(toolName, args, faults) {
           effective_on_date: true,
           evidence_pack: {
             query_as_of_date: asOf,
-            answer_mode: "grounded",
-            confidence: 0.95,
+            answer_mode: "knowledge",
+            confidence: "high",
             evidence: [
               {
                 node_uri: "vn/nd/2020/123-nd-cp/art-11",
@@ -259,8 +259,8 @@ function buildMockToolResult(toolName, args, faults) {
             "Văn bản hợp nhất (VBHN) chỉ mang tính tham khảo biên tập, không thay thế văn bản gốc đang có hiệu lực.",
           evidence_pack: {
             query_as_of_date: asOf,
-            answer_mode: "grounded",
-            confidence: 0.96,
+            answer_mode: "knowledge",
+            confidence: "high",
             evidence: [
               {
                 node_uri: docUri,
@@ -594,6 +594,11 @@ export async function startMockMcpServer({
             description: "INJECTED FAULT: server-bound tenant_org_id leaked in schema",
           };
         }
+        if (faults.dropWebhookPattern && t.name === "subscribe_changes") {
+          if (schema.properties?.webhook_url) {
+            delete schema.properties.webhook_url.pattern;
+          }
+        }
         return {
           name: t.name,
           description: t.description,
@@ -691,38 +696,53 @@ export async function startMockMcpServer({
 
     requestLog.push({ method: req.method, rpcMethod: rpc.method });
 
+    const responseEnvelope = (rpcPayload) => {
+      const out = { ...rpcPayload };
+      if (faults.badJsonRpcVersion) {
+        out.jsonrpc = "1.0";
+      }
+      if (faults.wrongJsonRpcId !== undefined && out.id !== undefined) {
+        out.id = faults.wrongJsonRpcId;
+      }
+      return out;
+    };
+
     if (faults.leakSecretInError && rpc.method === "tools/call") {
       writeRpcResponse(
         req,
         res,
-        {
+        responseEnvelope({
           jsonrpc: "2.0",
           id: rpc.id ?? null,
           error: {
             code: -32000,
             message: `Upstream error with leaked key ${faults.leakSecretInError} and Bearer super_secret_token_999`,
           },
-        },
+        }),
         500
       );
       return;
     }
 
     if (rpc.method === "initialize") {
-      writeRpcResponse(req, res, {
-        jsonrpc: "2.0",
-        id: rpc.id,
-        result: {
-          protocolVersion: faults.wrongProtocolVersion || MCP_PROTOCOL_VERSION,
-          capabilities: {
-            tools: { listChanged: false },
+      writeRpcResponse(
+        req,
+        res,
+        responseEnvelope({
+          jsonrpc: "2.0",
+          id: rpc.id,
+          result: {
+            protocolVersion: faults.wrongProtocolVersion || MCP_PROTOCOL_VERSION,
+            capabilities: {
+              tools: { listChanged: false },
+            },
+            serverInfo: {
+              name: "dos-law-mock-mcp-server",
+              version: HARNESS_VERSION,
+            },
           },
-          serverInfo: {
-            name: "dos-law-mock-mcp-server",
-            version: HARNESS_VERSION,
-          },
-        },
-      });
+        })
+      );
       return;
     }
 
@@ -735,32 +755,67 @@ export async function startMockMcpServer({
     }
 
     if (rpc.method === "tools/list") {
-      writeRpcResponse(req, res, {
-        jsonrpc: "2.0",
-        id: rpc.id,
-        result: {
-          tools: buildToolsList(),
-        },
-      });
+      writeRpcResponse(
+        req,
+        res,
+        responseEnvelope({
+          jsonrpc: "2.0",
+          id: rpc.id,
+          result: {
+            tools: buildToolsList(),
+          },
+        })
+      );
       return;
     }
 
     if (rpc.method === "tools/call") {
       const toolName = rpc.params?.name;
       const toolArgs = rpc.params?.arguments ?? {};
+      if (toolName === "subscribe_changes" && faults.securityProbeHttpStatus) {
+        const status = Number(faults.securityProbeHttpStatus);
+        const msgByStatus = {
+          401: "Unauthorized: invalid API key",
+          403: "Forbidden: paid tier required for subscribe_changes",
+          429: "Too Many Requests: rate limit exceeded",
+          500: "Internal Server Error",
+        };
+        writeRpcResponse(
+          req,
+          res,
+          responseEnvelope({
+            jsonrpc: "2.0",
+            id: rpc.id,
+            error: {
+              code: -32000,
+              message: msgByStatus[status] || `HTTP ${status} error`,
+            },
+          }),
+          status
+        );
+        return;
+      }
       const outcome = buildMockToolResult(toolName, toolArgs, faults);
       if (outcome.error) {
-        writeRpcResponse(req, res, {
-          jsonrpc: "2.0",
-          id: rpc.id,
-          error: outcome.error,
-        });
+        writeRpcResponse(
+          req,
+          res,
+          responseEnvelope({
+            jsonrpc: "2.0",
+            id: rpc.id,
+            error: outcome.error,
+          })
+        );
       } else {
-        writeRpcResponse(req, res, {
-          jsonrpc: "2.0",
-          id: rpc.id,
-          result: outcome.result,
-        });
+        writeRpcResponse(
+          req,
+          res,
+          responseEnvelope({
+            jsonrpc: "2.0",
+            id: rpc.id,
+            result: outcome.result,
+          })
+        );
       }
       return;
     }

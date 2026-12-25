@@ -197,7 +197,7 @@ describe("examples/mcp-conformance-harness — negative fault-injection runs (fa
         (c) => c.id === "security.tenant_org_id.server_bound_rejection"
       );
       assert.equal(tenantCheck.status, "fail");
-      assert.match(tenantCheck.message, /accepted client-supplied tenant_org_id/i);
+      assert.match(tenantCheck.message, /accepted forbidden client-supplied tenant_org_id/i);
     } finally {
       await mock.close();
     }
@@ -312,8 +312,115 @@ describe("examples/mcp-conformance-harness — negative fault-injection runs (fa
         assert.ok(!rendered.includes("super_secret_token_999"), "Bearer secret leaked in rendered report");
         assert.ok(rendered.includes("[REDACTED]"));
       }
+      // Verify JUnit XML tags remain balanced even when failure text ends with Bearer token
+      const openFailures = (junitOut.match(/<failure\b/g) || []).length;
+      const closeFailures = (junitOut.match(/<\/failure>/g) || []).length;
+      assert.ok(openFailures > 0, "Expected at least one <failure> element");
+      assert.equal(openFailures, closeFailures, "Unbalanced <failure> tags in JUnit XML");
     } finally {
       await mockLeaky.close();
+    }
+  });
+
+  it("distinguishes 401/403/429 (skip) vs 500 (fail) on security probes instead of giving false passes", async () => {
+    for (const status of [401, 403, 429]) {
+      const mockAuth = await startMockMcpServer({
+        faults: { securityProbeHttpStatus: status },
+      });
+      try {
+        const report = await runConformanceSuite({
+          endpoint: mockAuth.url,
+          allowLoopback: true,
+          asOfDate: "2026-07-01",
+        });
+        const ssrfCheck = report.checks.find(
+          (c) => c.id === "security.subscribe_changes.ssrf_webhook_rejection"
+        );
+        const tenantCheck = report.checks.find(
+          (c) => c.id === "security.tenant_org_id.server_bound_rejection"
+        );
+        assert.equal(ssrfCheck.status, "skip", `Expected skip on HTTP ${status}`);
+        assert.equal(tenantCheck.status, "skip", `Expected skip on HTTP ${status}`);
+      } finally {
+        await mockAuth.close();
+      }
+    }
+
+    const mock500 = await startMockMcpServer({ faults: { securityProbeHttpStatus: 500 } });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mock500.url,
+        allowLoopback: true,
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(report.passed, false);
+      assert.equal(
+        report.checks.find((c) => c.id === "security.subscribe_changes.ssrf_webhook_rejection")
+          .status,
+        "fail"
+      );
+      assert.equal(
+        report.checks.find((c) => c.id === "security.tenant_org_id.server_bound_rejection").status,
+        "fail"
+      );
+    } finally {
+      await mock500.close();
+    }
+  });
+
+  it("fails closed on mismatched JSON-RPC id/version (JSON & SSE), missing webhook pattern, and reports null protocolVersion", async () => {
+    for (const transportMode of ["json", "sse"]) {
+      const mockBadId = await startMockMcpServer({
+        transportMode,
+        faults: { wrongJsonRpcId: 9999 },
+      });
+      try {
+        const report = await runConformanceSuite({
+          endpoint: mockBadId.url,
+          allowLoopback: true,
+          asOfDate: "2026-07-01",
+          transportMode,
+        });
+        assert.equal(report.passed, false);
+        assert.equal(report.protocolVersion, null);
+        const md = formatMarkdownReport(report);
+        const junit = formatJunitXmlReport(report);
+        assert.ok(md.includes("`not negotiated`"));
+        assert.ok(junit.includes('name="protocol_version" value="not negotiated"'));
+      } finally {
+        await mockBadId.close();
+      }
+    }
+
+    const mockBadVer = await startMockMcpServer({ faults: { badJsonRpcVersion: true } });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mockBadVer.url,
+        allowLoopback: true,
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(report.passed, false);
+      assert.match(
+        report.checks.find((c) => c.id === "mcp.initialize.protocol_version").message,
+        /Invalid JSON-RPC version/i
+      );
+    } finally {
+      await mockBadVer.close();
+    }
+
+    const mockNoPattern = await startMockMcpServer({ faults: { dropWebhookPattern: true } });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mockNoPattern.url,
+        allowLoopback: true,
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(report.passed, false);
+      const schemaCheck = report.checks.find((c) => c.id === "mcp.tools_list.required_schemas");
+      assert.equal(schemaCheck.status, "fail");
+      assert.match(schemaCheck.message, /webhook_url must define pattern/);
+    } finally {
+      await mockNoPattern.close();
     }
   });
 });
@@ -399,7 +506,12 @@ describe("examples/mcp-conformance-harness — security, guardrails & JUnit XML 
     }
   });
 
-  it("enforces agent pre-invocation and post-tool guardrails (owner confirmation, VBHN, HOLD/REFUSE)", () => {
+  it("enforces agent pre-invocation and post-tool guardrails (unknown tools, owner confirmation, VBHN, HOLD/REFUSE)", () => {
+    const unknownGate = guardToolInvocation("delete_everything", {});
+    assert.equal(unknownGate.allowed, false);
+    assert.equal(unknownGate.code, "UNKNOWN_TOOL");
+    assert.equal(unknownGate.readOnly, false);
+
     assert.equal(
       guardToolInvocation("subscribe_changes", { domains: ["tax"] }, { ownerConfirmed: false }).code,
       "OWNER_CONFIRMATION_REQUIRED"
@@ -413,7 +525,19 @@ describe("examples/mcp-conformance-harness — security, guardrails & JUnit XML 
       "PAID_TOOL_DISABLED"
     );
     assert.equal(
-      evaluateAgentGuardrail("search_laws", { answer_mode: "insufficient_evidence", evidence: [] }).action,
+      evaluateAgentGuardrail("search_laws", {
+        answer_mode: "knowledge",
+        confidence: "insufficient_evidence",
+        evidence: [],
+      }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("search_laws", {
+        answer_mode: "knowledge",
+        confidence: "high",
+        evidence: [],
+      }).action,
       "HOLD"
     );
     assert.equal(
@@ -481,17 +605,25 @@ describe("examples/mcp-conformance-harness — security, guardrails & JUnit XML 
     assert.ok(!junit.includes("dos_sk_should_not_appear_12345"));
     assert.ok(junit.includes("dos_sk_[REDACTED]"));
 
-    // Verify SSE parser handles comments & multi-line data frames
+    // Verify SSE parser handles comments & multi-line data frames and rejects mismatched id
     const sseParsed = parseSseJsonRpcResponse(
       ': keepalive\n\nevent: message\ndata: {"jsonrpc":"2.0",\ndata: "id":7,"result":{"ok":true}}\n\n',
       7
     );
     assert.deepEqual(sseParsed, { jsonrpc: "2.0", id: 7, result: { ok: true } });
+    assert.throws(
+      () =>
+        parseSseJsonRpcResponse(
+          'event: message\ndata: {"jsonrpc":"2.0","id":99,"result":{"ok":true}}\n\n',
+          7
+        ),
+      /matching id=7/
+    );
   });
 });
 
 describe("examples/mcp-conformance-harness — CLI subprocess & programmatic execution", () => {
-  it("runs CLI subprocess in --offline mode for json, markdown, and junit formats", () => {
+  it("runs CLI subprocess in --offline mode for json, markdown, and junit formats, including symlinked bin launch", () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "dos-mcp-cli-"));
     try {
       const jsonOut = execFileSync(
@@ -502,6 +634,18 @@ describe("examples/mcp-conformance-harness — CLI subprocess & programmatic exe
       const parsed = JSON.parse(jsonOut);
       assert.equal(parsed.passed, true);
       assert.equal(parsed.parity.discoveredCount, 22);
+
+      // Verify symlinked npm bin entrypoint executes normally instead of exiting silently
+      const binLink = join(tmpDir, "dos-mcp-conformance-link.mjs");
+      symlinkSync(CLI_PATH, binLink);
+      const symlinkOut = execFileSync(
+        process.execPath,
+        [binLink, "--offline", "--format", "json", "--as-of", "2026-07-01"],
+        { encoding: "utf8" }
+      );
+      const symlinkParsed = JSON.parse(symlinkOut);
+      assert.equal(symlinkParsed.passed, true);
+      assert.equal(symlinkParsed.parity.discoveredCount, 22);
 
       const junitPath = "out/conformance.xml";
       const junitStdout = execFileSync(

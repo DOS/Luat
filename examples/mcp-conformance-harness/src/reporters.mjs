@@ -74,7 +74,7 @@ export function formatMarkdownReport(report, extraSecrets = []) {
   lines.push("");
   lines.push(`- **Endpoint**: \`${safe.endpoint}\``);
   lines.push(`- **Mode**: \`${safe.mode}\` (\`${safe.transportMode ?? "auto"}\`)`);
-  lines.push(`- **Protocol Version**: \`${safe.protocolVersion ?? "2025-03-26"}\``);
+  lines.push(`- **Protocol Version**: \`${safe.protocolVersion ?? "not negotiated"}\``);
   lines.push(`- **As-Of Date**: \`${safe.asOfDate}\``);
   lines.push(`- **Manifest Source**: \`${safe.manifestSource}\``);
   lines.push(
@@ -150,26 +150,27 @@ export function formatJunitXmlReport(report, extraSecrets = []) {
   const timestamp = safe.timestamp ?? new Date().toISOString();
   const suiteName = `dos-law-mcp-conformance (${safe.mode ?? "live"})`;
 
+  const escapeRedacted = (val) => escapeXml(redactSecrets(val, extraSecrets));
   const lines = [];
   lines.push('<?xml version="1.0" encoding="UTF-8"?>');
   lines.push(
-    `<testsuites name="${escapeXml("dos-law-mcp-conformance-harness")}" tests="${total}" failures="${failures}" errors="0" skipped="${skipped}" time="${escapeXml(totalTimeSec)}">`
+    `<testsuites name="${escapeRedacted("dos-law-mcp-conformance-harness")}" tests="${total}" failures="${failures}" errors="0" skipped="${skipped}" time="${escapeRedacted(totalTimeSec)}">`
   );
   lines.push(
-    `  <testsuite name="${escapeXml(suiteName)}" tests="${total}" failures="${failures}" errors="0" skipped="${skipped}" time="${escapeXml(totalTimeSec)}" timestamp="${escapeXml(timestamp)}">`
+    `  <testsuite name="${escapeRedacted(suiteName)}" tests="${total}" failures="${failures}" errors="0" skipped="${skipped}" time="${escapeRedacted(totalTimeSec)}" timestamp="${escapeRedacted(timestamp)}">`
   );
   lines.push("    <properties>");
   lines.push(
-    `      <property name="endpoint" value="${escapeXml(safe.endpoint ?? "")}" />`
+    `      <property name="endpoint" value="${escapeRedacted(safe.endpoint ?? "")}" />`
   );
   lines.push(
-    `      <property name="protocol_version" value="${escapeXml(safe.protocolVersion ?? "2025-03-26")}" />`
+    `      <property name="protocol_version" value="${escapeRedacted(safe.protocolVersion ?? "not negotiated")}" />`
   );
   lines.push(
-    `      <property name="as_of_date" value="${escapeXml(safe.asOfDate ?? "")}" />`
+    `      <property name="as_of_date" value="${escapeRedacted(safe.asOfDate ?? "")}" />`
   );
   lines.push(
-    `      <property name="manifest_source" value="${escapeXml(safe.manifestSource ?? "")}" />`
+    `      <property name="manifest_source" value="${escapeRedacted(safe.manifestSource ?? "")}" />`
   );
   lines.push("    </properties>");
 
@@ -180,13 +181,13 @@ export function formatJunitXmlReport(report, extraSecrets = []) {
 
     if (check.status === "pass") {
       lines.push(
-        `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(caseName)}" time="${escapeXml(caseTime)}" />`
+        `    <testcase classname="${escapeRedacted(classname)}" name="${escapeRedacted(caseName)}" time="${escapeRedacted(caseTime)}" />`
       );
     } else if (check.status === "skip") {
       lines.push(
-        `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(caseName)}" time="${escapeXml(caseTime)}">`
+        `    <testcase classname="${escapeRedacted(classname)}" name="${escapeRedacted(caseName)}" time="${escapeRedacted(caseTime)}">`
       );
-      lines.push(`      <skipped message="${escapeXml(check.message ?? "Skipped")}" />`);
+      lines.push(`      <skipped message="${escapeRedacted(check.message ?? "Skipped")}" />`);
       lines.push("    </testcase>");
     } else {
       const detailText =
@@ -194,10 +195,10 @@ export function formatJunitXmlReport(report, extraSecrets = []) {
           ? `${check.message ?? "Conformance check failed"}\n${JSON.stringify(check.details, null, 2)}`
           : check.message ?? "Conformance check failed";
       lines.push(
-        `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(caseName)}" time="${escapeXml(caseTime)}">`
+        `    <testcase classname="${escapeRedacted(classname)}" name="${escapeRedacted(caseName)}" time="${escapeRedacted(caseTime)}">`
       );
       lines.push(
-        `      <failure message="${escapeXml(check.message ?? "Conformance check failed")}" type="${escapeXml(`ConformanceFailure.${check.category ?? "general"}`)}">${escapeXml(detailText)}</failure>`
+        `      <failure message="${escapeRedacted(check.message ?? "Conformance check failed")}" type="${escapeRedacted(`ConformanceFailure.${check.category ?? "general"}`)}">${escapeRedacted(detailText)}</failure>`
       );
       lines.push("    </testcase>");
     }
@@ -207,7 +208,7 @@ export function formatJunitXmlReport(report, extraSecrets = []) {
   lines.push("</testsuites>");
   lines.push("");
 
-  return redactSecrets(lines.join("\n"), extraSecrets);
+  return lines.join("\n");
 }
 
 /**

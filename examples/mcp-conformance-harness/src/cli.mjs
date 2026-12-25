@@ -17,7 +17,7 @@
  * @license Apache-2.0
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -54,6 +54,7 @@ Options:
   --as-of <YYYY-MM-DD>             Point-in-time ISO legal date (default: today in Asia/Ho_Chi_Minh)
   --manifest <path>                Custom path to mcp/tools.json (defaults to repo mcp/tools.json or built-in)
   --timeout-ms <ms>                Per-request timeout in ms (500..60000, default: ${DEFAULT_TIMEOUT_MS})
+  --probe-server-security-rejections Opt in to live negative subscribe_changes probes on non-loopback endpoints
   --skip-server-security-probes    Skip live negative tools/call probes (schema + client guardrails still run)
   -v, --version                    Print harness version
   -h, --help                       Show this help text
@@ -85,7 +86,7 @@ export function parseCliArgs(argv, env = process.env) {
     asOfDate: env.DOS_CONFORMANCE_AS_OF?.trim() || formatVietnamIsoDate(),
     manifestPath: undefined,
     timeoutMs: DEFAULT_TIMEOUT_MS,
-    probeServerSecurityRejections: true,
+    probeServerSecurityRejections: undefined,
     apiKey: env.DOS_API_KEY?.trim() || "",
   };
 
@@ -113,6 +114,9 @@ export function parseCliArgs(argv, env = process.env) {
         break;
       case "--allow-loopback":
         opts.allowLoopback = true;
+        break;
+      case "--probe-server-security-rejections":
+        opts.probeServerSecurityRejections = true;
         break;
       case "--skip-server-security-probes":
         opts.probeServerSecurityRejections = false;
@@ -272,8 +276,14 @@ export async function runCli(
   }
 }
 
-const isDirectEntry =
-  process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const isDirectEntry = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
+})();
 
 if (isDirectEntry) {
   const { exitCode } = await runCli(process.argv.slice(2));

@@ -15,7 +15,7 @@ Vietnamese guide: [README.vi.md](./README.vi.md)
      - **17 Free read-only tools**: `search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `compare_versions`, `get_related_laws`, `get_recent_changes`, `get_wiki_topic`, `verify_citation`, `search_precedents`, `get_precedent`, `search_templates`, `get_template`, `search_hs_codes`, `get_hs_tariff`, `search_procedures`, `get_procedure`.
      - **5 Paid tools** (4 read-only + 1 write): `check_obligations`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`, and write tool `subscribe_changes`.
 3. **Safe Read-Only Legal Tool Probes (`tools`)**
-   - `search_laws`: Validates `EvidencePack` structure (`query_as_of_date`, `answer_mode`, `evidence`, `warnings`).
+   - `search_laws`: Validates canonical `EvidencePack` structure (`query_as_of_date`, `answer_mode: "knowledge" | "execution"`, `confidence: "high" | "medium" | "insufficient_evidence"`, `evidence`, `wiki_context`, `warnings`).
    - `check_effectiveness`: Verifies `#545` Decree `01/2021/NĐ-CP` (`vn/nd/2021/01-nd-cp`) is `expired` and replaced by Decree `168/2025/NĐ-CP` (`vn/nd/2025/168-nd-cp`, effective `2025-07-01`).
    - `verify_citation`: Anti-hallucination citation verification (`verdict`, `citation_exists`, `evidence_pack`).
    - `search_procedures` & `get_procedure`: Verifies official DVCQG procedures **`1.001193`** (*Đăng ký khai sinh*) and **`1.004602`** (*Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế*) with strict `https://dichvucong.gov.vn/` provenance.
@@ -26,7 +26,7 @@ Vietnamese guide: [README.vi.md](./README.vi.md)
    - **VBHN** (*Văn bản hợp nhất*) editorial consolidation separation from operative primary statutes via `get_law_as_of` and `isConsolidatedVbhn`.
 5. **Security Guardrails (`security`)**
    - `subscribe_changes` strictly blocked without explicit `ownerConfirmed: true` approval (`guardToolInvocation`).
-   - Strict anti-SSRF & HTTPS-only validation of `subscribe_changes.webhook_url` (blocks `http://`, loopback, RFC1918, link-local, and cloud metadata endpoints on both client and server).
+   - Strict anti-SSRF & HTTPS-only validation of `subscribe_changes.webhook_url` (blocks `http://`, loopback, RFC1918, link-local, and cloud metadata endpoints; live write-tool server probes are opt-in via `--probe-server-security-rejections`).
    - Strict rejection of client-supplied `tenant_org_id` (always server-bound; verified absent from all 22 schemas and rejected fail-closed on `tools/call`).
 
 ## Quickstart

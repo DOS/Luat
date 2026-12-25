@@ -15,7 +15,7 @@ English guide: [README.md](./README.md)
      - **17 công cụ Miễn phí chỉ đọc (Free)**: `search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `compare_versions`, `get_related_laws`, `get_recent_changes`, `get_wiki_topic`, `verify_citation`, `search_precedents`, `get_precedent`, `search_templates`, `get_template`, `search_hs_codes`, `get_hs_tariff`, `search_procedures`, `get_procedure`.
      - **5 công cụ Trả phí (Paid)** (4 chỉ đọc + 1 ghi): `check_obligations`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`, và công cụ ghi `subscribe_changes`.
 3. **Gọi thử an toàn các công cụ chỉ đọc (`tools`)**
-   - `search_laws`: Xác thực cấu trúc `EvidencePack` (`query_as_of_date`, `answer_mode`, `evidence`, `warnings`).
+   - `search_laws`: Xác thực cấu trúc `EvidencePack` chuẩn (`query_as_of_date`, `answer_mode: "knowledge" | "execution"`, `confidence: "high" | "medium" | "insufficient_evidence"`, `evidence`, `wiki_context`, `warnings`).
    - `check_effectiveness`: Kiểm tra chuẩn `#545` — Nghị định `01/2021/NĐ-CP` (`vn/nd/2021/01-nd-cp`) đã `expired` và được thay thế bởi Nghị định `168/2025/NĐ-CP` (`vn/nd/2025/168-nd-cp`, hiệu lực từ `2025-07-01`).
    - `verify_citation`: Xác minh trích dẫn chống bịa đặt (`verdict`, `citation_exists`, `evidence_pack`).
    - `search_procedures` & `get_procedure`: Kiểm tra thủ tục hành chính DVCQG chuẩn **`1.001193`** (*Đăng ký khai sinh*) và **`1.004602`** (*Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế*) với nguồn bắt buộc thuộc `https://dichvucong.gov.vn/`.
@@ -26,7 +26,7 @@ English guide: [README.md](./README.md)
    - Tách bạch **Văn bản hợp nhất (VBHN)** chỉ mang tính biên tập tham khảo khỏi văn bản quy phạm pháp luật gốc đang có hiệu lực qua `get_law_as_of` và `isConsolidatedVbhn`.
 5. **Rào chắn bảo mật (`security`)**
    - Chặn gọi `subscribe_changes` khi chưa có xác nhận rõ ràng từ chủ sở hữu (`ownerConfirmed: true`).
-   - Chặn URL webhook SSRF & phi HTTPS trên cả client lẫn server (chặn `http://`, loopback, RFC1918, link-local, metadata đám mây).
+   - Chặn URL webhook SSRF & phi HTTPS trên cả client lẫn server (chặn `http://`, loopback, RFC1918, link-local, metadata đám mây; thăm dò trực tiếp công cụ ghi trên máy chủ live chỉ chạy khi bật `--probe-server-security-rejections`).
    - Chặn tuyệt đối `tenant_org_id` từ phía client (luôn gắn cứng phía máy chủ; kiểm tra vắng mặt ở 22/22 lược đồ và bị máy chủ từ chối đóng an toàn).
 
 ## Hướng dẫn nhanh

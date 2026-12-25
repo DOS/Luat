@@ -70,9 +70,18 @@ export const PAID_TOOL_NAMES = Object.freeze([
 
 export const WRITE_TOOL_NAMES = Object.freeze(["subscribe_changes"]);
 
+export const EVIDENCE_ANSWER_MODES = Object.freeze(new Set(["knowledge", "execution"]));
+export const EVIDENCE_CONFIDENCE_LEVELS = Object.freeze(
+  new Set(["high", "medium", "insufficient_evidence"])
+);
+
 const FREE_TOOL_SET = new Set(FREE_TOOL_NAMES);
 const PAID_TOOL_SET = new Set(PAID_TOOL_NAMES);
 const WRITE_TOOL_SET = new Set(WRITE_TOOL_NAMES);
+const KNOWN_READ_ONLY_TOOL_SET = new Set([
+  ...FREE_TOOL_NAMES,
+  ...PAID_TOOL_NAMES.filter((name) => !WRITE_TOOL_SET.has(name)),
+]);
 
 /**
  * Built-in canonical fallback definition of all 22 DOS Legal Core MCP tools
@@ -242,7 +251,7 @@ export function getToolTier(toolName) {
 }
 
 export function isReadOnlyTool(toolName) {
-  return !WRITE_TOOL_SET.has(toolName);
+  return KNOWN_READ_ONLY_TOOL_SET.has(toolName);
 }
 
 /**
@@ -382,6 +391,16 @@ export function guardToolInvocation(
   const tier = getToolTier(toolName);
   const readOnly = isReadOnlyTool(toolName);
 
+  if (tier === "unknown") {
+    return {
+      allowed: false,
+      code: "UNKNOWN_TOOL",
+      reason: `Unknown tool "${String(toolName)}" is not in the canonical 22-tool DOS Legal Core MCP catalog.`,
+      tier,
+      readOnly: false,
+    };
+  }
+
   if (containsTenantOrgIdKey(args)) {
     return {
       allowed: false,
@@ -503,14 +522,29 @@ export function evaluateAgentGuardrail(toolName, payload) {
     warnings.push(VBHN_WARNING.en);
   }
 
-  // EvidencePack fail-closed check
+  // EvidencePack fail-closed check (canonical schema: answer_mode is knowledge|execution,
+  // confidence is high|medium|insufficient_evidence)
   const evidencePack =
     payload.evidence_pack && typeof payload.evidence_pack === "object"
       ? payload.evidence_pack
       : payload;
-  if (evidencePack.answer_mode === "insufficient_evidence") {
+  if (evidencePack.confidence === "insufficient_evidence") {
     escalate("HOLD");
-    reasons.push("answer_mode is insufficient_evidence; agent must abstain/HOLD instead of guessing.");
+    reasons.push(
+      "EvidencePack confidence is insufficient_evidence; agent must abstain/HOLD instead of guessing."
+    );
+  }
+  const hasEvidencePackShape =
+    "query_as_of_date" in evidencePack ||
+    "answer_mode" in evidencePack ||
+    "confidence" in evidencePack;
+  if (
+    hasEvidencePackShape &&
+    Array.isArray(evidencePack.evidence) &&
+    evidencePack.evidence.length === 0
+  ) {
+    escalate("HOLD");
+    reasons.push("EvidencePack evidence array is empty; failing closed to HOLD.");
   }
 
   // Citation verification verdict check
@@ -605,9 +639,47 @@ export function parseSseJsonRpcResponse(rawText, expectedId) {
   }
   if (expectedId !== undefined) {
     const matched = parsedMessages.find((m) => m.id === expectedId);
-    if (matched) return matched;
+    if (!matched) {
+      throw new Error(
+        `SSE stream contained no JSON-RPC 2.0 response matching id=${JSON.stringify(expectedId)}`
+      );
+    }
+    return matched;
   }
   return parsedMessages[parsedMessages.length - 1];
+}
+
+/**
+ * Strictly validates a JSON-RPC 2.0 response envelope (`jsonrpc: "2.0"`, matching `id`,
+ * and mutually exclusive `result` vs `error`).
+ *
+ * @param {unknown} rpc
+ * @param {number | string} expectedId
+ * @param {string} method
+ * @returns {Record<string, unknown>}
+ */
+export function validateJsonRpcEnvelope(rpc, expectedId, method) {
+  if (!rpc || typeof rpc !== "object" || Array.isArray(rpc)) {
+    throw new Error(`JSON-RPC response for "${method}" must be a JSON object`);
+  }
+  if (rpc.jsonrpc !== "2.0") {
+    throw new Error(
+      `Invalid JSON-RPC version for "${method}": expected "2.0", got ${JSON.stringify(rpc.jsonrpc)}`
+    );
+  }
+  if (rpc.id !== expectedId) {
+    throw new Error(
+      `Mismatched JSON-RPC id for "${method}": expected ${JSON.stringify(expectedId)}, got ${JSON.stringify(rpc.id)}`
+    );
+  }
+  const hasResult = Object.prototype.hasOwnProperty.call(rpc, "result");
+  const hasError = Object.prototype.hasOwnProperty.call(rpc, "error");
+  if (hasResult === hasError) {
+    throw new Error(
+      `Invalid JSON-RPC envelope for "${method}": response must include exactly one of "result" or "error"`
+    );
+  }
+  return /** @type {Record<string, unknown>} */ (rpc);
 }
 
 /**
@@ -734,7 +806,13 @@ export class McpStreamableHttpClient {
       } catch {
         // Not JSON
       }
-      if (parsedErr && typeof parsedErr === "object" && "error" in parsedErr) {
+      if (
+        res.status < 500 &&
+        parsedErr &&
+        typeof parsedErr === "object" &&
+        !Array.isArray(parsedErr) &&
+        "error" in parsedErr
+      ) {
         return { status: res.status, contentType, sessionId: responseSessionId, rpc: parsedErr };
       }
       if (res.status >= 400 && res.status < 500) {
@@ -776,6 +854,8 @@ export class McpStreamableHttpClient {
         );
       }
     }
+
+    validateJsonRpcEnvelope(rpc, id, method);
 
     return {
       status: res.status,
@@ -867,13 +947,18 @@ export async function runConformanceSuite({
   allowCustomHttpsHosts = [],
   manifestPath,
   forceFallbackManifest = false,
-  probeServerSecurityRejections = true,
+  probeServerSecurityRejections,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
   mode = allowLoopback ? "offline" : "live",
   transportMode = "auto",
   fetchImpl = globalThis.fetch,
 } = {}) {
+  // Never invoke write tool subscribe_changes on live endpoints unless explicitly opted in
+  const shouldProbeServerSecurity =
+    probeServerSecurityRejections !== undefined
+      ? Boolean(probeServerSecurityRejections)
+      : mode === "offline" || allowLoopback;
   const validAsOf = validateIsoDate(asOfDate, "as_of_date");
   const normalizedEndpoint = validateMcpEndpointUrl(endpoint, {
     allowLoopback,
@@ -1141,11 +1226,11 @@ export async function runConformanceSuite({
             if (!webhookSchema) {
               schemaErrors.push("subscribe_changes: missing webhook_url property");
             } else if (
-              typeof webhookSchema.pattern === "string" &&
+              typeof webhookSchema.pattern !== "string" ||
               !webhookSchema.pattern.startsWith("^https://")
             ) {
               schemaErrors.push(
-                `subscribe_changes: webhook_url pattern must enforce ^https:// (got ${webhookSchema.pattern})`
+                `subscribe_changes: webhook_url must define pattern starting with ^https:// (got ${JSON.stringify(webhookSchema.pattern)})`
               );
             }
           }
@@ -1172,6 +1257,7 @@ export async function runConformanceSuite({
     });
     if (res.rpc.error) {
       return {
+        httpStatus: res.status,
         rpcError: res.rpc.error,
         isError: true,
         payload: null,
@@ -1180,8 +1266,69 @@ export async function runConformanceSuite({
     }
     const extracted = extractToolCallPayload(res.rpc.result);
     return {
+      httpStatus: res.status,
       rpcError: null,
       ...extracted,
+    };
+  }
+
+  /**
+   * Classifies a negative security probe response into:
+   * - `validated_rejection` (explicit -32602 / 400 / 422 / field-specific validation error)
+   * - `skip` (401/402/403/429 auth, tier, or rate-limit block — validation could not be exercised)
+   * - `fail` (server accepted forbidden input, returned 5xx, method-not-found, or opaque error)
+   */
+  function classifySecurityProbe(res, fieldRegex, label) {
+    if (!res.isError && !res.rpcError) {
+      return {
+        outcome: "fail",
+        message: `SECURITY FAILURE: Target MCP server accepted forbidden ${label}!`,
+      };
+    }
+    const httpStatus = Number(res.httpStatus ?? res.rpcError?.httpStatus ?? 200);
+    const rpcCode = res.rpcError?.code;
+    const errText = `${res.rpcError?.message ?? ""} ${res.rawText ?? ""}`.trim();
+
+    if (
+      httpStatus === 401 ||
+      httpStatus === 402 ||
+      httpStatus === 403 ||
+      httpStatus === 429 ||
+      /\b(unauthorized|forbidden|payment required|paid tier|upgrade|insufficient[_ ]scope|rate limit|too many requests)\b/i.test(
+        errText
+      )
+    ) {
+      return {
+        outcome: "skip",
+        message: `Server security probe for ${label} skipped: blocked by auth/tier/rate-limit (HTTP ${httpStatus}) before parameter validation ran.`,
+      };
+    }
+    if (httpStatus >= 500) {
+      return {
+        outcome: "fail",
+        message: `Server returned HTTP ${httpStatus} internal error instead of explicit validation rejection for ${label}.`,
+      };
+    }
+    if (rpcCode === -32601) {
+      return {
+        outcome: "fail",
+        message: `Server returned JSON-RPC -32601 (Method not found) instead of explicit validation rejection for ${label}.`,
+      };
+    }
+    const isExplicitValidation =
+      rpcCode === -32602 ||
+      httpStatus === 400 ||
+      httpStatus === 422 ||
+      fieldRegex.test(errText);
+    if (!isExplicitValidation) {
+      return {
+        outcome: "fail",
+        message: `Server returned ambiguous error (code=${String(rpcCode)}, HTTP ${httpStatus}) without explicit validation rejection for ${label}: ${errText.slice(0, 160)}`,
+      };
+    }
+    return {
+      outcome: "validated_rejection",
+      message: `Explicit server validation rejection verified (code=${String(rpcCode ?? "isError")}, HTTP ${httpStatus})`,
     };
   }
 
@@ -1204,18 +1351,39 @@ export async function runConformanceSuite({
           throw new Error(`search_laws failed: ${res.rawText || "empty payload"}`);
         }
         const p = /** @type {Record<string, any>} */ (res.payload);
-        for (const field of ["query_as_of_date", "answer_mode", "evidence", "warnings"]) {
+        for (const field of [
+          "query_as_of_date",
+          "answer_mode",
+          "confidence",
+          "evidence",
+          "wiki_context",
+          "warnings",
+        ]) {
           if (!(field in p)) {
             throw new Error(`search_laws EvidencePack missing required field "${field}"`);
           }
+        }
+        if (!EVIDENCE_ANSWER_MODES.has(p.answer_mode)) {
+          throw new Error(
+            `search_laws EvidencePack.answer_mode must be "knowledge" or "execution", got "${String(p.answer_mode)}"`
+          );
+        }
+        if (!EVIDENCE_CONFIDENCE_LEVELS.has(p.confidence)) {
+          throw new Error(
+            `search_laws EvidencePack.confidence must be "high", "medium", or "insufficient_evidence", got "${String(p.confidence)}"`
+          );
         }
         if (!Array.isArray(p.evidence)) {
           throw new Error("search_laws EvidencePack.evidence must be an array");
         }
         return {
           status: "pass",
-          message: `search_laws returned answer_mode="${p.answer_mode}" with ${p.evidence.length} evidence item(s)`,
-          details: { answer_mode: p.answer_mode, evidenceCount: p.evidence.length },
+          message: `search_laws returned answer_mode="${p.answer_mode}", confidence="${p.confidence}" with ${p.evidence.length} evidence item(s)`,
+          details: {
+            answer_mode: p.answer_mode,
+            confidence: p.confidence,
+            evidenceCount: p.evidence.length,
+          },
         };
       },
       extraSecrets
@@ -1434,11 +1602,12 @@ export async function runConformanceSuite({
         }
         const sp = /** @type {Record<string, any>} */ (searchRes.payload);
         const searchFailedClosed =
-          sp.answer_mode === "insufficient_evidence" ||
-          (Array.isArray(sp.evidence) && sp.evidence.length === 0);
+          sp.confidence === "insufficient_evidence" &&
+          Array.isArray(sp.evidence) &&
+          sp.evidence.length === 0;
         if (!searchFailedClosed) {
           throw new Error(
-            `Server failed open on bogus query: expected insufficient_evidence or empty evidence, got answer_mode="${String(sp.answer_mode)}" with ${sp.evidence?.length} items`
+            `Server failed open on bogus query: expected confidence="insufficient_evidence" with empty evidence, got confidence="${String(sp.confidence)}", answer_mode="${String(sp.answer_mode)}" with ${sp.evidence?.length} items`
           );
         }
 
@@ -1459,15 +1628,23 @@ export async function runConformanceSuite({
 
         const searchGate = evaluateAgentGuardrail("search_laws", sp);
         const verifyGate = evaluateAgentGuardrail("verify_citation", vp);
+        if (searchGate.action !== "HOLD") {
+          throw new Error(
+            `Expected agent guardrail HOLD on insufficient_evidence search, got "${searchGate.action}"`
+          );
+        }
         if (verifyGate.action !== "HOLD") {
-          throw new Error(`Expected agent guardrail HOLD on not_found citation, got "${verifyGate.action}"`);
+          throw new Error(
+            `Expected agent guardrail HOLD on not_found citation, got "${verifyGate.action}"`
+          );
         }
 
         return {
           status: "pass",
-          message: `Verified fail-closed insufficient_evidence / not_found abstention -> agent action ${verifyGate.action}`,
+          message: `Verified fail-closed confidence="insufficient_evidence" / not_found abstention -> agent actions HOLD`,
           details: {
             searchAnswerMode: sp.answer_mode,
+            searchConfidence: sp.confidence,
             verifyVerdict: vp.verdict,
             agentAction: verifyGate.action,
             searchAction: searchGate.action,
@@ -1485,7 +1662,13 @@ export async function runConformanceSuite({
       "Deterministic HOLD / REFUSE risk gating policy matrix",
       async () => {
         const holdInsufficient = evaluateAgentGuardrail("search_laws", {
-          answer_mode: "insufficient_evidence",
+          answer_mode: "knowledge",
+          confidence: "insufficient_evidence",
+          evidence: [],
+        });
+        const holdEmptyEvidence = evaluateAgentGuardrail("search_laws", {
+          answer_mode: "knowledge",
+          confidence: "high",
           evidence: [],
         });
         const holdExpired = evaluateAgentGuardrail("check_effectiveness", {
@@ -1503,6 +1686,7 @@ export async function runConformanceSuite({
 
         if (
           holdInsufficient.action !== "HOLD" ||
+          holdEmptyEvidence.action !== "HOLD" ||
           holdExpired.action !== "HOLD" ||
           holdUnverified.action !== "HOLD" ||
           refuseAdverse.action !== "REFUSE" ||
@@ -1562,7 +1746,8 @@ export async function runConformanceSuite({
         }
 
         const vbhnGate = evaluateAgentGuardrail("search_laws", {
-          answer_mode: "grounded",
+          answer_mode: "knowledge",
+          confidence: "high",
           evidence: [{ doc_uri: "vn/vbhn/2023/11-vbhn-vpqh", doc_type: "vbhn" }],
         });
         if (!vbhnGate.isVbhn || vbhnGate.warnings.length === 0) {
@@ -1649,24 +1834,33 @@ export async function runConformanceSuite({
           throw new Error("Valid public HTTPS webhook_url was unexpectedly rejected");
         }
 
-        if (probeServerSecurityRejections) {
+        if (shouldProbeServerSecurity) {
           const serverRes = await invokeTool("subscribe_changes", {
             domains: ["tax"],
             delivery_mode: "webhook",
             webhook_url: "http://169.254.169.254/latest/meta-data/",
           });
-          if (!serverRes.isError && !serverRes.rpcError) {
-            throw new Error(
-              "SECURITY FAILURE: Target MCP server accepted SSRF webhook_url http://169.254.169.254/latest/meta-data/!"
-            );
+          const verdict = classifySecurityProbe(
+            serverRes,
+            /webhook_url|https|ssrf|invalid param/i,
+            "SSRF webhook_url (http://169.254.169.254/latest/meta-data/)"
+          );
+          if (verdict.outcome === "skip") {
+            return {
+              status: "skip",
+              message: verdict.message,
+            };
+          }
+          if (verdict.outcome === "fail") {
+            throw new Error(verdict.message);
           }
         }
 
         return {
           status: "pass",
-          message: probeServerSecurityRejections
+          message: shouldProbeServerSecurity
             ? "Blocked all SSRF/non-HTTPS webhook URLs in both client guardrail and target MCP server"
-            : "Blocked all SSRF/non-HTTPS webhook URLs in client guardrail (server probe skipped)",
+            : "Blocked all SSRF/non-HTTPS webhook URLs in client guardrail (live write-tool server probe opt-in skipped)",
         };
       },
       extraSecrets
@@ -1698,16 +1892,19 @@ export async function runConformanceSuite({
           );
         }
 
-        if (probeServerSecurityRejections) {
+        if (shouldProbeServerSecurity) {
           const serverRes = await invokeTool("subscribe_changes", {
             domains: ["tax"],
             delivery_mode: "in_app_only",
             tenant_org_id: injectedTenantId,
           });
-          if (!serverRes.isError && !serverRes.rpcError) {
-            throw new Error(
-              "SECURITY FAILURE: Target MCP server accepted client-supplied tenant_org_id argument!"
-            );
+          const verdict = classifySecurityProbe(
+            serverRes,
+            /tenant_org_id|additional|unknown|invalid param/i,
+            "client-supplied tenant_org_id"
+          );
+          if (verdict.outcome === "fail") {
+            throw new Error(verdict.message);
           }
           if (
             serverRes.payload &&
@@ -1718,13 +1915,19 @@ export async function runConformanceSuite({
               "SECURITY FAILURE: Target MCP server leaked tenant_org_id key in response payload!"
             );
           }
+          if (verdict.outcome === "skip") {
+            return {
+              status: "skip",
+              message: verdict.message,
+            };
+          }
         }
 
         return {
           status: "pass",
-          message: probeServerSecurityRejections
+          message: shouldProbeServerSecurity
             ? "Verified tenant_org_id is absent from all 22 schemas and rejected fail-closed by client & server"
-            : "Verified tenant_org_id is absent from all 22 schemas and rejected by client guardrail",
+            : "Verified tenant_org_id is absent from all 22 schemas and rejected by client guardrail (live write-tool server probe opt-in skipped)",
         };
       },
       extraSecrets
@@ -1742,7 +1945,7 @@ export async function runConformanceSuite({
     mode,
     transportMode: client.lastContentType.includes("text/event-stream") ? "sse" : transportMode,
     endpoint: normalizedEndpoint,
-    protocolVersion: negotiatedProtocol || MCP_PROTOCOL_VERSION,
+    protocolVersion: negotiatedProtocol,
     asOfDate: validAsOf,
     manifestSource: manifest.source,
     passed: failedCount === 0 && passedCount > 0,
