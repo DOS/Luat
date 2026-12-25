@@ -458,7 +458,7 @@ workflow:
             def main(explicit_hs: str, raw_search_json: str) -> dict:
                 candidates = []
                 try:
-                    data = json.loads(raw_search_json) if isinstance(raw_search_json, str) else (raw_search_json or {})
+                    data = json.loads(raw_search_json) if isinstance(raw_search_json, str) else raw_search_json
                 except Exception:
                     data = None
                 if isinstance(data, dict):
@@ -603,7 +603,7 @@ workflow:
 
             def main(raw_tariff_json: str, cif_value_vnd: float) -> dict:
                 try:
-                    data = json.loads(raw_tariff_json) if isinstance(raw_tariff_json, str) else (raw_tariff_json or {})
+                    data = json.loads(raw_tariff_json) if isinstance(raw_tariff_json, str) else raw_tariff_json
                 except Exception:
                     return {"ok": False, "comparison_markdown": "Không phân tích được phản hồi thuế suất HS.", "best_fta": "", "best_fta_note": ""}
                 if not isinstance(data, dict) or data.get("error"):

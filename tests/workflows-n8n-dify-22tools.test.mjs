@@ -1912,6 +1912,15 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(searchUpstreamFail.resolved, false);
     assert.equal(searchUpstreamFail.upstream_error, true);
 
+    // Dify fail-branch passes None for the failed tool's text output
+    const searchUpstreamNone = runPythonFunction(hsResolveCode, ["", null]);
+    assert.equal(searchUpstreamNone.resolved, false);
+    assert.equal(searchUpstreamNone.upstream_error, true);
+
+    const tariffUpstreamNone = runPythonFunction(hsCompareCode, [null, 1000000000]);
+    assert.equal(tariffUpstreamNone.ok, false);
+    assert.ok(tariffUpstreamNone.comparison_markdown.includes("Lỗi API get_hs_tariff"));
+
     const pref8Dify = runPythonFunction(hsResolveCode, [
       "",
       JSON.stringify({

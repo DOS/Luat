@@ -386,7 +386,7 @@ workflow:
 
             def main(raw_proc_json: str) -> dict:
                 try:
-                    data = json.loads(raw_proc_json) if isinstance(raw_proc_json, str) else (raw_proc_json or {})
+                    data = json.loads(raw_proc_json) if isinstance(raw_proc_json, str) else raw_proc_json
                 except Exception:
                     return {"has_target_uri": False, "target_doc_uri": "", "target_doc_uris": []}
                 if not isinstance(data, dict) or data.get("error"):
