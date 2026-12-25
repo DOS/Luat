@@ -387,7 +387,7 @@ describe("dos-law-check CLI", () => {
       (client) => CONNECTOR_TEMPLATES[client].configFileName
     ).sort();
     assert.deepEqual(diskFiles, expectedFiles);
-    assert.equal(SUPPORTED_INIT_CLIENTS.length, 13);
+    assert.equal(SUPPORTED_INIT_CLIENTS.length, 17);
 
     const help = createCaptureIo();
     assert.equal(await runCli(["--help"], help.io), 0);
@@ -594,12 +594,13 @@ describe("dos-law-check CLI", () => {
         "https://api.dos.ai/mcp/law"
       );
 
-      // 5c. Merges Windsurf, Cline, JetBrains, and Cherry Studio mcpServers templates cleanly
+      // 5c. Merges Windsurf, Cline, JetBrains, Cherry Studio, and Amazon Q mcpServers templates cleanly
       const newMcpServersClients = [
         { client: "windsurf", expectedUrlKey: "serverUrl", expectedType: undefined },
         { client: "cline", expectedUrlKey: "url", expectedType: "streamableHttp" },
         { client: "jetbrains", expectedUrlKey: "url", expectedType: undefined },
         { client: "cherry-studio", expectedUrlKey: "url", expectedType: "streamableHttp" },
+        { client: "amazon-q", expectedUrlKey: "url", expectedType: "http" },
       ] as const;
       for (const spec of newMcpServersClients) {
         const cfgPath = join(dir, `${spec.client}.json`);
@@ -627,6 +628,43 @@ describe("dos-law-check CLI", () => {
         assert.equal(mergedCfg.mcpServers["dos-law"]?.["type"], spec.expectedType);
       }
 
+      // 5d. Merges OpenCode top-level mcp map without clobbering sibling servers or settings
+      const opencodePath = join(dir, "opencode.json");
+      writeFileSync(
+        opencodePath,
+        JSON.stringify(
+          {
+            $schema: "https://opencode.ai/config.json",
+            model: "anthropic/claude-sonnet-4-5",
+            mcp: {
+              context7: { type: "remote", url: "https://mcp.context7.com/mcp", enabled: true },
+            },
+          },
+          null,
+          2
+        ),
+        "utf8"
+      );
+      const opencodeCap = createCaptureIo();
+      assert.equal(
+        await runCli(["init", "opencode", "--write", opencodePath, "--force"], opencodeCap.io),
+        0
+      );
+      assert.equal(JSON.parse(opencodeCap.out[0]!).action, "merged");
+      const mergedOpencode = JSON.parse(readFileSync(opencodePath, "utf8")) as {
+        model: string;
+        mcp: Record<string, Record<string, unknown>>;
+      };
+      assert.equal(mergedOpencode.model, "anthropic/claude-sonnet-4-5");
+      assert.deepEqual(mergedOpencode.mcp["context7"], {
+        type: "remote",
+        url: "https://mcp.context7.com/mcp",
+        enabled: true,
+      });
+      assert.equal(mergedOpencode.mcp["dos-law"]?.["type"], "remote");
+      assert.equal(mergedOpencode.mcp["dos-law"]?.["url"], "https://api.dos.ai/mcp/law");
+      assert.equal(mergedOpencode.mcp["dos-law"]?.["oauth"], false);
+
       // 6. TOML (codex-cli) refuses existing file without --force, overwrites with --force
       const tomlPath = join(dir, "config.toml");
       const originalToml = "# custom codex config\nmodel = \"o3\"\n";
@@ -646,6 +684,169 @@ describe("dos-law-check CLI", () => {
       );
       assert.equal(JSON.parse(forceTomlCap.out[0]!).action, "overwritten");
       assert.equal(readFileSync(tomlPath, "utf8"), CONNECTOR_TEMPLATES["codex-cli"].content);
+
+      // 6b. YAML (goose, continue) refuses existing file without --force, overwrites with --force
+      for (const yamlClient of ["goose", "continue"] as const) {
+        const yamlPath = join(dir, `${yamlClient}.yaml`);
+        const originalYaml = `# custom ${yamlClient} config\nfoo: bar\n`;
+        writeFileSync(yamlPath, originalYaml, "utf8");
+
+        const refuseYamlCap = createCaptureIo();
+        assert.equal(
+          await runCli(["init", yamlClient, "--write", yamlPath], refuseYamlCap.io),
+          1
+        );
+        assert.ok(refuseYamlCap.err.join("\n").includes("YAML config cannot be merged"));
+        assert.equal(readFileSync(yamlPath, "utf8"), originalYaml);
+
+        const dryOverwriteCap = createCaptureIo();
+        assert.equal(
+          await runCli(
+            ["init", yamlClient, "--write", yamlPath, "--force", "--dry-run"],
+            dryOverwriteCap.io
+          ),
+          0
+        );
+        const dryOverwriteJson = JSON.parse(dryOverwriteCap.out[0]!) as Record<string, unknown>;
+        assert.equal(dryOverwriteJson["dry_run"], true);
+        assert.equal(dryOverwriteJson["action"], "would_overwrite");
+        assert.equal(dryOverwriteJson["format"], "yaml");
+        assert.equal(dryOverwriteJson["content"], CONNECTOR_TEMPLATES[yamlClient].content);
+        assert.equal(readFileSync(yamlPath, "utf8"), originalYaml);
+
+        const forceYamlCap = createCaptureIo();
+        assert.equal(
+          await runCli(["init", yamlClient, "--write", yamlPath, "--force"], forceYamlCap.io),
+          0
+        );
+        assert.equal(JSON.parse(forceYamlCap.out[0]!).action, "overwritten");
+        assert.equal(readFileSync(yamlPath, "utf8"), CONNECTOR_TEMPLATES[yamlClient].content);
+      }
+
+      // 6c. --list, --format, and --dry-run (preview, would_create, would_merge) parity
+      const listTextCap = createCaptureIo();
+      assert.equal(await runCli(["init", "--list"], listTextCap.io), 0);
+      const listLines = listTextCap.out.join("\n").split("\n").filter(Boolean);
+      assert.equal(listLines.length, 17);
+      for (const client of SUPPORTED_INIT_CLIENTS) {
+        assert.ok(listLines.some((line) => line.startsWith(`${client} (`)));
+      }
+
+      const listJsonCap = createCaptureIo();
+      assert.equal(await runCli(["init", "--list", "--format", "json"], listJsonCap.io), 0);
+      const listJson = JSON.parse(listJsonCap.out[0]!) as {
+        ok: boolean;
+        count: number;
+        clients: Array<{
+          client: string;
+          label: string;
+          format: string;
+          config_file: string;
+          default_path: string;
+          supports_merge: boolean;
+        }>;
+      };
+      assert.equal(listJson.ok, true);
+      assert.equal(listJson.count, 17);
+      assert.equal(listJson.clients.length, 17);
+      assert.deepEqual(
+        listJson.clients.map((c) => c.client),
+        [...SUPPORTED_INIT_CLIENTS]
+      );
+
+      const badListCombo = createCaptureIo();
+      assert.equal(await runCli(["init", "--list", "opencode"], badListCombo.io), 1);
+
+      const fmtJsonCap = createCaptureIo();
+      assert.equal(await runCli(["init", "goose", "--format", "json"], fmtJsonCap.io), 0);
+      const fmtJson = JSON.parse(fmtJsonCap.out[0]!) as Record<string, unknown>;
+      assert.equal(fmtJson["ok"], true);
+      assert.equal(fmtJson["client"], "goose");
+      assert.equal(fmtJson["format"], "yaml");
+      assert.equal(fmtJson["supports_merge"], false);
+      assert.equal(fmtJson["content"], CONNECTOR_TEMPLATES["goose"].content);
+
+      const fmtYamlCap = createCaptureIo();
+      assert.equal(await runCli(["init", "goose", "--format", "yaml"], fmtYamlCap.io), 0);
+      assert.equal(`${fmtYamlCap.out[0]}\n`, CONNECTOR_TEMPLATES["goose"].content);
+
+      const fmtMismatchCap = createCaptureIo();
+      assert.equal(await runCli(["init", "opencode", "--format", "yaml"], fmtMismatchCap.io), 1);
+
+      const dryPreviewCap = createCaptureIo();
+      assert.equal(await runCli(["init", "amazon-q", "--dry-run"], dryPreviewCap.io), 0);
+      const dryPreview = JSON.parse(dryPreviewCap.out[0]!) as Record<string, unknown>;
+      assert.equal(dryPreview["dry_run"], true);
+      assert.equal(dryPreview["action"], "preview");
+      assert.equal(dryPreview["path"], "~/.aws/amazonq/mcp.json");
+
+      const dryCreatePath = join(dir, "never-created", "opencode.json");
+      const dryCreateCap = createCaptureIo();
+      assert.equal(
+        await runCli(["init", "opencode", "--write", dryCreatePath, "--dry-run"], dryCreateCap.io),
+        0
+      );
+      assert.equal(JSON.parse(dryCreateCap.out[0]!).action, "would_create");
+      assert.equal(existsSync(dryCreatePath), false);
+
+      const dryMergeCap = createCaptureIo();
+      const beforeDryMerge = readFileSync(opencodePath, "utf8");
+      assert.equal(
+        await runCli(
+          ["init", "opencode", "--write", opencodePath, "--force", "--dry-run"],
+          dryMergeCap.io
+        ),
+        0
+      );
+      assert.equal(JSON.parse(dryMergeCap.out[0]!).action, "would_merge");
+      assert.equal(readFileSync(opencodePath, "utf8"), beforeDryMerge);
+
+      // 6d. Placeholder-safe secret redaction on --dry-run merge & short env values
+      const fakeBearer = ["ghp", "testToken987654321"].join("_");
+      const fakeDosKey = ["dos", "sk", "testFixture1234567890"].join("_");
+      const fakeWhSecret = ["whsec", "testFixture987654"].join("_");
+      const secretCfgPath = join(dir, "secret-sibling.json");
+      writeFileSync(
+        secretCfgPath,
+        JSON.stringify(
+          {
+            mcpServers: {
+              sibling: {
+                url: "https://sibling.example/mcp",
+                headers: {
+                  Authorization: `Bearer ${fakeBearer}`,
+                  "X-Backup-Key": fakeDosKey,
+                  "X-Webhook": fakeWhSecret,
+                },
+              },
+            },
+          },
+          null,
+          2
+        ),
+        "utf8"
+      );
+      const redactCap = createCaptureIo({
+        DOS_API_KEY: "customEnvSecretValue99",
+        DOS_LEGAL_WEBHOOK_SECRET: "true", // short (<6) must NOT corrupt JSON booleans
+      });
+      assert.equal(
+        await runCli(
+          ["init", "amazon-q", "--write", secretCfgPath, "--force", "--dry-run"],
+          redactCap.io
+        ),
+        0
+      );
+      const redactOut = redactCap.out.join("\n");
+      assert.equal(redactOut.includes(fakeBearer), false);
+      assert.equal(redactOut.includes(fakeDosKey), false);
+      assert.equal(redactOut.includes(fakeWhSecret), false);
+      const redactParsed = JSON.parse(redactOut) as { ok: boolean; content: string };
+      assert.equal(redactParsed.ok, true);
+      assert.ok(redactParsed.content.includes("Bearer ${DOS_API_KEY}"));
+      assert.ok(redactParsed.content.includes("Bearer [REDACTED]"));
+      assert.ok(redactParsed.content.includes("dos_sk_[REDACTED]"));
+      assert.ok(redactParsed.content.includes("whsec_[REDACTED]"));
 
       // 7. Malformed or incompatible existing JSON fails cleanly without clobbering
       const badJsonPath = join(dir, "bad.json");
@@ -674,6 +875,15 @@ describe("dos-law-check CLI", () => {
         1
       );
       assert.equal(readFileSync(badZedPath, "utf8"), '{"context_servers": []}');
+
+      const badOpencodePath = join(dir, "bad-opencode.json");
+      writeFileSync(badOpencodePath, '{"mcp": []}', "utf8");
+      const badOpencodeCap = createCaptureIo();
+      assert.equal(
+        await runCli(["init", "opencode", "--write", badOpencodePath, "--force"], badOpencodeCap.io),
+        1
+      );
+      assert.equal(readFileSync(badOpencodePath, "utf8"), '{"mcp": []}');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

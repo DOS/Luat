@@ -56,7 +56,7 @@ class ConnectorTemplatesTests(unittest.TestCase):
             for client in SUPPORTED_INIT_CLIENTS
         )
         self.assertEqual(disk_files, expected_files)
-        self.assertEqual(len(SUPPORTED_INIT_CLIENTS), 13)
+        self.assertEqual(len(SUPPORTED_INIT_CLIENTS), 17)
 
         code_help, out_help, err_help = _run_init_captured(["--help"])
         self.assertEqual(code_help, 0, err_help)
@@ -89,6 +89,10 @@ class ConnectorTemplatesTests(unittest.TestCase):
             get_connector_template("nonexistent-client")
         with self.assertRaises(ValueError):
             merge_connector_json("codex-cli", "{}")
+        with self.assertRaises(ValueError):
+            merge_connector_json("goose", "{}")
+        with self.assertRaises(ValueError):
+            merge_connector_json("continue", "{}")
 
         code_missing, out_missing, err_missing = _run_init_captured(["init"])
         self.assertEqual(code_missing, 1)
@@ -286,12 +290,13 @@ class ConnectorTemplatesTests(unittest.TestCase):
                 "https://api.dos.ai/mcp/law",
             )
 
-            # 5c. Merges Windsurf, Cline, JetBrains, and Cherry Studio mcpServers templates cleanly
+            # 5c. Merges Windsurf, Cline, JetBrains, Cherry Studio, and Amazon Q mcpServers templates cleanly
             new_mcp_clients = (
                 ("windsurf", "serverUrl", None),
                 ("cline", "url", "streamableHttp"),
                 ("jetbrains", "url", None),
                 ("cherry-studio", "url", "streamableHttp"),
+                ("amazon-q", "url", "http"),
             )
             for client, url_key, expected_type in new_mcp_clients:
                 cfg_path = tmp_dir / f"{client}.json"
@@ -319,6 +324,46 @@ class ConnectorTemplatesTests(unittest.TestCase):
                     merged_new["mcpServers"]["dos-law"].get("type"), expected_type
                 )
 
+            # 5d. Merges OpenCode top-level mcp map without clobbering sibling servers or settings
+            opencode_path = tmp_dir / "opencode.json"
+            opencode_path.write_text(
+                json.dumps(
+                    {
+                        "$schema": "https://opencode.ai/config.json",
+                        "model": "anthropic/claude-sonnet-4-5",
+                        "mcp": {
+                            "context7": {
+                                "type": "remote",
+                                "url": "https://mcp.context7.com/mcp",
+                                "enabled": True,
+                            }
+                        },
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            code_oc, out_oc, err_oc = _run_init_captured(
+                ["init", "opencode", "--write", str(opencode_path), "--force"]
+            )
+            self.assertEqual(code_oc, 0, err_oc)
+            self.assertEqual(json.loads(out_oc)["action"], "merged")
+            merged_oc = json.loads(opencode_path.read_text("utf-8"))
+            self.assertEqual(merged_oc["model"], "anthropic/claude-sonnet-4-5")
+            self.assertEqual(
+                merged_oc["mcp"]["context7"],
+                {
+                    "type": "remote",
+                    "url": "https://mcp.context7.com/mcp",
+                    "enabled": True,
+                },
+            )
+            self.assertEqual(merged_oc["mcp"]["dos-law"]["type"], "remote")
+            self.assertEqual(
+                merged_oc["mcp"]["dos-law"]["url"], "https://api.dos.ai/mcp/law"
+            )
+            self.assertIs(merged_oc["mcp"]["dos-law"]["oauth"], False)
+
             # 6. TOML (codex-cli) refuses existing file without --force, overwrites with --force
             toml_path = tmp_dir / "config.toml"
             original_toml = '# custom codex config\nmodel = "o3"\n'
@@ -340,6 +385,176 @@ class ConnectorTemplatesTests(unittest.TestCase):
                 CONNECTOR_TEMPLATES["codex-cli"].content,
             )
 
+            # 6b. YAML (goose, continue) refuses existing file without --force, overwrites with --force
+            for yaml_client in ("goose", "continue"):
+                yaml_path = tmp_dir / f"{yaml_client}.yaml"
+                original_yaml = f"# custom {yaml_client} config\nfoo: bar\n"
+                yaml_path.write_text(original_yaml, encoding="utf-8")
+
+                code_y_ref, _, err_y_ref = _run_init_captured(
+                    ["init", yaml_client, "--write", str(yaml_path)]
+                )
+                self.assertEqual(code_y_ref, 1)
+                self.assertIn("YAML config cannot be merged", err_y_ref)
+                self.assertEqual(yaml_path.read_text("utf-8"), original_yaml)
+
+                code_y_dry, out_y_dry, err_y_dry = _run_init_captured(
+                    [
+                        "init",
+                        yaml_client,
+                        "--write",
+                        str(yaml_path),
+                        "--force",
+                        "--dry-run",
+                    ]
+                )
+                self.assertEqual(code_y_dry, 0, err_y_dry)
+                y_dry_json = json.loads(out_y_dry)
+                self.assertIs(y_dry_json["dry_run"], True)
+                self.assertEqual(y_dry_json["action"], "would_overwrite")
+                self.assertEqual(y_dry_json["format"], "yaml")
+                self.assertEqual(
+                    y_dry_json["content"], CONNECTOR_TEMPLATES[yaml_client].content
+                )
+                self.assertEqual(yaml_path.read_text("utf-8"), original_yaml)
+
+                code_y_force, out_y_force, err_y_force = _run_init_captured(
+                    ["init", yaml_client, "--write", str(yaml_path), "--force"]
+                )
+                self.assertEqual(code_y_force, 0, err_y_force)
+                self.assertEqual(json.loads(out_y_force)["action"], "overwritten")
+                self.assertEqual(
+                    yaml_path.read_text("utf-8"),
+                    CONNECTOR_TEMPLATES[yaml_client].content,
+                )
+
+            # 6c. --list, --format, and --dry-run parity
+            code_lt, out_lt, err_lt = _run_init_captured(["init", "--list"])
+            self.assertEqual(code_lt, 0, err_lt)
+            list_lines = [line for line in out_lt.splitlines() if line.strip()]
+            self.assertEqual(len(list_lines), 17)
+            for client in SUPPORTED_INIT_CLIENTS:
+                self.assertTrue(
+                    any(line.startswith(f"{client} (") for line in list_lines)
+                )
+
+            code_lj, out_lj, err_lj = _run_init_captured(
+                ["init", "--list", "--format", "json"]
+            )
+            self.assertEqual(code_lj, 0, err_lj)
+            lj_data = json.loads(out_lj)
+            self.assertIs(lj_data["ok"], True)
+            self.assertEqual(lj_data["count"], 17)
+            self.assertEqual(
+                [item["client"] for item in lj_data["clients"]],
+                list(SUPPORTED_INIT_CLIENTS),
+            )
+
+            code_bad_list, _, _ = _run_init_captured(["init", "--list", "opencode"])
+            self.assertEqual(code_bad_list, 1)
+
+            code_fj, out_fj, err_fj = _run_init_captured(
+                ["init", "goose", "--format", "json"]
+            )
+            self.assertEqual(code_fj, 0, err_fj)
+            fj_data = json.loads(out_fj)
+            self.assertIs(fj_data["ok"], True)
+            self.assertEqual(fj_data["client"], "goose")
+            self.assertEqual(fj_data["format"], "yaml")
+            self.assertIs(fj_data["supports_merge"], False)
+            self.assertEqual(fj_data["content"], CONNECTOR_TEMPLATES["goose"].content)
+
+            code_fy, out_fy, err_fy = _run_init_captured(
+                ["init", "goose", "--format", "yaml"]
+            )
+            self.assertEqual(code_fy, 0, err_fy)
+            self.assertEqual(out_fy, CONNECTOR_TEMPLATES["goose"].content)
+
+            code_fm, _, _ = _run_init_captured(
+                ["init", "opencode", "--format", "yaml"]
+            )
+            self.assertEqual(code_fm, 1)
+
+            code_dp, out_dp, err_dp = _run_init_captured(
+                ["init", "amazon-q", "--dry-run"]
+            )
+            self.assertEqual(code_dp, 0, err_dp)
+            dp_data = json.loads(out_dp)
+            self.assertIs(dp_data["dry_run"], True)
+            self.assertEqual(dp_data["action"], "preview")
+            self.assertEqual(dp_data["path"], "~/.aws/amazonq/mcp.json")
+
+            dry_create_path = tmp_dir / "never-created" / "opencode.json"
+            code_dc2, out_dc2, err_dc2 = _run_init_captured(
+                ["init", "opencode", "--write", str(dry_create_path), "--dry-run"]
+            )
+            self.assertEqual(code_dc2, 0, err_dc2)
+            self.assertEqual(json.loads(out_dc2)["action"], "would_create")
+            self.assertFalse(dry_create_path.exists())
+
+            before_dry_merge = opencode_path.read_text("utf-8")
+            code_dm, out_dm, err_dm = _run_init_captured(
+                [
+                    "init",
+                    "opencode",
+                    "--write",
+                    str(opencode_path),
+                    "--force",
+                    "--dry-run",
+                ]
+            )
+            self.assertEqual(code_dm, 0, err_dm)
+            self.assertEqual(json.loads(out_dm)["action"], "would_merge")
+            self.assertEqual(opencode_path.read_text("utf-8"), before_dry_merge)
+
+            # 6d. Placeholder-safe secret redaction on --dry-run merge & short env values
+            fake_bearer = "_".join(("ghp", "testToken987654321"))
+            fake_dos_key = "_".join(("dos", "sk", "testFixture1234567890"))
+            fake_wh_secret = "_".join(("whsec", "testFixture987654"))
+            secret_cfg_path = tmp_dir / "secret-sibling.json"
+            secret_cfg_path.write_text(
+                json.dumps(
+                    {
+                        "mcpServers": {
+                            "sibling": {
+                                "url": "https://sibling.example/mcp",
+                                "headers": {
+                                    "Authorization": f"Bearer {fake_bearer}",
+                                    "X-Backup-Key": fake_dos_key,
+                                    "X-Webhook": fake_wh_secret,
+                                },
+                            }
+                        }
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            code_red, out_red, err_red = _run_init_captured(
+                [
+                    "init",
+                    "amazon-q",
+                    "--write",
+                    str(secret_cfg_path),
+                    "--force",
+                    "--dry-run",
+                ],
+                env={
+                    "DOS_API_KEY": "customEnvSecretValue99",
+                    "DOS_LEGAL_WEBHOOK_SECRET": "true",
+                },
+            )
+            self.assertEqual(code_red, 0, err_red)
+            self.assertNotIn(fake_bearer, out_red)
+            self.assertNotIn(fake_dos_key, out_red)
+            self.assertNotIn(fake_wh_secret, out_red)
+            red_parsed = json.loads(out_red)
+            self.assertIs(red_parsed["ok"], True)
+            self.assertIn("Bearer ${DOS_API_KEY}", red_parsed["content"])
+            self.assertIn("Bearer [REDACTED]", red_parsed["content"])
+            self.assertIn("dos_sk_[REDACTED]", red_parsed["content"])
+            self.assertIn("whsec_[REDACTED]", red_parsed["content"])
+
             # 7. Malformed or incompatible existing JSON fails cleanly without clobbering
             bad_cases = [
                 ("bad.json", "{ invalid json", "cursor"),
@@ -348,6 +563,7 @@ class ConnectorTemplatesTests(unittest.TestCase):
                 ("bad-vscode-inputs.json", '{"inputs": null, "servers": {}}', "vscode"),
                 ("bad-dosclaw-mcp.json", '{"mcp": []}', "dosclaw"),
                 ("bad-zed-context-servers.json", '{"context_servers": []}', "zed"),
+                ("bad-opencode-mcp.json", '{"mcp": []}', "opencode"),
             ]
             for filename, content, client in bad_cases:
                 bad_path = tmp_dir / filename

@@ -73,7 +73,8 @@ const HELP_TEXT = `dos-law-check — Thin developer CLI for api.dos.ai/v1/law (M
 
 Usage:
   dos-law-check doctor [--base-url https://api.dos.ai/v1/law] [--mcp-endpoint https://api.dos.ai/mcp/law] [--portal-url https://beta.luat.app] [--check-portal] [--api-key-env DOS_API_KEY] [--secret-env DOS_LEGAL_WEBHOOK_SECRET] [--query "hóa đơn điện tử"]
-  dos-law-check init <client> [--write <path>] [--force]
+  dos-law-check init --list [--format <text|json>]
+  dos-law-check init <client> [--format <raw|text|json|toml|yaml>] [--write <path>] [--dry-run] [--force]
   dos-law-check audit-citations <file|-> [--offline | --extract-only] [--as-of <YYYY-MM-DD>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json] [--fail-on-invalid]
   dos-law-check catalog [query] [--q <text> | --query <text>] [--domain <key>] [--doc-type <type>] [--scope <central|provincial|all>] [--province <slug|name>] [--as-of <YYYY-MM-DD>] [--status <status>] [--issuer <text>] [--year <YYYY>] [--sort <sort>] [--page <n>] [--limit <n>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
   dos-law-check search <query> [--query <text>] [--as-of <YYYY-MM-DD>] [--domain <key>] [--doc-type <type>] [--status <status>] [--issuer <text>] [--year <YYYY>] [--search-in <all|number|title|content>] [--scope <central|provincial|all>] [--province <slug|name>] [--min-tier <bronze|silver|gold>] [--limit <n>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
@@ -203,7 +204,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
   const [command, ...rest] = argv;
   const booleanFlags =
     command === "init"
-      ? new Set(["force"])
+      ? new Set(["force", "list", "dry-run"])
       : command === "doctor"
         ? new Set(["check-portal"])
         : command === "templates"
@@ -308,34 +309,134 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
   }
 
   if (command === "init") {
+    const initEnvSecrets = [
+      io.env["DOS_API_KEY"],
+      io.env["DOS_LEGAL_WEBHOOK_SECRET"],
+    ]
+      .flatMap((v) => (v ? [v, v.trim()] : []))
+      .filter((v, idx, arr) => v.length >= 6 && arr.indexOf(v) === idx)
+      .sort((a, b) => b.length - a.length);
+
+    const redactInitText = (text: string): string => {
+      let out = text;
+      for (const secret of initEnvSecrets) {
+        out = out.split(secret).join("[REDACTED]");
+      }
+      out = out.replace(/dos_sk_[A-Za-z0-9_-]{8,}/g, "dos_sk_[REDACTED]");
+      out = out.replace(/whsec_[A-Za-z0-9_-]{8,}/g, "whsec_[REDACTED]");
+      out = out.replace(/Bearer\s+(?!\$\{|\{)[^\s"',;\\]+/gi, "Bearer [REDACTED]");
+      return out;
+    };
+
+    const redactInitValue = (value: unknown): unknown => {
+      if (typeof value === "string") {
+        return redactInitText(value);
+      }
+      if (Array.isArray(value)) {
+        return value.map((item) => redactInitValue(item));
+      }
+      if (value && typeof value === "object") {
+        const result: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+          result[k] = redactInitValue(v);
+        }
+        return result;
+      }
+      return value;
+    };
+
+    const emitInitJson = (payload: Record<string, unknown>): void => {
+      io.stdout(JSON.stringify(redactInitValue(payload), null, 2));
+    };
+
+    const emitInitErr = (line: string): void => {
+      io.stderr(redactInitText(line));
+    };
+
+    const allowedInitFlags = new Set(["write", "force", "list", "dry-run", "format"]);
     for (const key of Object.keys(flags)) {
-      if (key !== "write" && key !== "force") {
-        io.stderr(`Error: unknown option --${key} for init.`);
+      if (!allowedInitFlags.has(key)) {
+        emitInitErr(`Error: unknown option --${key} for init.`);
         return 1;
       }
     }
-    const rawForce = flags["force"];
-    if (rawForce !== undefined && rawForce !== "true" && rawForce !== "false") {
-      io.stderr(`Error: --force does not accept a value ("${rawForce}").`);
+    for (const boolKey of ["force", "list", "dry-run"] as const) {
+      const rawVal = flags[boolKey];
+      if (rawVal !== undefined && rawVal !== "true" && rawVal !== "false") {
+        emitInitErr(`Error: --${boolKey} does not accept a value ("${rawVal}").`);
+        return 1;
+      }
+    }
+    const force = flags["force"] === "true";
+    const listMode = flags["list"] === "true";
+    const dryRun = flags["dry-run"] === "true";
+
+    if (missingValueFlags.has("format")) {
+      emitInitErr("Error: init --format requires a value.");
       return 1;
     }
-    const force = rawForce === "true";
+    const formatFlag = flags["format"];
+    if (formatFlag !== undefined && formatFlag.trim().length === 0) {
+      emitInitErr("Error: init --format requires a non-empty value.");
+      return 1;
+    }
+
+    if (listMode) {
+      if (positional.length > 0) {
+        emitInitErr(`Error: --list cannot be combined with a <client> argument ("${positional[0]}").`);
+        return 1;
+      }
+      if (flags["write"] !== undefined || force || dryRun) {
+        emitInitErr("Error: --list cannot be combined with --write, --dry-run, or --force.");
+        return 1;
+      }
+      const listFmt = formatFlag ?? "text";
+      if (listFmt !== "text" && listFmt !== "json") {
+        emitInitErr(`Error: --format for --list must be "text" or "json" (got "${listFmt}").`);
+        return 1;
+      }
+      const entries = SUPPORTED_INIT_CLIENTS.map((c) => {
+        const tmpl = getConnectorTemplate(c);
+        return {
+          client: tmpl.client,
+          label: tmpl.label,
+          format: tmpl.format,
+          config_file: tmpl.configFileName,
+          default_path: tmpl.defaultPath,
+          supports_merge: tmpl.format === "json" && tmpl.mergeKind !== "none",
+        };
+      });
+      if (listFmt === "json") {
+        emitInitJson({
+          ok: true,
+          count: entries.length,
+          clients: entries,
+        });
+      } else {
+        io.stdout(
+          entries
+            .map((e) => `${e.client} (${e.format}) -> ${e.default_path}`)
+            .join("\n")
+        );
+      }
+      return 0;
+    }
 
     const client = positional[0];
     if (!client) {
-      io.stderr(
-        `Error: init requires a <client> argument (${SUPPORTED_INIT_CLIENTS.join(", ")}).`
+      emitInitErr(
+        `Error: init requires a <client> argument (${SUPPORTED_INIT_CLIENTS.join(", ")}) or --list.`
       );
       return 1;
     }
     if (positional.length > 1) {
-      io.stderr(
+      emitInitErr(
         `Error: unexpected argument "${positional[1]}". Use --write <path> to write to a file.`
       );
       return 1;
     }
     if (!isInitClient(client)) {
-      io.stderr(
+      emitInitErr(
         `Error: unknown client "${client}". Supported clients: ${SUPPORTED_INIT_CLIENTS.join(", ")}.`
       );
       return 1;
@@ -343,7 +444,52 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
 
     const template = getConnectorTemplate(client);
     const hasWrite = flags["write"] !== undefined;
+
+    if (formatFlag !== undefined) {
+      const allowedFormats = new Set(["raw", "text", "json", "toml", "yaml"]);
+      if (!allowedFormats.has(formatFlag)) {
+        emitInitErr(
+          `Error: unsupported --format "${formatFlag}". Supported values: raw, text, json, toml, yaml.`
+        );
+        return 1;
+      }
+      if (
+        (formatFlag === "toml" || formatFlag === "yaml") &&
+        formatFlag !== template.format
+      ) {
+        emitInitErr(
+          `Error: client "${client}" uses format "${template.format}" (not "${formatFlag}"). Use --format raw or --format json.`
+        );
+        return 1;
+      }
+    }
+
     if (!hasWrite) {
+      if (dryRun) {
+        emitInitJson({
+          ok: true,
+          dry_run: true,
+          client,
+          format: template.format,
+          action: "preview",
+          path: template.defaultPath,
+          content: template.content,
+        });
+        return 0;
+      }
+      if (formatFlag === "json") {
+        emitInitJson({
+          ok: true,
+          client,
+          label: template.label,
+          format: template.format,
+          config_file: template.configFileName,
+          default_path: template.defaultPath,
+          supports_merge: template.format === "json" && template.mergeKind !== "none",
+          content: template.content,
+        });
+        return 0;
+      }
       const output = template.content.endsWith("\n")
         ? template.content.slice(0, -1)
         : template.content;
@@ -353,83 +499,108 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
 
     const targetPath = flags["write"]!;
     if (missingValueFlags.has("write") || targetPath.trim().length === 0) {
-      io.stderr("Error: init --write requires a non-empty file path.");
+      emitInitErr("Error: init --write requires a non-empty file path.");
       return 1;
     }
+
+    const isNonMergeable = template.format !== "json" || template.mergeKind === "none";
 
     try {
       const alreadyExists = existsSync(targetPath);
       if (alreadyExists) {
         if (statSync(targetPath).isDirectory()) {
-          io.stderr(`Error: target path is a directory: ${targetPath}.`);
+          emitInitErr(`Error: target path is a directory: ${targetPath}.`);
           return 1;
         }
         if (!force) {
           if (template.format === "toml") {
-            io.stderr(
+            emitInitErr(
               `Error: target file already exists: ${targetPath}. TOML config cannot be merged automatically; re-run with --force to overwrite.`
             );
+          } else if (template.format === "yaml") {
+            emitInitErr(
+              `Error: target file already exists: ${targetPath}. YAML config cannot be merged automatically; re-run with --force to overwrite.`
+            );
           } else {
-            io.stderr(
+            emitInitErr(
               `Error: target file already exists: ${targetPath}. Re-run with --force to merge the "dos-law" entry without removing existing servers.`
             );
           }
           return 1;
         }
-        if (template.format === "toml") {
+        if (isNonMergeable) {
+          if (dryRun) {
+            emitInitJson({
+              ok: true,
+              dry_run: true,
+              client,
+              format: template.format,
+              action: "would_overwrite",
+              path: targetPath,
+              content: template.content,
+            });
+            return 0;
+          }
           writeFileSync(targetPath, template.content, "utf8");
-          io.stdout(
-            JSON.stringify(
-              {
-                ok: true,
-                client,
-                format: template.format,
-                action: "overwritten",
-                path: targetPath,
-              },
-              null,
-              2
-            )
-          );
+          emitInitJson({
+            ok: true,
+            client,
+            format: template.format,
+            action: "overwritten",
+            path: targetPath,
+          });
           return 0;
         }
         const existingRaw = readFileSync(targetPath, "utf8");
         const merged = mergeConnectorJson(client, existingRaw);
+        if (dryRun) {
+          emitInitJson({
+            ok: true,
+            dry_run: true,
+            client,
+            format: template.format,
+            action: "would_merge",
+            path: targetPath,
+            content: merged,
+          });
+          return 0;
+        }
         writeFileSync(targetPath, merged, "utf8");
-        io.stdout(
-          JSON.stringify(
-            {
-              ok: true,
-              client,
-              format: template.format,
-              action: "merged",
-              path: targetPath,
-            },
-            null,
-            2
-          )
-        );
+        emitInitJson({
+          ok: true,
+          client,
+          format: template.format,
+          action: "merged",
+          path: targetPath,
+        });
+        return 0;
+      }
+
+      if (dryRun) {
+        emitInitJson({
+          ok: true,
+          dry_run: true,
+          client,
+          format: template.format,
+          action: "would_create",
+          path: targetPath,
+          content: template.content,
+        });
         return 0;
       }
 
       mkdirSync(dirname(targetPath), { recursive: true });
       writeFileSync(targetPath, template.content, "utf8");
-      io.stdout(
-        JSON.stringify(
-          {
-            ok: true,
-            client,
-            format: template.format,
-            action: "created",
-            path: targetPath,
-          },
-          null,
-          2
-        )
-      );
+      emitInitJson({
+        ok: true,
+        client,
+        format: template.format,
+        action: "created",
+        path: targetPath,
+      });
       return 0;
     } catch (err) {
-      io.stderr(
+      emitInitErr(
         `init failed: ${err instanceof Error ? err.message : String(err)}`
       );
       return 1;

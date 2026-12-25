@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "dos-law": {
+      "type": "remote",
+      "url": "https://api.dos.ai/mcp/law",
+      "enabled": true,
+      "oauth": false,
+      "headers": {
+        "Authorization": "Bearer {env:DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}

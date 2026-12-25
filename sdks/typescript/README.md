@@ -109,9 +109,11 @@ const runTool = createLawToolExecutor(law, { includePaid: false });
 npx dos-law-check doctor
 DOS_API_KEY="dos_sk_..." DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx dos-law-check doctor --portal-url https://beta.luat.app
 
-# Print or write/merge a local MCP client config (never embeds a real API key)
-# Clients: claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw, windsurf, zed, cline, jetbrains, cherry-studio
+# List or print/write/merge a local MCP client config (17 clients, never embeds a real API key)
+# Clients: claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw, windsurf, zed, cline, jetbrains, cherry-studio, opencode, goose, continue, amazon-q
+npx dos-law-check init --list
 npx dos-law-check init claude-code
+npx dos-law-check init opencode --write opencode.json --dry-run
 npx dos-law-check init gemini-cli --write ~/.gemini/settings.json --force
 
 # Check https://api.dos.ai/v1/law/openapi.json and optional authenticated POST /v1/law/search
@@ -150,7 +152,7 @@ DOS_API_KEY="dos_sk_..." npx dos-law-check audit-citations contract.md --as-of 2
 DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx dos-law-check webhook-send --url http://127.0.0.1:8787
 ```
 
-`init <client>` prints to stdout by default; `--write <path>` refuses to overwrite existing files unless `--force` is passed (merging the `dos-law` server entry into existing JSON configs without clobbering other servers, and overwriting `codex-cli` TOML only with `--force`).
+`init <client>` prints to stdout by default (`--list` lists all 17 clients; `--format json` emits structured metadata; `--dry-run` previews changes without writing to disk); `--write <path>` refuses to overwrite existing files unless `--force` is passed (merging the `dos-law` server entry into existing JSON configs without clobbering other servers, and overwriting TOML/YAML configs like `codex-cli`, `goose`, or `continue` only with `--force`).
 
 For legacy MCP clients that only support local `stdio` transport (without Streamable HTTP), configure the built-in zero-dependency `mcp-proxy` bridge:
 

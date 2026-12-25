@@ -17,27 +17,36 @@ Authorization: Bearer ${DOS_API_KEY}
 
 > **Security Hygiene:** Never hardcode real `dos_sk_...` keys in config files committed to Git. Always inject `DOS_API_KEY` from your environment or secret manager.
 
-## Ready-to-Use Client Config Templates (13 Local Clients)
+## Ready-to-Use Client Config Templates (17 Local Clients)
 
-| Client | Template File | `dos-law-check init` Target |
-|---|---|---|
-| **Claude Desktop** | [`configs/claude-desktop.json`](./configs/claude-desktop.json) | `dos-law-check init claude-desktop` |
-| **Claude Code** | [`configs/claude-code.json`](./configs/claude-code.json) | `dos-law-check init claude-code` |
-| **Gemini CLI** | [`configs/gemini-cli.json`](./configs/gemini-cli.json) | `dos-law-check init gemini-cli` |
-| **OpenAI Codex CLI** | [`configs/codex-cli.toml`](./configs/codex-cli.toml) | `dos-law-check init codex-cli` |
-| **VS Code Copilot** | [`configs/vscode.json`](./configs/vscode.json) | `dos-law-check init vscode` |
-| **Cursor** | [`configs/cursor.json`](./configs/cursor.json) | `dos-law-check init cursor` |
-| **Antigravity** | [`configs/antigravity.json`](./configs/antigravity.json) | `dos-law-check init antigravity` |
-| **OpenClaw / DOSClaw** | [`configs/dosclaw.json`](./configs/dosclaw.json) | `dos-law-check init dosclaw` |
-| **Windsurf** | [`configs/windsurf.json`](./configs/windsurf.json) | `dos-law-check init windsurf` |
-| **Zed** | [`configs/zed.json`](./configs/zed.json) | `dos-law-check init zed` |
-| **Cline / Roo Code** | [`configs/cline.json`](./configs/cline.json) | `dos-law-check init cline` |
-| **JetBrains AI** | [`configs/jetbrains.json`](./configs/jetbrains.json) | `dos-law-check init jetbrains` |
-| **Cherry Studio** | [`configs/cherry-studio.json`](./configs/cherry-studio.json) | `dos-law-check init cherry-studio` |
+| Client | Template File | Default Target Path | `dos-law-check init` Target |
+|---|---|---|---|
+| **Claude Desktop** | [`configs/claude-desktop.json`](./configs/claude-desktop.json) | `claude_desktop_config.json` | `dos-law-check init claude-desktop` |
+| **Claude Code** | [`configs/claude-code.json`](./configs/claude-code.json) | `.mcp.json` | `dos-law-check init claude-code` |
+| **Gemini CLI** | [`configs/gemini-cli.json`](./configs/gemini-cli.json) | `~/.gemini/settings.json` | `dos-law-check init gemini-cli` |
+| **OpenAI Codex CLI** | [`configs/codex-cli.toml`](./configs/codex-cli.toml) | `~/.codex/config.toml` | `dos-law-check init codex-cli` |
+| **VS Code Copilot** | [`configs/vscode.json`](./configs/vscode.json) | `.vscode/mcp.json` | `dos-law-check init vscode` |
+| **Cursor** | [`configs/cursor.json`](./configs/cursor.json) | `.cursor/mcp.json` | `dos-law-check init cursor` |
+| **Antigravity** | [`configs/antigravity.json`](./configs/antigravity.json) | `mcp_config.json` | `dos-law-check init antigravity` |
+| **OpenClaw / DOSClaw** | [`configs/dosclaw.json`](./configs/dosclaw.json) | `openclaw.json` | `dos-law-check init dosclaw` |
+| **Windsurf** | [`configs/windsurf.json`](./configs/windsurf.json) | `~/.codeium/windsurf/mcp_config.json` | `dos-law-check init windsurf` |
+| **Zed** | [`configs/zed.json`](./configs/zed.json) | `~/.config/zed/settings.json` | `dos-law-check init zed` |
+| **Cline / Roo Code** | [`configs/cline.json`](./configs/cline.json) | `cline_mcp_settings.json` | `dos-law-check init cline` |
+| **JetBrains AI** | [`configs/jetbrains.json`](./configs/jetbrains.json) | `~/.jetbrains/mcp/mcp.json` | `dos-law-check init jetbrains` |
+| **Cherry Studio** | [`configs/cherry-studio.json`](./configs/cherry-studio.json) | `cherry-studio-mcp.json` | `dos-law-check init cherry-studio` |
+| **OpenCode** | [`configs/opencode.json`](./configs/opencode.json) | `opencode.json` | `dos-law-check init opencode` |
+| **Goose (Block)** | [`configs/goose.yaml`](./configs/goose.yaml) | `~/.config/goose/config.yaml` | `dos-law-check init goose` |
+| **Continue.dev** | [`configs/continue.yaml`](./configs/continue.yaml) | `.continue/mcpServers/dos-law.yaml` | `dos-law-check init continue` |
+| **Amazon Q Developer** | [`configs/amazon-q.json`](./configs/amazon-q.json) | `~/.aws/amazonq/mcp.json` | `dos-law-check init amazon-q` |
 
-Print or non-destructively write/merge any of the 13 local client configs via `@dos.ai/law` (`npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]`) or `dos-law` (`dos-law-check init <client>`).
+List, preview (`--dry-run`), print, or non-destructively write/merge any of the 17 local client configs via `@dos.ai/law` (`npx --package @dos.ai/law dos-law-check init [--list] [<client>] [--format <raw|text|json|toml|yaml>] [--write <path>] [--dry-run] [--force]`) or `dos-law` (`dos-law-check init <client>`).
 
 For Claude.ai Web/Mobile, ChatGPT Connectors, ChatGPT Custom GPT Actions, and Gemini/Claude/OpenAI SDK adapters, see [`../connectors/README.md`](../connectors/README.md).
+
+## Disclaimer / Tuyên bố miễn trừ trách nhiệm
+
+- **EN:** Not legal advice, not tax advice, and not professional advice. DOS Law MCP tools provide general Vietnamese statutory, regulatory, tariff, and administrative-procedure information for technical reference only. Always verify against official Vietnamese government publications and consult a licensed Vietnamese lawyer or certified tax adviser before making legal, tax, compliance, or filing decisions.
+- **VI:** Không phải tư vấn pháp lý, không phải tư vấn thuế và không phải tư vấn chuyên môn. Các công cụ DOS Law MCP chỉ cung cấp thông tin tham khảo chung về văn bản quy phạm pháp luật, biểu thuế và thủ tục hành chính Việt Nam. Luôn đối chiếu văn bản chính thức của cơ quan nhà nước có thẩm quyền và tham vấn luật sư hành nghề hoặc đại lý thuế/chuyên gia có chứng chỉ trước khi đưa ra quyết định pháp lý, thuế hoặc tuân thủ.
 
 ## Exposed Tools (11 Structured Tools)
 

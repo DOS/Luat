@@ -1599,16 +1599,115 @@ def _handle_verify_webhook(args: argparse.Namespace, runtime: CliRuntime) -> int
 
 
 def _handle_init(args: argparse.Namespace, runtime: CliRuntime) -> int:
+    raw_env_secrets = (
+        runtime.env.get(DEFAULT_API_KEY_ENV),
+        runtime.env.get(DEFAULT_WEBHOOK_SECRET_ENV),
+    )
+    env_secrets_set: set[str] = set()
+    for secret in raw_env_secrets:
+        if not secret:
+            continue
+        for candidate in (secret, secret.strip()):
+            if len(candidate) >= 6:
+                env_secrets_set.add(candidate)
+    env_secrets = sorted(env_secrets_set, key=len, reverse=True)
+
     redact = create_redactor(
         runtime.env.get(DEFAULT_API_KEY_ENV),
         runtime.env.get(DEFAULT_WEBHOOK_SECRET_ENV),
     )
+
+    def _redact_init_text(text: str) -> str:
+        result = text
+        for secret in env_secrets:
+            result = result.replace(secret, "[REDACTED]")
+        result = re.sub(r"dos_sk_[A-Za-z0-9_-]{8,}", "dos_sk_[REDACTED]", result)
+        result = re.sub(r"whsec_[A-Za-z0-9_-]{8,}", "whsec_[REDACTED]", result)
+        result = re.sub(
+            r"""Bearer\s+(?!\$\{|\{)[^\s"',;\\]+""",
+            "Bearer [REDACTED]",
+            result,
+            flags=re.IGNORECASE,
+        )
+        return result
+
+    def _emit_init_json(payload: dict[str, Any]) -> None:
+        _emit_json(runtime.stdout, payload, _redact_init_text)
+
+    list_mode = bool(getattr(args, "list_clients", False))
+    dry_run = bool(getattr(args, "dry_run", False))
+    format_flag = getattr(args, "format", None)
+
+    if format_flag is not None and not str(format_flag).strip():
+        _emit_line(
+            runtime.stderr,
+            "Error: init --format requires a non-empty value.",
+            redact,
+        )
+        return 1
+
+    if list_mode:
+        if args.client:
+            _emit_line(
+                runtime.stderr,
+                f'Error: --list cannot be combined with a <client> argument ("{args.client}").',
+                redact,
+            )
+            return 1
+        if args.write is not None or args.force or dry_run:
+            _emit_line(
+                runtime.stderr,
+                "Error: --list cannot be combined with --write, --dry-run, or --force.",
+                redact,
+            )
+            return 1
+        list_fmt = format_flag if format_flag is not None else "text"
+        if list_fmt not in ("text", "json"):
+            _emit_line(
+                runtime.stderr,
+                f'Error: --format for --list must be "text" or "json" (got "{list_fmt}").',
+                redact,
+            )
+            return 1
+        entries = []
+        for client_name in SUPPORTED_INIT_CLIENTS:
+            tmpl = get_connector_template(client_name)
+            entries.append(
+                {
+                    "client": tmpl.client,
+                    "label": tmpl.label,
+                    "format": tmpl.format,
+                    "config_file": tmpl.config_file_name,
+                    "default_path": tmpl.default_path,
+                    "supports_merge": tmpl.format == "json"
+                    and tmpl.merge_kind != "none",
+                }
+            )
+        if list_fmt == "json":
+            _emit_json(
+                runtime.stdout,
+                {
+                    "ok": True,
+                    "count": len(entries),
+                    "clients": entries,
+                },
+                redact,
+            )
+        else:
+            for entry in entries:
+                _emit_line(
+                    runtime.stdout,
+                    f"{entry['client']} ({entry['format']}) -> {entry['default_path']}",
+                    redact,
+                )
+        return 0
+
     client = args.client
     if not client:
         supported = ", ".join(SUPPORTED_INIT_CLIENTS)
         _emit_line(
             runtime.stderr,
-            f"Error: init requires a <client> argument ({supported}).",
+            f"Error: init requires a <client> argument ({supported}) or --list.",
             redact,
         )
         return 1
@@ -1623,7 +1722,52 @@ def _handle_init(args: argparse.Namespace, runtime: CliRuntime) -> int:
         return 1
 
     template = get_connector_template(client)
+
+    if format_flag is not None:
+        if format_flag not in ("raw", "text", "json", "toml", "yaml"):
+            _emit_line(
+                runtime.stderr,
+                f'Error: unsupported --format "{format_flag}". Supported values: raw, text, json, toml, yaml.',
+                redact,
+            )
+            return 1
+        if format_flag in ("toml", "yaml") and format_flag != template.format:
+            _emit_line(
+                runtime.stderr,
+                f'Error: client "{client}" uses format "{template.format}" (not "{format_flag}"). Use --format raw or --format json.',
+                redact,
+            )
+            return 1
+
     if args.write is None:
+        if dry_run:
+            _emit_init_json(
+                {
+                    "ok": True,
+                    "dry_run": True,
+                    "client": client,
+                    "format": template.format,
+                    "action": "preview",
+                    "path": template.default_path,
+                    "content": template.content,
+                }
+            )
+            return 0
+        if format_flag == "json":
+            _emit_init_json(
+                {
+                    "ok": True,
+                    "client": client,
+                    "label": template.label,
+                    "format": template.format,
+                    "config_file": template.config_file_name,
+                    "default_path": template.default_path,
+                    "supports_merge": template.format == "json"
+                    and template.merge_kind != "none",
+                    "content": template.content,
+                }
+            )
+            return 0
         runtime.stdout.write(template.content)
         return 0
 
@@ -1637,6 +1781,7 @@ def _handle_init(args: argparse.Namespace, runtime: CliRuntime) -> int:
         return 1
 
     target = Path(target_raw)
+    is_non_mergeable = template.format != "json" or template.merge_kind == "none"
     try:
         if target.exists():
             if target.is_dir():
@@ -1653,6 +1798,12 @@ def _handle_init(args: argparse.Namespace, runtime: CliRuntime) -> int:
                         f"Error: target file already exists: {target_raw}. TOML config cannot be merged automatically; re-run with --force to overwrite.",
                         redact,
                     )
+                elif template.format == "yaml":
+                    _emit_line(
+                        runtime.stderr,
+                        f"Error: target file already exists: {target_raw}. YAML config cannot be merged automatically; re-run with --force to overwrite.",
+                        redact,
+                    )
                 else:
                     _emit_line(
                         runtime.stderr,
@@ -1661,7 +1812,20 @@ def _handle_init(args: argparse.Namespace, runtime: CliRuntime) -> int:
                     )
                 return 1
 
-            if template.format == "toml":
+            if is_non_mergeable:
+                if dry_run:
+                    _emit_init_json(
+                        {
+                            "ok": True,
+                            "dry_run": True,
+                            "client": client,
+                            "format": template.format,
+                            "action": "would_overwrite",
+                            "path": target_raw,
+                            "content": template.content,
+                        }
+                    )
+                    return 0
                 target.write_text(template.content, encoding="utf-8")
                 _emit_json(
                     runtime.stdout,
@@ -1678,6 +1842,19 @@ def _handle_init(args: argparse.Namespace, runtime: CliRuntime) -> int:
 
             existing_raw = target.read_text(encoding="utf-8")
             merged = merge_connector_json(client, existing_raw)
+            if dry_run:
+                _emit_init_json(
+                    {
+                        "ok": True,
+                        "dry_run": True,
+                        "client": client,
+                        "format": template.format,
+                        "action": "would_merge",
+                        "path": target_raw,
+                        "content": merged,
+                    }
+                )
+                return 0
             target.write_text(merged, encoding="utf-8")
             _emit_json(
                 runtime.stdout,
@@ -1689,6 +1866,20 @@ def _handle_init(args: argparse.Namespace, runtime: CliRuntime) -> int:
                     "path": target_raw,
                 },
                 redact,
+            )
+            return 0
+
+        if dry_run:
+            _emit_init_json(
+                {
+                    "ok": True,
+                    "dry_run": True,
+                    "client": client,
+                    "format": template.format,
+                    "action": "would_create",
+                    "path": target_raw,
+                    "content": template.content,
+                }
             )
             return 0
 
@@ -4721,14 +4912,31 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"Target client name ({client_list}).",
     )
     p_init.add_argument(
+        "--list",
+        dest="list_clients",
+        action="store_true",
+        help="List all supported local MCP clients with format and default target path.",
+    )
+    p_init.add_argument(
+        "--format",
+        default=None,
+        help="Output format (for --list: text|json; for <client>: raw|text|json|toml|yaml).",
+    )
+    p_init.add_argument(
         "--write",
         default=None,
         help="Write template to file path (merges JSON when --force is set; refuses overwrite without --force).",
     )
     p_init.add_argument(
+        "--dry-run",
+        dest="dry_run",
+        action="store_true",
+        help="Preview the planned create/merge/overwrite action and content without writing to disk.",
+    )
+    p_init.add_argument(
         "--force",
         action="store_true",
-        help="Merge dos-law into an existing JSON config or overwrite an existing TOML config.",
+        help="Merge dos-law into an existing JSON config or overwrite an existing TOML/YAML config.",
     )
 
     # 7. mcp-proxy
