@@ -209,7 +209,7 @@ describe("Strict validation & HTTPS pinning", () => {
     assert.deepEqual(validateReleaseTag("v0.46.0", "draft"), {
       tag: "v0.46.0",
       version: "0.46.0",
-      idempotencyKey: "dos-luat-release-v0.46.0-draft",
+      idempotencyKey: "dos-luat-release-draft-v0.46.0",
     });
     assert.deepEqual(validateReleaseTag("0.46.0"), {
       tag: "v0.46.0",
@@ -222,7 +222,27 @@ describe("Strict validation & HTTPS pinning", () => {
       idempotencyKey: "dos-luat-release-v1.0.0-rc.1",
     });
     assert.equal(buildDefaultIdempotencyKey("v0.46.0", "auto"), "dos-luat-release-v0.46.0");
-    assert.equal(buildDefaultIdempotencyKey("v0.46.0", "draft"), "dos-luat-release-v0.46.0-draft");
+    assert.equal(buildDefaultIdempotencyKey("v0.46.0", "draft"), "dos-luat-release-draft-v0.46.0");
+    assert.equal(
+      buildDefaultIdempotencyKey("v0.46.0"),
+      validateReleaseTag("v0.46.0", "auto").idempotencyKey
+    );
+    assert.equal(
+      buildDefaultIdempotencyKey("v0.46.0", "draft"),
+      validateReleaseTag("v0.46.0", "draft").idempotencyKey
+    );
+
+    // Disjoint namespace collision-freedom regression:
+    // draft on v1.2.3 MUST NEVER collide with auto on prerelease v1.2.3-draft
+    const draftStableKey = buildDefaultIdempotencyKey("v1.2.3", "draft");
+    const autoPrereleaseDraftKey = buildDefaultIdempotencyKey("v1.2.3-draft", "auto");
+    const draftPrereleaseDraftKey = buildDefaultIdempotencyKey("v1.2.3-draft", "draft");
+    assert.equal(draftStableKey, "dos-luat-release-draft-v1.2.3");
+    assert.equal(autoPrereleaseDraftKey, "dos-luat-release-v1.2.3-draft");
+    assert.equal(draftPrereleaseDraftKey, "dos-luat-release-draft-v1.2.3-draft");
+    assert.notEqual(draftStableKey, autoPrereleaseDraftKey);
+    assert.notEqual(draftPrereleaseDraftKey, autoPrereleaseDraftKey);
+
     assert.equal(validateIdempotencyKey("custom_key-1.2"), "custom_key-1.2");
 
     for (const bad of ["", "../etc/passwd", "v0.46.0; rm -rf /", "latest", "v0.44"]) {
@@ -419,7 +439,7 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
     );
   });
 
-  it("supports draft mode end-to-end with mode-scoped -draft Idempotency-Key and explicit override", async () => {
+  it("supports draft mode end-to-end with disjoint draft-prefix Idempotency-Key and explicit override", async () => {
     let capturedPrompt = "";
     const capturedKeys = [];
 
@@ -455,7 +475,7 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
 
         assert.equal(draftResult.status, "announced");
         assert.equal(draftResult.mode, "draft");
-        assert.equal(draftResult.idempotencyKey, "dos-luat-release-v0.46.0-draft");
+        assert.equal(draftResult.idempotencyKey, "dos-luat-release-draft-v0.46.0");
         assert.match(capturedPrompt, /DRAFT/);
         assert.match(capturedPrompt, /KHÔNG đăng công khai/);
 
@@ -473,7 +493,7 @@ describe("DOS Claw 2-step Direct Agent Chat loopback HTTP integration", () => {
         assert.equal(overrideResult.status, "announced");
         assert.equal(overrideResult.idempotencyKey, "manual-override-v0.46.0-run2");
         assert.deepEqual(capturedKeys, [
-          "dos-luat-release-v0.46.0-draft",
+          "dos-luat-release-draft-v0.46.0",
           "manual-override-v0.46.0-run2",
         ]);
       }
@@ -653,10 +673,10 @@ describe("CLI behavior (--dry-run, --if-configured, secret redaction)", () => {
           payload.requests.createSession.headers.Authorization,
           "Bearer dos_ag_[REDACTED]"
         );
-        assert.equal(payload.idempotencyKey, "dos-luat-release-v0.46.0-draft");
+        assert.equal(payload.idempotencyKey, "dos-luat-release-draft-v0.46.0");
         assert.equal(
           payload.requests.sendMessage.headers["Idempotency-Key"],
-          "dos-luat-release-v0.46.0-draft"
+          "dos-luat-release-draft-v0.46.0"
         );
         assert.equal(payload.requests.sendMessage.body.stream, false);
         assert.equal(payload.requests.sendMessage.body.type, "user.message");
@@ -695,7 +715,7 @@ describe("CLI behavior (--dry-run, --if-configured, secret redaction)", () => {
     assert.equal(emptyEnvRes.status, 0);
     assert.equal(
       JSON.parse(emptyEnvRes.stdout).requests.sendMessage.headers["Idempotency-Key"],
-      "dos-luat-release-v0.46.0-draft"
+      "dos-luat-release-draft-v0.46.0"
     );
 
     // DOSCLAW_IDEMPOTENCY_KEY env override

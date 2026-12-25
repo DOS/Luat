@@ -170,13 +170,7 @@ export function validateIdempotencyKey(rawKey) {
 }
 
 export function buildDefaultIdempotencyKey(rawTag, rawMode = DEFAULT_MODE) {
-  const { tag } = validateReleaseTag(rawTag);
-  const mode = validateMode(rawMode);
-  const candidate =
-    mode === "draft"
-      ? `dos-luat-release-${tag}-draft`
-      : `dos-luat-release-${tag}`;
-  return validateIdempotencyKey(candidate);
+  return validateReleaseTag(rawTag, rawMode).idempotencyKey;
 }
 
 export function validateReleaseTag(rawTag, rawMode = DEFAULT_MODE) {
@@ -197,7 +191,7 @@ export function validateReleaseTag(rawTag, rawMode = DEFAULT_MODE) {
   const mode = validateMode(rawMode);
   const candidateKey =
     mode === "draft"
-      ? `dos-luat-release-${tag}-draft`
+      ? `dos-luat-release-draft-${tag}`
       : `dos-luat-release-${tag}`;
   const idempotencyKey = validateIdempotencyKey(candidateKey);
   return { tag, version, idempotencyKey };
@@ -856,7 +850,7 @@ export function getUsageText() {
     "  --tag <vX.Y.Z>              Release tag (defaults to RELEASE_TAG env)",
     "  --changelog <path>          Path to CHANGELOG.md (default: CHANGELOG.md)",
     "  --mode <auto|draft>         Announcement mode (default: DOSCLAW_ANNOUNCE_MODE or auto)",
-    "  --idempotency-key <key>     Override Idempotency-Key header (default: dos-luat-release-<tag> or -draft)",
+    "  --idempotency-key <key>     Override Idempotency-Key header (default: dos-luat-release-<tag> or dos-luat-release-draft-<tag>)",
     "  --dry-run                   Print redacted request payload; make zero HTTP calls",
     "  --if-configured             Exit 0 with notice if DOSCLAW_LUAT_* credentials are unset",
     "  --base-url <url>            API base URL (default: https://api.dos.ai)",

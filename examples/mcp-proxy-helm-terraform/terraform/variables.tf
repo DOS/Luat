@@ -152,7 +152,6 @@ variable "existing_secret_name" {
   description = "Name of the pre-provisioned Kubernetes Secret (or ExternalSecret target Secret) containing DOS_API_KEY. Never pass raw API keys through Terraform variables or state."
   type        = string
   default     = "dos-law-mcp-secrets"
-  sensitive   = true
 
   validation {
     condition     = length(trimspace(var.existing_secret_name)) > 0 && !startswith(var.existing_secret_name, "dos_sk_")
@@ -192,7 +191,6 @@ variable "external_secret_remote_key" {
   description = "Secret manager path/key storing DOS_API_KEY (never a raw API key literal)."
   type        = string
   default     = "dos-law/prod/mcp-gateway"
-  sensitive   = true
 
   validation {
     condition     = length(trimspace(var.external_secret_remote_key)) > 0 && !startswith(var.external_secret_remote_key, "dos_sk_")
@@ -239,11 +237,36 @@ variable "ingress_tls_secret_name" {
   description = "Kubernetes TLS Secret name used by Ingress when enable_ingress is true."
   type        = string
   default     = "dos-law-mcp-gateway-tls"
-  sensitive   = true
 
   validation {
     condition     = length(trimspace(var.ingress_tls_secret_name)) > 0
     error_message = "ingress_tls_secret_name must be non-empty."
+  }
+}
+
+variable "ingress_controller_namespace_labels" {
+  description = "Kubernetes namespaceSelector matchLabels identifying the in-cluster Ingress controller namespace when enable_ingress is true (override for non-nginx proxy controllers such as Traefik, Contour, or Kong)."
+  type        = map(string)
+  default = {
+    "kubernetes.io/metadata.name" = "ingress-nginx"
+  }
+
+  validation {
+    condition     = length(var.ingress_controller_namespace_labels) > 0 && alltrue([for k, v in var.ingress_controller_namespace_labels : length(trimspace(k)) > 0 && length(trimspace(v)) > 0])
+    error_message = "ingress_controller_namespace_labels must contain at least one non-empty label key/value pair."
+  }
+}
+
+variable "ingress_controller_pod_labels" {
+  description = "Kubernetes podSelector matchLabels identifying the Ingress controller pods when enable_ingress is true (override for non-nginx controllers)."
+  type        = map(string)
+  default = {
+    "app.kubernetes.io/name" = "ingress-nginx"
+  }
+
+  validation {
+    condition     = length(var.ingress_controller_pod_labels) > 0 && alltrue([for k, v in var.ingress_controller_pod_labels : length(trimspace(k)) > 0 && length(trimspace(v)) > 0])
+    error_message = "ingress_controller_pod_labels must contain at least one non-empty label key/value pair."
   }
 }
 

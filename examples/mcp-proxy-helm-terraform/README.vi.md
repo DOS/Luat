@@ -27,7 +27,7 @@ Bản thiết kế **Helm Chart** và **Terraform Module** cứng hóa bảo m�
 | [`charts/dos-law-mcp-gateway/values.schema.json`](./charts/dos-law-mcp-gateway/values.schema.json) | JSON Schema Draft-07 (tương thích Helm v3.0+ & `hashicorp/helm ~> 2.14`) kiểm tra bảo mật, ghim `^https://api\.dos\.ai/mcp/law$`, giới hạn HPA & tài nguyên |
 | [`charts/dos-law-mcp-gateway/templates/`](./charts/dos-law-mcp-gateway/templates/) | 11 template: `_helpers.tpl`, `deployment.yaml`, `service.yaml`, `serviceaccount.yaml`, `configmap.yaml`, `hpa.yaml`, `pdb.yaml`, `ingress.yaml`, `networkpolicy.yaml`, `externalsecret.yaml`, `NOTES.txt` |
 | [`terraform/versions.tf`](./terraform/versions.tf) | Ghim phiên bản Terraform `>= 1.6.0, < 2.0.0`, `hashicorp/kubernetes ~> 2.30`, `hashicorp/helm ~> 2.14` |
-| [`terraform/variables.tf`](./terraform/variables.tf) | Biến có khối `validation`, cờ `sensitive = true` cho tham chiếu bí mật, không nhận khóa API thô |
+| [`terraform/variables.tf`](./terraform/variables.tf) | Biến có khối `validation`, tham chiếu tên tài nguyên Kubernetes không gắn cờ sensitive (giữ rõ diff `terraform plan`), tùy biến nhãn Ingress controller, không nhận khóa API thô |
 | [`terraform/main.tf`](./terraform/main.tf) | Khởi tạo namespace gắn nhãn Pod Security Standard `restricted` + `helm_release` dạng atomic |
 | [`terraform/outputs.tf`](./terraform/outputs.tf) | Xuất endpoint MCP nội bộ cụm, `/healthz`, `/readyz`, namespace và mức PSS |
 | [`terraform/examples/production.tfvars.example`](./terraform/examples/production.tfvars.example) | Mẫu biến triển khai thực tế (không chứa khóa thật) |

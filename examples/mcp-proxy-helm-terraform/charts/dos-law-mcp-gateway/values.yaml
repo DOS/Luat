@@ -161,6 +161,10 @@ networkPolicy:
     namespaceName: "ingress-nginx"
     podLabelKey: "app.kubernetes.io/name"
     podLabelValue: "ingress-nginx"
+    # Optional label-map overrides for in-cluster non-nginx Ingress controllers (e.g. Traefik, Contour, Kong).
+    # When non-empty, these replace namespaceName and podLabelKey/podLabelValue in NetworkPolicy.
+    namespaceLabels: {}
+    podLabels: {}
   dnsNamespaceName: "kube-system"
   dnsPodLabelKey: "k8s-app"
   dnsPodLabelValue: "kube-dns"

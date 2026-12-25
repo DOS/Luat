@@ -216,4 +216,109 @@ describe("Enterprise MCP Gateway Helm Chart & Terraform Module static validator"
     assert.ok(hygieneErrors.some((e) => e.includes("tenant_org_id")));
     assert.ok(hygieneErrors.some((e) => e.includes("Closed-Core")));
   });
+
+  it("enforces NetworkPolicy except: guard, Ingress auto-allow guard, and custom non-nginx controller labels", () => {
+    // 1. Removing {{- if .Values.networkPolicy.egressExceptCidrs }} around except: must fail validation
+    const unguardedExcept = loadTemplates();
+    unguardedExcept["networkpolicy.yaml"] = unguardedExcept["networkpolicy.yaml"].replace(
+      /\{\{- if \.Values\.networkPolicy\.egressExceptCidrs \}\}\s*\n(\s*except:[\s\S]*?\{\{- end \}\})\s*\n\s*\{\{- end \}\}/,
+      "$1"
+    );
+    assert.ok(
+      validateHelmTemplates(unguardedExcept).some((e) => e.includes("guard ipBlock except:")),
+      "Expected missing egressExceptCidrs guard to fail template validation"
+    );
+
+    // 2. Reverting Ingress guard to allowIngressController.enabled only (ignoring ingress.enabled) must fail
+    const narrowIngressGuard = loadTemplates();
+    narrowIngressGuard["networkpolicy.yaml"] = narrowIngressGuard["networkpolicy.yaml"].replace(
+      "{{- if or .Values.networkPolicy.allowIngressController.enabled .Values.ingress.enabled }}",
+      "{{- if .Values.networkPolicy.allowIngressController.enabled }}"
+    );
+    assert.ok(
+      validateHelmTemplates(narrowIngressGuard).some((e) => e.includes("ingress.enabled")),
+      "Expected narrow Ingress guard without .Values.ingress.enabled to fail template validation"
+    );
+
+    // 3. values.schema.json accepts custom non-nginx namespaceLabels/podLabels and rejects empty label values
+    const customLabelsValues = RAW_VALUES.replace(
+      "    namespaceLabels: {}\n    podLabels: {}",
+      [
+        "    namespaceLabels:",
+        '      kubernetes.io/metadata.name: "traefik-system"',
+        "    podLabels:",
+        '      app.kubernetes.io/name: "traefik"',
+      ].join("\n")
+    );
+    assert.deepEqual(validateValuesAgainstSchema(customLabelsValues, VALUES_SCHEMA), []);
+
+    const emptyLabelValue = RAW_VALUES.replace(
+      "    namespaceLabels: {}",
+      '    namespaceLabels:\n      kubernetes.io/metadata.name: ""'
+    );
+    assert.ok(
+      validateValuesAgainstSchema(emptyLabelValue, VALUES_SCHEMA).some((e) =>
+        e.includes("namespaceLabels")
+      ),
+      "Expected empty namespaceLabels value to be rejected by values.schema.json"
+    );
+  });
+
+  it("enforces Terraform Ingress controller label forwarding and non-sensitive plan visibility", () => {
+    // 1. Re-introducing sensitive = true on non-secret Kubernetes resource-name variables must fail
+    for (const varName of [
+      "existing_secret_name",
+      "external_secret_remote_key",
+      "ingress_tls_secret_name",
+    ]) {
+      const tfSensitive = loadTerraform();
+      const targetRe = new RegExp(`(variable\\s+"${varName}"\\s*\\{[\\s\\S]*?type\\s*=\\s*string)`);
+      tfSensitive["variables.tf"] = tfSensitive["variables.tf"].replace(
+        targetRe,
+        "$1\n  sensitive   = true"
+      );
+      assert.ok(
+        validateTerraformFiles(tfSensitive).some(
+          (e) => e.includes(varName) && e.includes("must NOT set sensitive = true")
+        ),
+        `Expected sensitive = true on ${varName} to fail validation`
+      );
+    }
+
+    // 2. Removing raw dos_sk_ validation guard on existing_secret_name must fail
+    const tfNoKeyGuard = loadTerraform();
+    tfNoKeyGuard["variables.tf"] = tfNoKeyGuard["variables.tf"].replace(
+      ' && !startswith(var.existing_secret_name, "dos_sk_")',
+      ""
+    );
+    assert.ok(
+      validateTerraformFiles(tfNoKeyGuard).some(
+        (e) => e.includes("existing_secret_name") && e.includes("dos_sk_")
+      ),
+      "Expected missing dos_sk_ validation on existing_secret_name to fail"
+    );
+
+    // 3. Removing namespaceLabels / podLabels forwarding in main.tf must fail
+    const tfNoNsForward = loadTerraform();
+    tfNoNsForward["main.tf"] = tfNoNsForward["main.tf"].replace(
+      /\s*namespaceLabels\s*=\s*var\.ingress_controller_namespace_labels/,
+      ""
+    );
+    assert.ok(
+      validateTerraformFiles(tfNoNsForward).some((e) =>
+        e.includes("namespaceLabels = var.ingress_controller_namespace_labels")
+      )
+    );
+
+    const tfNoPodForward = loadTerraform();
+    tfNoPodForward["main.tf"] = tfNoPodForward["main.tf"].replace(
+      /\s*podLabels\s*=\s*var\.ingress_controller_pod_labels/,
+      ""
+    );
+    assert.ok(
+      validateTerraformFiles(tfNoPodForward).some((e) =>
+        e.includes("podLabels = var.ingress_controller_pod_labels")
+      )
+    );
+  });
 });

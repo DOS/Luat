@@ -11,8 +11,9 @@
  *   `/healthz` & `/readyz` probes, `/tmp` emptyDir, `secretKeyRef`, zero ConfigMap secrets,
  *   strict egress NetworkPolicy, TLS Ingress, ExternalSecrets)
  * - All Terraform `.tf` files & `production.tfvars.example` (pinned provider versions,
- *   restricted PSS namespace labels, validation blocks, `sensitive = true`, zero raw keys,
- *   Closed-Core boundary hygiene)
+ *   restricted PSS namespace labels, validation blocks, readable plan diffs without
+ *   tainting non-secret resource-name vars, customizable Ingress controller labels,
+ *   zero raw keys, Closed-Core boundary hygiene)
  * - Global hygiene across all blueprint files (zero hardcoded `dos_sk_*` keys, zero retired
  *   legacy hosts, zero `tenant_org_id` leaks, zero Closed-Core backend infra refs)
  *
@@ -399,6 +400,8 @@ export function validateAgainstJsonSchema(value, schema, path = "$") {
         errors.push(...validateAgainstJsonSchema(v, props[k], `${path}.${k}`));
       } else if (schema.additionalProperties === false) {
         errors.push(`${path}: unexpected additional property "${k}"`);
+      } else if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
+        errors.push(...validateAgainstJsonSchema(v, schema.additionalProperties, `${path}.${k}`));
       }
     }
   }
@@ -701,6 +704,22 @@ export function validateHelmTemplates(templatesMap) {
       [/port:\s*53\b/, "networkpolicy.yaml must allow CoreDNS port 53 egress"],
       [/port:\s*443\b/, "networkpolicy.yaml must allow HTTPS port 443 egress"],
       [/egressExceptCidrs/, "networkpolicy.yaml must exclude private/metadata CIDRs on HTTPS egress"],
+      [
+        /\{\{-?\s*if\s+\.Values\.networkPolicy\.egressExceptCidrs\s*-?\}\}\s*\r?\n\s*except:/,
+        "networkpolicy.yaml must guard ipBlock except: with {{- if .Values.networkPolicy.egressExceptCidrs }}",
+      ],
+      [
+        /\{\{-?\s*if\s+or\s+\.Values\.networkPolicy\.allowIngressController\.enabled\s+\.Values\.ingress\.enabled\s*-?\}\}/,
+        "networkpolicy.yaml must allow Ingress controller traffic when either networkPolicy.allowIngressController.enabled or ingress.enabled is true",
+      ],
+      [
+        /\.Values\.networkPolicy\.allowIngressController\.namespaceLabels/,
+        "networkpolicy.yaml must support custom networkPolicy.allowIngressController.namespaceLabels for non-nginx controllers",
+      ],
+      [
+        /\.Values\.networkPolicy\.allowIngressController\.podLabels/,
+        "networkpolicy.yaml must support custom networkPolicy.allowIngressController.podLabels for non-nginx controllers",
+      ],
       [/allowOtlpEgress/, "networkpolicy.yaml must support optional OTLP collector egress"],
     ]) {
       if (!regex.test(netpol)) errors.push(msg);
@@ -779,6 +798,61 @@ function hasBalancedHclBraces(hclText) {
   return depth === 0 && !inDouble && !inBlockComment;
 }
 
+function extractHclVariableBlock(hclText, varName) {
+  const re = new RegExp(`^[ \\t]*variable\\s+"${varName}"\\s*\\{`, "m");
+  const match = re.exec(hclText);
+  if (!match) return null;
+  const openBraceIdx = match.index + match[0].length - 1;
+  let depth = 0;
+  let inDouble = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  for (let i = openBraceIdx; i < hclText.length; i += 1) {
+    const ch = hclText[i];
+    const next = hclText[i + 1];
+    if (inLineComment) {
+      if (ch === "\n") inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === "*" && next === "/") {
+        inBlockComment = false;
+        i += 1;
+      }
+      continue;
+    }
+    if (inDouble) {
+      if (ch === "\\" && next !== undefined) {
+        i += 1;
+      } else if (ch === '"') {
+        inDouble = false;
+      }
+      continue;
+    }
+    if (ch === "#" || (ch === "/" && next === "/")) {
+      inLineComment = true;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      inBlockComment = true;
+      i += 1;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      continue;
+    }
+    if (ch === "{") depth += 1;
+    if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return hclText.slice(match.index, i + 1);
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * Validates Terraform `.tf` files and `examples/production.tfvars.example`.
  * @param {Record<string, string>} tfFilesMap
@@ -821,9 +895,69 @@ export function validateTerraformFiles(tfFilesMap) {
     if (!/variable\s+"run_as_user"[\s\S]*?validation\s*\{/.test(variables)) {
       errors.push("terraform/variables.tf must define a validation block enforcing non-root run_as_user");
     }
-    if (!/sensitive\s*=\s*true/.test(variables)) {
-      errors.push("terraform/variables.tf must mark secret-reference variables sensitive = true");
+    for (const nonSecretNameVar of [
+      "existing_secret_name",
+      "external_secret_remote_key",
+      "ingress_tls_secret_name",
+    ]) {
+      const block = extractHclVariableBlock(variables, nonSecretNameVar);
+      if (!block) {
+        errors.push(`terraform/variables.tf missing variable "${nonSecretNameVar}"`);
+        continue;
+      }
+      if (/^[ \t]*sensitive\s*=\s*true\b/m.test(block)) {
+        errors.push(
+          `terraform/variables.tf variable "${nonSecretNameVar}" must NOT set sensitive = true (non-secret resource name would mask entire helm_release values diff in terraform plan)`
+        );
+      }
+      if (!/\bvalidation\s*\{/.test(block)) {
+        errors.push(`terraform/variables.tf must define a validation block for ${nonSecretNameVar}`);
+      }
+      if (
+        (nonSecretNameVar === "existing_secret_name" ||
+          nonSecretNameVar === "external_secret_remote_key") &&
+        !/!startswith\(\s*var\.[a-z_]+\s*,\s*"dos_sk_"\s*\)/.test(block)
+      ) {
+        errors.push(
+          `terraform/variables.tf variable "${nonSecretNameVar}" must reject raw dos_sk_ API keys in validation`
+        );
+      }
     }
+
+    const nsLabelsBlock = extractHclVariableBlock(variables, "ingress_controller_namespace_labels");
+    if (!nsLabelsBlock) {
+      errors.push('terraform/variables.tf missing variable "ingress_controller_namespace_labels"');
+    } else {
+      if (!/type\s*=\s*map\(string\)/.test(nsLabelsBlock)) {
+        errors.push("terraform/variables.tf ingress_controller_namespace_labels must have type = map(string)");
+      }
+      if (!/"kubernetes\.io\/metadata\.name"\s*=\s*"ingress-nginx"/.test(nsLabelsBlock)) {
+        errors.push(
+          'terraform/variables.tf ingress_controller_namespace_labels must default to { "kubernetes.io/metadata.name" = "ingress-nginx" }'
+        );
+      }
+      if (!/\bvalidation\s*\{/.test(nsLabelsBlock)) {
+        errors.push("terraform/variables.tf must define a validation block for ingress_controller_namespace_labels");
+      }
+    }
+
+    const podLabelsBlock = extractHclVariableBlock(variables, "ingress_controller_pod_labels");
+    if (!podLabelsBlock) {
+      errors.push('terraform/variables.tf missing variable "ingress_controller_pod_labels"');
+    } else {
+      if (!/type\s*=\s*map\(string\)/.test(podLabelsBlock)) {
+        errors.push("terraform/variables.tf ingress_controller_pod_labels must have type = map(string)");
+      }
+      if (!/"app\.kubernetes\.io\/name"\s*=\s*"ingress-nginx"/.test(podLabelsBlock)) {
+        errors.push(
+          'terraform/variables.tf ingress_controller_pod_labels must default to { "app.kubernetes.io/name" = "ingress-nginx" }'
+        );
+      }
+      if (!/\bvalidation\s*\{/.test(podLabelsBlock)) {
+        errors.push("terraform/variables.tf must define a validation block for ingress_controller_pod_labels");
+      }
+    }
+
     if (/variable\s+"dos_api_key"/i.test(variables)) {
       errors.push("terraform/variables.tf must NOT accept raw dos_api_key (avoid storing API keys in Terraform state)");
     }
@@ -843,6 +977,26 @@ export function validateTerraformFiles(tfFilesMap) {
       [/atomic\s*=\s*true/, "terraform/main.tf helm_release must set atomic = true"],
     ]) {
       if (!regex.test(mainTf)) errors.push(msg);
+    }
+
+    const allowIngressMatch = mainTf.match(/allowIngressController\s*=\s*\{([^}]*)\}/);
+    if (!allowIngressMatch) {
+      errors.push("terraform/main.tf helm_values.networkPolicy must configure allowIngressController");
+    } else {
+      const body = allowIngressMatch[1];
+      if (!/enabled\s*=\s*var\.enable_ingress/.test(body)) {
+        errors.push("terraform/main.tf allowIngressController must set enabled = var.enable_ingress");
+      }
+      if (!/namespaceLabels\s*=\s*var\.ingress_controller_namespace_labels/.test(body)) {
+        errors.push(
+          "terraform/main.tf allowIngressController must forward namespaceLabels = var.ingress_controller_namespace_labels"
+        );
+      }
+      if (!/podLabels\s*=\s*var\.ingress_controller_pod_labels/.test(body)) {
+        errors.push(
+          "terraform/main.tf allowIngressController must forward podLabels = var.ingress_controller_pod_labels"
+        );
+      }
     }
   }
 

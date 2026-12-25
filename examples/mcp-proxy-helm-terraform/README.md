@@ -27,7 +27,7 @@ Production-hardened Kubernetes **Helm Chart** and **Terraform Module** blueprint
 | [`charts/dos-law-mcp-gateway/values.schema.json`](./charts/dos-law-mcp-gateway/values.schema.json) | JSON Schema Draft-07 (compatible with Helm v3.0+ & `hashicorp/helm ~> 2.14`) enforcing security invariants, `^https://api\.dos\.ai/mcp/law$`, HPA & resource bounds |
 | [`charts/dos-law-mcp-gateway/templates/`](./charts/dos-law-mcp-gateway/templates/) | 11 templates: `_helpers.tpl`, `deployment.yaml`, `service.yaml`, `serviceaccount.yaml`, `configmap.yaml`, `hpa.yaml`, `pdb.yaml`, `ingress.yaml`, `networkpolicy.yaml`, `externalsecret.yaml`, `NOTES.txt` |
 | [`terraform/versions.tf`](./terraform/versions.tf) | Pinned Terraform `>= 1.6.0, < 2.0.0`, `hashicorp/kubernetes ~> 2.30`, `hashicorp/helm ~> 2.14` |
-| [`terraform/variables.tf`](./terraform/variables.tf) | Typed variables with `validation` blocks, `sensitive = true` secret references, zero raw API key variables |
+| [`terraform/variables.tf`](./terraform/variables.tf) | Typed variables with `validation` blocks, non-sensitive Kubernetes resource-name references (keeping `terraform plan` diffs visible), customizable Ingress controller selector labels, zero raw API key variables |
 | [`terraform/main.tf`](./terraform/main.tf) | Restricted Pod Security Standard namespace (`pod-security.kubernetes.io/enforce: restricted`) + atomic `helm_release` |
 | [`terraform/outputs.tf`](./terraform/outputs.tf) | Cluster MCP endpoint, `/healthz`, `/readyz`, namespace, and PSS outputs |
 | [`terraform/examples/production.tfvars.example`](./terraform/examples/production.tfvars.example) | Ready-to-copy production tfvars template (zero real keys) |
