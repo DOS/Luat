@@ -1,0 +1,65 @@
+{
+  "batch_id": "onboard-2026-07-hn-001",
+  "as_of_date": "2026-07-01",
+  "entity_profile": {
+    "entity_type": "llc",
+    "employee_count": 45,
+    "region_code": "ha-noi"
+  },
+  "employees": [
+    {
+      "employee_id": "EMP-001",
+      "full_name": "Nguyen Minh Anh",
+      "worker_type": "full_time",
+      "qualification_tier": "college_or_higher",
+      "contract_term_months": 24,
+      "probation_days": 90,
+      "monthly_salary_vnd": 22000000,
+      "bhxh_enrolled": true,
+      "overtime_hours_month": 45,
+      "overtime_hours_year": 180,
+      "termination_notice_days": 30,
+      "as_of_date": "2026-07-01",
+      "cited_documents": ["45/2019/QH14", "145/2020/NĐ-CP", "41/2024/QH15"]
+    },
+    {
+      "employee_id": "EMP-002",
+      "full_name": "Tran Thu Ha",
+      "worker_type": "part_time",
+      "qualification_tier": "vocational_intermediate",
+      "contract_term_months": 12,
+      "probation_days": 30,
+      "monthly_salary_vnd": 4500000,
+      "bhxh_enrolled": false,
+      "overtime_hours_month": 10,
+      "overtime_hours_year": 80,
+      "termination_notice_days": 30,
+      "as_of_date": "2026-07-01",
+      "cited_documents": ["58/2014/QH13", "45/2019/QH14"]
+    },
+    {
+      "employee_id": "EMP-003",
+      "full_name": "Le Quang Huy",
+      "worker_type": "enterprise_manager_no_salary",
+      "qualification_tier": "enterprise_executive",
+      "contract_term_months": null,
+      "probation_days": 0,
+      "monthly_salary_vnd": 0,
+      "bhxh_enrolled": false,
+      "as_of_date": "2026-07-01",
+      "cited_documents": ["01/2021/NĐ-CP", "59/2020/QH14"]
+    },
+    {
+      "employee_id": "EMP-004",
+      "full_name": "Pham Thi Lan",
+      "worker_type": "household_business_owner",
+      "hkd_tax_method": "declaration",
+      "contract_term_months": null,
+      "probation_days": 0,
+      "monthly_salary_vnd": 8000000,
+      "bhxh_enrolled": false,
+      "as_of_date": "2026-07-01",
+      "cited_documents": ["41/2024/QH15", "19/VBHN-VPQH"]
+    }
+  ]
+}
