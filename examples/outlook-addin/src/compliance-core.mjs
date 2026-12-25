@@ -323,13 +323,25 @@ export function extractEmailEntities(email, options = {}) {
   const claimedBuyerHeadingPositions = new Set();
   const matchedTaxDigitSpans = new Set();
   const matchedTaxRanges = [];
+  let hasAmbiguousMstContinuation = false;
   let m;
   while ((m = labeledMstRe.exec(combined)) !== null) {
     const preRole = (m[1] || "").trim().toLowerCase();
     const postRole = (m[2] || "").trim().toLowerCase();
     const rawCodeTokens = m[3].match(mstSingleTokenRe) || [];
     const validCodes = [];
-    for (const rawCode of rawCodeTokens) {
+    for (let ti = 0; ti < rawCodeTokens.length; ti += 1) {
+      const rawCode = rawCodeTokens[ti];
+      // For continuation tokens after the first MST (e.g. across a newline/comma in a signature block):
+      // - `07x`/`08x`/`09x` are strictly Vietnamese phone numbers (province MST prefixes stop at 64) -> ignore
+      // - `03[2-9]`/`05[2689]` overlap mobile & province 03/05 MST -> route to `hasUnparsedTaxCode` WARN (never false HOLD)
+      if (ti > 0) {
+        if (/^0[789]\d{8}$/.test(rawCode)) continue;
+        if (/^0(?:3[2-9]|5[2689])\d{8}$/.test(rawCode)) {
+          hasAmbiguousMstContinuation = true;
+          continue;
+        }
+      }
       const normalizedRawCode = /^\d{13}$/.test(rawCode)
         ? `${rawCode.slice(0, 10)}-${rawCode.slice(10)}`
         : rawCode;
@@ -1056,11 +1068,11 @@ export function extractEmailEntities(email, options = {}) {
     }
   }
 
-  // Strictly O(n) linear FX scan (bounded consistent `{1,5}` / `{1,15}` digit groups; supports `(USD): 12,000` and `USD: 12,000`)
+  // Strictly O(n) linear FX scan (bounded consistent `{1,5}` / `{1,15}` digit groups; supports `(USD): 12,000`, `USD: 12,000`, `50 nghìn USD`, `5 mn USD`)
   const hasForeignCurrencyAmount =
     hasLabeledForeignCurrency ||
     new RegExp(
-      `(?:(?:^|[\\s([,;:|])${fxPrefixPat}[ \\t]{0,4}\\)?[ \\t]{0,4}(?::[ \\t]{0,4})?\\d|(?:^|[^\\d])(?:${consistentGroupedPat}|\\d{1,15})(?:[.,]\\d{1,3})?[ \\t]{0,4}(?:(?:triệu|tỷ|tỉ|tr|million|billion|k)[ \\t]{0,4})?${fxCodePat})`,
+      `(?:(?:^|[\\s([,;:|])${fxPrefixPat}[ \\t]{0,4}\\)?[ \\t]{0,4}(?::[ \\t]{0,4})?\\d|(?:^|[^\\d])(?:${consistentGroupedPat}|\\d{1,15})(?:[.,]\\d{1,3})?[ \\t]{0,4}(?:(?:triệu|tỷ|tỉ|tr|nghìn|ngàn|thousand|million|billion|mn|bn|k|m|b)[ \\t]{0,4})?${fxCodePat})`,
       "i"
     ).test(textWithoutMatchedTaxSpans);
 
@@ -1068,8 +1080,8 @@ export function extractEmailEntities(email, options = {}) {
   // OR an unmatched 10-, 12-, or 13-digit code immediately following a matched MST range on the same or next line (fail-closed WARN).
   const unparsedMstLineRe =
     /(?:^|[\s([,;:|])(?:MST|MSDN|M[ãa][ \t]{1,4}s[ốo][ \t]{1,4}(?:thu[ếe]|doanh[ \t]{1,4}nghi[ệe]p)|Tax[ \t]{1,4}(?:ID|Code|No\.?))[^\r\n]{0,48}?(?:^|[^\d])((?:\d[ .]?){9,12}\d)(?!\d)/gi;
-  let hasUnparsedTaxCode = false;
-  while ((m = unparsedMstLineRe.exec(textWithoutMatchedTaxSpans)) !== null) {
+  let hasUnparsedTaxCode = hasAmbiguousMstContinuation;
+  while (!hasUnparsedTaxCode && (m = unparsedMstLineRe.exec(textWithoutMatchedTaxSpans)) !== null) {
     const digitsOnly = m[1].replace(/[ .]/g, "");
     if (/^(?:\d{10}|\d{12}|\d{13})$/.test(digitsOnly) && !matchedTaxDigitSpans.has(digitsOnly)) {
       hasUnparsedTaxCode = true;
@@ -1078,6 +1090,8 @@ export function extractEmailEntities(email, options = {}) {
   }
   if (!hasUnparsedTaxCode && matchedTaxRanges.length > 0) {
     const trailingTaxCodeRe = /(?:^|[^\d])(\d{13}|\d{12}|\d{10})(?!\d)/g;
+    const phoneOrAccountLabelRe =
+      /(?:^|[\s([,;:|])(?:sđt|đt|dđ|điện[ \t]+thoại|di[ \t]+động|tel|phone|mobile|hotline|fax|zalo|stk|tài[ \t]+khoản|account)(?![A-Za-zÀ-ỹĐđ])/i;
     for (const [, endIdx] of matchedTaxRanges) {
       const nl1 = textWithoutMatchedTaxSpans.indexOf("\n", endIdx);
       const nl2 = nl1 >= 0 ? textWithoutMatchedTaxSpans.indexOf("\n", nl1 + 1) : -1;
@@ -1086,13 +1100,9 @@ export function extractEmailEntities(email, options = {}) {
       trailingTaxCodeRe.lastIndex = 0;
       let tm;
       while ((tm = trailingTaxCodeRe.exec(tailSlice)) !== null) {
+        if (/^0[789]\d{8}$/.test(tm[1])) continue;
         const beforeToken = tailSlice.slice(Math.max(0, tm.index - 24), tm.index);
-        if (
-          !matchedTaxDigitSpans.has(tm[1]) &&
-          !/(?:sđt|điện[ \t]+thoại|\btel\b|\bphone\b|\bhotline\b|\bfax\b|\bstk\b|tài[ \t]+khoản|\baccount\b)/i.test(
-            beforeToken
-          )
-        ) {
+        if (!matchedTaxDigitSpans.has(tm[1]) && !phoneOrAccountLabelRe.test(beforeToken)) {
           hasUnparsedTaxCode = true;
           break;
         }

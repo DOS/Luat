@@ -2203,5 +2203,38 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       );
       assert.equal(audit.overall_verdict, "HOLD");
     }
+
+    // 42. Scaled foreign-currency totals (`50 nghìn USD`, `50 ngàn đô`, `50 thousand USD`, `5 mn USD`) trigger FX WARN
+    for (const scaledFxBody of [
+      "MST: 0101234567. Hợp đồng trị giá 50 nghìn USD. Phí chuyển khoản 500.000 VNĐ.",
+      "MST: 0101234567. Hợp đồng trị giá 50 ngàn đô. Phí chuyển khoản 500.000 VNĐ.",
+      "MST: 0101234567. Contract value 50 thousand USD. Wire fee 500,000 VND.",
+      "MST: 0101234567. Contract value 5 mn USD. Wire fee 500,000 VND.",
+    ]) {
+      const ext = extractEmailEntities({ subject: "Contract", body: scaledFxBody });
+      assert.equal(ext.hasForeignCurrencyAmount, true, `Expected FX detection for: ${scaledFxBody}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Contract", body: scaledFxBody },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN", `Expected FX WARN for: ${scaledFxBody}`);
+      assert.ok(audit.foreign_currency_warning);
+    }
+
+    // 43. Signature-block phone numbers (`MST: 0101234567\n0912345678`, `MST: 0101234567\nĐT: 0912345678`, `Zalo: 0356789012`) stay ALLOW
+    for (const sigMstBody of [
+      "MST: 0101234567\n0912345678",
+      "MST: 0101234567\nĐT: 0912345678",
+      "MST: 0101234567\nDi động: 0912345678\nZalo: 0356789012",
+    ]) {
+      const ext = extractEmailEntities({ subject: "Chữ ký", body: sigMstBody });
+      assert.deepEqual(ext.taxCodes, ["0101234567"], `Expected only 0101234567 from: ${sigMstBody}`);
+      assert.equal(ext.hasUnparsedTaxCode, false, `Expected no false unparsed MST warning for: ${sigMstBody}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Chữ ký", body: sigMstBody },
+        { offline: true, asOfDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "ALLOW", `Expected ALLOW for: ${sigMstBody}`);
+    }
   });
 });
