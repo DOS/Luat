@@ -1128,6 +1128,11 @@ export function buildOfflineEcommerceTaxImpact({
     };
   }
 
+  const isAllOrDecree117 = normalizedUri === "vn/nd/2025/117-nd-cp";
+  const isLaw48 = normalizedUri === "vn/luat/2024/48-2024-qh15";
+  const isLaw108 = normalizedUri === "vn/luat/2025/108-2025-qh15";
+  const isDecree254 = normalizedUri === "vn/nd/2026/254-nd-cp";
+
   const crossesDecree117 =
     validA < DECREE_117_2025_EFFECTIVE_DATE && validB >= DECREE_117_2025_EFFECTIVE_DATE;
   const crossesLaw108Hkd =
@@ -1139,7 +1144,7 @@ export function buildOfflineEcommerceTaxImpact({
   const modified = [];
   const actionItems = [];
 
-  if (crossesDecree117) {
+  if (crossesDecree117 && isAllOrDecree117) {
     added.push(
       {
         rule_code: "DECREE-117-2025-WITHHOLDING",
@@ -1168,9 +1173,20 @@ export function buildOfflineEcommerceTaxImpact({
       "Collect and verify 10-digit MST or 12-digit CCCD (Circular 86/2024/TT-BTC) and residency status for all marketplace sellers.",
       "Enforce the Law 48/2024/QH15 5,000,000 VND cashless settlement gate for corporate B2B e-invoices."
     );
+  } else if (crossesDecree117 && isLaw48) {
+    added.push({
+      rule_code: "LAW-48-2024-5M-CASHLESS",
+      domain: "tax",
+      title:
+        "VAT Law 48/2024/QH15 & Decree 181/2025/NĐ-CP unconditional 5,000,000 VND cashless payment threshold for input VAT deduction",
+      effective_from: LAW_48_2024_EFFECTIVE_DATE,
+    });
+    actionItems.push(
+      "Enforce the Law 48/2024/QH15 5,000,000 VND cashless settlement gate for corporate B2B e-invoices."
+    );
   }
 
-  if (crossesLaw108Hkd) {
+  if (crossesLaw108Hkd && (isAllOrDecree117 || isLaw108)) {
     added.push({
       rule_code: "LAW-108-2025-ART52-HKD-DECLARATION",
       domain: "tax",
@@ -1183,7 +1199,7 @@ export function buildOfflineEcommerceTaxImpact({
     );
   }
 
-  if (crossesDecree254) {
+  if (crossesDecree254 && (isAllOrDecree117 || isDecree254)) {
     modified.push({
       rule_code: "DECREE-254-2026-EINVOICE",
       domain: "tax",
@@ -1195,11 +1211,11 @@ export function buildOfflineEcommerceTaxImpact({
     );
   }
 
-  const hasHighImpact = crossesDecree117 || crossesLaw108Hkd || crossesDecree254;
+  const hasHighImpact = added.length > 0 || modified.length > 0;
 
   return {
     mode: "offline_dry_run",
-    target_uri: docUri,
+    target_uri: normalizedUri,
     date_a: validA,
     date_b: validB,
     entity_profile: sanitizeEntityProfile(entityProfile),
@@ -2762,7 +2778,7 @@ export async function auditSettlementBatch({
           ruleId: "corporate-mst-invalid",
           category: "seller_kyc_tax_id",
           severity: "critical",
-          excerpt: `order_id=${order.order_id} seller_id=${order.seller_id} seller_tax_id=${order.seller_tax_id || "missing"} reason=${mstValidation.reason}`,
+          excerpt: `order_id=${order.order_id} seller_id=${order.seller_id} seller_tax_id=${maskPersonalId(order.seller_tax_id) || "missing"} reason=${mstValidation.reason}`,
           title: {
             en: `Corporate seller ${order.seller_id} has missing or invalid enterprise MST (${mstValidation.reason})`,
             vi: `Người bán doanh nghiệp ${order.seller_id} thiếu hoặc sai chữ số kiểm tra MST doanh nghiệp (${mstValidation.reason})`,
@@ -3291,7 +3307,15 @@ function buildPolicyParagraphs(lines) {
       }
       continue;
     }
-    const startsNewBlock = /^(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>)/.test(trimmed);
+    if (/^#{1,6}\s/.test(trimmed)) {
+      if (current) {
+        paragraphs.push(current);
+        current = null;
+      }
+      paragraphs.push({ line: i + 1, text: trimmed });
+      continue;
+    }
+    const startsNewBlock = /^(?:[-*+]\s|\d+[.)]\s|>)/.test(trimmed);
     if (!current || startsNewBlock) {
       if (current) paragraphs.push(current);
       current = { line: i + 1, text: trimmed };
@@ -3314,13 +3338,20 @@ function auditPolicyClauses(text, asOfDate) {
   // Evaluate per clause across joined paragraphs so hard-wrapped Markdown is caught while lawful exclusions stay clean.
   if (timeline.decree_117_2025_active) {
     const noWithholdEnRe =
-      /(?:(?:(?:does|do|will|shall)\s+not|(?:doesn|don|won)['’]t|\bnever)\s+(?:(?:collect|declare|remit)\s+(?:or|and)\s+)?(?:withholds?|deducts?)\b|(?:is|are|will\s+be|shall\s+be)\s+not\s+(?:withheld|deducted)\b|\bnot\s+be\s+(?:withheld|deducted)\b|\bnot\s+(?:responsible|liable|obligated|required)\s+(?:for|to)\s+(?:(?:collect(?:ing)?|declar(?:ing|e))\s+(?:or|and)\s+)?(?:withhold(?:ing)?|deduct(?:ing)?)\b|\bno\s+(?:vat\/pit|tax(?:es)?)\s+withholding\b)/iu;
+      /(?:(?:(?:does|do|will|shall)\s+not|(?:doesn|don|won|can)['’]t|\bcannot\b|\bnever)\s+(?:(?:collect|declare|remit)\s+(?:or|and)\s+)?(?:withholds?|deducts?)\b|(?:is|are|will\s+be|shall\s+be)\s+not\s+(?:withheld|deducted)\b|\bnot\s+be\s+(?:withheld|deducted)\b|\bnot\s+(?:responsible|liable|obligated|required)\s+(?:for|to)\s+(?:(?:vat\/pit|vat|pit|tax(?:es)?)\s+)?(?:(?:collect(?:ing)?|declar(?:ing|e))\s+(?:or|and)\s+)?(?:withhold(?:ing)?|deduct(?:ing)?)\b|\bno\s+(?:vat\/pit|tax(?:es)?)\s+withholding\b)/iu;
     const noWithholdViVerbRe =
-      /không\s+(?:được\s+|bị\s+|phải\s+|thực\s+hiện\s+|tiến\s+hành\s+|chịu\s+trách\s+nhiệm\s+|có\s+trách\s+nhiệm\s+|có\s+nghĩa\s+vụ\s+)?khấu\s+trừ(?:\s*(?:,|và|hay|hoặc)\s*(?:kê\s+khai|nộp\s+thay|nộp))*/iu;
+      /không\s+(?:(?:được|bị|phải|thực\s+hiện|tiến\s+hành|chịu\s+trách\s+nhiệm|có\s+trách\s+nhiệm|có\s+nghĩa\s+vụ)\s+)*khấu\s+trừ(?:\s*(?:,|và|hay|hoặc)\s*(?:kê\s+khai|nộp\s+thay|nộp))*/iu;
     const taxNounRe = /(?:thuế|\bgtgt\b|\btncn\b|\bvat\b|\bpit\b|\btax(?:es)?\b|117\/2025|decree\s+117|nghị\s+định\s+117)/iu;
+    const inputVatContextRe =
+      /(?:\binput\s+vat\b|thuế\s+gtgt\s+đầu\s+vào|(?<!\p{L})đầu\s+vào(?!\p{L})|\bcash\s+invoices?\b|thanh\s+toán\s+tiền\s+mặt)/iu;
+    const platformWithholdingActorRe =
+      /(?:\b(?:platform|marketplace|sellers?)\b|(?<!\p{L})(?:sàn|người\s+bán|hộ\s+kinh\s+doanh|cá\s+nhân)(?!\p{L})|117\/2025)/iu;
     const nonPaymentPlatformRe =
       /(?:non[- ]payment|without\s+(?:integrated\s+)?payment|không\s+có\s+chức\s+năng\s+thanh\s+toán)/i;
-    const corporateExclusionRe = /(?:corporate|enterprise|doanh\s+nghiệp|tổ\s+chức)/i;
+    const corporateSellerTargetRe =
+      /(?:(?:for|to|of|from)\s+(?:corporate|enterprise)(?:\s+(?:sellers?|merchants?|entities))?\b|\b(?:corporate|enterprise)\s+(?:sellers?|merchants?|entities)\b|(?:đối\s+với|cho)\s+(?:người\s+bán\s+là\s+)?(?:doanh\s+nghiệp|tổ\s+chức)(?![\p{L}\p{N}])|(?:doanh\s+nghiệp|tổ\s+chức)\s+(?:tự\s+kê\s+khai|xuất\s+hóa\s+đơn|không\s+(?:bị|thuộc\s+diện)\s+khấu\s+trừ))/iu;
+    const platformOperatorCorpRe =
+      /(?:(?:doanh\s+nghiệp|tổ\s+chức)\s+(?:vận\s+hành|quản\s+lý)\s+sàn|\b(?:platform|marketplace)\s+operator\s+(?:enterprise|company)\b)/iu;
     const mentionsHkdOrIndividualRe =
       /(?:household|individual|hộ\s+kinh\s+doanh|hkd|cá\s+nhân)/i;
     const universalSellerRe =
@@ -3333,22 +3364,26 @@ function auditPolicyClauses(text, asOfDate) {
       );
       for (const major of majorClauses) {
         const subClauses = major.split(
-          /\s+(?:and|và)\s+(?=(?:does|do|will|shall|is|are|doesn['’]t|don['’]t|won['’]t|không|withholds?|deducts?|khấu\s+trừ))/iu
+          /\s+(?:and|và)\s+(?=(?:does|do|will|shall|is|are|cannot|can['’]t|doesn['’]t|don['’]t|won['’]t|không|withholds?|deducts?|khấu\s+trừ))/iu
         );
         for (let s = 0; s < subClauses.length; s += 1) {
           const clause = subClauses[s];
           const prev = s > 0 ? subClauses[s - 1] : "";
           const hasExplicitScope =
-            corporateExclusionRe.test(clause) ||
+            corporateSellerTargetRe.test(clause) ||
             mentionsHkdOrIndividualRe.test(clause) ||
             universalSellerRe.test(clause) ||
             nonPaymentPlatformRe.test(clause);
           const scopeContext = !hasExplicitScope && prev ? `${prev} ${clause}` : clause;
           const matchesVerb = noWithholdEnRe.test(clause) || noWithholdViVerbRe.test(clause);
           if (!matchesVerb || !taxNounRe.test(clause)) continue;
+          if (inputVatContextRe.test(clause) && !platformWithholdingActorRe.test(clause)) {
+            continue;
+          }
           if (nonPaymentPlatformRe.test(scopeContext)) continue;
           if (
-            corporateExclusionRe.test(scopeContext) &&
+            corporateSellerTargetRe.test(scopeContext) &&
+            !platformOperatorCorpRe.test(scopeContext) &&
             !mentionsHkdOrIndividualRe.test(scopeContext) &&
             !universalSellerRe.test(scopeContext)
           ) {
@@ -3392,6 +3427,8 @@ function auditPolicyClauses(text, asOfDate) {
       /(?<![\d.,])(?:20[.,]000[.,]000(?![.,]?\d)|20000000(?![.,]?\d)|20\s*(?:million|triệu)(?!\d))(?:\s*(?:vnd|vnđ|đồng))?/i;
     const cashlessVatKwRe =
       /(?:cashless|bank\s+transfer|non[- ]cash|deduct(?:ible|ion)?|không\s+dùng\s+tiền\s+mặt|chuyển\s+khoản|khấu\s+trừ)/iu;
+    const vatInvoiceContextRe =
+      /(?:\bvat\b|\bgtgt\b|\binvoices?\b|hóa\s+đơn|\bcashless\b|\bnon[- ]cash\b|không\s+dùng\s+tiền\s+mặt|khấu\s+trừ\s+thuế)/iu;
     const mentionsNew5mRe =
       /(?<![\d.,])(?:5[.,]000[.,]000(?![.,]?\d)|5000000(?![.,]?\d)|5\s*(?:million|triệu)(?!\d))/i;
     const repealed20mRe =
@@ -3401,7 +3438,13 @@ function auditPolicyClauses(text, asOfDate) {
       if (legacy20mHit) break;
       const clauses = normalizeCitationText(para.text).split(/(?:;|\.(?!\d))+/);
       for (const clause of clauses) {
-        if (!amount20mRe.test(clause) || !cashlessVatKwRe.test(clause)) continue;
+        if (
+          !amount20mRe.test(clause) ||
+          !cashlessVatKwRe.test(clause) ||
+          !vatInvoiceContextRe.test(clause)
+        ) {
+          continue;
+        }
         if (mentionsNew5mRe.test(clause) || repealed20mRe.test(clause)) continue;
         legacy20mHit = { line: para.line, excerpt: para.text.slice(0, 240) };
         break;

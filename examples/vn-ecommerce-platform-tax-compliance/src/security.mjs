@@ -111,7 +111,7 @@ const URI_SEGMENT_RE = /^(part|ch|sec|art|cl|pt|app)-([a-z0-9]+(?:-[a-z0-9]+)*)$
 const DOS_API_KEY_DETECT_RE = /dos_sk_/i;
 const CSV_FORMULA_LEADING_RE = /^(?:[\u0000-\u0020]*[=+\-@]|[\t\r\n])/;
 const MST_WEIGHTS = Object.freeze([31, 29, 23, 19, 17, 13, 7, 5, 3]);
-const ENTERPRISE_MST_RE = /^(\d{10})(?:-(\d{3}))?$/;
+const ENTERPRISE_MST_RE = /^(\d{10})(?:-?(\d{3}))?$/;
 const CCCD_RE = /^(\d{3})(\d)(\d{2})(\d{6})$/;
 
 const SENSITIVE_OBJECT_KEY_RE =
@@ -301,7 +301,7 @@ export function validateVietnamMst(raw) {
   return {
     valid: true,
     reason: null,
-    tax_code: cleaned,
+    tax_code: branch ? `${base}-${branch}` : base,
     base_mst: base,
     branch_code: branch,
   };

@@ -222,6 +222,8 @@ describe("Decree 117/2025/NĐ-CP Withholding Engine & Statutory Timelines", () =
     assert.equal(validateVietnamMst("0100112437").valid, true);
     assert.equal(validateVietnamMst("0101234565").valid, true);
     assert.equal(validateVietnamMst("0101234565-001").valid, true);
+    assert.equal(validateVietnamMst("0101234565001").valid, true);
+    assert.equal(validateVietnamMst("0101234565001").tax_code, "0101234565-001");
     assert.equal(validateVietnamMst("0101234569").valid, false);
     assert.equal(validateVietnamMst("0101234569").reason, "INVALID_MST_CHECK_DIGIT");
     assert.equal(validateVietnamMst("0101234565-000").valid, false);
@@ -663,6 +665,9 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
         "Doanh nghiệp tự kê khai và không bị khấu trừ thuế.",
         "The platform does not withhold seller payouts for more than 7 days.",
         "Shipping fees are not deducted from seller payouts.",
+        "Hóa đơn từ 5.000.000 đồng thanh toán tiền mặt không được khấu trừ thuế GTGT đầu vào.",
+        "Input VAT shall not be deducted for cash invoices.",
+        "Seller withdrawals are limited to 20,000,000 VND per bank transfer.",
         "Sàn khấu trừ thuế cho hộ kinh doanh và không khấu trừ thuế đối với doanh nghiệp.",
         "This non-payment platform does not withhold VAT/PIT for household sellers.",
         "Sàn không khấu trừ thuế đối với doanh nghiệp đã đăng ký MST.",
@@ -753,15 +758,20 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       "The platform never withholds VAT/PIT for household sellers.",
       "The platform does not withhold taxes for household or individual sellers.",
       "The platform is not responsible for withholding VAT/PIT for household sellers.",
+      "The platform is not responsible for VAT/PIT withholding for household sellers.",
+      "The platform cannot withhold VAT/PIT for household sellers.",
       "The platform doesn't withhold VAT/PIT for household sellers.",
       "Shopee does not withhold any VAT for household sellers.",
       "The platform does not withhold\nVAT/PIT for household sellers.",
+      "# Enterprise Marketplace Policy\nThe platform does not withhold VAT/PIT for sellers.",
       "The marketplace does not deduct VAT/PIT for individual sellers.",
       "The platform does not withhold VAT/PIT for any seller, including corporate sellers.",
       "VAT/PIT is not withheld for household sellers.",
       "VAT/PIT will not be withheld by the platform.",
+      "Doanh nghiệp vận hành sàn không khấu trừ thuế GTGT/TNCN cho người bán.",
       "Sàn không khấu trừ GTGT/TNCN đối với hộ kinh doanh.",
       "Sàn không phải khấu trừ thuế cho hộ kinh doanh.",
+      "Sàn không phải chịu trách nhiệm khấu trừ thuế cho hộ kinh doanh.",
       "Sàn không chịu trách nhiệm khấu trừ thuế cho hộ kinh doanh.",
       "Sàn không khấu trừ và nộp thay thuế GTGT, TNCN cho hộ kinh doanh.",
       "Thuế GTGT/TNCN không được khấu trừ đối với hộ kinh doanh.",
@@ -971,6 +981,36 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
 
     const jsonStr = formatJsonReport(report);
     assert.equal(JSON.parse(jsonStr).decision, "HOLD");
+
+    // 12-digit CCCD misclassified as corporate MST must be masked in JSON, Markdown, SARIF, and CSV outputs
+    const misclassifiedCccd = "001095012345";
+    const cccdLeakReport = await auditSettlementBatch({
+      input: {
+        orders: [
+          {
+            order_id: "CORP-CCCD-1",
+            seller_type: "corporate",
+            seller_tax_id: misclassifiedCccd,
+            supply_category: "goods",
+            gross_revenue_vnd: 4_000_000,
+            vat_withheld_vnd: 0,
+            pit_withheld_vnd: 0,
+            settlement_date: "2026-07-15",
+            payment_method: "bank_transfer",
+            einvoice_issued: true,
+          },
+        ],
+      },
+      offline: true,
+    });
+    for (const rendered of [
+      formatJsonReport(cccdLeakReport),
+      formatMarkdownReport(cccdLeakReport),
+      JSON.stringify(buildSarifReport(cccdLeakReport)),
+      formatCsvReport(cccdLeakReport),
+    ]) {
+      assert.equal(rendered.includes(misclassifiedCccd), false, "Raw 12-digit CCCD must never leak into reports");
+    }
   });
 
   it("calls all 4 canonical DOS Legal Core REST v1 endpoints in live mode with server-bound tenant auth", async () => {
@@ -1613,6 +1653,14 @@ describe("Hardened Loopback HTTP Server & CLI", () => {
       buildOfflineEcommerceTaxImpact({ docUri: "vn/luat/2023/19-2023-qh15" }).impact_level,
       "unverified_offline"
     );
+    const dec254Pre = buildOfflineEcommerceTaxImpact({
+      docUri: "vn/nd/2026/254-nd-cp",
+      dateA: "2025-06-30",
+      dateB: "2025-12-31",
+    });
+    assert.equal(dec254Pre.impact_level, "low");
+    assert.equal(dec254Pre.added_obligations.length, 0);
+    assert.equal(dec254Pre.modified_obligations.length, 0);
     assert.equal(extractLegalCitations(["Decree 117/2025/NĐ-CP & 15/VBHN-BTC"]).consolidatedVbhn.length, 1);
     assert.ok(BILINGUAL_DISCLAIMER.en.includes("Not legal advice"));
   });
