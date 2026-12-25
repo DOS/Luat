@@ -1869,5 +1869,107 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     assert.equal(vbhnPrimary.decision, "WARN");
     assert.equal(vbhnPrimary.label, "VBHN REFERENCE ONLY");
     assert.equal(vbhnPrimary.node_uri, "/vn/vbhn/2024/01-vbhn-btc");
+
+    // 25. Same-line unit headers (`ĐVT: nghìn đồng. Tổng cộng: 12.500`, `Unit: thousand VND, Total: 12,500`)
+    for (const sameLineBody of [
+      "MST: 0101234567\nHóa đơn\nĐVT: nghìn đồng. Tổng cộng: 12.500",
+      "MST: 0101234567\nInvoice\nUnit: thousand VND, Total: 12,500",
+    ]) {
+      const ext = extractEmailEntities({ subject: "Invoice", body: sameLineBody });
+      assert.equal(ext.maxInvoiceAmountVnd, 12_500_000, `Expected 12,500,000 from: ${sameLineBody}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Invoice", body: sameLineBody },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN");
+      assert.equal(audit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+    }
+
+    // 26. Explicit VND suffix on total is NEVER multiplied by table unit header (`ĐVT: nghìn đồng\nTổng cộng: 4.500.000 đồng`)
+    const explicitUnderHeaderBody =
+      "MST: 0101234567\nHóa đơn\nĐVT: nghìn đồng\nTổng cộng: 4.500.000 đồng";
+    const explicitUnderHeaderExt = extractEmailEntities({
+      subject: "Hóa đơn",
+      body: explicitUnderHeaderBody,
+    });
+    assert.equal(explicitUnderHeaderExt.maxInvoiceAmountVnd, 4_500_000);
+    const explicitUnderHeaderAudit = await auditEmailCompliance(
+      { subject: "Hóa đơn", body: explicitUnderHeaderBody },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(explicitUnderHeaderAudit.overall_verdict, "ALLOW");
+
+    // 27. Bare `Tổng:` label with ungrouped number & single-separator grouping (`SL 10 500.000đ` -> 500,000)
+    const bareTongBody = "MST: 0101234567. Hóa đơn. Phí vận chuyển 100.000đ. Tổng: 12000000";
+    const bareTongExt = extractEmailEntities({ subject: "Hóa đơn", body: bareTongBody });
+    assert.equal(bareTongExt.maxInvoiceAmountVnd, 12_000_000);
+    const bareTongAudit = await auditEmailCompliance(
+      { subject: "Hóa đơn", body: bareTongBody },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(bareTongAudit.overall_verdict, "WARN");
+    assert.equal(bareTongAudit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+
+    const mixedSepExt = extractEmailEntities({
+      subject: "Báo giá",
+      body: "MST: 0101234567. SL 10 500.000đ",
+    });
+    assert.equal(mixedSepExt.maxInvoiceAmountVnd, 500_000);
+
+    // 28. ASCII `ND-CP` citation matches Vietnamese `NĐ-CP` evidence, and unrelated evidence metadata is NOT borrowed
+    const ndCpMatch = classifyCitationVerification(
+      {
+        verdict: "expired",
+        citation_exists: true,
+        effective_on_date: false,
+        evidence_pack: {
+          confidence: "high",
+          evidence: [
+            {
+              doc_number: "99/2020/NĐ-CP",
+              effectiveness_at_date: "effective",
+              node_uri: "/vn/decree/2020/99-2020-nd-cp",
+            },
+            {
+              doc_number: "01/2021/NĐ-CP",
+              effectiveness_at_date: "expired",
+              node_uri: "/vn/decree/2021/01-2021-nd-cp",
+              related_modifications: [
+                { relation_type: "replaced_by", target_doc: "168/2025/NĐ-CP", effective_from: "2025-07-01" },
+              ],
+            },
+          ],
+        },
+      },
+      { citedDocNumber: "01/2021/ND-CP", asOfDate: "2026-07-01" }
+    );
+    assert.equal(ndCpMatch.decision, "HOLD");
+    assert.equal(ndCpMatch.node_uri, "/vn/decree/2021/01-2021-nd-cp");
+    assert.equal(ndCpMatch.replaced_by, "168/2025/NĐ-CP (2025-07-01)");
+
+    const unrelatedEvidence = classifyCitationVerification(
+      {
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: true,
+        evidence_pack: {
+          confidence: "high",
+          evidence: [
+            {
+              doc_number: "99/2020/NĐ-CP",
+              effectiveness_at_date: "expired",
+              node_uri: "/vn/decree/2020/99-2020-nd-cp",
+              related_modifications: [
+                { relation_type: "replaced_by", target_doc: "100/2025/NĐ-CP", effective_from: "2025-01-01" },
+              ],
+            },
+          ],
+        },
+      },
+      { citedDocNumber: "59/2020/QH14", asOfDate: "2026-07-01" }
+    );
+    assert.equal(unrelatedEvidence.decision, "ALLOW");
+    assert.equal(unrelatedEvidence.node_uri, null);
+    assert.equal(unrelatedEvidence.replaced_by, null);
   });
 });
