@@ -1,0 +1,1063 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { deflateRawSync } from "node:zlib";
+
+import {
+  auditFolder,
+  buildAuditCacheKey,
+  computeContentHash,
+  computeSyncHash,
+  extractLegalEntities,
+  verifyEntityOffline,
+} from "../src/auditor.mjs";
+import { parseCliArgs, runCli, shouldFailOnSeverity } from "../src/cli.mjs";
+import {
+  buildDocxBuffer,
+  buildZipBuffer,
+  computeCrc32,
+  DocxSecurityError,
+  extractTextFromBuffer,
+  parseDocxBuffer,
+  readDocumentFile,
+} from "../src/docx-reader.mjs";
+import { GoogleDriveProvider, LocalFolderProvider, SharePointProvider } from "../src/providers.mjs";
+import {
+  buildSarifReport,
+  formatCsvReport,
+  formatJsonReport,
+  formatMarkdownReport,
+  SARIF_SCHEMA_URL,
+} from "../src/reporters.mjs";
+import {
+  escapeSpreadsheetFormula,
+  formatVietnamIsoDate,
+  isSsrfBlockedHost,
+  redactObjectDeep,
+  redactSecrets,
+  validateDosLawBaseUrl,
+  validateGoogleDriveApiBaseUrl,
+  validateSharePointDownloadUrl,
+  validateSharePointGraphBaseUrl,
+} from "../src/security.mjs";
+
+const STARTER_DIR = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const SAMPLES_DIR = join(STARTER_DIR, "samples");
+
+function withTempDir(fn) {
+  const dir = mkdtempSync(join(tmpdir(), "dos-cloud-drive-audit-"));
+  try {
+    return fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function withTempDirAsync(fn) {
+  const dir = mkdtempSync(join(tmpdir(), "dos-cloud-drive-audit-"));
+  try {
+    return await fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function startLoopbackServer(handler) {
+  return new Promise((resolveServer, reject) => {
+    const server = http.createServer(handler);
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      resolveServer({
+        server,
+        origin: `http://127.0.0.1:${addr.port}`,
+        close: () => new Promise((r) => server.close(() => r())),
+      });
+    });
+  });
+}
+
+describe("1. Pure Node.js node:zlib .docx reader & zip-bomb / CRC-32 / XXE guards", () => {
+  it("extracts Vietnamese paragraphs, entities, tabs, and breaks from a valid .docx", () => {
+    const extraXml =
+      `<w:p><w:r><w:t>Nghị định 01/2021/NĐ-CP &amp; Luật 58/2014/QH13 &#x110;iều 2</w:t><w:tab/><w:t>&lt;TTHC 2.002043&gt;</w:t><w:br/><w:t>Dòng kế tiếp</w:t></w:r></w:p>`;
+    const buf = buildDocxBuffer(["QUY CHẾ PHÁP CHẾ NỘI BỘ"], { extraXml });
+    const parsed = parseDocxBuffer(buf);
+
+    assert.equal(parsed.entryCount, 3);
+    assert.equal(parsed.paragraphs.length, 3);
+    assert.equal(parsed.paragraphs[0], "QUY CHẾ PHÁP CHẾ NỘI BỘ");
+    assert.equal(parsed.paragraphs[1], "Nghị định 01/2021/NĐ-CP & Luật 58/2014/QH13 Điều 2\t<TTHC 2.002043>");
+    assert.equal(parsed.paragraphs[2], "Dòng kế tiếp");
+  });
+
+  it("blocks zip-bomb exceeding maxOutputLength even when ZIP header lies about uncompressed size", () => {
+    const hugeXml = `<w:document><w:body><w:p><w:r><w:t>${"A".repeat(2.5 * 1024 * 1024)}</w:t></w:r></w:p></w:body></w:document>`;
+    const rawHuge = Buffer.from(hugeXml, "utf8");
+    const deflated = deflateRawSync(rawHuge);
+    assert.ok(deflated.length < 30_000);
+
+    const bomb = buildZipBuffer([
+      {
+        name: "word/document.xml",
+        data: rawHuge,
+        rawCompressedData: deflated,
+        declaredCompressedSize: deflated.length,
+        declaredUncompressedSize: 128,
+      },
+    ]);
+
+    assert.throws(
+      () => parseDocxBuffer(bomb),
+      (err) => err instanceof DocxSecurityError && err.code === "ZIP_BOMB_INFLATE_LIMIT"
+    );
+  });
+
+  it("blocks high compression-ratio zip bomb (> 100:1)", () => {
+    const repetitive = `<w:document><w:body><w:p><w:r><w:t>${"B".repeat(500_000)}</w:t></w:r></w:p></w:body></w:document>`;
+    const buf = buildZipBuffer([{ name: "word/document.xml", data: repetitive }]);
+    assert.throws(
+      () => parseDocxBuffer(buf),
+      (err) => err instanceof DocxSecurityError && err.code === "ZIP_BOMB_RATIO"
+    );
+  });
+
+  it("blocks excessive ZIP entry count, ZIP path traversal, encrypted entries, CRC-32 mismatch, and XXE", () => {
+    // Excessive entry count
+    const tooMany = Array.from({ length: 12 }, (_, idx) => ({
+      name: `file-${idx}.xml`,
+      data: "<x/>",
+      method: 0,
+    }));
+    assert.throws(
+      () => parseDocxBuffer(buildZipBuffer(tooMany), { maxEntryCount: 5 }),
+      (err) => err instanceof DocxSecurityError && err.code === "TOO_MANY_ENTRIES"
+    );
+
+    // Path traversal inside ZIP
+    const traversalZip = buildZipBuffer([
+      { name: "../evil.txt", data: "escape", method: 0 },
+      { name: "word/document.xml", data: "<w:document><w:body/></w:document>", method: 0 },
+    ]);
+    assert.throws(
+      () => parseDocxBuffer(traversalZip),
+      (err) => err instanceof DocxSecurityError && err.code === "ZIP_PATH_TRAVERSAL"
+    );
+
+    // Encrypted entry
+    const encryptedZip = buildZipBuffer([
+      {
+        name: "word/document.xml",
+        data: "<w:document><w:body/></w:document>",
+        method: 0,
+        flags: 0x0001,
+      },
+    ]);
+    assert.throws(
+      () => parseDocxBuffer(encryptedZip),
+      (err) => err instanceof DocxSecurityError && err.code === "ENCRYPTED_ZIP_ENTRY"
+    );
+
+    // CRC-32 mismatch
+    const badCrc = buildZipBuffer([
+      {
+        name: "word/document.xml",
+        data: "<w:document><w:body><w:p><w:r><w:t>Test</w:t></w:r></w:p></w:body></w:document>",
+        method: 0,
+        crc32: 0xdeadbeef,
+      },
+    ]);
+    assert.throws(
+      () => parseDocxBuffer(badCrc),
+      (err) => err instanceof DocxSecurityError && err.code === "CRC_MISMATCH"
+    );
+
+    // XXE DOCTYPE/ENTITY blocked
+    const xxeXml =
+      `<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>` +
+      `<w:document><w:body><w:p><w:r><w:t>&xxe;</w:t></w:r></w:p></w:body></w:document>`;
+    const xxeZip = buildZipBuffer([{ name: "word/document.xml", data: xxeXml, method: 8 }]);
+    assert.throws(
+      () => parseDocxBuffer(xxeZip),
+      (err) => err instanceof DocxSecurityError && err.code === "XML_XXE_BLOCKED"
+    );
+  });
+
+  it("rejects non-UTF-8 .md/.txt buffers and reads bundled sample .docx cleanly", () => {
+    const invalidUtf8 = Buffer.from([0xff, 0xfe, 0x00, 0x41]);
+    assert.throws(
+      () => extractTextFromBuffer(invalidUtf8, "txt"),
+      (err) => err instanceof DocxSecurityError && err.code === "INVALID_UTF8"
+    );
+
+    const sampleDoc = readDocumentFile(SAMPLES_DIR, "enterprise-registration-policy.docx");
+    assert.equal(sampleDoc.format, "docx");
+    assert.match(sampleDoc.text, /01\/2021\/NĐ-CP/);
+    assert.match(sampleDoc.text, /2\.002043/);
+    assert.match(sampleDoc.text, /05\/VBHN-BTC/);
+  });
+});
+
+describe("2. Security controls: SSRF, origin pinning, downloadUrl guard, secret redaction & CSV safety", () => {
+  it("pins DOS, Google Drive, and Microsoft Graph origins strictly over HTTPS", () => {
+    assert.equal(validateDosLawBaseUrl("https://api.dos.ai/v1/law"), "https://api.dos.ai/v1/law");
+    assert.equal(
+      validateGoogleDriveApiBaseUrl("https://www.googleapis.com"),
+      "https://www.googleapis.com"
+    );
+    assert.equal(
+      validateSharePointGraphBaseUrl("https://graph.microsoft.com"),
+      "https://graph.microsoft.com"
+    );
+
+    assert.throws(() => validateDosLawBaseUrl("https://evil.example.com/v1/law"));
+    assert.throws(() => validateDosLawBaseUrl("http://api.dos.ai/v1/law"));
+    assert.throws(() => validateGoogleDriveApiBaseUrl("https://evil.googleapis.com"));
+    assert.throws(() => validateSharePointGraphBaseUrl("https://graph.microsoft.com.evil.com"));
+    assert.throws(() => validateGoogleDriveApiBaseUrl("http://127.0.0.1:9999"));
+    assert.equal(
+      validateGoogleDriveApiBaseUrl("http://127.0.0.1:9999", { allowLoopback: true }),
+      "http://127.0.0.1:9999"
+    );
+  });
+
+  it("enforces strict HTTPS + non-private-IP validation on SharePoint downloadUrl", () => {
+    assert.equal(
+      validateSharePointDownloadUrl(
+        "https://contoso.sharepoint.com/sites/legal/_layouts/15/download.aspx?tempauth=abc"
+      ),
+      "https://contoso.sharepoint.com/sites/legal/_layouts/15/download.aspx?tempauth=abc"
+    );
+
+    for (const bad of [
+      "http://contoso.sharepoint.com/file.docx",
+      "https://169.254.169.254/latest/meta-data/",
+      "https://10.0.0.5/internal.docx",
+      "https://192.168.1.10/secret.docx",
+      "https://172.16.0.1/secret.docx",
+      "https://127.0.0.1/local.docx",
+      "https://[::1]/local.docx",
+      "https://[::ffff:127.0.0.1]/local.docx",
+      "https://metadata.google.internal/computeMetadata/v1/",
+      "https://user:pass@contoso.sharepoint.com/file.docx",
+      "https://contoso.sharepoint.com:8443/file.docx",
+    ]) {
+      assert.throws(
+        () => validateSharePointDownloadUrl(bad),
+        `Expected SharePoint downloadUrl to reject: ${bad}`
+      );
+    }
+
+    assert.equal(isSsrfBlockedHost("169.254.169.254"), true);
+    assert.equal(isSsrfBlockedHost("fd00::1"), true);
+    assert.equal(isSsrfBlockedHost("contoso.sharepoint.com"), false);
+  });
+
+  it("deeply redacts DOS keys, Google ya29 tokens, Microsoft JWTs, Bearer headers & URL-encoded secrets", () => {
+    const fakeDos = "dos_sk_test_secret_token_9999";
+    const fakeGoogle = "ya29.a0AfH6SMB_example_google_token_123456";
+    const fakeJwt = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signaturePayloadXYZ123";
+    const msg = `Auth Bearer ${fakeDos} google=${fakeGoogle} jwt=${fakeJwt} encoded=${encodeURIComponent(fakeDos)}`;
+
+    const clean = redactSecrets(msg, [fakeDos, fakeGoogle, fakeJwt]);
+    assert.ok(!clean.includes(fakeDos));
+    assert.ok(!clean.includes(fakeGoogle));
+    assert.ok(!clean.includes(fakeJwt));
+    assert.ok(!clean.includes(encodeURIComponent(fakeDos)));
+
+    const nested = redactObjectDeep(
+      {
+        authorization: `Bearer ${fakeDos}`,
+        access_token: fakeGoogle,
+        nested: [{ note: `Leak ${fakeJwt}` }],
+      },
+      [fakeDos, fakeGoogle, fakeJwt]
+    );
+    assert.equal(nested.authorization, "[REDACTED]");
+    assert.equal(nested.access_token, "[REDACTED]");
+    assert.ok(!nested.nested[0].note.includes(fakeJwt));
+  });
+
+  it("neutralizes spreadsheet CSV formula injection payloads and computes Asia/Ho_Chi_Minh date", () => {
+    assert.equal(escapeSpreadsheetFormula("=CMD|' /C calc'!A0"), "'=CMD|' /C calc'!A0");
+    assert.equal(escapeSpreadsheetFormula("+SUM(A1:A5)"), "'+SUM(A1:A5)");
+    assert.equal(escapeSpreadsheetFormula("-2+3"), "'-2+3");
+    assert.equal(escapeSpreadsheetFormula("@SUM(1,2)"), "'@SUM(1,2)");
+    assert.equal(escapeSpreadsheetFormula("  =HYPERLINK(\"https://evil\")"), "'  =HYPERLINK(\"https://evil\")");
+    assert.equal(escapeSpreadsheetFormula("Decree 168/2025/NĐ-CP"), "Decree 168/2025/NĐ-CP");
+    assert.equal(formatVietnamIsoDate(new Date("2026-12-22T20:00:00Z")), "2026-12-23");
+  });
+});
+
+describe("3. LocalFolderProvider symlink containment & path traversal guards", () => {
+  it("blocks symlinks escaping root, broken symlinks, and symlink cycles while reading valid files", async () => {
+    await withTempDirAsync(async (baseDir) => {
+      const rootDir = join(baseDir, "legal-root");
+      const outsideDir = join(baseDir, "outside-secret");
+      mkdirSync(rootDir, { recursive: true });
+      mkdirSync(outsideDir, { recursive: true });
+      mkdirSync(join(rootDir, "sub"), { recursive: true });
+
+      writeFileSync(join(outsideDir, "secret.md"), "Secret 01/2021/NĐ-CP", "utf8");
+      writeFileSync(join(rootDir, "valid.md"), "Decree 01/2021/NĐ-CP", "utf8");
+      writeFileSync(
+        join(rootDir, "sub", "policy.docx"),
+        buildDocxBuffer(["Luật 58/2014/QH13 và TTHC 2.002043"])
+      );
+
+      // Escaping file symlink
+      symlinkSync(join(outsideDir, "secret.md"), join(rootDir, "escape-file.md"));
+      // Escaping directory symlink
+      symlinkSync(outsideDir, join(rootDir, "escape-dir"));
+      // Broken symlink
+      symlinkSync(join(rootDir, "does-not-exist.md"), join(rootDir, "broken.md"));
+      // Cycle symlink
+      symlinkSync(rootDir, join(rootDir, "sub", "loop-back"));
+
+      const provider = new LocalFolderProvider({ folderDir: rootDir });
+      const scan = await provider.listAndLoadDocuments();
+
+      assert.deepEqual(
+        scan.documents.map((d) => d.relPath),
+        ["sub/policy.docx", "valid.md"]
+      );
+      assert.ok(scan.skippedSymlinks.some((s) => s.relPath === "escape-file.md" && s.reason === "escapes_root"));
+      assert.ok(scan.skippedSymlinks.some((s) => s.relPath === "escape-dir" && s.reason === "escapes_root"));
+      assert.ok(scan.skippedSymlinks.some((s) => s.relPath === "broken.md" && s.reason === "broken_symlink"));
+      assert.ok(scan.skippedSymlinks.some((s) => s.relPath === "sub/loop-back" && s.reason === "symlink_cycle"));
+    });
+  });
+});
+
+describe("4. Offline legal drift audit: superseded chains, VBHN, TTHC, HS & point-in-time dates", () => {
+  it("tracks all required superseded chains across point-in-time boundaries", () => {
+    const text = [
+      "Decree 01/2021/NĐ-CP (vn/nd/2021/01-nd-cp)",
+      "Law 58/2014/QH13 and Law 13/2008/QH12",
+      "Decree 123/2020/NĐ-CP and Decree 70/2025/NĐ-CP and Decree 254/2026/NĐ-CP",
+      "Consolidated text 11/VBHN-VPQH",
+      "TTHC 2.002043, 1.001193, 1.004602",
+      "HS 8471.30.20, 0901.21.10, 8517.13.00",
+    ];
+    const extracted = extractLegalEntities(text);
+
+    // On 2026-07-01: 01/2021, 58/2014, 13/2008, 123/2020, 70/2025 are all EXPIRED_SUPERSEDED; 254/2026 is EFFECTIVE
+    const on20260701 = extracted.all.map((e) => verifyEntityOffline(e, "2026-07-01"));
+    const byDoc = (doc) => on20260701.find((r) => r.kind === "statute" && r.docNumber === doc);
+
+    assert.equal(byDoc("01/2021/NĐ-CP")?.status, "EXPIRED_SUPERSEDED");
+    assert.equal(byDoc("01/2021/NĐ-CP")?.replacedByDocNumber, "168/2025/NĐ-CP");
+    assert.equal(byDoc("58/2014/QH13")?.status, "EXPIRED_SUPERSEDED");
+    assert.equal(byDoc("58/2014/QH13")?.replacedByDocNumber, "41/2024/QH15");
+    assert.equal(byDoc("13/2008/QH12")?.status, "EXPIRED_SUPERSEDED");
+    assert.equal(byDoc("13/2008/QH12")?.replacedByDocNumber, "48/2024/QH15");
+    assert.equal(byDoc("123/2020/NĐ-CP")?.status, "EXPIRED_SUPERSEDED");
+    assert.equal(byDoc("123/2020/NĐ-CP")?.replacedByDocNumber, "254/2026/NĐ-CP");
+    assert.equal(byDoc("70/2025/NĐ-CP")?.status, "EXPIRED_SUPERSEDED");
+    assert.equal(byDoc("70/2025/NĐ-CP")?.replacedByDocNumber, "254/2026/NĐ-CP");
+    assert.equal(byDoc("254/2026/NĐ-CP")?.status, "EFFECTIVE");
+
+    // VBHN non-operative warning
+    assert.equal(byDoc("11/VBHN-VPQH")?.status, "VBHN_NON_OPERATIVE");
+    assert.equal(byDoc("11/VBHN-VPQH")?.isVbhn, true);
+
+    // TTHC codes
+    const proc2043 = on20260701.find((r) => r.procedureCode === "2.002043");
+    const proc1193 = on20260701.find((r) => r.procedureCode === "1.001193");
+    const proc4602 = on20260701.find((r) => r.procedureCode === "1.004602");
+    assert.equal(proc2043?.status, "TTHC_DRIFT_ALERT");
+    assert.equal(proc1193?.status, "VALID");
+    assert.equal(proc4602?.status, "VALID");
+
+    // On 2025-06-15: 123/2020 is AMENDED by 70/2025; 254/2026 is NOT_YET_EFFECTIVE; 01/2021 still EFFECTIVE
+    const on20250615 = extracted.all.map((e) => verifyEntityOffline(e, "2025-06-15"));
+    const byDoc2025 = (doc) => on20250615.find((r) => r.kind === "statute" && r.docNumber === doc);
+    assert.equal(byDoc2025("123/2020/NĐ-CP")?.status, "AMENDED");
+    assert.equal(byDoc2025("70/2025/NĐ-CP")?.status, "EFFECTIVE");
+    assert.equal(byDoc2025("254/2026/NĐ-CP")?.status, "NOT_YET_EFFECTIVE");
+    assert.equal(byDoc2025("01/2021/NĐ-CP")?.status, "EFFECTIVE");
+  });
+});
+
+describe("5. Incremental SHA-256 cache (contentHash + as_of_date) & stable sync_hash (excluding as_of_date)", () => {
+  it("hits cache on unchanged content + same as_of_date, misses on date change, and keeps sync_hash independent of as_of_date", async () => {
+    await withTempDirAsync(async (dir) => {
+      const folderDir = join(dir, "docs");
+      mkdirSync(folderDir, { recursive: true });
+      writeFileSync(
+        join(folderDir, "policy.md"),
+        "Citing Decree 01/2021/NĐ-CP and TTHC 2.002043.\n",
+        "utf8"
+      );
+
+      const cacheRel = ".audit-cache.json";
+
+      // Run 1: 2026-07-01 -> cache miss
+      const run1 = await auditFolder({
+        source: "local",
+        folderDir,
+        workspaceRoot: dir,
+        asOfDate: "2026-07-01",
+        offline: true,
+        cachePath: cacheRel,
+      });
+      assert.equal(run1.summary.cacheHits, 0);
+      assert.equal(run1.summary.cacheMisses, 1);
+
+      // Run 2: same content, same date -> cache hit!
+      const run2 = await auditFolder({
+        source: "local",
+        folderDir,
+        workspaceRoot: dir,
+        asOfDate: "2026-07-01",
+        offline: true,
+        cachePath: cacheRel,
+      });
+      assert.equal(run2.summary.cacheHits, 1);
+      assert.equal(run2.summary.cacheMisses, 0);
+      assert.equal(run2.files[0].cacheHit, true);
+      assert.equal(run2.files[0].sync_hash, run1.files[0].sync_hash);
+
+      // Run 3: same content, different date (2026-07-15) -> cache MISS, but identical findings => IDENTICAL sync_hash!
+      const run3 = await auditFolder({
+        source: "local",
+        folderDir,
+        workspaceRoot: dir,
+        asOfDate: "2026-07-15",
+        offline: true,
+        cachePath: cacheRel,
+      });
+      assert.equal(run3.summary.cacheHits, 0);
+      assert.equal(run3.summary.cacheMisses, 1);
+      assert.equal(run3.files[0].contentHash, run1.files[0].contentHash);
+      assert.equal(
+        run3.files[0].sync_hash,
+        run1.files[0].sync_hash,
+        "sync_hash must remain stable across as_of_date changes when findings do not change"
+      );
+
+      // Run 4: date before 2025-07-01 -> different findings => different sync_hash
+      const run4 = await auditFolder({
+        source: "local",
+        folderDir,
+        workspaceRoot: dir,
+        asOfDate: "2025-05-01",
+        offline: true,
+        cachePath: cacheRel,
+      });
+      assert.notEqual(run4.files[0].sync_hash, run1.files[0].sync_hash);
+
+      // Verify helper contracts directly
+      const h = computeContentHash(Buffer.from("abc"));
+      assert.notEqual(
+        buildAuditCacheKey({ provider: "local", relPath: "a.md", contentHash: h, asOfDate: "2026-07-01", mode: "offline" }),
+        buildAuditCacheKey({ provider: "local", relPath: "a.md", contentHash: h, asOfDate: "2026-07-02", mode: "offline" })
+      );
+      assert.equal(
+        computeSyncHash({ ...run1.files[0], asOfDate: "2026-07-01" }),
+        computeSyncHash({ ...run1.files[0], asOfDate: "2026-09-01" })
+      );
+    });
+  });
+});
+
+describe("6. Loopback integration: Mock Google Drive v3 + Mock SharePoint Graph + Mock DOS API v1", () => {
+  it("audits paginated Google Drive folder + native Google Doc .docx export with strict credential isolation", async () => {
+    const GOOGLE_TOKEN = "ya29.mock_google_drive_token_only_for_google_12345";
+    const DOS_KEY = "dos_sk_mock_dos_key_only_for_dos_67890";
+
+    const googleDocxBuf = buildDocxBuffer([
+      "Google Doc Policy citing Decree 01/2021/NĐ-CP and vn/nd/2021/01-nd-cp and TTHC 2.002043",
+    ]);
+    const seenAuthByGoogle = [];
+    const seenAuthByDos = [];
+
+    const mockGoogle = await startLoopbackServer((req, res) => {
+      const auth = req.headers.authorization || "";
+      seenAuthByGoogle.push(auth);
+      assert.equal(auth, `Bearer ${GOOGLE_TOKEN}`, "Google Drive must receive ONLY Google OAuth token");
+      assert.ok(!auth.includes(DOS_KEY), "DOS API key must NEVER leak to Google Drive");
+
+      const u = new URL(req.url, "http://127.0.0.1");
+      if (u.pathname === "/drive/v3/files") {
+        const q = u.searchParams.get("q") || "";
+        const pageToken = u.searchParams.get("pageToken");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        if (q.includes("'root-folder-1'") && !pageToken) {
+          res.end(
+            JSON.stringify({
+              nextPageToken: "page-2-token",
+              files: [
+                {
+                  id: "gdoc-1",
+                  name: "Enterprise Policy",
+                  mimeType: "application/vnd.google-apps.document",
+                  modifiedTime: "2026-06-30T10:00:00Z",
+                },
+                {
+                  id: "sub-folder-1",
+                  name: "Tax",
+                  mimeType: "application/vnd.google-apps.folder",
+                },
+              ],
+            })
+          );
+          return;
+        }
+        if (q.includes("'root-folder-1'") && pageToken === "page-2-token") {
+          res.end(
+            JSON.stringify({
+              files: [
+                {
+                  id: "img-skip",
+                  name: "logo.png",
+                  mimeType: "image/png",
+                  size: "1024",
+                },
+              ],
+            })
+          );
+          return;
+        }
+        if (q.includes("'sub-folder-1'")) {
+          res.end(
+            JSON.stringify({
+              files: [
+                {
+                  id: "md-1",
+                  name: "customs.md",
+                  mimeType: "text/markdown",
+                  size: "80",
+                },
+              ],
+            })
+          );
+          return;
+        }
+      }
+
+      if (u.pathname === "/drive/v3/files/gdoc-1/export") {
+        res.writeHead(200, {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        });
+        res.end(googleDocxBuf);
+        return;
+      }
+
+      if (u.pathname === "/drive/v3/files/md-1" && u.searchParams.get("alt") === "media") {
+        res.writeHead(200, { "Content-Type": "text/markdown" });
+        res.end("Export HS 8471.30.20 under Decree 26/2023/NĐ-CP\n");
+        return;
+      }
+
+      res.writeHead(404);
+      res.end("Not Found");
+    });
+
+    const mockDos = await startLoopbackServer((req, res) => {
+      const auth = req.headers.authorization || "";
+      seenAuthByDos.push(auth);
+      assert.equal(auth, `Bearer ${DOS_KEY}`, "DOS API must receive ONLY DOS_API_KEY");
+      assert.ok(!auth.includes(GOOGLE_TOKEN), "Google token must NEVER leak to DOS API");
+
+      let rawBody = "";
+      req.on("data", (chunk) => {
+        rawBody += chunk;
+      });
+      req.on("end", () => {
+        const u = new URL(req.url, "http://127.0.0.1");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        if (req.method === "POST" && u.pathname === "/v1/law/citations/verify") {
+          const body = JSON.parse(rawBody);
+          if (body.cited_doc_number === "01/2021/NĐ-CP") {
+            res.end(
+              JSON.stringify({
+                verdict: "expired",
+                citation_exists: true,
+                evidence_pack: {
+                  evidence: [
+                    {
+                      doc_uri: "vn/nd/2021/01-nd-cp",
+                      doc_number: "01/2021/NĐ-CP",
+                      official_url: "https://luat.app/law/vn/nd/2021/01-nd-cp",
+                    },
+                  ],
+                  warnings: ["Replaced by Decree 168/2025/NĐ-CP"],
+                },
+              })
+            );
+            return;
+          }
+          res.end(
+            JSON.stringify({
+              verdict: "supported",
+              citation_exists: true,
+              evidence_pack: { evidence: [], warnings: [] },
+            })
+          );
+          return;
+        }
+        if (req.method === "POST" && u.pathname === "/v1/law/effectiveness") {
+          res.end(
+            JSON.stringify({
+              effectiveness_status: "expired",
+              official_url: "https://luat.app/law/vn/nd/2021/01-nd-cp",
+              warnings: ["Superseded by vn/nd/2025/168-nd-cp"],
+            })
+          );
+          return;
+        }
+        if (req.method === "GET" && u.pathname === "/v1/law/procedures/2.002043") {
+          res.end(
+            JSON.stringify({
+              procedure_code: "2.002043",
+              name: "Đăng ký thành lập công ty cổ phần",
+              state: "UPDATED",
+              source_url:
+                "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+              has_drift_alert: true,
+              legal_bases: [
+                {
+                  doc_number: "01/2021/NĐ-CP",
+                  effectiveness_status: "expired",
+                  drift_alert: true,
+                  drift_severity: "expired",
+                  drift_message: "Replaced by Decree 168/2025/NĐ-CP",
+                },
+              ],
+            })
+          );
+          return;
+        }
+        if (req.method === "GET" && u.pathname === "/v1/law/hs-codes/84713020") {
+          res.end(
+            JSON.stringify({
+              code: "84713020",
+              description_vi: "Máy tính xách tay",
+              mfn_rate_pct: 0,
+              best_fta_regime: "EVFTA",
+              best_fta_rate_pct: 0,
+              source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+            })
+          );
+          return;
+        }
+        res.writeHead(404);
+        res.end(JSON.stringify({ error: { message: "Not found" } }));
+      });
+    });
+
+    try {
+      const report = await auditFolder({
+        source: "gdrive",
+        folderId: "root-folder-1",
+        asOfDate: "2026-07-01",
+        offline: false,
+        dosApiKey: DOS_KEY,
+        dosBaseUrl: `${mockDos.origin}/v1/law`,
+        googleAccessToken: GOOGLE_TOKEN,
+        googleApiBaseUrl: mockGoogle.origin,
+        allowLoopback: true,
+      });
+
+      assert.equal(report.source, "gdrive");
+      assert.equal(report.mode, "live");
+      assert.equal(report.summary.filesScanned, 2);
+      assert.equal(report.summary.skippedUnsupported, 1);
+      assert.ok(report.files.some((f) => f.relPath === "Enterprise Policy.docx"));
+      assert.ok(report.files.some((f) => f.relPath === "Tax/customs.md"));
+      assert.ok(report.summary.critical >= 2);
+      assert.equal(report.summary.tthcDriftCount, 1);
+      assert.equal(report.summary.hsCodeCount, 1);
+      assert.ok(seenAuthByGoogle.length >= 4);
+      assert.ok(seenAuthByDos.length >= 4);
+
+      const serialized = formatJsonReport(report, { secretsToRedact: [DOS_KEY, GOOGLE_TOKEN] });
+      assert.ok(!serialized.includes(GOOGLE_TOKEN));
+      assert.ok(!serialized.includes(DOS_KEY));
+    } finally {
+      await mockGoogle.close();
+      await mockDos.close();
+    }
+  });
+
+  it("audits SharePoint Graph with direct downloadUrl & 302 /content redirect stripping Authorization across origins", async () => {
+    const SP_TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJhcHAiOiJzaGFyZXBvaW50In0.graphTokenSecret999";
+    const storageAuthHeaders = [];
+    const docxPayload = buildDocxBuffer(["SharePoint SOP citing Law 58/2014/QH13"]);
+
+    // Separate origin acting as SharePoint pre-authenticated blob storage host
+    const mockStorage = await startLoopbackServer((req, res) => {
+      storageAuthHeaders.push(req.headers.authorization || null);
+      if (req.url === "/blob/direct.docx") {
+        res.writeHead(200, {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        });
+        res.end(docxPayload);
+        return;
+      }
+      if (req.url === "/blob/redirected.txt") {
+        res.writeHead(200, { "Content-Type": "text/plain" });
+        res.end("VAT note citing Law 13/2008/QH12 and TTHC 1.001193\n");
+        return;
+      }
+      res.writeHead(404);
+      res.end("Not Found");
+    });
+
+    const mockGraph = await startLoopbackServer((req, res) => {
+      assert.equal(req.headers.authorization, `Bearer ${SP_TOKEN}`);
+      const u = new URL(req.url, "http://127.0.0.1");
+      if (u.pathname === "/v1.0/drives/drive-vn-1/root/children") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            value: [
+              {
+                id: "item-direct",
+                name: "hr-sop.docx",
+                file: {
+                  mimeType:
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                },
+                size: docxPayload.length,
+                "@microsoft.graph.downloadUrl": `${mockStorage.origin}/blob/direct.docx`,
+              },
+            ],
+            "@odata.nextLink": `${mockGraph.origin}/v1.0/drives/drive-vn-1/root/children?skiptoken=p2`,
+          })
+        );
+        return;
+      }
+      if (
+        u.pathname === "/v1.0/drives/drive-vn-1/root/children" &&
+        u.searchParams.get("skiptoken") === "p2"
+      ) {
+        // Note: check above branch order; handle skiptoken cleanly below
+      }
+      if (u.pathname === "/v1.0/drives/drive-vn-1/items/item-redirect/content") {
+        res.writeHead(302, {
+          Location: `${mockStorage.origin}/blob/redirected.txt`,
+        });
+        res.end();
+        return;
+      }
+      res.writeHead(404);
+      res.end("Not found");
+    });
+
+    // Replace request listener to properly branch on skiptoken
+    mockGraph.server.removeAllListeners("request");
+    mockGraph.server.on("request", (req, res) => {
+      assert.equal(req.headers.authorization, `Bearer ${SP_TOKEN}`);
+      const u = new URL(req.url, "http://127.0.0.1");
+      if (u.pathname === "/v1.0/drives/drive-vn-1/root/children") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        if (u.searchParams.get("skiptoken") === "p2") {
+          res.end(
+            JSON.stringify({
+              value: [
+                {
+                  id: "item-redirect",
+                  name: "vat-memo.txt",
+                  file: { mimeType: "text/plain" },
+                  size: 64,
+                },
+              ],
+            })
+          );
+          return;
+        }
+        res.end(
+          JSON.stringify({
+            value: [
+              {
+                id: "item-direct",
+                name: "hr-sop.docx",
+                file: {
+                  mimeType:
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                },
+                size: docxPayload.length,
+                "@microsoft.graph.downloadUrl": `${mockStorage.origin}/blob/direct.docx`,
+              },
+            ],
+            "@odata.nextLink": `${mockGraph.origin}/v1.0/drives/drive-vn-1/root/children?skiptoken=p2`,
+          })
+        );
+        return;
+      }
+      if (u.pathname === "/v1.0/drives/drive-vn-1/items/item-redirect/content") {
+        res.writeHead(302, {
+          Location: `${mockStorage.origin}/blob/redirected.txt`,
+        });
+        res.end();
+        return;
+      }
+      res.writeHead(404);
+      res.end("Not found");
+    });
+
+    try {
+      const report = await auditFolder({
+        source: "sharepoint",
+        driveId: "drive-vn-1",
+        folderId: "root",
+        asOfDate: "2026-07-01",
+        offline: true,
+        sharePointAccessToken: SP_TOKEN,
+        sharePointGraphBaseUrl: mockGraph.origin,
+        allowLoopback: true,
+      });
+
+      assert.equal(report.source, "sharepoint");
+      assert.equal(report.summary.filesScanned, 2);
+      assert.deepEqual(
+        report.files.map((f) => f.relPath),
+        ["hr-sop.docx", "vat-memo.txt"]
+      );
+      assert.equal(report.summary.critical, 2); // 58/2014/QH13 + 13/2008/QH12
+      assert.equal(storageAuthHeaders.length, 2);
+      assert.deepEqual(
+        storageAuthHeaders,
+        [null, null],
+        "Authorization header MUST NEVER be forwarded to @microsoft.graph.downloadUrl or cross-origin /content redirects"
+      );
+    } finally {
+      await mockGraph.close();
+      await mockStorage.close();
+    }
+  });
+
+  it("blocks poisoned cross-origin @odata.nextLink and private-IP SharePoint download redirects", async () => {
+    const mockBadGraph = await startLoopbackServer((req, res) => {
+      const u = new URL(req.url, "http://127.0.0.1");
+      if (u.pathname === "/v1.0/drives/drive-evil/root/children") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            value: [],
+            "@odata.nextLink": "https://evil.example.com/steal-token",
+          })
+        );
+        return;
+      }
+      if (u.pathname === "/v1.0/drives/drive-ssrf/root/children") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            value: [
+              {
+                id: "bad-dl",
+                name: "ssrf.txt",
+                file: { mimeType: "text/plain" },
+                "@microsoft.graph.downloadUrl": "https://169.254.169.254/latest/meta-data/",
+              },
+            ],
+          })
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    try {
+      const badNextProvider = new SharePointProvider({
+        driveId: "drive-evil",
+        accessToken: "sp-token-1234",
+        graphBaseUrl: mockBadGraph.origin,
+        allowLoopback: true,
+      });
+      await assert.rejects(
+        () => badNextProvider.listAndLoadDocuments(),
+        /@odata\.nextLink origin mismatch/i
+      );
+
+      const ssrfDlProvider = new SharePointProvider({
+        driveId: "drive-ssrf",
+        accessToken: "sp-token-1234",
+        graphBaseUrl: mockBadGraph.origin,
+        allowLoopback: true,
+      });
+      const scan = await ssrfDlProvider.listAndLoadDocuments();
+      assert.equal(scan.documents.length, 0);
+      assert.equal(scan.skippedUnreadable.length, 1);
+      assert.match(scan.skippedUnreadable[0].reason, /SSRF guard/i);
+    } finally {
+      await mockBadGraph.close();
+    }
+  });
+
+  it("blocks oversized 413 responses and unexpected 3xx redirects on Google Drive API", async () => {
+    const mockBadGoogle = await startLoopbackServer((req, res) => {
+      const u = new URL(req.url, "http://127.0.0.1");
+      if (u.pathname === "/drive/v3/files") {
+        const q = u.searchParams.get("q") || "";
+        if (q.includes("'folder-oversized'")) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              files: [
+                {
+                  id: "huge-file",
+                  name: "oversized.txt",
+                  mimeType: "text/plain",
+                },
+              ],
+            })
+          );
+          return;
+        }
+        res.writeHead(302, { Location: "https://evil.example.com/phish" });
+        res.end();
+        return;
+      }
+      if (u.pathname === "/drive/v3/files/huge-file") {
+        res.writeHead(200, { "Content-Type": "text/plain" });
+        res.end("X".repeat(2048));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    try {
+      const provider = new GoogleDriveProvider({
+        folderId: "folder-redirect",
+        accessToken: "ya29.test_token_redirect_123456",
+        apiBaseUrl: mockBadGoogle.origin,
+        allowLoopback: true,
+      });
+      await assert.rejects(
+        () => provider.listAndLoadDocuments(),
+        /unexpected redirect \(302\) is not permitted/i
+      );
+
+      const boundedProvider = new GoogleDriveProvider({
+        folderId: "folder-oversized",
+        accessToken: "ya29.test_token_413_123456",
+        apiBaseUrl: mockBadGoogle.origin,
+        allowLoopback: true,
+        limits: { maxTextFileBytes: 512 },
+      });
+      const scan = await boundedProvider.listAndLoadDocuments();
+      assert.equal(scan.documents.length, 0);
+      assert.equal(scan.skippedOversized.length, 1);
+      assert.match(scan.skippedOversized[0].reason, /413 guard/i);
+    } finally {
+      await mockBadGoogle.close();
+    }
+  });
+});
+
+describe("7. Reporters (JSON, Markdown, SARIF 2.1.0, formula-safe CSV) & CLI severity exit gates", () => {
+  it("produces deterministic JSON, Markdown, SARIF 2.1.0, and formula-injection-safe CSV outputs", async () => {
+    await withTempDirAsync(async (dir) => {
+      const docsDir = join(dir, "docs");
+      mkdirSync(docsDir, { recursive: true });
+      // Filename starting with '=' to test CSV formula-injection neutralization!
+      writeFileSync(
+        join(docsDir, "=cmd-injection.md"),
+        "Policy citing Decree 01/2021/NĐ-CP and 11/VBHN-VPQH.\n",
+        "utf8"
+      );
+
+      const report = await auditFolder({
+        source: "local",
+        folderDir: docsDir,
+        workspaceRoot: dir,
+        asOfDate: "2026-07-01",
+        offline: true,
+      });
+
+      const sarif = buildSarifReport(report);
+      assert.equal(sarif.$schema, SARIF_SCHEMA_URL);
+      assert.equal(sarif.version, "2.1.0");
+      assert.ok(sarif.runs[0].tool.driver.rules.length >= 2);
+      assert.equal(sarif.runs[0].results.length, report.allFindings.length);
+
+      const csv = formatCsvReport(report);
+      assert.ok(csv.includes("'=cmd-injection.md"), "Leading '=' in CSV cell must be prefixed with apostrophe");
+
+      const md = formatMarkdownReport(report);
+      assert.match(md, /Not legal advice/i);
+      assert.match(md, /Không phải tư vấn pháp lý/i);
+      assert.match(md, /01\/2021\/NĐ-CP/);
+    });
+  });
+
+  it("enforces --fail-on-severity exit codes (0, 2, 1), --out, --cache, and secret-redacted errors via runCli", async () => {
+    await withTempDirAsync(async (dir) => {
+      const outFile = "out/report.sarif";
+      const cacheFile = "out/cache.json";
+
+      // Breaches --fail-on-severity critical -> exit 2
+      const breached = await runCli([
+        "--source",
+        "local",
+        "--folder",
+        SAMPLES_DIR,
+        "--workspace",
+        dir,
+        "--offline",
+        "--as-of",
+        "2026-07-01",
+        "--format",
+        "sarif",
+        "--cache",
+        cacheFile,
+        "--out",
+        outFile,
+        "--fail-on-severity",
+        "critical",
+      ]);
+      assert.equal(breached.exitCode, 2);
+      assert.equal(breached.stdout, "");
+      const writtenSarif = JSON.parse(readFileSync(join(dir, outFile), "utf8"));
+      assert.equal(writtenSarif.version, "2.1.0");
+      assert.ok(writtenSarif.runs[0].results.length >= 5);
+
+      // Re-run with --fail-on-severity none -> exit 0 and 100% cache hit!
+      const okRun = await runCli([
+        "--source",
+        "local",
+        "--folder",
+        SAMPLES_DIR,
+        "--workspace",
+        dir,
+        "--offline",
+        "--as-of",
+        "2026-07-01",
+        "--format",
+        "json",
+        "--cache",
+        cacheFile,
+        "--fail-on-severity",
+        "none",
+      ]);
+      assert.equal(okRun.exitCode, 0);
+      const parsed = JSON.parse(okRun.stdout);
+      assert.equal(parsed.summary.filesScanned, 3);
+      assert.equal(parsed.summary.cacheHits, 3);
+      assert.equal(parsed.summary.cacheMisses, 0);
+
+      // Error path redacts secrets & exits 1
+      const errRun = await runCli(
+        ["--source", "gdrive", "--folder-id", "bad id with spaces"],
+        { GOOGLE_DRIVE_ACCESS_TOKEN: "ya29.super_secret_should_not_appear" }
+      );
+      assert.equal(errRun.exitCode, 1);
+      assert.ok(!errRun.stderr.includes("ya29.super_secret_should_not_appear"));
+
+      // Helper assertions
+      assert.equal(shouldFailOnSeverity([{ severity: "medium" }], "high"), false);
+      assert.equal(shouldFailOnSeverity([{ severity: "high" }], "high"), true);
+      assert.equal(parseCliArgs(["--source=local", "--format=csv"]).format, "csv");
+    });
+  });
+});
