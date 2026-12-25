@@ -519,19 +519,20 @@ workflow:
                 dossier_checklist = inv.get("explanatory_dossier_checklist") if isinstance(inv.get("explanatory_dossier_checklist"), list) else []
                 dossier_json = json.dumps(dossier_checklist, ensure_ascii=False)
 
+                allowed_statuses = (
+                    {"no_adverse_record", "adverse_bulletin_recorded", "tax_status_abnormal"}
+                    if is_pre_notice
+                    else NON_HOLD_STATUSES
+                )
+
                 if (
                     verdict not in ALLOWED_NON_HOLD_VERDICTS
                     or not gate4_approved
                     or is_degraded
                     or has_triggering
-                    or (
-                        (not is_pre_notice)
-                        and (
-                            has_active_signals
-                            or inv_overall not in NON_HOLD_STATUSES
-                            or biz_overall not in NON_HOLD_STATUSES
-                        )
-                    )
+                    or ((not is_pre_notice) and has_active_signals)
+                    or inv_overall not in allowed_statuses
+                    or biz_overall not in allowed_statuses
                 ):
                     return fail_hold(
                         f"fail_closed:{verdict}:{inv_overall}:{biz_overall}:gate4={gate4_approved}:degraded={is_degraded}:notices={has_triggering}:signals={has_active_signals}"

@@ -1200,6 +1200,25 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(preNoticeWarn.json.earliest_subsequent_adverse_notice_date, "2026-08-01");
     assert.equal(preNoticeWarn.json.explanatory_dossier_checklist.length, 1);
 
+    // 11b. issued_before_notice STILL fails closed (HOLD) if /risk/lookup returns status_unverified or not_found
+    const [preNoticeUnverifiedHold] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+      nodes: {
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxClean.json,
+        "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+          statusCode: 200,
+          body: {
+            temporal_verdict: "issued_before_notice",
+            triggering_notices: [],
+            applicable_regime: { gate4_approved: true },
+            business_risk_summary: { overall_status: "tax_status_abnormal" },
+          },
+        },
+      },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "status_unverified" } } },
+    });
+    assert.equal(preNoticeUnverifiedHold.json.decision, "HOLD");
+    assert.equal(preNoticeUnverifiedHold.json.block_payment, true);
+
     // 12. upcoming_notices raises WARN (never clean ALLOW)
     const [upcomingWarn] = await runN8nCodeNode(evalNode.parameters.jsCode, {
       nodes: {
@@ -2289,6 +2308,25 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.ok(difyPreNoticeWarn.reason.includes("issued_before_notice"));
     assert.ok(difyPreNoticeWarn.reason.includes("cashless_proof_required"));
 
+    // Dify issued_before_notice STILL returns HOLD when /risk/lookup returns status_unverified or not_found
+    const difyPreNoticeUnverifiedHold = runPythonFunction(riskEvalCode, [
+      JSON.stringify({
+        temporal_verdict: "issued_before_notice",
+        triggering_notices: [],
+        applicable_regime: { gate4_approved: true },
+        business_risk_summary: { overall_status: "tax_status_abnormal" },
+      }),
+      "",
+      JSON.stringify({ overall_status: "status_unverified" }),
+      5000000,
+      false,
+      true,
+      true,
+      "2026-07-15",
+    ]);
+    assert.equal(difyPreNoticeUnverifiedHold.decision, "HOLD");
+    assert.equal(difyPreNoticeUnverifiedHold.block_payment, true);
+
     // Dify upcoming_notices returns WARN (never clean ALLOW)
     const difyUpcomingWarn = runPythonFunction(riskEvalCode, [
       JSON.stringify({
@@ -2466,6 +2504,7 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(singularDifyImp.operative_acts_text, "70/2025/NĐ-CP");
     assert.equal(singularDifyImp.vbhn_refs_text, "vn/vbhn/2025/01-vbhn-btc");
     assert.equal(singularDifyImp.verified_precedent_detail_text, "None (not requested)");
+    assert.equal(singularDifyImp.template_detail_text, "None (not requested)");
     assert.equal(singularDifyImp.source_errors_text, "None");
 
     const validImp = runPythonFunction(impNormCode, [
@@ -2601,6 +2640,7 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       "source_errors_text",
       "verified_precedent_detail_text",
       "matched_templates_text",
+      "template_detail_text",
     ]) {
       assert.ok(impRaw.includes(`1739000001008.${marker}`), `Impact LLM prompt missing ${marker}`);
     }
@@ -2609,6 +2649,7 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.ok(impRaw.includes("{{#1739000001002.date_a#}}"), "Impact LLM prompt must include date_a");
     assert.ok(impRaw.includes("{{#1739000001002.date_b#}}"), "Impact LLM prompt must include date_b");
     assert.equal(impRaw.includes("{{#1739000001005.text#}}"), false, "Impact LLM prompt must not pass unverified raw get_precedent output");
+    assert.equal(impRaw.includes("{{#1739000001007.text#}}"), false, "Impact LLM prompt must not reference skipped branch node 1739000001007.text directly");
   });
 });
 

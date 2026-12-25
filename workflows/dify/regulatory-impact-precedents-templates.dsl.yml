@@ -623,6 +623,7 @@ workflow:
                         "verified_precedents_text": "None",
                         "verified_precedent_detail_text": "None",
                         "matched_templates_text": "None",
+                        "template_detail_text": "None",
                         "source_errors_text": "assess_regulatory_impact: upstream_error",
                         "human_review_required": True,
                     }
@@ -630,8 +631,7 @@ workflow:
                 precs = parse_optional(raw_precedents_json, "search_precedents", source_errors)
                 prec_detail = parse_optional(raw_precedent_detail_json, "get_precedent", source_errors) if has_precedent_slug else {}
                 tmpls = parse_optional(raw_templates_json, "search_templates", source_errors)
-                if has_template_id:
-                    parse_optional(raw_template_detail_json, "get_template", source_errors)
+                tmpl_detail = parse_optional(raw_template_detail_json, "get_template", source_errors) if has_template_id else {}
                 diff = impact.get("diff_summary") or {}
                 raw_acts = list(diff.get("operative_amending_acts") or [])
                 if not raw_acts and (diff.get("amending_doc_uri") or diff.get("amending_doc_number")):
@@ -685,6 +685,27 @@ workflow:
                     for it in (tmpls.get("items") or [])[:5]
                     if isinstance(it, dict) and it.get("id")
                 ]
+                if not has_template_id:
+                    template_detail_text = "None (not requested)"
+                elif isinstance(tmpl_detail, dict) and tmpl_detail:
+                    template_detail_text = json.dumps(
+                        {
+                            "id": tmpl_detail.get("id"),
+                            "title": tmpl_detail.get("title"),
+                            "form_code": tmpl_detail.get("form_code"),
+                            "domain": tmpl_detail.get("domain"),
+                            "issuing_body": tmpl_detail.get("issuing_body"),
+                            "legal_basis_doc_number": tmpl_detail.get("legal_basis_doc_number"),
+                            "effectiveness_status": tmpl_detail.get("effectiveness_status"),
+                            "as_of_date": tmpl_detail.get("as_of_date"),
+                            "download_url": tmpl_detail.get("download_url"),
+                            "preview_text": tmpl_detail.get("preview_text"),
+                            "source_url": tmpl_detail.get("source_url"),
+                        },
+                        ensure_ascii=False,
+                    )
+                else:
+                    template_detail_text = "None (unavailable)"
                 action_items = [str(a) for a in (impact.get("action_items") or []) if a]
                 transition_notes = [str(t) for t in (impact.get("transition_notes") or []) if t]
                 warnings = [str(w) for w in (impact.get("warnings") or []) if w]
@@ -703,6 +724,7 @@ workflow:
                     "verified_precedents_text": ", ".join(verified_precs) if verified_precs else "None",
                     "verified_precedent_detail_text": verified_detail,
                     "matched_templates_text": "\n".join(matched_templates) if matched_templates else "None",
+                    "template_detail_text": template_detail_text,
                     "source_errors_text": " | ".join(source_errors) if source_errors else "None",
                     "human_review_required": True,
                 }
@@ -730,6 +752,8 @@ workflow:
             removed_obligations_text:
               type: string
             source_errors_text:
+              type: string
+            template_detail_text:
               type: string
             transition_notes_text:
               type: string
@@ -851,7 +875,7 @@ workflow:
                 Chi tiết Án lệ xác thực (anle.toaan.gov.vn): {{#1739000001008.verified_precedent_detail_text#}}
                 Danh sách Biểu mẫu phù hợp (search_templates):
                 {{#1739000001008.matched_templates_text#}}
-                Chi tiết Biểu mẫu: {{#1739000001007.text#}}
+                Chi tiết Biểu mẫu: {{#1739000001008.template_detail_text#}}
           title: Synthesize Impact, Precedents & Templates (LLM)
           type: llm
           variables: []
