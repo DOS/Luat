@@ -1,0 +1,38 @@
+{
+  "name": "vn-statutory-deadline-calendar",
+  "version": "0.49.0",
+  "private": true,
+  "description": "Zero-dependency Node.js 20+ ESM Vietnam Statutory Legal, Tax & BHXH Deadline Calendar (.ics RFC 5545) Generator, local subscription server & webhook digest starter calling DOS Legal Core (https://api.dos.ai/v1/law).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "src/calendar-engine.mjs",
+  "bin": {
+    "dos-vn-deadline-calendar": "./src/cli.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "generate": "node src/cli.mjs generate --year 2026 --cadence quarterly --format ics --offline",
+    "generate:json": "node src/cli.mjs generate --year 2026 --cadence quarterly --format json --offline",
+    "generate:md": "node src/cli.mjs generate --year 2026 --cadence quarterly --format markdown --offline",
+    "serve": "node src/cli.mjs serve",
+    "serve:env": "node --env-file=.env src/cli.mjs serve --live",
+    "serve:offline": "node src/cli.mjs serve --offline",
+    "remind:dry-run": "node src/cli.mjs remind --year 2026 --cadence quarterly --dry-run --offline",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "vietnam",
+    "vietnamese-law",
+    "tax-calendar",
+    "bhxh",
+    "rfc-5545",
+    "icalendar",
+    "ics",
+    "compliance",
+    "deadlines",
+    "einvoice",
+    "dos-ai"
+  ]
+}
