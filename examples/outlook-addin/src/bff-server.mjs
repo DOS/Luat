@@ -403,7 +403,7 @@ export function createBffRequestHandler({
     return false;
   }
 
-  function verifyPostOriginAndContentType(req, res, corsHeaders) {
+  function verifyOriginAllowed(req, res, corsHeaders) {
     const origin = req.headers.origin;
     if (typeof origin === "string" && origin.trim()) {
       const hostHeader = String(req.headers.host || "").trim();
@@ -428,6 +428,13 @@ export function createBffRequestHandler({
         );
         return false;
       }
+    }
+    return true;
+  }
+
+  function verifyPostOriginAndContentType(req, res, corsHeaders) {
+    if (!verifyOriginAllowed(req, res, corsHeaders)) {
+      return false;
     }
 
     const contentType = String(req.headers["content-type"] || "").trim().toLowerCase();
@@ -648,7 +655,7 @@ export function createBffRequestHandler({
       return;
     }
 
-    // Protected Outlook BFF API routes
+    // Protected Outlook BFF API routes — enforce DNS-rebinding Host guard on ALL /api/outlook/* routes (GET & POST)
     if (!pathname.startsWith("/api/outlook/")) {
       sendJson(
         res,
@@ -657,6 +664,24 @@ export function createBffRequestHandler({
           ok: false,
           code: "NOT_FOUND",
           message: "Route not found.",
+          disclaimer: BILINGUAL_DISCLAIMER,
+        },
+        corsHeaders,
+        allSecretsToRedact
+      );
+      return;
+    }
+
+    const hostHeader = String(req.headers.host || "").trim();
+    if (hostHeader && !isTrustedHostHeader(hostHeader)) {
+      sendJson(
+        res,
+        403,
+        {
+          ok: false,
+          degraded: true,
+          code: "FORBIDDEN_HOST",
+          message: "Request Host header is not a trusted loopback or allowlisted BFF host.",
           disclaimer: BILINGUAL_DISCLAIMER,
         },
         corsHeaders,
@@ -743,13 +768,16 @@ export function createBffRequestHandler({
         );
         return;
       }
+      if (!verifyOriginAllowed(req, res, corsHeaders)) {
+        closeExcessRequestBodyAfterResponse(req, res);
+        return;
+      }
       sendJson(
         res,
         200,
         { ok: true, authenticated: false, disclaimer: BILINGUAL_DISCLAIMER },
         {
           "Set-Cookie": buildSessionCookieHeader(req, "", { clear: true }),
-          "Clear-Site-Data": '"cookies", "storage", "cache"',
           ...corsHeaders,
         },
         allSecretsToRedact

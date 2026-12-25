@@ -395,12 +395,25 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     assert.ok(typoAndScaled.invoiceAmountsVnd.includes(1_200_000_000));
     assert.ok(typoAndScaled.invoiceAmountsVnd.includes(6_500_000));
 
-    // Regression (P2): multi-line `BÊN MUA` heading & `người bán hàng` / `khách hàng` roles
+    // Regression (P1): greeting "Kính gửi Quý khách hàng" must NOT classify vendor MST as buyer; `NCC:` resets to supplier
+    const greetingVendor = extractEmailEntities({
+      body: "Kính gửi Quý khách hàng, Công ty ABC (MST: 0309998888) gửi hợp đồng.",
+    });
+    assert.deepEqual(greetingVendor.buyerTaxCodes, []);
+    assert.deepEqual(greetingVendor.taxCodes, ["0309998888"]);
+
     const headingRoles = extractEmailEntities({
-      body: "BÊN MUA: Công ty A\nMST: 0101234567\nMST người bán hàng: 0309998888\nMST khách hàng: 0109999999",
+      body: "BÊN MUA: Công ty A\nMST: 0101234567\nNCC: Công ty B\nMST: 0309998888\nMST khách hàng: 0109999999",
     });
     assert.deepEqual(headingRoles.buyerTaxCodes, ["0101234567", "0109999999"]);
     assert.deepEqual(headingRoles.taxCodes, ["0309998888"]);
+
+    // Regression (P2): compound labeled totals with optional colon (`Tổng tiền thanh toán:`, `Tổng cộng 12.000.000`)
+    const compoundTotals = extractEmailEntities({
+      body: "Phí giao hàng 500.000 VNĐ. Tổng tiền thanh toán: 12.000.000. Tổng cộng 15.000.000.",
+    });
+    assert.equal(compoundTotals.maxInvoiceAmountVnd, 15_000_000);
+    assert.ok(compoundTotals.invoiceAmountsVnd.includes(12_000_000));
   });
 
   it("enforces #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP temporal boundary (2025-07-01)", async () => {
@@ -580,6 +593,21 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
       "HOLD"
     );
     assert.equal(classifyProcedureDrift(null).decision, "HOLD");
+    // Missing drift_severity with drift_alert: true fails closed to HOLD
+    assert.equal(
+      classifyProcedureDrift({
+        procedure_code: "2.002043",
+        legal_bases: [{ doc_number: "01/2021/NĐ-CP", drift_alert: true, effectiveness_status: "expired" }],
+      }).decision,
+      "HOLD"
+    );
+    assert.equal(
+      classifyProcedureDrift({
+        procedure_code: "2.002043",
+        legal_bases: [{ doc_number: "01/2021/NĐ-CP", drift_alert: true }],
+      }).decision,
+      "HOLD"
+    );
     assert.equal(classifyVendorRisk(null).decision, "HOLD");
 
     const unknownUriAudit = await auditEmailCompliance(
@@ -654,6 +682,29 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       });
       assert.equal(textPlainBlockedPost.status, 415);
       assert.equal((await textPlainBlockedPost.json()).code, "UNSUPPORTED_MEDIA_TYPE");
+
+      // DNS-rebinding Host header rejected on GET /api/outlook/*
+      const hostileHostRes = await new Promise((resolveHost, rejectHost) => {
+        const parsed = new URL(`${baseUrl}/api/outlook/procedures/1.001193`);
+        const req = http.request(
+          {
+            hostname: parsed.hostname,
+            port: parsed.port,
+            path: parsed.pathname,
+            method: "GET",
+            headers: { Host: "evil-rebind.example.com" },
+          },
+          (res) => {
+            let body = "";
+            res.on("data", (d) => { body += d; });
+            res.on("end", () => resolveHost({ status: res.statusCode, json: JSON.parse(body) }));
+          }
+        );
+        req.on("error", rejectHost);
+        req.end();
+      });
+      assert.equal(hostileHostRes.status, 403);
+      assert.equal(hostileHostRes.json.code, "FORBIDDEN_HOST");
 
       // OPTIONS preflight
       const preflight = await fetch(`${baseUrl}/api/outlook/audit-email`, {
@@ -868,9 +919,16 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       });
       assert.equal(cookieAuthResp.status, 200);
 
+      const logoutBadOrigin = await fetch(`${bffUrl}/api/outlook/logout`, {
+        method: "POST",
+        headers: { Origin: "https://attacker.example.com" },
+      });
+      assert.equal(logoutBadOrigin.status, 403);
+
       const logoutResp = await fetch(`${bffUrl}/api/outlook/logout`, { method: "POST" });
       assert.equal(logoutResp.status, 200);
-      assert.ok((logoutResp.headers.get("clear-site-data") || "").includes("cookies"));
+      assert.ok((logoutResp.headers.get("set-cookie") || "").includes("Max-Age=0"));
+      assert.equal(logoutResp.headers.get("clear-site-data"), null);
 
       // Valid Bearer session token -> 200 and server attaches DOS_API_KEY
       const okResp = await fetch(`${bffUrl}/api/outlook/procedures/1.001193`, {

@@ -234,18 +234,24 @@ export function extractEmailEntities(email, options = {}) {
     const roleText = (m[1] || "").trim().toLowerCase();
     let isBuyer = /^(?:(?:bên|người)[ \t]+mua(?:[ \t]+hàng)?|khách[ \t]+hàng)$/.test(roleText);
     if (!roleText) {
-      // Check nearest preceding section heading (e.g., `BÊN MUA: ...\nMST: ...`)
-      const headingWindow = combined.slice(Math.max(0, m.index - 160), m.index).toLowerCase();
-      const lastBuyerIdx = Math.max(
-        headingWindow.lastIndexOf("bên mua"),
-        headingWindow.lastIndexOf("người mua"),
-        headingWindow.lastIndexOf("khách hàng")
-      );
-      const lastSellerIdx = Math.max(
-        headingWindow.lastIndexOf("bên bán"),
-        headingWindow.lastIndexOf("người bán"),
-        headingWindow.lastIndexOf("nhà cung cấp")
-      );
+      // Infer buyer role ONLY from a real line-start party heading (`Bên mua:`, `Người mua:`, `Khách hàng:`),
+      // scoped to the current block (terminated by blank line or any seller heading including `NCC:` / `Bên cung cấp:`).
+      const headingWindow = combined.slice(Math.max(0, m.index - 220), m.index);
+      const lastBlankBreak = headingWindow.lastIndexOf("\n\n");
+      const blockText = lastBlankBreak >= 0 ? headingWindow.slice(lastBlankBreak + 2) : headingWindow;
+
+      const buyerHeadingRe = /(?:^|\n)[ \t]{0,4}(?:bên[ \t]+mua|người[ \t]+mua(?:[ \t]+hàng)?|khách[ \t]+hàng)[ \t]{0,4}:/gi;
+      const sellerHeadingRe = /(?:^|\n)[ \t]{0,4}(?:bên[ \t]+bán|người[ \t]+bán(?:[ \t]+hàng)?|nhà[ \t]+cung[ \t]+cấp|bên[ \t]+cung[ \t]+cấp|ncc)[ \t]{0,4}:/gi;
+
+      let lastBuyerIdx = -1;
+      let hm;
+      while ((hm = buyerHeadingRe.exec(blockText)) !== null) {
+        lastBuyerIdx = hm.index;
+      }
+      let lastSellerIdx = -1;
+      while ((hm = sellerHeadingRe.exec(blockText)) !== null) {
+        lastSellerIdx = hm.index;
+      }
       if (lastBuyerIdx >= 0 && lastBuyerIdx > lastSellerIdx) {
         isBuyer = true;
       }
@@ -450,9 +456,9 @@ export function extractEmailEntities(email, options = {}) {
     if (parsed !== null) pushAmount(parsed);
   }
 
-  // 7b-2. Currency-less labeled totals (`Tổng tiền: 12.000.000`, `Số tiền: 6,500,000`), strictly excluding foreign currencies
+  // 7b-2. Currency-less labeled totals (`Tổng tiền thanh toán: 12.000.000`, `Tổng cộng 12.000.000`, `Số tiền: 6,500,000`), excluding foreign currencies
   const labeledTotalVndRe =
-    /(?:^|[\s([,;:|])(?:Tổng[ \t]{1,4}(?:tiền|thanh[ \t]{1,4}toán|cộng|giá[ \t]{1,4}trị)|Số[ \t]{1,4}tiền|Thành[ \t]{1,4}tiền|Invoice[ \t]{1,4}(?:total|amount))(?:[ \t]{0,4}\(([^)\n]{1,24})\))?[ \t]{0,4}:[ \t]{0,4}(\d{1,3}(?:[., ]\d{3})+|\d{5,15})(?:[.,]\d{2})?(?![., ]?\d)(?![ \t]{0,4}(?:USD|EUR|JPY|CNY|GBP|SGD|KRW|\$|€|£|¥))/gi;
+    /(?:^|[\s([,;:|])(?:Tổng[ \t]{1,4}cộng(?:[ \t]{1,4}tiền(?:[ \t]{1,4}thanh[ \t]{1,4}toán)?)?|Tổng[ \t]{1,4}(?:tiền(?:[ \t]{1,4}thanh[ \t]{1,4}toán)?|thanh[ \t]{1,4}toán|giá[ \t]{1,4}trị)|Số[ \t]{1,4}tiền|Thành[ \t]{1,4}tiền|Invoice[ \t]{1,4}(?:total|amount))(?:[ \t]{0,4}\(([^)\n]{1,24})\))?(?:[ \t]{0,4}:[ \t]{0,4}|[ \t]{1,4})(\d{1,3}(?:[., ]\d{3})+|\d{5,15})(?:[.,]\d{2})?(?![., ]?\d)(?![ \t]{0,4}(?:USD|EUR|JPY|CNY|GBP|SGD|KRW|\$|€|£|¥))/gi;
   while ((m = labeledTotalVndRe.exec(combined)) !== null) {
     const unitNote = (m[1] || "").toUpperCase();
     if (/(?:USD|EUR|JPY|CNY|GBP|SGD|KRW|\$|€|£|¥)/.test(unitNote)) continue;
@@ -739,7 +745,17 @@ export function classifyProcedureDrift(payload) {
   const driftAlerts = legalBases
     .filter((lb) => lb && (lb.drift_alert === true || (lb.drift_severity && lb.drift_severity !== "none")))
     .map((lb) => {
-      const sev = String(lb.drift_severity || "amended").toLowerCase();
+      const derivedSev =
+        typeof lb.drift_severity === "string" && lb.drift_severity.trim()
+          ? lb.drift_severity.trim()
+          : lb.is_partially_repealed === true
+            ? "partially_repealed"
+            : typeof lb.effectiveness_status === "string" &&
+                lb.effectiveness_status.trim() &&
+                lb.effectiveness_status.trim().toLowerCase() !== "effective"
+              ? lb.effectiveness_status.trim()
+              : "unknown";
+      const sev = derivedSev.toLowerCase();
       let luatUrl = null;
       if (typeof lb.doc_uri === "string" && lb.doc_uri) {
         try {
@@ -766,7 +782,10 @@ export function classifyProcedureDrift(payload) {
   const unlinkedBasisCount = Math.max(0, totalBases - linkedBases);
 
   const hasSevereDrift = driftAlerts.some(
-    (b) => b.drift_severity === "expired" || b.drift_severity === "partially_repealed"
+    (b) =>
+      b.drift_severity === "expired" ||
+      b.drift_severity === "partially_repealed" ||
+      b.drift_severity === "unknown"
   );
 
   let decision = "ALLOW";
