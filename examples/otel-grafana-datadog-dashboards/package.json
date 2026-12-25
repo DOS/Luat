@@ -1,0 +1,37 @@
+{
+  "name": "dos-law-otel-grafana-datadog-dashboards",
+  "version": "0.48.0",
+  "private": true,
+  "description": "Zero-dependency OpenTelemetry GenAI Semantic Conventions, OTel Collector secret-redaction pipeline, Grafana dashboards + Prometheus SLO burn-rate alerts, Datadog dashboard + monitors, and OTLP validator/emitter CLI for DOS Legal MCP Gateways (https://api.dos.ai/mcp/law, MCP 2025-03-26, 22 tools).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {},
+  "devDependencies": {},
+  "bin": {
+    "dos-law-obs": "./src/cli.mjs"
+  },
+  "scripts": {
+    "validate": "node src/cli.mjs validate",
+    "validate:json": "node src/cli.mjs validate --json",
+    "emit:offline": "node src/cli.mjs emit --offline",
+    "emit:json": "node src/cli.mjs emit --offline --json",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "dos-ai",
+    "vietnam-law",
+    "mcp",
+    "opentelemetry",
+    "genai-semconv",
+    "otel-collector",
+    "grafana",
+    "prometheus",
+    "datadog",
+    "slo",
+    "observability",
+    "vbhn"
+  ]
+}

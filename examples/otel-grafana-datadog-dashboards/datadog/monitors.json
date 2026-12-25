@@ -1,0 +1,148 @@
+{
+  "schema_version": "1.0.0",
+  "pack_version": "0.48.0",
+  "upstream_endpoint": "https://api.dos.ai/mcp/law",
+  "mcp_protocol_version": "2025-03-26",
+  "monitors": [
+    {
+      "name": "[DOS Law MCP] Availability SLO Fast Burn (>14.4x 5xx Error Budget)",
+      "type": "metric alert",
+      "query": "sum(last_5m):sum:dos.law.mcp.requests{http.response.status_code:5*}.as_count() / sum:dos.law.mcp.requests{*}.as_count() > 0.0144",
+      "message": "CRITICAL: DOS Legal MCP Gateway 5xx ratio exceeded 1.44% (>14.4x burn on 99.9% 30d availability SLO). Inspect gateway logs and upstream https://api.dos.ai/mcp/law health.",
+      "tags": ["service:dos-law-mcp-gateway", "slo:availability-99.9", "severity:critical", "mcp:2025-03-26"],
+      "priority": 1,
+      "options": {
+        "thresholds": { "critical": 0.0144, "warning": 0.006 },
+        "notify_no_data": false,
+        "renotify_interval": 30,
+        "evaluation_delay": 60
+      }
+    },
+    {
+      "name": "[DOS Law MCP] Availability SLO Slow Burn (>6x 5xx Error Budget)",
+      "type": "metric alert",
+      "query": "sum(last_1h):sum:dos.law.mcp.requests{http.response.status_code:5*}.as_count() / sum:dos.law.mcp.requests{*}.as_count() > 0.006",
+      "message": "WARNING: DOS Legal MCP Gateway 1h 5xx ratio exceeded 0.6% (>6x slow burn on 99.9% 30d SLO). Investigate upstream timeouts or transient 502/503/504 responses.",
+      "tags": ["service:dos-law-mcp-gateway", "slo:availability-99.9", "severity:warning"],
+      "priority": 2,
+      "options": {
+        "thresholds": { "critical": 0.01, "warning": 0.006 },
+        "notify_no_data": false,
+        "renotify_interval": 60,
+        "evaluation_delay": 60
+      }
+    },
+    {
+      "name": "[DOS Law MCP] P95 Latency Breach — 17 Free Read Tools (>1500ms)",
+      "type": "metric alert",
+      "query": "percentile(last_10m):p95:dos.law.mcp.duration.milliseconds{dos.law.tier:free} by {mcp.tool.name} > 1500",
+      "message": "WARNING: Free MCP tool {{mcp.tool.name.name}} breached 1,500ms P95 latency SLO over 10m.",
+      "tags": ["service:dos-law-mcp-gateway", "slo:latency-p95-free", "dos.law.tier:free", "severity:warning"],
+      "priority": 2,
+      "options": {
+        "thresholds": { "critical": 2500, "warning": 1500 },
+        "notify_no_data": false,
+        "renotify_interval": 60,
+        "evaluation_delay": 60
+      }
+    },
+    {
+      "name": "[DOS Law MCP] P95 Latency Breach — 5 Paid Compliance & Risk Tools (>2500ms)",
+      "type": "metric alert",
+      "query": "percentile(last_10m):p95:dos.law.mcp.duration.milliseconds{dos.law.tier:paid} by {mcp.tool.name} > 2500",
+      "message": "WARNING: Paid compliance/risk MCP tool {{mcp.tool.name.name}} breached 2,500ms P95 latency SLO over 10m.",
+      "tags": ["service:dos-law-mcp-gateway", "slo:latency-p95-paid", "dos.law.tier:paid", "severity:warning"],
+      "priority": 2,
+      "options": {
+        "thresholds": { "critical": 4000, "warning": 2500 },
+        "notify_no_data": false,
+        "renotify_interval": 60,
+        "evaluation_delay": 60
+      }
+    },
+    {
+      "name": "[DOS Law MCP] Execution Gate HOLD Decision Spike (>15%)",
+      "type": "metric alert",
+      "query": "sum(last_15m):sum:dos.law.mcp.gate.decisions{dos.law.decision:HOLD}.as_count() / sum:dos.law.mcp.gate.decisions{*}.as_count() > 0.15",
+      "message": "WARNING: Over 15% of DOS Legal MCP gate evaluations returned dos.law.decision=HOLD over 15m. Audit citation grounding, human_approved compliance rules, and invoice vendor risk responses.",
+      "tags": ["service:dos-law-mcp-gateway", "domain:legal-execution-gate", "severity:warning"],
+      "priority": 2,
+      "options": {
+        "thresholds": { "critical": 0.25, "warning": 0.15 },
+        "notify_no_data": false,
+        "renotify_interval": 60,
+        "evaluation_delay": 60
+      }
+    },
+    {
+      "name": "[DOS Law MCP] Upstream 402 Quota / 429 Throttle / 5xx Outage Spike",
+      "type": "metric alert",
+      "query": "sum(last_5m):sum:dos.law.mcp.requests{http.response.status_code IN (402,429,502,503,504)} by {http.response.status_code}.as_rate() > 0.1",
+      "message": "CRITICAL: Elevated HTTP {{http.response.status_code.name}} responses from https://api.dos.ai/mcp/law. Verify credit balance (402), Retry-After backoff (429), or gateway availability (502/503/504).",
+      "tags": ["service:dos-law-mcp-gateway", "domain:legal-gateway", "severity:critical"],
+      "priority": 1,
+      "options": {
+        "thresholds": { "critical": 0.1, "warning": 0.05 },
+        "notify_no_data": false,
+        "renotify_interval": 30,
+        "evaluation_delay": 60
+      }
+    },
+    {
+      "name": "[DOS Law MCP] insufficient_evidence Rate Spike (>15%)",
+      "type": "metric alert",
+      "query": "sum(last_15m):sum:dos.law.mcp.gate.decisions{dos.law.confidence:insufficient_evidence}.as_count() / sum:dos.law.mcp.gate.decisions{*}.as_count() > 0.15",
+      "message": "WARNING: Over 15% of EvidencePack responses returned confidence=insufficient_evidence over 15m. Check as_of_date parameters and prompt retrieval coverage.",
+      "tags": ["service:dos-law-mcp-gateway", "domain:legal-retrieval", "severity:warning"],
+      "priority": 2,
+      "options": {
+        "thresholds": { "critical": 0.25, "warning": 0.15 },
+        "notify_no_data": false,
+        "renotify_interval": 60,
+        "evaluation_delay": 60
+      }
+    },
+    {
+      "name": "[DOS Law MCP] VBHN Primary-Source Warning Spike (>10%)",
+      "type": "metric alert",
+      "query": "sum(last_15m):sum:dos.law.mcp.vbhn.warnings{*}.as_count() / sum:dos.law.mcp.requests{*}.as_count() > 0.10",
+      "message": "WARNING: VBHN (Văn bản hợp nhất) editorial citation warnings exceeded 10%. Remind agents to cite underlying operative Law/Decree/Circular texts rather than editorial consolidations alone.",
+      "tags": ["service:dos-law-mcp-gateway", "domain:legal-faithfulness", "severity:warning"],
+      "priority": 3,
+      "options": {
+        "thresholds": { "critical": 0.2, "warning": 0.1 },
+        "notify_no_data": false,
+        "renotify_interval": 120,
+        "evaluation_delay": 60
+      }
+    },
+    {
+      "name": "[DOS Law MCP] #545 Superseded Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP Drift Alert",
+      "type": "metric alert",
+      "query": "sum(last_15m):sum:dos.law.mcp.decree.drift.alerts{superseded_decree:01/2021/NĐ-CP,replacement_decree:168/2025/NĐ-CP}.as_count() >= 3",
+      "message": "WARNING (#545): Repeated references to superseded Decree 01/2021/NĐ-CP detected after 2025-07-01 (replaced by Decree 168/2025/NĐ-CP; inspect linked DVCQG TTHC drift e.g. 2.002043). Update downstream prompts and compliance playbooks.",
+      "tags": ["service:dos-law-mcp-gateway", "domain:legal-temporal-drift", "issue:545", "severity:warning"],
+      "priority": 2,
+      "options": {
+        "thresholds": { "critical": 10, "warning": 3 },
+        "notify_no_data": false,
+        "renotify_interval": 120,
+        "evaluation_delay": 60
+      }
+    },
+    {
+      "name": "[DOS Law MCP] CRITICAL: Secret Redaction Failure Guard (Zero Tolerance)",
+      "type": "metric alert",
+      "query": "sum(last_5m):sum:dos.law.mcp.redaction.failures{*}.as_count() > 0",
+      "message": "CRITICAL SECURITY ALERT: Telemetry secret-redaction check failed (dos_sk_*, dos_ag_*, Authorization, X-Api-Key, signing_secret_once). Immediately inspect OTel Collector attributes/dos_law_redact and transform/dos_law_redact processors and pause external export.",
+      "tags": ["service:dos-law-mcp-gateway", "domain:security-privacy", "severity:critical"],
+      "priority": 1,
+      "options": {
+        "thresholds": { "critical": 0 },
+        "notify_no_data": false,
+        "renotify_interval": 15,
+        "evaluation_delay": 30
+      }
+    }
+  ]
+}
