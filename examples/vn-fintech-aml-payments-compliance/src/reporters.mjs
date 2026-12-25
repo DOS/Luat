@@ -451,9 +451,9 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
       for (const c of safe.citations.operative) {
         const target = c.txId ? escapeMdCell(c.txId) : `Line ${c.line || 1}`;
         const label = escapeMdCell(c.docNumber || c.canonicalUri || c.raw);
-        const note = escapeMdCell(
-          (c.warnings || []).join(" ") || (c.resolvedUrl ? `[luat.app](${c.resolvedUrl})` : "—")
-        );
+        const warnText = escapeMdCell((c.warnings || []).join(" "));
+        const linkPart = c.resolvedUrl ? `[luat.app](${c.resolvedUrl})` : "";
+        const note = warnText && linkPart ? `${warnText} (${linkPart})` : warnText || linkPart || "—";
         lines.push(
           `| ${target} | \`${label}\` | \`${escapeMdCell(c.status)}\` | \`${escapeMdCell(c.verdict)}\` | ${note} |`
         );

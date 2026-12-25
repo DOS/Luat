@@ -105,7 +105,44 @@ const HEADER_ALIASES = Object.freeze({
   noi_dung: "notes",
 });
 
-const CASH_CHANNEL_ALIASES = new Set(["cash", "tien_mat", "counter_cash", "cash_counter"]);
+const CASH_CHANNEL_ALIASES = new Set([
+  "cash",
+  "tien_mat",
+  "counter_cash",
+  "cash_counter",
+  "cash_payment",
+  "petty_cash",
+  "tien_mat_tai_quay",
+  "thanh_toan_tien_mat",
+  "chi_tien_mat",
+]);
+
+const ELECTRONIC_CHANNEL_ALIASES = Object.freeze({
+  bank_transfer: "bank_transfer",
+  chuyen_khoan: "bank_transfer",
+  wire_transfer: "bank_transfer",
+  e_wallet: "e_wallet",
+  vi_dien_tu: "e_wallet",
+  qr_napas: "qr_napas",
+  vietqr: "qr_napas",
+  napas: "qr_napas",
+  international_wire: "international_wire",
+  swift: "international_wire",
+  card: "card",
+  card_online: "card_online",
+  online_transfer: "online_transfer",
+  payment_gateway: "payment_gateway",
+  direct_debit: "direct_debit",
+  clearing: "clearing",
+});
+
+export const KNOWN_ELECTRONIC_CHANNELS = Object.freeze(
+  new Set(Object.values(ELECTRONIC_CHANNEL_ALIASES))
+);
+export const KNOWN_PAYMENT_CHANNELS = Object.freeze(
+  new Set(["cash", ...KNOWN_ELECTRONIC_CHANNELS])
+);
+
 const BIOMETRIC_AUTH_INFER_METHODS = new Set([
   "biometric",
   "biometric_chip_cccd",
@@ -132,6 +169,9 @@ export function normalizePaymentChannel(raw) {
   const slug = normalizeAsciiSlug(raw);
   if (!slug) return "bank_transfer";
   if (CASH_CHANNEL_ALIASES.has(slug)) return "cash";
+  if (Object.hasOwn(ELECTRONIC_CHANNEL_ALIASES, slug)) {
+    return ELECTRONIC_CHANNEL_ALIASES[slug];
+  }
   return slug;
 }
 
@@ -458,8 +498,9 @@ export function parseJsonTransactions(
 ) {
   let parsed = jsonInput;
   if (typeof jsonInput === "string") {
+    const cleanJson = jsonInput.startsWith("\uFEFF") ? jsonInput.slice(1) : jsonInput;
     try {
-      parsed = JSON.parse(jsonInput);
+      parsed = JSON.parse(cleanJson);
     } catch {
       throw new Error("Payment batch JSON input is not valid JSON.");
     }

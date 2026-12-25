@@ -33,6 +33,8 @@ import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { extname } from "node:path";
 import {
+  KNOWN_ELECTRONIC_CHANNELS,
+  KNOWN_PAYMENT_CHANNELS,
   normalizePaymentChannel,
   parsePaymentBatch,
 } from "./parser.mjs";
@@ -1443,7 +1445,14 @@ export function isCashChannel(channel) {
 }
 
 function isElectronicChannel(channel) {
-  return !isCashChannel(channel);
+  return KNOWN_ELECTRONIC_CHANNELS.has(normalizePaymentChannel(channel));
+}
+
+function isCashVatEligible(tx) {
+  return (
+    tx.is_vat_deductible_expense === true ||
+    (tx.is_vat_deductible_expense === null && Boolean(tx.counterparty_tax_code))
+  );
 }
 
 function hasBiometricAuthentication(tx) {
@@ -1454,6 +1463,14 @@ function getAmlLargeValueThreshold(isoDate) {
   return isoDate >= DECISION_11_2023_EFFECTIVE_DATE
     ? AML_LARGE_VALUE_THRESHOLD_VND
     : AML_LEGACY_LARGE_VALUE_THRESHOLD_VND;
+}
+
+function getAmlStatutoryBasis(isoDate) {
+  return {
+    lawRef: isoDate >= AML_LAW_14_2022_EFFECTIVE_DATE ? "14/2022/QH15" : "07/2012/QH13",
+    decisionRef:
+      isoDate >= DECISION_11_2023_EFFECTIVE_DATE ? "11/2023/QĐ-TTg" : "20/2013/QĐ-TTg",
+  };
 }
 
 function getVatCashlessThreshold(isoDate) {
@@ -1471,22 +1488,31 @@ const MAX_HEURISTIC_LINE_CHARS = 2000;
 function runPolicyClauseHeuristics(lines, asOfDate) {
   const findings = [];
 
-  const aml300Re = /(?:300[\s.,]?000[\s.,]?000|300\s*(?:triệu|trieu|million))/i;
-  const amlContextRe = /(?:báo cáo|giao dịch(?:\s+có)?\s+giá trị lớn|giao dịch lớn|rửa tiền|\bAML\b|large[- ]value|reporting)/i;
-  const amlHistoricalRe = /(?:thay thế|replaced|formerly|previously|trước đây|tăng từ|raised from|old threshold)/i;
+  const aml300Re =
+    /(?<![\d.,])300(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million)(?![\p{L}\p{N}]))/iu;
+  const amlContextRe =
+    /(?:báo cáo|giao dịch(?:\s+có)?\s+giá trị lớn|giao dịch lớn|rửa tiền|\bAML\b|large[- ]value|reporting)/i;
+  const amlHistoricalRe =
+    /(?:thay thế|replaced|formerly|previously|trước đây|tăng từ|raised from|old threshold)/i;
 
   const waivedBioRe =
     /(?:(?:sms\s*)?otp[- ]?only|chỉ\s*(?:cần|dùng)\s*otp|không\s*(?:yêu cầu|bắt buộc)\s*(?:xác thực\s*)?sinh trắc học|biometric\s*(?:is\s*)?(?:optional|not\s*required|waived)|without\s*(?:mandatory\s*)?biometric)/i;
   const bioProhibitionRe =
     /(?:prohibited|forbidden|not\s+permitted|not\s+allowed|disallowed|reject(?:ed)?|cấm|không được phép|không chấp nhận)/i;
+  const below10mCapRe =
+    /(?:dưới|under|below|up\s*to|tối\s*đa|<=|≤|không\s*quá)\s*10(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million)(?![\p{L}\p{N}]))/iu;
+  const daily20mCapRe =
+    /(?<![\d.,])20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million)(?![\p{L}\p{N}]))/iu;
 
-  const vat20mRe = /(?:20[\s.,]?000[\s.,]?000|20\s*(?:triệu|trieu|million))/i;
+  const vat20mRe =
+    /(?<![\d.,])20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million)(?![\p{L}\p{N}]))/iu;
   const vatContextRe = /(?:GTGT|\bVAT\b|khấu trừ|input\s*tax|hóa đơn|invoice|deductible)/i;
   const vatHistoricalRe =
     /(?:previously|trước đây|trước\s*01\/07\/2025|giảm từ|lowered from|sinh trắc học|biometric|2345\/QĐ-NHNN)/i;
 
   let flaggedStaleAml = false;
   let flaggedWaivedBio = false;
+  let flaggedBioDailyOmitted = false;
   let flaggedStaleVat = false;
 
   for (let i = 0; i < lines.length; i += 1) {
@@ -1528,33 +1554,59 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
 
     // 2. Missing / waived SBV biometric authentication gate after 2024-07-01
     if (
-      !flaggedWaivedBio &&
       asOfDate >= SBV_BIOMETRIC_EFFECTIVE_DATE &&
       waivedBioRe.test(sample) &&
       !bioProhibitionRe.test(sample)
     ) {
-      flaggedWaivedBio = true;
-      findings.push({
-        source: "policy_clause",
-        ruleId: "policy-missing-sbv-biometric-gate",
-        category: "sbv_biometric_auth",
-        severity: "high",
-        line: lineNum,
-        excerpt: rawLine.trim().slice(0, 280),
-        title: {
-          en: "Policy permits OTP-only / waives SBV mandatory biometric authentication (>10M VND/tx or >20M VND/day)",
-          vi: "Chính sách cho phép chỉ dùng OTP / bỏ qua xác thực sinh trắc học bắt buộc của NHNN (>10 triệu/lần hoặc >20 triệu/ngày)",
-        },
-        riskSummary: {
-          en: "Effective 2024-07-01, SBV Decision 2345/QĐ-NHNN & Circular 17/2024/TT-NHNN mandate strong biometric authentication (chip CCCD / VNeID) for electronic transfers > 10,000,000 VND per transaction or > 20,000,000 VND cumulative daily.",
-          vi: "Từ 01/07/2024, Quyết định 2345/QĐ-NHNN và Thông tư 17/2024/TT-NHNN bắt buộc xác thực sinh trắc học đối với giao dịch chuyển tiền điện tử > 10.000.000 đồng/lần hoặc tổng > 20.000.000 đồng/ngày.",
-        },
-        remediation: {
-          en: "Mandate biometric verification (chip-based CCCD / VNeID L2) for transfers > 10,000,000 VND or cumulative daily transfers > 20,000,000 VND per Decision 2345/QĐ-NHNN & Circular 17/2024/TT-NHNN.",
-          vi: "Bổ sung yêu cầu bắt buộc xác thực sinh trắc học (CCCD gắn chip / VNeID mức 2) cho giao dịch > 10 triệu đồng/lần hoặc tổng > 20 triệu đồng/ngày theo QĐ 2345/QĐ-NHNN & TT 17/2024/TT-NHNN.",
-        },
-        statutoryRefs: ["2345/QĐ-NHNN", "17/2024/TT-NHNN", "52/2024/NĐ-CP"],
-      });
+      if (below10mCapRe.test(sample)) {
+        if (!daily20mCapRe.test(sample) && !flaggedBioDailyOmitted) {
+          flaggedBioDailyOmitted = true;
+          findings.push({
+            source: "policy_clause",
+            ruleId: "policy-biometric-daily-cap-omitted",
+            category: "sbv_biometric_auth",
+            severity: "medium",
+            line: lineNum,
+            excerpt: rawLine.trim().slice(0, 280),
+            title: {
+              en: "Below-10M VND biometric exemption omits the 20,000,000 VND cumulative daily biometric trigger",
+              vi: "Điều khoản miễn sinh trắc học cho giao dịch <= 10 triệu chưa nêu rõ ngưỡng cộng dồn > 20.000.000 VND/ngày",
+            },
+            riskSummary: {
+              en: "Under SBV Decision 2345/QĐ-NHNN, transfers <= 10,000,000 VND may use OTP only while cumulative daily electronic transfers remain <= 20,000,000 VND.",
+              vi: "Theo Quyết định 2345/QĐ-NHNN, giao dịch <= 10.000.000 đồng chỉ được miễn sinh trắc học khi tổng giá trị giao dịch điện tử trong ngày chưa vượt 20.000.000 đồng.",
+            },
+            remediation: {
+              en: "Clarify that biometric authentication is still triggered once cumulative daily transfers exceed 20,000,000 VND.",
+              vi: "Bổ sung điều kiện bắt buộc xác thực sinh trắc học khi tổng giao dịch điện tử cộng dồn trong ngày vượt 20.000.000 đồng.",
+            },
+            statutoryRefs: ["2345/QĐ-NHNN", "17/2024/TT-NHNN"],
+          });
+        }
+      } else if (!flaggedWaivedBio) {
+        flaggedWaivedBio = true;
+        findings.push({
+          source: "policy_clause",
+          ruleId: "policy-missing-sbv-biometric-gate",
+          category: "sbv_biometric_auth",
+          severity: "high",
+          line: lineNum,
+          excerpt: rawLine.trim().slice(0, 280),
+          title: {
+            en: "Policy permits OTP-only / waives SBV mandatory biometric authentication (>10M VND/tx or >20M VND/day)",
+            vi: "Chính sách cho phép chỉ dùng OTP / bỏ qua xác thực sinh trắc học bắt buộc của NHNN (>10 triệu/lần hoặc >20 triệu/ngày)",
+          },
+          riskSummary: {
+            en: "Effective 2024-07-01, SBV Decision 2345/QĐ-NHNN & Circular 17/2024/TT-NHNN mandate strong biometric authentication (chip CCCD / VNeID) for electronic transfers > 10,000,000 VND per transaction or > 20,000,000 VND cumulative daily.",
+            vi: "Từ 01/07/2024, Quyết định 2345/QĐ-NHNN và Thông tư 17/2024/TT-NHNN bắt buộc xác thực sinh trắc học đối với giao dịch chuyển tiền điện tử > 10.000.000 đồng/lần hoặc tổng > 20.000.000 đồng/ngày.",
+          },
+          remediation: {
+            en: "Mandate biometric verification (chip-based CCCD / VNeID L2) for transfers > 10,000,000 VND or cumulative daily transfers > 20,000,000 VND per Decision 2345/QĐ-NHNN & Circular 17/2024/TT-NHNN.",
+            vi: "Bổ sung yêu cầu bắt buộc xác thực sinh trắc học (CCCD gắn chip / VNeID mức 2) cho giao dịch > 10 triệu đồng/lần hoặc tổng > 20 triệu đồng/ngày theo QĐ 2345/QĐ-NHNN & TT 17/2024/TT-NHNN.",
+          },
+          statutoryRefs: ["2345/QĐ-NHNN", "17/2024/TT-NHNN", "52/2024/NĐ-CP"],
+        });
+      }
     }
 
     // 3. Stale 20,000,000 VND VAT cashless threshold after 2025-07-01 (Law 48/2024/QH15 -> 5,000,000 VND)
@@ -1979,6 +2031,31 @@ export async function auditPaymentBatch({
       });
     }
 
+    if (!KNOWN_PAYMENT_CHANNELS.has(tx.payment_channel)) {
+      txFindings.push({
+        source: "payment_rule",
+        ruleId: "tx-unknown-payment-channel",
+        category: "data_integrity",
+        severity: "high",
+        line: findingLine,
+        txId: tx.tx_id,
+        customerId: tx.customer_id || null,
+        excerpt: `payment_channel="${tx.payment_channel}"`,
+        title: {
+          en: `Unrecognized payment_channel "${tx.payment_channel}" on ${tx.tx_id} (cannot verify cash vs electronic rules)`,
+          vi: `Kênh thanh toán "${tx.payment_channel}" không nằm trong danh mục cho phép ở giao dịch ${tx.tx_id}`,
+        },
+        riskSummary: {
+          en: `Unknown payment_channel "${tx.payment_channel}" prevents deterministic enforcement of SBV biometric and VAT cashless payment rules (fail-closed HOLD).`,
+          vi: `Kênh thanh toán không xác định "${tx.payment_channel}" khiến hệ thống không thể áp dụng chính xác quy tắc sinh trắc học NHNN và ngưỡng tiền mặt GTGT (khóa an toàn HOLD).`,
+        },
+        remediation: {
+          en: "Use a canonical payment_channel: cash, bank_transfer, e_wallet, qr_napas, international_wire, card, card_online, online_transfer, payment_gateway, direct_debit, or clearing.",
+          vi: "Sử dụng kênh thanh toán chuẩn: cash, bank_transfer, e_wallet, qr_napas, international_wire, card, card_online, online_transfer, payment_gateway, direct_debit hoặc clearing.",
+        },
+      });
+    }
+
     return {
       ...tx,
       effective_date: effectiveDate,
@@ -2003,7 +2080,7 @@ export async function auditPaymentBatch({
       }
       customerDayGroups.get(custKey).push(tx);
     }
-    if (isCashChannel(tx.payment_channel) && tx.counterparty_tax_code) {
+    if (isCashChannel(tx.payment_channel) && isCashVatEligible(tx) && tx.counterparty_tax_code) {
       const cashKey = `${tx.counterparty_tax_code}::${tx.effective_date}`;
       cashCounterpartyDayTotals.set(
         cashKey,
@@ -2025,7 +2102,8 @@ export async function auditPaymentBatch({
       tx.same_day_customer_total_vnd = groupTotal;
     }
 
-    // AML Split-Structuring: >= 2 sub-threshold (< 400M VND) transfers on same day whose own sum >= 400M VND
+    // AML Split-Structuring: >= 2 sub-threshold (< amlThreshold) transfers on same day whose own sum >= amlThreshold
+    const amlBasis = getAmlStatutoryBasis(sampleDate);
     const subThresholdTxs = group.filter((t) => t.amount_vnd < amlThreshold);
     const subThresholdTotal = subThresholdTxs.reduce((acc, t) => acc + t.amount_vnd, 0);
     if (subThresholdTxs.length >= 2 && subThresholdTotal >= amlThreshold) {
@@ -2057,17 +2135,17 @@ export async function auditPaymentBatch({
         },
         riskSummary: {
           en: allReported
-            ? `Multiple same-day transfers below ${formatVnd(amlThreshold)} sum to ${formatVnd(subThresholdTotal)}. Although marked reported, structuring patterns require Suspicious Transaction Report (STR) review under AML Law 14/2022/QH15 Art. 26.`
-            : `Multiple same-day transfers below ${formatVnd(amlThreshold)} aggregate to ${formatVnd(subThresholdTotal)} without large-value/STR reporting — classic structuring indicator under AML Law 14/2022/QH15 Art. 25–26 and Decision 11/2023/QĐ-TTg.`,
+            ? `Multiple same-day transfers below ${formatVnd(amlThreshold)} sum to ${formatVnd(subThresholdTotal)}. Although marked reported, structuring patterns require Suspicious Transaction Report (STR) review under AML Law ${amlBasis.lawRef}.`
+            : `Multiple same-day transfers below ${formatVnd(amlThreshold)} aggregate to ${formatVnd(subThresholdTotal)} without large-value/STR reporting — classic structuring indicator under AML Law ${amlBasis.lawRef} and Decision ${amlBasis.decisionRef}.`,
           vi: allReported
-            ? `Nhiều giao dịch trong ngày dưới ${formatVnd(amlThreshold)} cộng dồn đạt ${formatVnd(subThresholdTotal)}. Dù đã đánh dấu báo cáo, cần rà soát báo cáo giao dịch đáng ngờ (STR) theo Điều 26 Luật 14/2022/QH15.`
-            : `Nhiều giao dịch trong ngày của cùng khách hàng có tổng giá trị ${formatVnd(subThresholdTotal)} (vượt ngưỡng ${formatVnd(amlThreshold)}) nhưng chưa báo cáo — dấu hiệu chia nhỏ né ngưỡng báo cáo theo Điều 25–26 Luật 14/2022/QH15 và QĐ 11/2023/QĐ-TTg.`,
+            ? `Nhiều giao dịch trong ngày dưới ${formatVnd(amlThreshold)} cộng dồn đạt ${formatVnd(subThresholdTotal)}. Dù đã đánh dấu báo cáo, cần rà soát báo cáo giao dịch đáng ngờ (STR) theo Luật ${amlBasis.lawRef}.`
+            : `Nhiều giao dịch trong ngày của cùng khách hàng có tổng giá trị ${formatVnd(subThresholdTotal)} (vượt ngưỡng ${formatVnd(amlThreshold)}) nhưng chưa báo cáo — dấu hiệu chia nhỏ né ngưỡng báo cáo theo Luật ${amlBasis.lawRef} và QĐ ${amlBasis.decisionRef}.`,
         },
         remediation: {
-          en: "Hold batch settlement, perform Enhanced Due Diligence (EDD), and file LVR/STR with the SBV Anti-Money Laundering Department under AML Law 14/2022/QH15 Art. 25–26.",
-          vi: "Tạm dừng giải ngân, thực hiện nhận biết khách hàng tăng cường (EDD) và gửi báo cáo giao dịch giá trị lớn/đáng ngờ tới Cục Phòng, chống rửa tiền (NHNN) theo Điều 25–26 Luật 14/2022/QH15.",
+          en: `Hold batch settlement, perform Enhanced Due Diligence (EDD), and file LVR/STR with the SBV Anti-Money Laundering Department under AML Law ${amlBasis.lawRef}.`,
+          vi: `Tạm dừng giải ngân, thực hiện nhận biết khách hàng tăng cường (EDD) và gửi báo cáo giao dịch giá trị lớn/đáng ngờ tới Cục Phòng, chống rửa tiền (NHNN) theo Luật ${amlBasis.lawRef}.`,
         },
-        statutoryRefs: ["14/2022/QH15", "11/2023/QĐ-TTg"],
+        statutoryRefs: [amlBasis.lawRef, amlBasis.decisionRef],
       };
       allFindings.push(clusterFinding);
       for (const tx of subThresholdTxs) {
@@ -2124,8 +2202,9 @@ export async function auditPaymentBatch({
   for (const tx of normalizedTxs) {
     const findingLine = tx.source_line;
     if (tx.valid_amount) {
-      // 1. AML single large-value transaction >= 400,000,000 VND
+      // 1. AML single large-value transaction (>= 400M from 2023-12-01; >= 300M before 2023-12-01)
       const amlThreshold = getAmlLargeValueThreshold(tx.effective_date);
+      const txAmlBasis = getAmlStatutoryBasis(tx.effective_date);
       if (tx.amount_vnd >= amlThreshold && !tx.str_filed) {
         tx.findings.push({
           source: "payment_rule",
@@ -2141,14 +2220,14 @@ export async function auditPaymentBatch({
             vi: `Thiếu báo cáo giao dịch giá trị lớn (AML) cho ${tx.tx_id} (${formatVnd(tx.amount_vnd)} >= ${formatVnd(amlThreshold)})`,
           },
           riskSummary: {
-            en: `AML Law 14/2022/QH15 Art. 25 and Decision 11/2023/QĐ-TTg mandate reporting every transaction >= ${formatVnd(amlThreshold)} to the SBV Anti-Money Laundering Department.`,
-            vi: `Điều 25 Luật Phòng, chống rửa tiền 14/2022/QH15 và Quyết định 11/2023/QĐ-TTg bắt buộc báo cáo giao dịch từ ${formatVnd(amlThreshold)} trở lên tới Cục Phòng, chống rửa tiền (NHNN).`,
+            en: `AML Law ${txAmlBasis.lawRef} and Decision ${txAmlBasis.decisionRef} mandate reporting every transaction >= ${formatVnd(amlThreshold)} to the SBV Anti-Money Laundering Department.`,
+            vi: `Luật Phòng, chống rửa tiền ${txAmlBasis.lawRef} và Quyết định ${txAmlBasis.decisionRef} bắt buộc báo cáo giao dịch từ ${formatVnd(amlThreshold)} trở lên tới Cục Phòng, chống rửa tiền (NHNN).`,
           },
           remediation: {
             en: "Generate and submit the electronic Large-Value Transaction Report (LVR) to SBV AML Department and mark str_filed=true after filing.",
             vi: "Lập và gửi Báo cáo giao dịch có giá trị lớn bản điện tử tới Cục Phòng, chống rửa tiền (NHNN) và cập nhật str_filed=true sau khi nộp.",
           },
-          statutoryRefs: ["14/2022/QH15", "11/2023/QĐ-TTg"],
+          statutoryRefs: [txAmlBasis.lawRef, txAmlBasis.decisionRef],
         });
       }
 
@@ -2191,9 +2270,7 @@ export async function auditPaymentBatch({
       // 3. VAT Cashless Payment Threshold (Law 48/2024/QH15: 5M VND from 2025-07-01 vs 20M VND before)
       if (isCashChannel(tx.payment_channel)) {
         const vatThreshold = getVatCashlessThreshold(tx.effective_date);
-        const cashEligibleCheck =
-          tx.is_vat_deductible_expense === true ||
-          (tx.is_vat_deductible_expense === null && Boolean(tx.counterparty_tax_code));
+        const cashEligibleCheck = isCashVatEligible(tx);
         const sameDayCashTotal = tx.counterparty_tax_code
           ? cashCounterpartyDayTotals.get(`${tx.counterparty_tax_code}::${tx.effective_date}`) ||
             tx.amount_vnd

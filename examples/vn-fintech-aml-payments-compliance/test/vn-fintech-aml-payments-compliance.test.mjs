@@ -548,19 +548,74 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
     const jsonSarif = buildSarifReport(failedBio);
     assert.equal(jsonSarif.runs[0].results[0].locations[0].physicalLocation.region, undefined);
 
-    // 7. Policy heuristic negative tests: compliant phrasing must not false-positive
+    // 7. Policy heuristic negative tests: compliant phrasing, larger amounts (120M/1,300M), and bounded <=10M biometric exemptions
     const negPolicy = await auditComplianceDocument({
       content: [
         "# Compliant Policy",
         "- SMS OTP alone is prohibited for transfers above 10,000,000 VND; chip CCCD biometric is mandatory per 2345/QĐ-NHNN.",
         "- Cashless transfers over 20,000,000 VND/day require biometrics.",
         "- Under Law 48/2024/QH15, VAT cashless threshold was lowered from 20,000,000 VND to 5,000,000 VND.",
+        "- VAT invoices of 120,000,000 VND must be paid via corporate bank transfer.",
+        "- Enterprise treasury AML reporting also reviews internal disbursements of 1,300,000,000 VND.",
+        "- OTP-only is permitted up to 10,000,000 VND per transaction while cumulative daily transfers stay under 20,000,000 VND.",
       ].join("\n"),
       asOfDate: "2026-07-01",
       offline: true,
     });
     assert.equal(negPolicy.decision, "ALLOW");
     assert.equal(negPolicy.summary.totalFindings, 0);
+
+    // Bounded <=10M exemption omitting 20M daily limit -> WARN advisory (not HOLD)
+    const boundedBioOmitDaily = await auditComplianceDocument({
+      content: "Không yêu cầu sinh trắc học đối với giao dịch dưới 10.000.000 VND.",
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(boundedBioOmitDaily.decision, "WARN");
+    assert.ok(boundedBioOmitDaily.allFindings.some((f) => f.ruleId === "policy-biometric-daily-cap-omitted"));
+
+    // 8. Unknown payment_channel fails closed (HOLD), cash_payment alias triggers VAT gate, and non-deductible cash excluded from VAT total
+    const unknownChannel = await auditPaymentBatch({
+      batch: [
+        { tx_id: "UNK-1", customer_id: "C-U1", amount_vnd: 2_000_000, payment_channel: "voucher_xyz", ekyc_status: "verified" },
+      ],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(unknownChannel.decision, "HOLD");
+    assert.ok(unknownChannel.allFindings.some((f) => f.ruleId === "tx-unknown-payment-channel"));
+
+    const cashPaymentAlias = await auditPaymentBatch({
+      batch: [
+        { tx_id: "CP-1", customer_id: "C-CP", amount_vnd: 8_500_000, payment_channel: "cash_payment", is_vat_deductible_expense: true, ekyc_status: "verified" },
+      ],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(cashPaymentAlias.decision, "HOLD");
+    assert.ok(cashPaymentAlias.allFindings.some((f) => f.ruleId === "vat-cashless-threshold-breach"));
+
+    const mixedDeductibleCash = await auditPaymentBatch({
+      batch: [
+        { tx_id: "MC-1", customer_id: "C-MC", tx_date: "2026-07-01", amount_vnd: 4_000_000, payment_channel: "cash", is_vat_deductible_expense: true, counterparty_tax_code: "0101234567", ekyc_status: "verified" },
+        { tx_id: "MC-2", customer_id: "C-MC", tx_date: "2026-07-01", amount_vnd: 3_000_000, payment_channel: "cash", is_vat_deductible_expense: false, counterparty_tax_code: "0101234567", ekyc_status: "verified" },
+      ],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(mixedDeductibleCash.decision, "ALLOW");
+
+    // 9. Pre-2023-12-01 AML legal basis cites 20/2013/QĐ-TTg (and 07/2012/QH13 before 2023-03-01), plus UTF-8 BOM JSON parsing
+    const bomPreAml = await auditPaymentBatch({
+      input: `\uFEFF${JSON.stringify([
+        { tx_id: "OLD-AML", customer_id: "C-OLD", tx_date: "2023-02-01", amount_vnd: 350_000_000, payment_channel: "bank_transfer", auth_method: "biometric_chip_cccd", ekyc_status: "verified" },
+      ])}`,
+      asOfDate: "2023-02-01",
+      offline: true,
+    });
+    assert.equal(bomPreAml.decision, "HOLD");
+    const oldAmlFinding = bomPreAml.allFindings.find((f) => f.ruleId === "aml-large-value-reporting-required");
+    assert.deepEqual(oldAmlFinding.statutoryRefs, ["07/2012/QH13", "20/2013/QĐ-TTg"]);
   });
 
   it("audits legacy FinTech policy doc with superseded statutes, stale thresholds, and VBHN separation", async () => {
@@ -671,8 +726,9 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
 
     try {
       const apiKey = "dos_sk_mock_live_test_key_1234";
+      // Verify live citation even when the surrounding line contains a secret key (redaction must not trip dos_sk_ leak guard)
       const docReport = await auditComplianceDocument({
-        content: "Reference 101/2012/NĐ-CP and vn/nd/2024/52-nd-cp.",
+        content: "Reference 101/2012/NĐ-CP and vn/nd/2024/52-nd-cp (redacted token dos_sk_mock_inline_9999).",
         asOfDate: "2026-07-01",
         offline: false,
         apiKey,
@@ -681,6 +737,10 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       });
       assert.equal(docReport.mode, "live");
       assert.equal(docReport.decision, "HOLD");
+      assert.ok(
+        !docReport.allFindings.some((f) => f.ruleId === "citation-upstream-verification-error"),
+        "Redacted inline key must not block live citation verification"
+      );
       assert.ok(seenRequests.some((r) => r.url === "/v1/law/citations/verify" && r.auth === `Bearer ${apiKey}`));
       assert.ok(seenRequests.some((r) => r.url === "/v1/law/effectiveness"));
 
@@ -784,6 +844,16 @@ describe("reporters.mjs — JSON, Markdown, SARIF 2.1.0 & formula-safe CSV", () 
       !mdWithoutCodeSpans.includes("[click](https://evil.example)"),
       "Markdown outside code spans must not contain unescaped batch-derived links"
     );
+
+    // Verify operative citation Markdown table renders working [luat.app](url) links
+    const policyMd = formatMarkdownReport(
+      await auditComplianceDocument({
+        content: "Complies with 52/2024/NĐ-CP.",
+        asOfDate: "2026-07-01",
+        offline: true,
+      })
+    );
+    assert.ok(policyMd.includes("[luat.app](https://luat.app/law/vn/nd/2024/52-nd-cp)"));
 
     const sarif = buildSarifReport(report);
     assert.equal(sarif.$schema, SARIF_SCHEMA_URL);

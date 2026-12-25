@@ -323,7 +323,7 @@ export function redactSecrets(text, extraSecrets = []) {
       /(["']?(?:authorization|x-api-key|api[_-]?key)["']?\s*[:=]\s*["']?)(?!Bearer(?:\s|%20|\+))[^\s"',;&}]+/gi,
       "$1[REDACTED]"
     )
-    .replace(/dos_(?:sk|pk|whsec)_[A-Za-z0-9_.-]+/gi, "dos_sk_[REDACTED]")
+    .replace(/dos_(?:sk|pk|whsec)_[A-Za-z0-9_.-]+/gi, "[REDACTED_DOS_KEY]")
     .replace(/whsec_[A-Za-z0-9_.-]+/gi, "whsec_[REDACTED]");
 
   const literals = new Set();
