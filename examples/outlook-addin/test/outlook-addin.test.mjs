@@ -2672,5 +2672,46 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     );
     assert.equal(intlPhoneAudit.unclassified_amount_warning, null);
     assert.equal(intlPhoneAudit.overall_verdict, "ALLOW");
+
+    // 65. Dot-grouped English scale `6.500 thousand VND` and `Unit: million VND. Total: 1.250` fail closed to WARN
+    for (const [dotEngBody, expectedUpper] of [
+      ["MST: 0101234567. Invoice total: 6.500 thousand VND", 6_500_000],
+      ["MST: 0101234567. Unit: million VND. Total: 1.250", 1_250_000_000],
+    ]) {
+      const audit = await auditEmailCompliance(
+        { subject: "Invoice", body: dotEngBody },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN", `Expected WARN for: ${dotEngBody}`);
+      assert.equal(audit.unclassified_amount_warning?.amount_vnd, expectedUpper);
+    }
+
+    // 66. `Thanh toán 12 triệu tài khoản Vietcombank` extracts 12,000,000 & `chuyển khoản` triggers invoice context
+    const tkPayAudit = await auditEmailCompliance(
+      { subject: "Thanh toán", body: "MST: 0101234567. Thanh toán 12 triệu tài khoản Vietcombank. Phí 200.000 VNĐ." },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(tkPayAudit.overall_verdict, "WARN");
+    assert.equal(tkPayAudit.invoice_results[0]?.cashless_gate?.invoice_amount_vnd, 12_000_000);
+
+    const ckAudit = await auditEmailCompliance(
+      { subject: "Đề nghị", body: "Đề nghị chuyển khoản 12.000.000 cho NCC, MST: 0101234567." },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(ckAudit.overall_verdict, "WARN");
+    assert.equal(ckAudit.unclassified_amount_warning?.amount_vnd, 12_000_000);
+
+    // 67. `Hotline: 0901234567-101` is NOT extracted as a standalone branch MST
+    const hotlineExtAudit = await auditEmailCompliance(
+      { subject: "Liên hệ", body: "Hotline: 0901234567-101, Fax: 0243822123-102" },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.deepEqual(hotlineExtAudit.extracted.tax_codes, []);
+    assert.equal(hotlineExtAudit.overall_verdict, "ALLOW");
+
+    // 68. Stray literal `%` (`VAT 10% ... dos%5Fsk_abc`) must NOT disable percent-encoded dos_sk_ detection
+    assert.equal(containsDosApiKey("VAT 10% applies; token=dos%5Fsk_test_123"), true);
+    assert.equal(containsDosApiKey("VAT 10% applies; token=dos%255Fsk_test_123"), true);
+    assert.throws(() => assertNoClientDosApiKey({ body: "VAT 10% ... dos%5Fsk_test_123" }), /dos_sk_/i);
   });
 });

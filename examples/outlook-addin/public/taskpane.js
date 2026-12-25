@@ -128,14 +128,12 @@ function containsDosKeyString(raw) {
   let current = raw;
   for (let i = 0; i < 3; i += 1) {
     if (current.indexOf("%") === -1) break;
-    try {
-      const decoded = decodeURIComponent(current);
-      if (decoded === current) break;
-      if (DOS_KEY_RE.test(decoded)) return true;
-      current = decoded;
-    } catch {
-      break;
-    }
+    const decoded = current.replace(/%[0-9A-Fa-f]{2}/g, (hex) =>
+      String.fromCharCode(parseInt(hex.slice(1), 16))
+    );
+    if (decoded === current) break;
+    if (DOS_KEY_RE.test(decoded)) return true;
+    current = decoded;
   }
   return false;
 }

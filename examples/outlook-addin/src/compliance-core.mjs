@@ -556,9 +556,16 @@ export function extractEmailEntities(email, options = {}) {
     });
   }
 
-  // 1b. Standalone 13-digit Vietnamese branch MST (`XXXXXXXXXX-XXX`), lookbehind-free
+  // 1b. Standalone 13-digit Vietnamese branch MST (`XXXXXXXXXX-XXX`), skipping phone/fax/account numbers (`Hotline: 0901234567-101`)
+  const phoneOrAccountLabelRe =
+    /(?:^|[\s([,;:|])(?:sđt|đt|dđ|điện[ \t]+thoại|di[ \t]+động|tel|phone|mobile|hotline|fax|zalo|stk|tài[ \t]+khoản|account)(?![A-Za-zÀ-ỹĐđ])/i;
   const branchMstRe = /(?:^|[^\d])(\d{10}-\d{3})(?![\d-])/g;
   while ((m = branchMstRe.exec(combined)) !== null) {
+    if (/^0[789]\d{7}-/.test(m[1])) continue;
+    const numStart = m.index + (/^[^\d]/.test(m[0]) ? 1 : 0);
+    const lineStart = combined.lastIndexOf("\n", numStart) + 1;
+    const beforeBranch = combined.slice(Math.max(lineStart, numStart - 32), numStart);
+    if (phoneOrAccountLabelRe.test(beforeBranch)) continue;
     let validCode;
     try {
       validCode = validateTaxCode(m[1]);
@@ -872,6 +879,14 @@ export function extractEmailEntities(email, options = {}) {
       }
     }
   };
+  const recordAmbiguousDotThousands = (rawNum, mult) => {
+    if (mult >= 1_000 && /^\d{1,3}(?:\.\d{3}){1,5}$/.test(rawNum)) {
+      const vnVal = parseScaledVietnameseNumber(rawNum);
+      if (vnVal !== null) {
+        recordAmbiguousAmount(Math.round(vnVal * mult));
+      }
+    }
+  };
 
   // 7a. Suffix currency (`6.500.000 VNĐ`, `12 000 000 VNĐ`, `6,500,000.00 VND`, `6.500.000đ`, `12.000.000 đồng`, `12.000.000 dong`),
   // excluding compound words like `đồng thời` / `đồng ý`, address abbreviations (`Đ/c`, ungrouped + ` Đ. <Street>`),
@@ -1001,6 +1016,9 @@ export function extractEmailEntities(email, options = {}) {
         ? parseScaledEnglishNumber(rawNumStr)
         : parseScaledVietnameseNumber(rawNumStr);
       if (scaled !== null) pushAmount(Math.round(scaled * multiplier));
+      if (isEnglish) {
+        recordAmbiguousDotThousands(rawNumStr, multiplier);
+      }
     } else {
       // Strip optional trailing 2-digit cents on unscaled grouped-thousand VND strings (`6.500.000,00` -> `6.500.000`)
       const groupedWithCents = /^(\d{1,3}(?:[., ]\d{3}){1,5})[.,]\d{2}$/.exec(rawNumStr);
@@ -1014,7 +1032,7 @@ export function extractEmailEntities(email, options = {}) {
   }
 
   const nonMoneyCountLookahead =
-    "(?![ \\t]{1,4}(?:người|khách|user|cổ[ \\t]+phiếu|cổ[ \\t]+phần|tấn|kg|lít|mét|m2|m3|ha|hecta|sản[ \\t]+phẩm|chiếc|cái|hộp|thùng|bộ|đơn[ \\t]+vị|lượt|trang|bản|file|tài[ \\t]+khoản|căn|xe|cây|con|viên|gói|chai|lon|pcs|units|items|users|shares|tons|tonnes|views|clicks|downloads|records|rows)(?![A-Za-zÀ-ỹĐđ]))";
+    "(?![ \\t]{1,4}(?:người|khách|user|cổ[ \\t]+phiếu|cổ[ \\t]+phần|tấn|kg|lít|mét|m2|m3|ha|hecta|sản[ \\t]+phẩm|chiếc|cái|hộp|thùng|bộ|đơn[ \\t]+vị|lượt|trang|bản|file|căn|xe|cây|con|viên|gói|chai|lon|pcs|units|items|users|shares|tons|tonnes|views|clicks|downloads|records|rows)(?![A-Za-zÀ-ỹĐđ]))";
 
   // 7b-3. English scaled VND amounts (`6.5 million VND`, `6,5M VND`, `VND 12,5M`, `12 million đồng`, `VND12 million`,
   // `VND: 12 million`, `Amount (VND): 12 million`, `6,500 thousand VND`, `1,250M VND`, `VND 6.500M`, `1.2bn VND`, `Invoice total: 12 million`)
@@ -1031,15 +1049,6 @@ export function extractEmailEntities(email, options = {}) {
     if (u === "thousand" || u === "k") return 1_000;
     return 1_000_000;
   };
-  const recordAmbiguousDotThousands = (rawNum, mult) => {
-    if (mult >= 1_000_000 && /^\d{1,3}(?:\.\d{3}){1,5}$/.test(rawNum)) {
-      const vnVal = parseScaledVietnameseNumber(rawNum);
-      if (vnVal !== null) {
-        recordAmbiguousAmount(Math.round(vnVal * mult));
-      }
-    }
-  };
-
   while ((m = englishScaledVndRe.exec(textForAmountScan)) !== null) {
     const numRaw = m[1] || m[3];
     const unit = m[2] || m[4] || "";
@@ -1184,7 +1193,7 @@ export function extractEmailEntities(email, options = {}) {
   }
 
   const hasInvoiceContext =
-    /(?:hóa[ \t]{1,4}đơn|hoa[ \t]{1,4}don|thanh[ \t]{1,4}toán|thanh[ \t]{1,4}toan|\be-?invoice\b|\binvoice\b|\bpayment\b)/i.test(
+    /(?:hóa[ \t]{1,4}đơn|hoa[ \t]{1,4}don|thanh[ \t]{1,4}toán|thanh[ \t]{1,4}toan|chuyển[ \t]{1,4}khoản|chuyen[ \t]{1,4}khoan|\be-?invoice\b|\binvoice\b|\bpayment\b)/i.test(
       combined
     );
 
@@ -1288,8 +1297,6 @@ export function extractEmailEntities(email, options = {}) {
   }
   if (!hasUnparsedTaxCode && matchedTaxRanges.length > 0) {
     const trailingTaxCodeRe = /(?:^|[^\d])(\d{13}|\d{12}|\d{10})(?!\d)/g;
-    const phoneOrAccountLabelRe =
-      /(?:^|[\s([,;:|])(?:sđt|đt|dđ|điện[ \t]+thoại|di[ \t]+động|tel|phone|mobile|hotline|fax|zalo|stk|tài[ \t]+khoản|account)(?![A-Za-zÀ-ỹĐđ])/i;
     for (const [, endIdx] of matchedTaxRanges) {
       const nl1 = textWithoutMatchedTaxSpans.indexOf("\n", endIdx);
       const nl2 = nl1 >= 0 ? textWithoutMatchedTaxSpans.indexOf("\n", nl1 + 1) : -1;

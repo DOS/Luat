@@ -226,14 +226,13 @@ function matchesDosKeyRawOrDecoded(raw) {
   let current = raw;
   for (let i = 0; i < 3; i += 1) {
     if (!current.includes("%")) break;
-    try {
-      const decoded = decodeURIComponent(current);
-      if (decoded === current) break;
-      if (DOS_API_KEY_DETECT_RE.test(decoded)) return true;
-      current = decoded;
-    } catch {
-      break;
-    }
+    // Decode only valid `%XX` hex escapes so stray literal `%` (e.g. `VAT 10% ... dos%5Fsk_abc`) never disables detection
+    const decoded = current.replace(/%[0-9A-Fa-f]{2}/g, (hex) =>
+      String.fromCharCode(parseInt(hex.slice(1), 16))
+    );
+    if (decoded === current) break;
+    if (DOS_API_KEY_DETECT_RE.test(decoded)) return true;
+    current = decoded;
   }
   return false;
 }
