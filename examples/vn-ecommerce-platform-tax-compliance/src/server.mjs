@@ -33,6 +33,7 @@ import {
   containsDosApiKey,
   DEFAULT_DOS_LAW_BASE_URL,
   formatVietnamIsoDate,
+  isLoopbackHost,
   MAX_HTTP_BODY_BYTES,
   PACKAGE_VERSION,
   redactObjectDeep,
@@ -234,6 +235,33 @@ function sanitizeInlineFilename(raw, fallback = "inline-policy.md") {
   return cleaned || fallback;
 }
 
+function isAllowedLoopbackHostHeader(rawHost, allowedHosts) {
+  if (typeof rawHost !== "string" || !rawHost.trim()) return true;
+  let parsed;
+  try {
+    parsed = new URL(`http://${rawHost.trim()}`);
+  } catch {
+    return false;
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (isLoopbackHost(hostname)) return true;
+  return allowedHosts instanceof Set && allowedHosts.has(hostname);
+}
+
+function isAllowedLoopbackOriginHeader(rawOrigin, allowedHosts) {
+  if (typeof rawOrigin !== "string" || !rawOrigin.trim()) return true;
+  let parsed;
+  try {
+    parsed = new URL(rawOrigin.trim());
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  const hostname = parsed.hostname.toLowerCase();
+  if (isLoopbackHost(hostname)) return true;
+  return allowedHosts instanceof Set && allowedHosts.has(hostname);
+}
+
 /**
  * Dispatches an HTTP request for the Vietnam E-Commerce Platform Tax compliance server.
  */
@@ -246,8 +274,14 @@ export async function handleEcommerceTaxHttpRequest(config, req, res) {
     fetchImpl = globalThis.fetch,
     maxBodyBytes = MAX_HTTP_BODY_BYTES,
     defaultAsOfDate = null,
+    allowedHosts = new Set(),
     nowImpl = () => new Date(),
   } = config;
+
+  const allowedHostSet =
+    allowedHosts instanceof Set
+      ? allowedHosts
+      : new Set(Array.isArray(allowedHosts) ? allowedHosts.map((h) => String(h).toLowerCase()) : []);
 
   const secrets = apiKey ? [apiKey] : [];
 
@@ -269,6 +303,30 @@ export async function handleEcommerceTaxHttpRequest(config, req, res) {
     });
     res.end(redactSecrets(text, secrets));
   };
+
+  // DNS-rebinding & cross-origin browser abuse protection for loopback server
+  if (!isAllowedLoopbackHostHeader(req.headers.host, allowedHostSet)) {
+    sendJson(403, {
+      ok: false,
+      error: {
+        code: "FORBIDDEN_HOST",
+        message: "Host header is not an allowed loopback host (DNS-rebinding guard).",
+      },
+      disclaimer: BILINGUAL_DISCLAIMER,
+    });
+    return;
+  }
+  if (!isAllowedLoopbackOriginHeader(req.headers.origin, allowedHostSet)) {
+    sendJson(403, {
+      ok: false,
+      error: {
+        code: "FORBIDDEN_ORIGIN",
+        message: "Cross-origin browser requests are rejected by the loopback compliance server.",
+      },
+      disclaimer: BILINGUAL_DISCLAIMER,
+    });
+    return;
+  }
 
   // Pre-HTTP dos_sk_ leak guard on inbound URL & headers
   if (containsDosApiKey(req.url) || containsDosApiKey(req.headers)) {

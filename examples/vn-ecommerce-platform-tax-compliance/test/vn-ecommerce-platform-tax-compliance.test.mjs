@@ -392,6 +392,76 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
     assert.equal(preCutoverPolicy.complianceImpact.date_a, "2025-06-15");
     assert.equal(preCutoverPolicy.complianceImpact.date_b, "2025-06-15");
 
+    // Missing settlement_date (neither row nor envelope) must fail closed even with pre-cutover --as-of
+    const undatedOrder = await auditSettlementBatch({
+      input: {
+        orders: [
+          {
+            order_id: "NO-DATE-1",
+            seller_type: "household_business",
+            residency_status: "resident",
+            seller_cccd: "001095012345",
+            supply_category: "goods",
+            gross_revenue_vnd: 5_000_000,
+            vat_withheld_vnd: 0,
+            pit_withheld_vnd: 0,
+          },
+        ],
+      },
+      asOfDate: "2025-06-15",
+      offline: true,
+    });
+    assert.equal(undatedOrder.decision, "HOLD");
+    assert.ok(undatedOrder.allFindings.some((f) => f.ruleId === "settlement-date-missing"));
+
+    // Unknown valid MST in offline mode must fail closed (status_unverified -> HOLD), never fabricate clean active profile
+    const unknownOfflineCorp = await auditSettlementBatch({
+      input: {
+        orders: [
+          {
+            order_id: "UNK-CORP-1",
+            seller_type: "corporate",
+            seller_tax_id: "0312345673",
+            supply_category: "goods",
+            gross_revenue_vnd: 4_000_000,
+            vat_withheld_vnd: 0,
+            pit_withheld_vnd: 0,
+            settlement_date: "2026-07-15",
+            payment_method: "bank_transfer",
+            einvoice_issued: true,
+          },
+        ],
+      },
+      offline: true,
+    });
+    assert.equal(unknownOfflineCorp.decision, "HOLD");
+    assert.equal(unknownOfflineCorp.orders[0].business_risk.overall_status, "status_unverified");
+    assert.ok(
+      unknownOfflineCorp.allFindings.some((f) => f.ruleId === "corporate-seller-tax-risk-unverified")
+    );
+
+    // High-revenue HKD with missing/unverified einvoice_issued must fail closed with hkd-einvoice-pos-unverified
+    const unverifiedHkdEinv = await auditSettlementBatch({
+      input: {
+        orders: [
+          {
+            order_id: "HKD-UNV-1",
+            seller_type: "household_business",
+            residency_status: "resident",
+            seller_cccd: "001095012345",
+            supply_category: "goods",
+            gross_revenue_vnd: 10_000_000,
+            vat_withheld_vnd: 100_000,
+            pit_withheld_vnd: 50_000,
+            annual_revenue_vnd: 1_500_000_000,
+            settlement_date: "2026-07-15",
+          },
+        ],
+      },
+      offline: true,
+    });
+    assert.ok(unverifiedHkdEinv.allFindings.some((f) => f.ruleId === "hkd-einvoice-pos-unverified"));
+
     const jsonSarif = buildSarifReport(failClosedJson);
     assert.equal(jsonSarif.runs[0].results[0].locations[0].physicalLocation.region, undefined);
     assert.ok(jsonSarif.runs[0].results[0].locations[0].logicalLocations.some((l) => l.name === "FC-1"));
@@ -453,6 +523,7 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
         "# Scoped Corporate Exclusion Policy",
         "Registered with MOIT at https://moit.gov.vn/tin-tuc/2025/abc (Decree 52/2013/NĐ-CP & 85/2021/NĐ-CP).",
         "The platform does not withhold VAT/PIT for corporate sellers; household sellers are withheld under Decree 117/2025/NĐ-CP.",
+        "This non-payment platform does not withhold VAT/PIT for household sellers.",
         "Sàn không khấu trừ thuế đối với doanh nghiệp đã đăng ký MST.",
         "Cashless VAT threshold was lowered from 20,000,000 VND to 5,000,000 VND (orders up to 120,000,000 VND VAT cashless).",
         "Sellers must file their own tax return on time.",
@@ -463,12 +534,23 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
     assert.equal(
       scopedPolicy.allFindings.some((f) => f.ruleId === "policy-decree-117-withholding-omitted"),
       false,
-      "Corporate-only non-withholding clauses must not trigger Decree 117 omission"
+      "Corporate-only and non-payment-platform non-withholding clauses must not trigger Decree 117 omission"
     );
     assert.equal(
       scopedPolicy.allFindings.some((f) => f.ruleId === "policy-law-48-2024-legacy-20m-threshold"),
       false,
       "Compliant 20M->5M transition wording and 120,000,000 VND must not trigger legacy 20M threshold HOLD"
+    );
+
+    // Reversed word order ("Cashless payment is required for invoices of 20,000,000 VND or more") must still be caught
+    const reversed20mPolicy = await auditPolicyDocument({
+      content: "Cashless payment is required for invoices of 20,000,000 VND or more.",
+      asOfDate: "2026-07-15",
+      offline: true,
+    });
+    assert.ok(
+      reversed20mPolicy.allFindings.some((f) => f.ruleId === "policy-law-48-2024-legacy-20m-threshold"),
+      "Legacy 20M cashless threshold must be caught when keyword precedes amount"
     );
     // Offline unknown statute & unknown VBHN fail closed (WARN, verified=false)
     const unknownOffline = verifyCitationOffline(
@@ -832,24 +914,44 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
         if (req.url === "/v1/law/risk/lookup") {
           res.writeHead(200, { "Content-Type": "application/json" });
           const statusByMst = {
-            "0101234565": { overall: "no_adverse_record", degraded: false },
-            "0100112437": { overall: "tax_status_abnormal", degraded: false },
-            "0312345673": { overall: "status_unverified", degraded: false },
-            "0102030405": { overall: "no_adverse_record", degraded: true },
+            "0101234565": { overall: "no_adverse_record", degraded: false, entityKind: "enterprise" },
+            "0100112437": { overall: "tax_status_abnormal", degraded: false, entityKind: "enterprise" },
+            "0312345673": { overall: "status_unverified", degraded: false, entityKind: "enterprise" },
+            "0102030405": { overall: "no_adverse_record", degraded: true, entityKind: "enterprise" },
+            "0101248141": { overall: "no_adverse_record", degraded: false, entityKind: "household" },
+            "0101245486": { overall: "no_adverse_record", degraded: false, entityKind: "not_found" },
+            "0300588569": { overall: "no_adverse_record", degraded: false, entityKind: undefined },
           };
-          const entry = statusByMst[body.tax_code] || { overall: "no_adverse_record", degraded: false };
+          const entry = statusByMst[body.tax_code] || {
+            overall: "no_adverse_record",
+            degraded: false,
+            entityKind: "enterprise",
+          };
+          const profile = {
+            tax_code: body.tax_code,
+            tax_status_code: entry.overall === "tax_status_abnormal" ? "03" : "00",
+            tax_status_verbatim: entry.overall,
+            degraded: entry.degraded,
+          };
+          if (entry.entityKind !== undefined) {
+            profile.entity_kind = entry.entityKind;
+          }
           res.end(
             JSON.stringify({
               tax_code: body.tax_code,
               evaluated_at: "2026-07-15T00:00:00Z",
-              entity_profile: {
-                tax_code: body.tax_code,
-                tax_status_code: entry.overall === "tax_status_abnormal" ? "03" : "00",
-                tax_status_verbatim: entry.overall,
-                degraded: entry.degraded,
-              },
+              entity_profile: profile,
               overall_status: entry.overall,
-              confirmed_signals: [],
+              confirmed_signals: [
+                {
+                  notice_type: "tax_invoice_suspension_lifted",
+                  is_active: true,
+                },
+                {
+                  notice_type: "tax_abandoned_address",
+                  is_active: false,
+                },
+              ],
               fuzzy_candidates: [],
               official_deep_links: { gdt: "https://tracuunnt.gdt.gov.vn/" },
               coverage_disclaimers: [],
@@ -995,6 +1097,42 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
               payment_method: "bank_transfer",
               einvoice_issued: true,
             },
+            {
+              order_id: "CORP-AS-HKD",
+              seller_type: "corporate",
+              seller_tax_id: "0101248141",
+              supply_category: "goods",
+              gross_revenue_vnd: 10_000_000,
+              vat_withheld_vnd: 0,
+              pit_withheld_vnd: 0,
+              settlement_date: "2026-07-15",
+              payment_method: "bank_transfer",
+              einvoice_issued: true,
+            },
+            {
+              order_id: "CORP-KIND-NOT-FOUND",
+              seller_type: "corporate",
+              seller_tax_id: "0101245486",
+              supply_category: "goods",
+              gross_revenue_vnd: 10_000_000,
+              vat_withheld_vnd: 0,
+              pit_withheld_vnd: 0,
+              settlement_date: "2026-07-15",
+              payment_method: "bank_transfer",
+              einvoice_issued: true,
+            },
+            {
+              order_id: "CORP-KIND-MISSING",
+              seller_type: "corporate",
+              seller_tax_id: "0300588569",
+              supply_category: "goods",
+              gross_revenue_vnd: 10_000_000,
+              vat_withheld_vnd: 0,
+              pit_withheld_vnd: 0,
+              settlement_date: "2026-07-15",
+              payment_method: "bank_transfer",
+              einvoice_issued: true,
+            },
           ],
         },
         offline: false,
@@ -1004,6 +1142,7 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
       });
       const liveOrders = new Map(batchRes.orders.map((o) => [o.order_id, o]));
       assert.equal(liveOrders.get("CORP-OK").decision, "ALLOW");
+      assert.equal(liveOrders.get("CORP-OK").business_risk.active_signals, 0);
       assert.equal(liveOrders.get("CORP-ABNORMAL").decision, "HOLD");
       assert.ok(
         liveOrders.get("CORP-ABNORMAL").findings.some((f) => f.ruleId === "corporate-seller-tax-status-abnormal")
@@ -1015,6 +1154,18 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
       assert.equal(liveOrders.get("CORP-DEGRADED").decision, "HOLD");
       assert.ok(
         liveOrders.get("CORP-DEGRADED").findings.some((f) => f.ruleId === "corporate-seller-tax-risk-unverified")
+      );
+      assert.equal(liveOrders.get("CORP-AS-HKD").decision, "HOLD");
+      assert.ok(
+        liveOrders.get("CORP-AS-HKD").findings.some((f) => f.ruleId === "corporate-seller-entity-kind-mismatch")
+      );
+      assert.equal(liveOrders.get("CORP-KIND-NOT-FOUND").decision, "HOLD");
+      assert.ok(
+        liveOrders.get("CORP-KIND-NOT-FOUND").findings.some((f) => f.ruleId === "corporate-seller-entity-kind-unverified")
+      );
+      assert.equal(liveOrders.get("CORP-KIND-MISSING").decision, "HOLD");
+      assert.ok(
+        liveOrders.get("CORP-KIND-MISSING").findings.some((f) => f.ruleId === "corporate-seller-entity-kind-unverified")
       );
 
       const paths = new Set(seenCalls.map((c) => c.path));
@@ -1049,6 +1200,24 @@ describe("Hardened Loopback HTTP Server & CLI", () => {
       assert.equal(health.headers.get("x-content-type-options"), "nosniff");
       assert.equal(health.headers.get("x-frame-options"), "DENY");
       assert.equal(health.headers.get("cache-control"), "no-store");
+
+      // DNS-rebinding Host & cross-origin Origin rejection
+      const badOrigin = await fetch(`${base}/healthz`, {
+        headers: { Origin: "https://evil.example" },
+      });
+      assert.equal(badOrigin.status, 403);
+      const badHostStatus = await new Promise((resolveStatus, rejectReq) => {
+        const req = http.request(
+          { host: "127.0.0.1", port, path: "/healthz", method: "GET", headers: { Host: "evil.example" } },
+          (res) => {
+            res.resume();
+            resolveStatus(res.statusCode);
+          }
+        );
+        req.on("error", rejectReq);
+        req.end();
+      });
+      assert.equal(badHostStatus, 403);
 
       // Pre-HTTP dos_sk_ rejection on URL, header, and unicode-escaped JSON body
       const leakUrl = await fetch(`${base}/healthz?token=dos_sk_mock_leak_url`);
