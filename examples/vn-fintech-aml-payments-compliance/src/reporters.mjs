@@ -59,12 +59,12 @@ const GENERIC_RULE_METADATA = Object.freeze({
   },
   "sbv-biometric-single-tx-required": {
     short: "Electronic transfer > 10,000,000 VND missing SBV biometric authentication",
-    full: "Effective 2024-07-01, SBV Decision 2345/QĐ-NHNN and Circular 17/2024/TT-NHNN require biometric verification (chip CCCD / VNeID) for single electronic transfers > 10,000,000 VND.",
+    full: "Effective 2024-07-01, SBV Decision 2345/QĐ-NHNN (superseded by Circular 50/2024/TT-NHNN from 2025-01-01) and Circular 17/2024/TT-NHNN require biometric verification (chip CCCD / VNeID) for single electronic transfers > 10,000,000 VND.",
     help: "Enforce biometric authentication before executing transfers > 10,000,000 VND.",
   },
   "sbv-biometric-daily-cumulative-required": {
     short: "Cumulative daily electronic transfers > 20,000,000 VND missing SBV biometric authentication",
-    full: "Effective 2024-07-01, SBV Decision 2345/QĐ-NHNN and Circular 17/2024/TT-NHNN require biometric verification once a customer's cumulative daily transfers exceed 20,000,000 VND.",
+    full: "Effective 2024-07-01, SBV Decision 2345/QĐ-NHNN (superseded by Circular 50/2024/TT-NHNN from 2025-01-01) and Circular 17/2024/TT-NHNN require biometric verification once a customer's cumulative daily transfers exceed 20,000,000 VND.",
     help: "Step up to chip CCCD / VNeID biometric verification once cumulative daily transfers exceed 20,000,000 VND.",
   },
   "vat-cashless-threshold-breach": {

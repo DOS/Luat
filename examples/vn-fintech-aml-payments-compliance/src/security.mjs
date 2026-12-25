@@ -318,9 +318,9 @@ export function containsDosApiKey(value, seen = new WeakSet()) {
 export function redactSecrets(text, extraSecrets = []) {
   let out = String(text ?? "")
     .replace(/Bearer(?:\s+|%20|\+)[^\s"',;&}]+/gi, "Bearer [REDACTED]")
-    .replace(/(Authorization\s*[:=]\s*)Basic\s+[A-Za-z0-9+/=._-]+/gi, "$1Basic [REDACTED]")
+    .replace(/(["']?authorization["']?\s*[:=]\s*["']?)Basic(?:\s+|%20|\+)[A-Za-z0-9+/=._-]+/gi, "$1Basic [REDACTED]")
     .replace(
-      /(["']?(?:authorization|x-api-key|api[_-]?key)["']?\s*[:=]\s*["']?)(?!Bearer(?:\s|%20|\+))[^\s"',;&}]+/gi,
+      /(["']?(?:authorization|x-api-key|api[_-]?key)["']?\s*[:=]\s*["']?)(?!(?:Bearer|Basic)(?:\s|%20|\+))[^\s"',;&}]+/gi,
       "$1[REDACTED]"
     )
     .replace(/dos_(?:sk|pk|whsec)_[A-Za-z0-9_.-]+/gi, "[REDACTED_DOS_KEY]")

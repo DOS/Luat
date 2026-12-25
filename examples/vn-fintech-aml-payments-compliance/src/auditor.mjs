@@ -1056,7 +1056,7 @@ export function verifyCitationOffline(citation, asOfDate) {
       ruleId: "citation-unverified-offline",
       category: "citation_verification",
       severity: "low",
-      line: citation.line || 1,
+      line: citation.line ?? null,
       txId: citation.txId || null,
       customerId: citation.customerId || null,
       excerpt: citation.claimText || citation.raw,
