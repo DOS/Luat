@@ -1246,4 +1246,96 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       await closeServer(mockUpstream);
     }
   });
+
+  it("extracts expanded total labels, ₫ prefix, unclassified grouped fallback, HKD tax code immunity, O(n) digit scan, and amended citation WARN", async () => {
+    // 1. Expanded total labels + là/is connector + ₫ prefix paired with small 200,000 VND fee
+    const totalCases = [
+      "MST: 0101234567. Giá trị hóa đơn: 12.000.000. Phí giao hàng 200.000 VNĐ.",
+      "MST: 0101234567. Total: 12,000,000. Delivery fee 200,000 VND.",
+      "MST: 0101234567. Total amount: 12,000,000. Delivery fee 200,000 VND.",
+      "MST: 0101234567. Grand total: 12,000,000. Delivery fee 200,000 VND.",
+      "MST: 0101234567. Tổng cộng là 12.000.000. Phí giao hàng 200.000 VNĐ.",
+      "MST: 0101234567. Total is 12,000,000. Delivery fee 200,000 VND.",
+      "MST: 0101234567. Invoice ₫12,000,000. Phí giao hàng 200.000 VNĐ.",
+    ];
+    for (const body of totalCases) {
+      const ext = extractEmailEntities({ subject: "Invoice", body });
+      assert.equal(ext.maxInvoiceAmountVnd, 12_000_000, `Expected 12,000,000 from: ${body}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Invoice", body },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN", `Expected mandatory cashless WARN for: ${body}`);
+      assert.equal(audit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+    }
+
+    // 2. Fail-closed unclassified grouped number fallback in invoice context
+    const unlabeledBody =
+      "Hóa đơn MST: 0101234567. Khoản đối chiếu đợt 1 ~ 12.000.000. Phí giao hàng 200.000 VNĐ.";
+    const unlabeledExt = extractEmailEntities({ subject: "Hóa đơn", body: unlabeledBody });
+    assert.equal(unlabeledExt.maxInvoiceAmountVnd, 200_000);
+    assert.equal(unlabeledExt.maxUnclassifiedGroupedAmountVnd, 12_000_000);
+    const unlabeledAudit = await auditEmailCompliance(
+      { subject: "Hóa đơn", body: unlabeledBody },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(unlabeledAudit.overall_verdict, "WARN");
+    assert.equal(unlabeledAudit.unclassified_amount_warning?.amount_vnd, 12_000_000);
+
+    // 3. Vietnamese HKD ("hộ kinh doanh") tax label must NOT trigger Hong Kong Dollar FX warning
+    const hkdTaxBody = "MST HKD 001090012345, giá 3.000.000 VNĐ";
+    const hkdTaxExt = extractEmailEntities({ subject: "Báo giá", body: hkdTaxBody });
+    assert.deepEqual(hkdTaxExt.taxCodes, ["001090012345"]);
+    assert.equal(hkdTaxExt.hasForeignCurrencyAmount, false);
+    const hkdTaxAudit = await auditEmailCompliance(
+      { subject: "Báo giá", body: hkdTaxBody },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(hkdTaxAudit.foreign_currency_warning, null);
+    assert.equal(hkdTaxAudit.overall_verdict, "ALLOW");
+
+    // Genuine Hong Kong dollar amounts still trigger FX warning
+    assert.equal(
+      extractEmailEntities({ subject: "Invoice", body: "Payment HKD 12,000 due Friday." })
+        .hasForeignCurrencyAmount,
+      true
+    );
+    assert.equal(
+      extractEmailEntities({ subject: "Invoice", body: "Payment HK$ 5,000 due Friday." })
+        .hasForeignCurrencyAmount,
+      true
+    );
+
+    // 4. Strictly linear-time O(n) timing regression on 30,000-char repeated `111 ` digit groups
+    const craftedBody = "111 ".repeat(7500);
+    const t0 = performance.now();
+    const craftedExt = extractEmailEntities({ subject: "Stress", body: craftedBody });
+    const elapsedMs = performance.now() - t0;
+    assert.equal(craftedExt.invoiceAmountsVnd.length, 0);
+    assert.ok(elapsedMs < 250, `Expected linear-time extraction (< 250ms), took ${elapsedMs.toFixed(1)}ms`);
+
+    // 5. Amended operative evidence in classifyCitationVerification returns WARN / AMENDED
+    const amendedCitation = classifyCitationVerification(
+      {
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: true,
+        evidence_pack: {
+          confidence: "high",
+          evidence: [
+            {
+              doc_number: "59/2020/QH14",
+              effectiveness_at_date: "amended",
+              node_uri: "/vn/act/2020/59-2020-qh14",
+              official_url: "https://luat.dos.ai/uri/vn/act/2020/59-2020-qh14",
+            },
+          ],
+        },
+      },
+      { citedDocNumber: "59/2020/QH14" }
+    );
+    assert.equal(amendedCitation.decision, "WARN");
+    assert.equal(amendedCitation.label, "AMENDED");
+    assert.equal(amendedCitation.effectiveness_at_date, "amended");
+  });
 });
