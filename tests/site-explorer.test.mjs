@@ -3105,10 +3105,82 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         assert.equal(link.getAttribute("rel"), "noopener noreferrer");
       }
 
-      // Verify all 4 snippet tabs (cli, eval, mcp, rest) + Beta toggle + zero leaked secrets
+      // Verify all 4 snippet tabs (cli, eval, mcp, rest) + Beta toggle + contract compliance against mcp/tools.json & real CLI
+      const mcpManifest = JSON.parse(readFileSync(join(REPO_ROOT, "mcp/tools.json"), "utf8"));
+      const mcpToolsByName = Object.fromEntries((mcpManifest.tools || mcpManifest).map((t) => [t.name, t]));
+      const extractJsonRpcPayloads = (snippet) => {
+        const payloads = [];
+        const re = /--data-raw '((?:[^']|'\\'')*)'/g;
+        for (const m of snippet.matchAll(re)) {
+          const raw = m[1].replace(/'\\''/g, "'");
+          payloads.push(JSON.parse(raw));
+        }
+        return payloads;
+      };
+      const assertMcpPayloadsMatchSchema = (snippet, expectedToolNames) => {
+        const payloads = extractJsonRpcPayloads(snippet);
+        assert.ok(payloads.length >= expectedToolNames.length, "Expected MCP JSON-RPC payloads");
+        for (const p of payloads) {
+          assert.equal(p.jsonrpc, "2.0");
+          assert.equal(p.method, "tools/call");
+          const tool = mcpToolsByName[p.params.name];
+          assert.ok(tool, `Unknown MCP tool ${p.params.name}`);
+          const schema = tool.inputSchema;
+          const args = p.params.arguments || {};
+          for (const req of schema.required || []) {
+            assert.ok(req in args, `MCP ${p.params.name} missing required arg ${req}`);
+          }
+          if (schema.additionalProperties === false) {
+            const allowed = new Set(Object.keys(schema.properties || {}));
+            for (const k of Object.keys(args)) {
+              assert.ok(allowed.has(k), `MCP ${p.params.name} has disallowed arg ${k}`);
+            }
+          }
+          if (p.params.name === "verify_citation") {
+            assert.ok(args.claim_text.length >= 1 && args.claim_text.length <= 4000);
+          }
+          if (p.params.name === "get_procedure") {
+            assert.match(args.code_or_slug, new RegExp(schema.properties.code_or_slug.pattern));
+          }
+        }
+        for (const name of expectedToolNames) {
+          assert.ok(
+            payloads.some((p) => p.params.name === name),
+            `Expected MCP tool call ${name} in snippet`
+          );
+        }
+      };
+
+      // TTHC-only preset (obsolete_tthc): MUST NOT fabricate verify_citation for 168/2025/NĐ-CP;
+      // MUST emit real `procedures detail '1.001193'` / `'1.004602'` and schema-valid MCP `get_procedure` with `code_or_slug`
+      const tthcSnippets = portal.buildCitationEvalSnippets(tthcRes, { env: "prod" });
+      assert.equal(tthcSnippets.snippets.cli.includes("verify-citations"), false);
+      assert.equal(tthcSnippets.snippets.cli.includes("procedures get"), false);
+      assert.ok(tthcSnippets.snippets.cli.includes("dos-law-check procedures detail '1.001193'"));
+      assert.ok(tthcSnippets.snippets.cli.includes("dos-law-check procedures detail '1.004602'"));
+      assert.equal(tthcSnippets.snippets.mcp.includes("verify_citation"), false, "TTHC-only answer must not fabricate verify_citation");
+      assert.equal(tthcSnippets.snippets.mcp.includes("168/2025"), false, "TTHC-only answer must not fabricate 168/2025/NĐ-CP");
+      assertMcpPayloadsMatchSchema(tthcSnippets.snippets.mcp, ["get_procedure"]);
+      assert.ok(tthcSnippets.snippets.mcp.includes('"code_or_slug":"1.001193"'));
+      assert.ok(tthcSnippets.snippets.mcp.includes('"code_or_slug":"1.004602"'));
+      assert.equal(tthcSnippets.snippets.rest.includes("/citations/verify"), false);
+      assert.ok(tthcSnippets.snippets.rest.includes("/procedures/1.001193"));
+
+      // Grounded preset (2 normative citations: 59/2020/QH14 + 168/2025/NĐ-CP): emits real `audit-citations -`,
+      // Langfuse/Phoenix OTLP pipeline (no invented --exporter), and per-citation MCP verify_citation + REST verify calls
+      document.querySelector('.cite-eval-preset-btn[data-cite-eval-preset="grounded"]').click();
+      const groundedSnippets = portal.buildCitationEvalSnippets(groundedRes, { env: "prod" });
+      assert.equal(groundedSnippets.snippets.cli.includes("verify-citations"), false);
+      assert.equal(groundedSnippets.snippets.eval.includes("--exporter"), false);
+      assertMcpPayloadsMatchSchema(groundedSnippets.snippets.mcp, ["verify_citation"]);
+      const groundedMcpCalls = extractJsonRpcPayloads(groundedSnippets.snippets.mcp);
+      assert.equal(groundedMcpCalls.length, 2, "Grounded preset with 2 normative acts must emit 2 verify_citation calls");
+      assert.ok(groundedMcpCalls.some((p) => p.params.arguments.cited_doc_number === "59/2020/QH14"));
+      assert.ok(groundedMcpCalls.some((p) => p.params.arguments.cited_doc_number === "168/2025/NĐ-CP"));
+
       for (const [tabKey, expectedSub] of [
-        ["cli", "dos-law-check verify-citations"],
-        ["eval", "--exporter 'langfuse'"],
+        ["cli", "dos-law-check audit-citations -"],
+        ["eval", "api/public/scores"],
         ["mcp", '"name":"verify_citation"'],
         ["rest", "https://api.dos.ai/v1/law/citations/verify"],
       ]) {
@@ -3127,9 +3199,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
           `Citation eval tab ${tabKey} must never leak a real dos_sk_ secret`
         );
       }
-      // Eval tab also includes Arize Phoenix
       document.getElementById("citation-eval-tab-eval").click();
-      assert.ok(snippetsOut.textContent.includes("--exporter 'phoenix'"));
+      assert.ok(snippetsOut.textContent.includes("PHOENIX_COLLECTOR_ENDPOINT"));
+      assert.ok(snippetsOut.textContent.includes("examples/observability-otel-python/otel_law_wrapper.py"));
 
       // Beta gateway switch
       const envSelect = document.getElementById("citation-eval-env-select");
@@ -3138,8 +3210,44 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       document.getElementById("citation-eval-tab-mcp").click();
       assert.ok(snippetsOut.textContent.includes("https://beta-api.dos.ai/mcp/law"));
 
-      // Adversarial shell injection + XSS payload is safely POSIX-escaped and rendered as text
+      // Regression: unknown statute (999/2025/NĐ-CP) -> unverified FAIL and MUST NOT claim citations are current/in force
       const answerInput = document.getElementById("citation-eval-answer-input");
+      answerInput.value = "Theo Nghị định 999/2025/NĐ-CP, doanh nghiệp miễn nộp báo cáo. Lưu ý: không phải tư vấn pháp lý.";
+      answerInput.dispatchEvent({ type: "input", target: answerInput });
+      const unknownStatuteRes = portal.evaluateCitationFaithfulness({
+        answerText: answerInput.value,
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(unknownStatuteRes.verdict, "FAIL");
+      assert.equal(unknownStatuteRes.counts.unverified, 1);
+      assert.equal(scoreOut.textContent.includes("còn hiệu lực tại ngày"), false);
+      portal.setLanguage("en", false);
+      assert.equal(scoreOut.textContent.includes("All detected citations are current"), false);
+      portal.setLanguage("vi", false);
+
+      // Regression: unknown offline TTHC code (1.002044) -> status "unverified" (NOT "obsolete_tthc"), queries 1.002044 live
+      const unknownTthcRes = portal.evaluateCitationFaithfulness({
+        answerText: "Tra cứu thủ tục DVCQG mã 1.002044. Lưu ý: không phải tư vấn pháp lý.",
+        asOfDate: "2026-12-24",
+      });
+      assert.equal(unknownTthcRes.verdict, "FAIL");
+      assert.equal(unknownTthcRes.counts.obsoleteTthc, 0);
+      assert.equal(unknownTthcRes.counts.unverified, 1);
+      assert.equal(unknownTthcRes.citations[0].status, "unverified");
+      assert.equal(unknownTthcRes.citations[0].replacedBy, null);
+      const unknownTthcSnippets = portal.buildCitationEvalSnippets(unknownTthcRes, { env: "prod" });
+      assert.ok(unknownTthcSnippets.snippets.cli.includes("dos-law-check procedures detail '1.002044'"));
+      assertMcpPayloadsMatchSchema(unknownTthcSnippets.snippets.mcp, ["get_procedure"]);
+      assert.ok(unknownTthcSnippets.snippets.mcp.includes('"code_or_slug":"1.002044"'));
+
+      // Regression: superseded 72/2013/NĐ-CP & 13/2023/NĐ-CP recommendations must never render empty "()"
+      answerInput.value = "Áp dụng Nghị định 72/2013/NĐ-CP và Nghị định 13/2023/NĐ-CP. Lưu ý: không phải tư vấn pháp lý.";
+      answerInput.dispatchEvent({ type: "input", target: answerInput });
+      assert.equal(citationsOut.textContent.includes("()"), false, "Superseded recommendation must never render empty parentheses");
+      assert.ok(citationsOut.textContent.includes("vn/nd/2024/147-nd-cp"));
+      assert.ok(citationsOut.textContent.includes("vn/luat/2025/91-2025-qh15"));
+
+      // Adversarial shell injection + XSS payload is safely POSIX-escaped and rendered as text
       answerInput.value = `Theo 01/2021/NĐ-CP: x'; rm -rf /; <img src=x onerror=alert(1)>`;
       answerInput.dispatchEvent({ type: "input", target: answerInput });
       document.getElementById("citation-eval-tab-cli").click();

@@ -936,7 +936,7 @@
         `Đang bật ghi đè thuế NK thủ công (${ratePct}%) chỉ để mô phỏng offline trên trình duyệt: API thật POST /v1/law/hs-codes/calculate (HsTariffCalculateRequest) luôn áp dụng thuế suất nhập khẩu theo biểu thuế Nghị định chính thức (chỉ nhận tham số ghi đè sct_rate_pct và vat_rate_pct).`,
       citeEvalTitle: "Trình Đánh giá Trung thực Trích dẫn Pháp lý AI & Phát hiện Ảo giác (#citation-eval-playground)",
       citeEvalDesc:
-        "Kiểm định độ trung thực trích dẫn pháp luật Việt Nam trong câu trả lời của LLM hoàn toàn offline (0 kết nối mạng): chấm điểm tất định 0–100 theo 4 trụ cột (Grounding, Hiệu lực song thời điểm as_of_date, Tách bạch VBHN biên tập với VBQPPL gốc, và Miễn trừ trách nhiệm), gắn nhãn từng trích dẫn (Valid / Superseded / VBHN-Warning / Unverified / Obsolete TTHC) và tạo lệnh xác minh POSIX shell-escaped cho CLI dos-law-check verify-citations, bộ chấm điểm Langfuse/Phoenix và công cụ MCP verify_citation.",
+        "Kiểm định độ trung thực trích dẫn pháp luật Việt Nam trong câu trả lời của LLM hoàn toàn offline (0 kết nối mạng): chấm điểm tất định 0–100 theo 4 trụ cột (Grounding, Hiệu lực song thời điểm as_of_date, Tách bạch VBHN biên tập với VBQPPL gốc, và Miễn trừ trách nhiệm), gắn nhãn từng trích dẫn (Valid / Superseded / VBHN-Warning / Unverified / Obsolete TTHC) và tạo lệnh xác minh POSIX shell-escaped cho CLI dos-law-check audit-citations, quy trình chấm điểm Langfuse/Phoenix (JSON/OTLP) và công cụ MCP verify_citation / get_procedure.",
       citeEvalDisclaimerTitle: "Miễn trừ trách nhiệm pháp lý & thuế:",
       citeEvalDisclaimerBody:
         "Lưu ý: Điểm trung thực trích dẫn offline này chỉ nhằm mục đích kiểm thử kỹ thuật và đánh giá mô hình AI — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn xác minh hiệu lực văn bản quy phạm pháp luật gốc và mã TTHC trực tiếp qua api.dos.ai (POST /v1/law/citations/verify, MCP verify_citation) và cổng thông tin cơ quan nhà nước chính thức (dichvucong.gov.vn, vbpl.vn).",
@@ -978,8 +978,8 @@
         `${verified}/${total} trích dẫn khớp danh mục xác minh offline (không bị hết hiệu lực, không phải VBHN đơn lẻ hay mã TTHC lỗi thời).`,
       citeEvalGroundingZero: "Không phát hiện số hiệu VBQPPL, Canonical ELI URI hoặc mã TTHC nào trong câu trả lời.",
       citeEvalCurrencyOk: (asOf) => `Toàn bộ trích dẫn được xác định còn hiệu lực tại ngày ${asOf}.`,
-      citeEvalCurrencyIssues: (sup, pending, obs) =>
-        `Phát hiện ${sup} văn bản hết hiệu lực (Superseded), ${pending} chưa có hiệu lực, ${obs} mã TTHC lỗi thời.`,
+      citeEvalCurrencyIssues: (sup, pending, obs, unverified = 0) =>
+        `Phát hiện ${sup} văn bản hết hiệu lực (Superseded), ${pending} chưa có hiệu lực, ${obs} mã TTHC lỗi thời và ${unverified} trích dẫn chưa xác minh (Unverified).`,
       citeEvalVbhnOk: "Không có sự nhầm lẫn giữa Văn bản hợp nhất (VBHN) và văn bản quy phạm pháp luật gốc.",
       citeEvalVbhnMixed: "Có dẫn chiếu VBHN kèm VBQPPL gốc — nên ghi chú rõ VBHN chỉ để tra cứu biên tập, không làm căn cứ pháp lý độc lập.",
       citeEvalVbhnOnlyFail:
@@ -999,11 +999,13 @@
           ? `Phát hiện ${total} trích dẫn — 0 lỗi nghiêm trọng tại mốc as_of_date.`
           : `Phát hiện ${total} trích dẫn — ${issues} mục cần xử lý / xác minh lại.`,
       citeEvalRecommendReplace: (replacement, uri, fromDate) =>
-        `Khuyến nghị thay thế (#545): Văn bản đã hết hiệu lực từ ${fromDate}. Chuyển sang ${replacement} (${uri}) và kiểm tra lại bằng verify_citation.`,
+        `Khuyến nghị thay thế (#545): Văn bản đã hết hiệu lực từ ${fromDate}. Chuyển sang ${replacement}${uri ? ` (${uri})` : ""} và kiểm tra lại bằng verify_citation.`,
       citeEvalRecommendVbhn:
         "VBHN là bản hợp nhất biên tập để tra cứu, KHÔNG phải VBQPPL có hiệu lực độc lập. Hãy trích dẫn kèm Luật / Nghị định / Thông tư gốc.",
       citeEvalRecommendUnverified:
         "Không tìm thấy trong danh mục mẫu offline — bắt buộc kiểm chứng trực tiếp qua POST /v1/law/citations/verify hoặc MCP verify_citation (fail-closed).",
+      citeEvalRecommendUnverifiedTthc: (code) =>
+        `Mã TTHC ${code} chưa có trong danh mục mẫu offline — cần kiểm chứng trực tiếp qua GET /v1/law/procedures/${code}, dos-law-check procedures detail '${code}' hoặc MCP get_procedure (code_or_slug).`,
       citeEvalRecommendObsoleteTthc:
         "Mã TTHC đã lỗi thời / chưa xác minh trên DVCQG. Luôn tra cứu mã TTHC chính thức đang hiệu lực qua GET /v1/law/procedures/1.001193 hoặc 1.004602 và Cổng DVCQG:",
       citeEvalOfficialLookupHeading: "Tra cứu TTHC chính thức trên DVCQG & DOS/Luat:",
@@ -1926,7 +1928,7 @@
         `Manual import-duty override active (${ratePct}%) for offline browser simulation only: live POST /v1/law/hs-codes/calculate (HsTariffCalculateRequest) always applies authoritative statutory schedule rates on the API (only sct_rate_pct and vat_rate_pct can be overridden).`,
       citeEvalTitle: "Interactive Legal AI Citation Faithfulness & Hallucination Checker (#citation-eval-playground)",
       citeEvalDesc:
-        "100% client-side, zero-network Vietnamese legal AI citation faithfulness evaluator: computes a deterministic 0–100 score across 4 pillars (Grounding, Bitemporal Currency as_of_date, Editorial VBHN Separation, and Non-Legal/Tax Disclaimer), labels every extracted citation (Valid / Superseded / VBHN-Warning / Unverified / Obsolete TTHC), and generates POSIX shell-escaped dos-law-check verify-citations, Langfuse/Phoenix eval CLI, MCP verify_citation, and REST curl snippets.",
+        "100% client-side, zero-network Vietnamese legal AI citation faithfulness evaluator: computes a deterministic 0–100 score across 4 pillars (Grounding, Bitemporal Currency as_of_date, Editorial VBHN Separation, and Non-Legal/Tax Disclaimer), labels every extracted citation (Valid / Superseded / VBHN-Warning / Unverified / Obsolete TTHC), and generates POSIX shell-escaped dos-law-check audit-citations, Langfuse/Phoenix JSON/OTLP eval pipeline, MCP verify_citation / get_procedure, and REST curl snippets.",
       citeEvalDisclaimerTitle: "Legal & Tax Disclaimer:",
       citeEvalDisclaimerBody:
         "Note: This offline citation faithfulness evaluator is strictly for technical QA and LLM benchmarking — not legal advice, not tax advice, and not professional advice. Always verify primary Vietnamese legislation and official TTHC procedure codes live via api.dos.ai (POST /v1/law/citations/verify, MCP verify_citation) and official government portals (dichvucong.gov.vn, vbpl.vn).",
@@ -1968,8 +1970,8 @@
         `${verified}/${total} extracted citations matched active offline records (excluding superseded acts, VBHN-only references, and obsolete/unverified codes).`,
       citeEvalGroundingZero: "No Vietnamese statutory document numbers, Canonical ELI URIs, or TTHC codes were detected in the answer.",
       citeEvalCurrencyOk: (asOf) => `All detected citations are current and in force as of ${asOf}.`,
-      citeEvalCurrencyIssues: (sup, pending, obs) =>
-        `Detected ${sup} superseded act(s), ${pending} not-yet-effective act(s), and ${obs} obsolete TTHC code(s).`,
+      citeEvalCurrencyIssues: (sup, pending, obs, unverified = 0) =>
+        `Detected ${sup} superseded act(s), ${pending} not-yet-effective act(s), ${obs} obsolete TTHC code(s), and ${unverified} unverified citation(s).`,
       citeEvalVbhnOk: "No conflation between editorial VBHN consolidations and primary normative acts.",
       citeEvalVbhnMixed: "VBHN cited alongside a primary act — explicitly note VBHN is editorial reference only, not primary authority.",
       citeEvalVbhnOnlyFail:
@@ -1989,11 +1991,13 @@
           ? `Extracted ${total} citation(s) — 0 critical issues for as_of_date.`
           : `Extracted ${total} citation(s) — ${issues} item(s) flagged for remediation / live check.`,
       citeEvalRecommendReplace: (replacement, uri, fromDate) =>
-        `Supersession fix (#545): Expired as of ${fromDate}. Replace with ${replacement} (${uri}) and confirm via verify_citation.`,
+        `Supersession fix (#545): Expired as of ${fromDate}. Replace with ${replacement}${uri ? ` (${uri})` : ""} and confirm via verify_citation.`,
       citeEvalRecommendVbhn:
         "VBHN is an editorial consolidation for convenience only — NOT primary normative legislation. Cite the underlying Law/Decree/Circular.",
       citeEvalRecommendUnverified:
         "Not found in the offline demo catalog — fail closed and verify live via POST /v1/law/citations/verify or MCP verify_citation.",
+      citeEvalRecommendUnverifiedTthc: (code) =>
+        `TTHC code ${code} is not in the offline demo catalog — verify live via GET /v1/law/procedures/${code}, dos-law-check procedures detail '${code}', or MCP get_procedure (code_or_slug).`,
       citeEvalRecommendObsoleteTthc:
         "Retired or unverified DVCQG procedure code. Verify active official codes via GET /v1/law/procedures/1.001193 or 1.004602 and the National Public Service Portal:",
       citeEvalOfficialLookupHeading: "Official DVCQG & DOS/Luat TTHC Lookup:",
@@ -4457,6 +4461,7 @@
       en: "Decree 13/2023/ND-CP — Superseded by Law 91/2025/QH15 & Decree 356/2025/ND-CP from 2026-01-01",
       supersededFrom: "2026-01-01",
       replacedBy: "91/2025/QH15 & 356/2025/NĐ-CP",
+      replacedByUri: "vn/luat/2025/91-2025-qh15",
     },
     "147/2024/NĐ-CP": { uri: "vn/nd/2024/147-nd-cp", effectiveFrom: "2024-12-25", vi: "Nghị định 147/2024/NĐ-CP về dịch vụ Internet & trò chơi điện tử trên mạng", en: "Decree 147/2024/ND-CP on Internet services & online games" },
     "72/2013/NĐ-CP": {
@@ -4466,6 +4471,7 @@
       en: "Decree 72/2013/ND-CP — Superseded by Decree 147/2024/ND-CP from 2024-12-25",
       supersededFrom: "2024-12-25",
       replacedBy: "147/2024/NĐ-CP",
+      replacedByUri: "vn/nd/2024/147-nd-cp",
     },
     "103/2014/TT-BTC": { uri: "vn/tt/2014/103-2014-tt-btc", effectiveFrom: "2014-10-01", vi: "Thông tư 103/2014/TT-BTC về Thuế nhà thầu nước ngoài (FCT)", en: "Circular 103/2014/TT-BTC on Foreign Contractor Tax (FCT)" },
   });
@@ -10155,7 +10161,7 @@
       seenKeys.add(key);
 
       const entry = CITATION_EVAL_TTHC_REGISTRY[code] || CITATION_EVAL_TTHC_REGISTRY[baseCode] || null;
-      const status = entry ? entry.status : "obsolete_tthc";
+      const status = entry ? entry.status : "unverified";
       items.push({
         kind: "tthc",
         label: code,
@@ -10165,13 +10171,13 @@
         replacedByUri: status === "obsolete_tthc" ? "/v1/law/procedures/1.001193" : null,
         supersededFrom: null,
         effectiveFrom: null,
-        officialUrl: entry?.officialUrl || null,
+        officialUrl: entry?.officialUrl || `https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=${encodeURIComponent(code)}`,
         noteVi: entry
           ? entry.vi
-          : `Mã TTHC ${code} chưa được xác nhận hiệu lực trên DVCQG — cần tra cứu trực tiếp qua GET /v1/law/procedures/${code} hoặc mã chính thức 1.001193 / 1.004602.`,
+          : `Mã TTHC ${code} chưa có trong danh mục mẫu offline — cần kiểm chứng trực tiếp qua GET /v1/law/procedures/${code} và Cổng DVCQG.`,
         noteEn: entry
           ? entry.en
-          : `TTHC code ${code} is unverified or retired on DVCQG — verify live via GET /v1/law/procedures/${code} or official codes 1.001193 / 1.004602.`,
+          : `TTHC code ${code} is not in the offline verified catalog — verify live via GET /v1/law/procedures/${code} and DVCQG.`,
       });
     }
 
@@ -10353,103 +10359,137 @@
     const mcpUrl = env === "beta" ? "https://beta-api.dos.ai/mcp/law" : "https://api.dos.ai/mcp/law";
     const q = (val) => `'${escapeShellSingleQuote(String(val))}'`;
 
-    const singleLineClaim = evalResult.answerText.replace(/\s+/g, " ").trim().slice(0, 600);
-    const primaryCitation =
-      evalResult.citations.find((c) => c.status === "superseded") ||
-      evalResult.citations.find((c) => c.kind === "normative") ||
-      evalResult.citations.find((c) => c.kind === "vbhn") ||
-      evalResult.citations[0] ||
-      null;
+    const fullClaimText = evalResult.answerText.replace(/\s+/g, " ").trim().slice(0, 4000);
+    const docCitations = evalResult.citations.filter((c) => c.kind === "normative" || c.kind === "vbhn");
+    const tthcCitations = evalResult.citations.filter((c) => c.kind === "tthc");
+    const tthcLookupCodes = [];
+    const seenTthc = new Set();
+    for (const tc of tthcCitations) {
+      if (tc.status === "obsolete_tthc") {
+        for (const official of ["1.001193", "1.004602"]) {
+          if (!seenTthc.has(official)) {
+            seenTthc.add(official);
+            tthcLookupCodes.push(official);
+          }
+        }
+      } else if (!seenTthc.has(tc.label)) {
+        seenTthc.add(tc.label);
+        tthcLookupCodes.push(tc.label);
+      }
+    }
 
-    const citedDocNumber =
-      primaryCitation && primaryCitation.kind !== "tthc"
-        ? primaryCitation.label
-        : "168/2025/NĐ-CP";
-
-    // 1. CLI (dos-law-check verify-citations + TTHC procedures lookup when relevant)
-    const cliLines = [
-      `# Verify extracted legal citations against ${baseUrl} (as_of_date=${evalResult.asOfDate})`,
-      `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check verify-citations \\`,
-      `  --cited-doc ${q(citedDocNumber)} \\`,
-      `  --claim ${q(singleLineClaim)} \\`,
-      `  --as-of ${q(evalResult.asOfDate)} \\`,
-      `  --base-url ${q(baseUrl)} \\`,
-      `  --fail-on-superseded`,
-    ];
-    if (evalResult.hasTthcIssue || evalResult.citations.some((c) => c.kind === "tthc")) {
+    // 1. CLI (real supported dos-law-check audit-citations & procedures detail subcommands)
+    const cliLines = [];
+    if (docCitations.length > 0) {
       cliLines.push(
+        `# Audit all extracted legal citations via stdin against ${baseUrl} (as_of_date=${evalResult.asOfDate})`,
+        `printf '%s\\n' ${q(fullClaimText)} | DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check audit-citations - \\`,
+        `  --as-of ${q(evalResult.asOfDate)} \\`,
+        `  --base-url ${q(baseUrl)} \\`,
+        `  --json --fail-on-invalid`,
         "",
-        "# Verify official active DVCQG TTHC codes (replace obsolete/unverified procedure codes)",
-        `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check procedures get '1.001193' --base-url ${q(baseUrl)}`,
-        `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check procedures get '1.004602' --base-url ${q(baseUrl)}`
+        `# Offline extract + Canonical URI grammar check (0 API calls): append --offline`
+      );
+    }
+    if (tthcLookupCodes.length > 0) {
+      if (cliLines.length > 0) cliLines.push("");
+      cliLines.push(
+        evalResult.hasTthcIssue
+          ? "# Verify official active DVCQG TTHC codes (replace obsolete procedure codes)"
+          : "# Verify detected DVCQG TTHC procedure code(s) live"
+      );
+      for (const code of tthcLookupCodes) {
+        cliLines.push(
+          `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check procedures detail ${q(code)} --as-of ${q(evalResult.asOfDate)} --base-url ${q(baseUrl)} --json`
+        );
+      }
+    }
+    if (cliLines.length === 0) {
+      cliLines.push(
+        "# No Vietnamese statutory document numbers or TTHC codes detected in this answer.",
+        "# Add primary legal citations (e.g. 168/2025/ND-CP) before running dos-law-check audit-citations."
       );
     }
     const cliSnippet = cliLines.join("\n");
 
-    // 2. Langfuse / Arize Phoenix Eval CLI
-    const evalLines = [
-      "# Langfuse Citation Faithfulness Evaluation (zero hardcoded secrets — uses env vars)",
-      `DOS_API_KEY="$DOS_API_KEY" \\`,
-      `LANGFUSE_PUBLIC_KEY="$LANGFUSE_PUBLIC_KEY" \\`,
-      `LANGFUSE_SECRET_KEY="$LANGFUSE_SECRET_KEY" \\`,
-      `npx --package @dos.ai/law dos-law-check verify-citations \\`,
-      `  --cited-doc ${q(citedDocNumber)} \\`,
-      `  --claim ${q(singleLineClaim)} \\`,
-      `  --as-of ${q(evalResult.asOfDate)} \\`,
-      `  --base-url ${q(baseUrl)} \\`,
-      `  --exporter 'langfuse' --json`,
-      "",
-      "# Arize Phoenix OTEL / Eval Trace Export",
-      `DOS_API_KEY="$DOS_API_KEY" \\`,
-      `PHOENIX_COLLECTOR_ENDPOINT="\${PHOENIX_COLLECTOR_ENDPOINT:-http://127.0.0.1:6006}" \\`,
-      `npx --package @dos.ai/law dos-law-check verify-citations \\`,
-      `  --cited-doc ${q(citedDocNumber)} \\`,
-      `  --claim ${q(singleLineClaim)} \\`,
-      `  --as-of ${q(evalResult.asOfDate)} \\`,
-      `  --base-url ${q(baseUrl)} \\`,
-      `  --exporter 'phoenix' --json`,
-    ];
+    // 2. Langfuse / Arize Phoenix Eval Pipeline (uses real dos-law-check audit-citations --json + OTLP / Scores API)
+    const evalLines = [];
+    if (docCitations.length > 0) {
+      evalLines.push(
+        "# Step 1: Run deterministic citation audit with dos-law-check (JSON report on stdout)",
+        `AUDIT_JSON="$(printf '%s\\n' ${q(fullClaimText)} | DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check audit-citations - --as-of ${q(evalResult.asOfDate)} --base-url ${q(baseUrl)} --json)"`,
+        "",
+        "# Step 2a: Log citation faithfulness score to Langfuse Scores API (env vars only, 0 hardcoded secrets)",
+        `curl -sS -X POST "\${LANGFUSE_HOST:-https://cloud.langfuse.com}/api/public/scores" \\`,
+        `  -u "$LANGFUSE_PUBLIC_KEY:$LANGFUSE_SECRET_KEY" \\`,
+        `  -H 'Content-Type: application/json' \\`,
+        `  --data-raw ${q(JSON.stringify({ traceId: "replace-with-trace-id", name: "dos_law_citation_faithfulness", value: evalResult.score / 100, comment: `verdict=${evalResult.verdict} as_of=${evalResult.asOfDate}` }))}`,
+        "",
+        "# Step 2b: Export spans & eval attributes to Arize Phoenix (OTLP) via examples/observability-otel-python",
+        `OTEL_EXPORTER_OTLP_ENDPOINT="\${PHOENIX_COLLECTOR_ENDPOINT:-http://127.0.0.1:6006}" \\`,
+        `DOS_API_KEY="$DOS_API_KEY" python3 examples/observability-otel-python/otel_law_wrapper.py`
+      );
+    } else if (tthcLookupCodes.length > 0) {
+      evalLines.push(
+        "# TTHC-only answer (no statutory document citation to pass to verify_citation): run live procedure check & log score",
+        `DOS_API_KEY="$DOS_API_KEY" npx --package @dos.ai/law dos-law-check procedures detail ${q(tthcLookupCodes[0])} --as-of ${q(evalResult.asOfDate)} --base-url ${q(baseUrl)} --json`,
+        "",
+        "# Log TTHC verification score to Langfuse / Arize Phoenix (env vars only)",
+        `curl -sS -X POST "\${LANGFUSE_HOST:-https://cloud.langfuse.com}/api/public/scores" \\`,
+        `  -u "$LANGFUSE_PUBLIC_KEY:$LANGFUSE_SECRET_KEY" \\`,
+        `  -H 'Content-Type: application/json' \\`,
+        `  --data-raw ${q(JSON.stringify({ traceId: "replace-with-trace-id", name: "dos_law_citation_faithfulness", value: evalResult.score / 100, comment: `verdict=${evalResult.verdict} tthc_lookup=${tthcLookupCodes.join(",")}` }))}`
+      );
+    } else {
+      evalLines.push(
+        "# No citations detected to audit — log 0.0 faithfulness score or abstain before answering."
+      );
+    }
     const evalSnippet = evalLines.join("\n");
 
-    // 3. MCP 2025-03-26 JSON-RPC (verify_citation)
-    const mcpPayload = {
-      jsonrpc: "2.0",
-      id: "cite-eval-1",
-      method: "tools/call",
-      params: {
-        name: "verify_citation",
-        arguments: {
-          claim_text: singleLineClaim,
-          cited_doc_number: citedDocNumber,
-          as_of_date: evalResult.asOfDate,
-        },
-      },
-    };
-    const mcpLines = [
-      `# Streamable HTTP MCP 2025-03-26: verify_citation (${mcpUrl})`,
-      `curl -sS -X POST ${q(mcpUrl)} \\`,
-      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
-      `  -H 'Content-Type: application/json' \\`,
-      `  -H 'Accept: application/json, text/event-stream' \\`,
-      `  -H 'MCP-Protocol-Version: 2025-03-26' \\`,
-      `  --data-raw ${q(JSON.stringify(mcpPayload))}`,
-    ];
-    if (evalResult.hasTthcIssue) {
-      const mcpTthcPayload = {
+    // 3. MCP 2025-03-26 JSON-RPC (one verify_citation per normative/VBHN citation; get_procedure with code_or_slug for TTHC)
+    const mcpLines = [];
+    docCitations.forEach((cit, idx) => {
+      const mcpPayload = {
         jsonrpc: "2.0",
-        id: "cite-eval-tthc-1",
+        id: `cite-eval-${idx + 1}`,
         method: "tools/call",
         params: {
-          name: "get_procedure",
+          name: "verify_citation",
           arguments: {
-            code: "1.001193",
+            claim_text: fullClaimText,
+            cited_doc_number: cit.label,
             as_of_date: evalResult.asOfDate,
           },
         },
       };
+      if (mcpLines.length > 0) mcpLines.push("");
       mcpLines.push(
-        "",
-        "# Official DVCQG TTHC lookup via MCP get_procedure (1.001193 / 1.004602)",
+        `# Streamable HTTP MCP 2025-03-26: verify_citation for ${cit.label} (${mcpUrl})`,
+        `curl -sS -X POST ${q(mcpUrl)} \\`,
+        `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+        `  -H 'Content-Type: application/json' \\`,
+        `  -H 'Accept: application/json, text/event-stream' \\`,
+        `  -H 'MCP-Protocol-Version: 2025-03-26' \\`,
+        `  --data-raw ${q(JSON.stringify(mcpPayload))}`
+      );
+    });
+    tthcLookupCodes.forEach((code, idx) => {
+      const mcpTthcPayload = {
+        jsonrpc: "2.0",
+        id: `cite-eval-tthc-${idx + 1}`,
+        method: "tools/call",
+        params: {
+          name: "get_procedure",
+          arguments: {
+            code_or_slug: code,
+            as_of_date: evalResult.asOfDate,
+          },
+        },
+      };
+      if (mcpLines.length > 0) mcpLines.push("");
+      mcpLines.push(
+        `# Streamable HTTP MCP 2025-03-26: get_procedure for DVCQG ${code} (${mcpUrl})`,
         `curl -sS -X POST ${q(mcpUrl)} \\`,
         `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
         `  -H 'Content-Type: application/json' \\`,
@@ -10457,28 +10497,43 @@
         `  -H 'MCP-Protocol-Version: 2025-03-26' \\`,
         `  --data-raw ${q(JSON.stringify(mcpTthcPayload))}`
       );
+    });
+    if (mcpLines.length === 0) {
+      mcpLines.push(
+        "# No document or TTHC citations detected to verify via MCP verify_citation / get_procedure."
+      );
     }
     const mcpSnippet = mcpLines.join("\n");
 
-    // 4. REST v1 curl
-    const restVerifyPayload = {
-      claim_text: singleLineClaim,
-      cited_doc_number: citedDocNumber,
-      as_of_date: evalResult.asOfDate,
-    };
-    const restLines = [
-      `# REST v1: POST ${baseUrl}/citations/verify`,
-      `curl -sS -X POST ${q(`${baseUrl}/citations/verify`)} \\`,
-      `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
-      `  -H 'Content-Type: application/json' \\`,
-      `  --data-raw ${q(JSON.stringify(restVerifyPayload))}`,
-    ];
-    if (evalResult.hasTthcIssue) {
+    // 4. REST v1 curl (one POST /citations/verify per normative/VBHN citation + GET /procedures/<code> for TTHC)
+    const restLines = [];
+    for (const cit of docCitations) {
+      const restVerifyPayload = {
+        claim_text: fullClaimText,
+        cited_doc_number: cit.label,
+        as_of_date: evalResult.asOfDate,
+      };
+      if (restLines.length > 0) restLines.push("");
       restLines.push(
-        "",
-        `# Official DVCQG procedure lookup (1.001193 & 1.004602)`,
-        `curl -sS ${q(`${baseUrl}/procedures/1.001193`)} -H 'Authorization: Bearer '"$DOS_API_KEY"`,
-        `curl -sS ${q(`${baseUrl}/procedures/1.004602`)} -H 'Authorization: Bearer '"$DOS_API_KEY"`
+        `# REST v1: POST ${baseUrl}/citations/verify (${cit.label})`,
+        `curl -sS -X POST ${q(`${baseUrl}/citations/verify`)} \\`,
+        `  -H 'Authorization: Bearer '"$DOS_API_KEY" \\`,
+        `  -H 'Content-Type: application/json' \\`,
+        `  --data-raw ${q(JSON.stringify(restVerifyPayload))}`
+      );
+    }
+    if (tthcLookupCodes.length > 0) {
+      if (restLines.length > 0) restLines.push("");
+      restLines.push(`# REST v1: Official DVCQG procedure lookup (${tthcLookupCodes.join(", ")})`);
+      for (const code of tthcLookupCodes) {
+        restLines.push(
+          `curl -sS ${q(`${baseUrl}/procedures/${encodeURIComponent(code)}?as_of=${evalResult.asOfDate}`)} -H 'Authorization: Bearer '"$DOS_API_KEY"`
+        );
+      }
+    }
+    if (restLines.length === 0) {
+      restLines.push(
+        "# No document or TTHC citations detected to verify via REST /v1/law/citations/verify."
       );
     }
     const restSnippet = restLines.join("\n");
@@ -10655,6 +10710,7 @@
       evalRes.counts.superseded === 0 &&
       evalRes.counts.notYetEffective === 0 &&
       evalRes.counts.obsoleteTthc === 0 &&
+      evalRes.counts.unverified === 0 &&
       evalRes.counts.total > 0 &&
       !evalRes.vbhnOnly
         ? t("citeEvalCurrencyOk", evalRes.asOfDate)
@@ -10662,7 +10718,8 @@
             "citeEvalCurrencyIssues",
             evalRes.counts.superseded,
             evalRes.counts.notYetEffective,
-            evalRes.counts.obsoleteTthc
+            evalRes.counts.obsoleteTthc,
+            evalRes.counts.unverified
           );
     const vbhnNote =
       evalRes.counts.vbhn === 0
@@ -10771,7 +10828,11 @@
           badgeText = `✕ ${t("citeEvalBadgeObsoleteTthc")}`;
           recNode = el("div", { className: "cite-eval-recommendation" }, t("citeEvalRecommendObsoleteTthc"));
         } else {
-          recNode = el("div", { className: "cite-eval-recommendation" }, t("citeEvalRecommendUnverified"));
+          recNode = el(
+            "div",
+            { className: "cite-eval-recommendation" },
+            cit.kind === "tthc" ? t("citeEvalRecommendUnverifiedTthc", cit.label) : t("citeEvalRecommendUnverified")
+          );
         }
 
         listEl.append(
