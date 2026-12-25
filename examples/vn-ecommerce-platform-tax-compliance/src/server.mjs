@@ -186,7 +186,7 @@ async function parseJsonRequestBody(req, res, { maxBodyBytes, sendJson }) {
 
   let parsed;
   try {
-    parsed = JSON.parse(rawRes.buffer.toString("utf8"));
+    parsed = JSON.parse(rawRes.buffer.toString("utf8").replace(/^\uFEFF/, ""));
   } catch {
     sendJson(400, {
       ok: false,

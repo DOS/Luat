@@ -753,6 +753,8 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
     // Ordinary EN & VI active + passive non-withholding phrasings (including decimals & direct refusals) must trigger HOLD
     for (const badClause of [
       "The platform will not withhold VAT/PIT for household sellers.",
+      "The platform no longer withholds VAT/PIT for household sellers.",
+      "The platform does not collect or remit VAT/PIT for household sellers.",
       "The platform does not withhold the 0.5% PIT for household sellers.",
       "The platform does not collect or withhold VAT/PIT for household sellers.",
       "The platform never withholds VAT/PIT for household sellers.",
@@ -773,6 +775,8 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       "VAT/PIT will not be withheld by the platform.",
       "Doanh nghiệp vận hành sàn không khấu trừ thuế GTGT/TNCN cho người bán.",
       "Sàn không khấu trừ GTGT/TNCN đối với hộ kinh doanh.",
+      "Sàn không còn khấu trừ thuế cho hộ kinh doanh.",
+      "Sàn không nộp thay thuế cho hộ kinh doanh.",
       "Sàn không phải khấu trừ thuế cho hộ kinh doanh.",
       "Sàn không phải chịu trách nhiệm khấu trừ thuế cho hộ kinh doanh.",
       "Sàn không chịu trách nhiệm khấu trừ thuế cho hộ kinh doanh.",
@@ -822,6 +826,38 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
     const wsElapsedMs = performance.now() - wsStart;
     assert.equal(wsRes.decision, "ALLOW");
     assert.ok(wsElapsedMs < 1000, `Policy audit with 200k spaces took ${wsElapsedMs.toFixed(1)}ms (expected <1000ms)`);
+
+    // Heading & list lead-in scope must preserve lawful corporate & non-payment-platform exclusions,
+    // and seller-subject "do not declare" must not false-positive as a platform withholding disclaimer
+    for (const lawfulScopedDoc of [
+      "MOIT online.gov.vn & refund policy.\n## Corporate sellers\n- The platform does not withhold VAT/PIT.",
+      "MOIT online.gov.vn & refund policy.\n## Non-payment platforms\n- The platform does not withhold VAT/PIT.",
+      "MOIT online.gov.vn & refund policy.\nFor corporate sellers:\n- The platform does not withhold VAT/PIT.",
+      "MOIT online.gov.vn & refund policy.\nHousehold sellers do not declare VAT separately on orders already withheld by the platform.",
+    ]) {
+      const lawfulRes = await auditPolicyDocument({
+        content: lawfulScopedDoc,
+        asOfDate: "2026-07-15",
+        offline: true,
+      });
+      assert.equal(
+        lawfulRes.allFindings.some((f) => f.ruleId === "policy-decree-117-withholding-omitted"),
+        false,
+        `Lawful scoped policy must NOT trigger Decree 117 omission HOLD:\n${lawfulScopedDoc}`
+      );
+    }
+
+    // Offline impact for Law 108/2025/QH15 general cutover (2026-07-01 replacing Law 38/2019/QH14)
+    const law108GeneralImpact = buildOfflineEcommerceTaxImpact({
+      docUri: "vn/luat/2025/108-2025-qh15",
+      dateA: "2026-06-30",
+      dateB: "2026-07-15",
+    });
+    assert.equal(law108GeneralImpact.impact_level, "high");
+    assert.ok(
+      law108GeneralImpact.affected_rule_codes.includes("LAW-108-2025-GENERAL-CUTOVER"),
+      "Law 108/2025/QH15 impact crossing 2026-07-01 must emit LAW-108-2025-GENERAL-CUTOVER"
+    );
     // Offline unknown statute & unknown VBHN fail closed (WARN, verified=false)
     const unknownOffline = verifyCitationOffline(
       { kind: "doc_number", raw: "999/2025/NĐ-CP", citedDocNumber: "999/2025/NĐ-CP", line: 1 },
@@ -1500,6 +1536,83 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
         assert.equal(call.method, "POST");
         assert.equal(call.auth, `Bearer ${mockKey}`);
       }
+
+      // Live failure caching & circuit breaker: duplicate failing MST hits network once,
+      // and consecutive upstream 503s trip circuit breaker and fail-closed HOLD remaining rows
+      let failingCalls = 0;
+      const failBatch = await auditSettlementBatch({
+        input: {
+          batch_id: "FAIL-BREAKER-BATCH",
+          orders: [
+            {
+              order_id: "F-1",
+              seller_type: "corporate",
+              seller_tax_id: "0101234565",
+              supply_category: "goods",
+              gross_revenue_vnd: 10_000_000,
+              vat_withheld_vnd: 0,
+              pit_withheld_vnd: 0,
+              settlement_date: "2026-07-15",
+              payment_method: "bank_transfer",
+              einvoice_issued: true,
+            },
+            {
+              order_id: "F-1-DUP",
+              seller_type: "corporate",
+              seller_tax_id: "0101234565",
+              supply_category: "goods",
+              gross_revenue_vnd: 10_000_000,
+              vat_withheld_vnd: 0,
+              pit_withheld_vnd: 0,
+              settlement_date: "2026-07-15",
+              payment_method: "bank_transfer",
+              einvoice_issued: true,
+            },
+            {
+              order_id: "F-2",
+              seller_type: "corporate",
+              seller_tax_id: "0100112437",
+              supply_category: "goods",
+              gross_revenue_vnd: 10_000_000,
+              vat_withheld_vnd: 0,
+              pit_withheld_vnd: 0,
+              settlement_date: "2026-07-15",
+              payment_method: "bank_transfer",
+              einvoice_issued: true,
+            },
+            {
+              order_id: "F-3-SHORTCIRCUITED",
+              seller_type: "corporate",
+              seller_tax_id: "0312345673",
+              supply_category: "goods",
+              gross_revenue_vnd: 10_000_000,
+              vat_withheld_vnd: 0,
+              pit_withheld_vnd: 0,
+              settlement_date: "2026-07-15",
+              payment_method: "bank_transfer",
+              einvoice_issued: true,
+            },
+          ],
+        },
+        offline: false,
+        apiKey: mockKey,
+        baseUrl,
+        allowLoopback: true,
+        maxConsecutiveFailures: 2,
+        fetchImpl: async () => {
+          failingCalls += 1;
+          return new Response(JSON.stringify({ error: "upstream_down" }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          });
+        },
+      });
+      assert.equal(failingCalls, 2, "Duplicate MST must hit failedCache and circuit breaker must stop after 2 consecutive failures");
+      assert.equal(failBatch.decision, "HOLD");
+      for (const o of failBatch.orders) {
+        assert.equal(o.decision, "HOLD");
+        assert.ok(o.findings.some((f) => f.ruleId === "dos-api-risk-lookup-failed"));
+      }
     } finally {
       await new Promise((r) => mockApi.close(r));
     }
@@ -1551,6 +1664,15 @@ describe("Hardened Loopback HTTP Server & CLI", () => {
         body: '{"content":"\\u0064os_sk_mock_unicode_leak"}',
       });
       assert.equal(leakBody.status, 400);
+
+      // UTF-8 BOM-prefixed valid JSON must be accepted on parseJsonRequestBody endpoints (e.g. /audit/policy)
+      const bomPolicy = await fetch(`${base}/v1/ecommerce-tax/audit/policy`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: '\uFEFF{"content":"MOIT online.gov.vn & refund policy.","as_of_date":"2026-07-15"}',
+      });
+      assert.equal(bomPolicy.status, 200);
+      assert.equal((await bomPolicy.json()).decision, "ALLOW");
 
       // UTF-8 BOM + unicode-escaped dos_sk_ on settlement endpoint must also be rejected 400
       const bomLeakSettlement = await fetch(`${base}/v1/ecommerce-tax/audit/settlement`, {

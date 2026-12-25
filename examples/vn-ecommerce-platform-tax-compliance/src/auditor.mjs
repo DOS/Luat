@@ -1137,6 +1137,8 @@ export function buildOfflineEcommerceTaxImpact({
     validA < DECREE_117_2025_EFFECTIVE_DATE && validB >= DECREE_117_2025_EFFECTIVE_DATE;
   const crossesLaw108Hkd =
     validA < LAW_108_2025_HKD_EFFECTIVE_DATE && validB >= LAW_108_2025_HKD_EFFECTIVE_DATE;
+  const crossesLaw108General =
+    validA < LAW_108_2025_EFFECTIVE_DATE && validB >= LAW_108_2025_EFFECTIVE_DATE;
   const crossesDecree254 =
     validA < DECREE_254_2026_EFFECTIVE_DATE && validB >= DECREE_254_2026_EFFECTIVE_DATE;
 
@@ -1196,6 +1198,19 @@ export function buildOfflineEcommerceTaxImpact({
     });
     actionItems.push(
       "Update seller onboarding policies and HKD guidance from Law 38/2019/QH14 presumptive tax to Law 108/2025/QH15 Art. 52 declaration & e-invoice compliance (HKD effective 2026-01-01; general Law 108/2025 effective 2026-07-01)."
+    );
+  }
+
+  if (crossesLaw108General && (isAllOrDecree117 || isLaw108)) {
+    modified.push({
+      rule_code: "LAW-108-2025-GENERAL-CUTOVER",
+      domain: "tax",
+      change_summary:
+        "Tax Administration Law 108/2025/QH15 takes general effect on 2026-07-01, replacing Law 38/2019/QH14 across tax administration workflows (following Art. 52 HKD transition on 2026-01-01).",
+      effective_from: LAW_108_2025_EFFECTIVE_DATE,
+    });
+    actionItems.push(
+      "Replace remaining Law 38/2019/QH14 tax administration citations and workflows with Law 108/2025/QH15 effective 2026-07-01."
     );
   }
 
@@ -1295,6 +1310,8 @@ export class DosLawEcommerceClient {
     baseUrl = DEFAULT_DOS_LAW_BASE_URL,
     allowLoopback = false,
     timeoutMs = DEFAULT_TIMEOUT_MS,
+    auditDeadlineMs = 45_000,
+    maxConsecutiveFailures = 3,
     maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
     fetchImpl = globalThis.fetch,
   } = {}) {
@@ -1306,15 +1323,42 @@ export class DosLawEcommerceClient {
     this.maxResponseBytes = maxResponseBytes;
     this.fetchImpl = fetchImpl;
     this.cache = new Map();
+    this.failedCache = new Map();
     this.maxRequests = MAX_LIVE_REQUESTS_PER_AUDIT;
     this.requestCount = 0;
+    this.maxConsecutiveFailures =
+      Number.isInteger(maxConsecutiveFailures) && maxConsecutiveFailures > 0
+        ? maxConsecutiveFailures
+        : 3;
+    this.consecutiveFailures = 0;
+    this.circuitTrippedReason = null;
+    this.deadlineAt =
+      Number.isFinite(auditDeadlineMs) && auditDeadlineMs > 0
+        ? Date.now() + auditDeadlineMs
+        : Infinity;
   }
 
   getSecretsToRedact() {
     return this.apiKey ? [this.apiKey] : [];
   }
 
+  #recordUpstreamFailure(reason) {
+    this.consecutiveFailures += 1;
+    if (this.consecutiveFailures >= this.maxConsecutiveFailures) {
+      this.circuitTrippedReason = `Live DOS Legal API circuit breaker tripped after ${this.consecutiveFailures} consecutive failures (${reason}); short-circuiting remaining lookups (fail-closed HOLD).`;
+    }
+  }
+
   async #post(path, bodyObj) {
+    if (this.circuitTrippedReason) {
+      throw new Error(this.circuitTrippedReason);
+    }
+    const remainingMs = this.deadlineAt - Date.now();
+    if (remainingMs <= 0) {
+      this.circuitTrippedReason =
+        "Live DOS Legal API overall audit deadline exceeded; short-circuiting remaining lookups (fail-closed HOLD).";
+      throw new Error(this.circuitTrippedReason);
+    }
     this.requestCount += 1;
     if (this.requestCount > this.maxRequests) {
       throw new Error(
@@ -1325,17 +1369,31 @@ export class DosLawEcommerceClient {
     if (this.apiKey) {
       headers.Authorization = `Bearer ${this.apiKey}`;
     }
-    return fetchJsonStrict(`${this.baseUrl}${path}`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(bodyObj),
-      expectedOrigin: this.expectedOrigin,
-      allowLoopback: this.allowLoopback,
-      timeoutMs: this.timeoutMs,
-      maxResponseBytes: this.maxResponseBytes,
-      secretsToRedact: this.getSecretsToRedact(),
-      fetchImpl: this.fetchImpl,
-    });
+    const effectiveTimeoutMs = Math.max(1, Math.min(this.timeoutMs, remainingMs));
+    let res;
+    try {
+      res = await fetchJsonStrict(`${this.baseUrl}${path}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(bodyObj),
+        expectedOrigin: this.expectedOrigin,
+        allowLoopback: this.allowLoopback,
+        timeoutMs: effectiveTimeoutMs,
+        maxResponseBytes: this.maxResponseBytes,
+        secretsToRedact: this.getSecretsToRedact(),
+        fetchImpl: this.fetchImpl,
+      });
+    } catch (err) {
+      const msg = err?.message || String(err);
+      this.#recordUpstreamFailure(msg);
+      throw err;
+    }
+    if (!res.ok && (res.status >= 500 || res.status === 429)) {
+      this.#recordUpstreamFailure(`HTTP ${res.status}`);
+    } else {
+      this.consecutiveFailures = 0;
+    }
+    return res;
   }
 
   async verifyCitation(citation, asOfDate) {
@@ -1349,6 +1407,9 @@ export class DosLawEcommerceClient {
     const claimText = redactSecrets(rawClaim, this.getSecretsToRedact()).slice(0, 1000);
     const cacheKey = `cit:${docNumber}:${citation.citedArticle || ""}:${validDate}:${createHash("sha256").update(claimText).digest("hex").slice(0, 10)}`;
 
+    if (this.failedCache.has(cacheKey)) {
+      throw new Error(this.failedCache.get(cacheKey));
+    }
     let apiData = this.cache.get(cacheKey);
     if (!apiData) {
       const payload = {
@@ -1359,14 +1420,20 @@ export class DosLawEcommerceClient {
       if (citation.citedArticle) {
         payload.cited_article = String(citation.citedArticle).trim().slice(0, 128);
       }
-      const res = await this.#post("/citations/verify", payload);
-      if (!res.ok || !res.data || typeof res.data !== "object") {
-        throw new Error(
-          `POST /citations/verify failed with HTTP ${res.status}: ${res.rawText.slice(0, 200)}`
-        );
+      try {
+        const res = await this.#post("/citations/verify", payload);
+        if (!res.ok || !res.data || typeof res.data !== "object") {
+          throw new Error(
+            `POST /citations/verify failed with HTTP ${res.status}: ${res.rawText.slice(0, 200)}`
+          );
+        }
+        apiData = res.data;
+        this.cache.set(cacheKey, apiData);
+      } catch (err) {
+        const msg = err?.message || String(err);
+        this.failedCache.set(cacheKey, msg);
+        throw err;
       }
-      apiData = res.data;
-      this.cache.set(cacheKey, apiData);
     }
 
     const evidenceItems = Array.isArray(apiData.evidence_pack?.evidence)
@@ -1682,19 +1749,28 @@ export class DosLawEcommerceClient {
     }
 
     const cacheKey = `eff:${uri}:${validDate}`;
+    if (this.failedCache.has(cacheKey)) {
+      throw new Error(this.failedCache.get(cacheKey));
+    }
     let apiData = this.cache.get(cacheKey);
     if (!apiData) {
-      const res = await this.#post("/effectiveness", {
-        doc_uri_or_node_uri: uri,
-        as_of_date: validDate,
-      });
-      if (!res.ok || !res.data || typeof res.data !== "object") {
-        throw new Error(
-          `POST /effectiveness failed with HTTP ${res.status}: ${res.rawText.slice(0, 200)}`
-        );
+      try {
+        const res = await this.#post("/effectiveness", {
+          doc_uri_or_node_uri: uri,
+          as_of_date: validDate,
+        });
+        if (!res.ok || !res.data || typeof res.data !== "object") {
+          throw new Error(
+            `POST /effectiveness failed with HTTP ${res.status}: ${res.rawText.slice(0, 200)}`
+          );
+        }
+        apiData = res.data;
+        this.cache.set(cacheKey, apiData);
+      } catch (err) {
+        const msg = err?.message || String(err);
+        this.failedCache.set(cacheKey, msg);
+        throw err;
       }
-      apiData = res.data;
-      this.cache.set(cacheKey, apiData);
     }
 
     const effStatus = String(apiData.effectiveness_status || "unknown").toLowerCase();
@@ -1888,22 +1964,31 @@ export class DosLawEcommerceClient {
       throw new Error(`Invalid Vietnamese tax_code "${String(taxCode ?? "")}" for risk lookup.`);
     }
     const cacheKey = `risk:${validCode}`;
+    if (this.failedCache.has(cacheKey)) {
+      throw new Error(this.failedCache.get(cacheKey));
+    }
     if (this.cache.has(cacheKey)) {
       return this.cache.get(cacheKey);
     }
-    const res = await this.#post("/risk/lookup", {
-      tax_code: validCode,
-      include_industries: false,
-      include_fuzzy_matches: false,
-    });
-    if (!res.ok || !res.data || typeof res.data !== "object") {
-      throw new Error(
-        `POST /risk/lookup failed with HTTP ${res.status}: ${res.rawText.slice(0, 200)}`
-      );
+    try {
+      const res = await this.#post("/risk/lookup", {
+        tax_code: validCode,
+        include_industries: false,
+        include_fuzzy_matches: false,
+      });
+      if (!res.ok || !res.data || typeof res.data !== "object") {
+        throw new Error(
+          `POST /risk/lookup failed with HTTP ${res.status}: ${res.rawText.slice(0, 200)}`
+        );
+      }
+      const sanitized = sanitizeBusinessRiskResponse(res.data);
+      this.cache.set(cacheKey, sanitized);
+      return sanitized;
+    } catch (err) {
+      const msg = err?.message || String(err);
+      this.failedCache.set(cacheKey, msg);
+      throw err;
     }
-    const sanitized = sanitizeBusinessRiskResponse(res.data);
-    this.cache.set(cacheKey, sanitized);
-    return sanitized;
   }
 
   async assessComplianceImpact({
@@ -2062,6 +2147,9 @@ export async function auditSettlementBatch({
   apiKey = "",
   baseUrl = DEFAULT_DOS_LAW_BASE_URL,
   allowLoopback = false,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  auditDeadlineMs = 45_000,
+  maxConsecutiveFailures = 3,
   fetchImpl = globalThis.fetch,
   nowImpl = () => new Date(),
 } = {}) {
@@ -2135,7 +2223,15 @@ export async function auditSettlementBatch({
 
   const client = offline
     ? null
-    : new DosLawEcommerceClient({ apiKey, baseUrl, allowLoopback, fetchImpl });
+    : new DosLawEcommerceClient({
+        apiKey,
+        baseUrl,
+        allowLoopback,
+        timeoutMs,
+        auditDeadlineMs,
+        maxConsecutiveFailures,
+        fetchImpl,
+      });
 
   const orderResults = [];
   const allFindings = [];
@@ -3297,33 +3393,56 @@ export async function auditSettlementBatch({
 function buildPolicyParagraphs(lines) {
   const paragraphs = [];
   let current = null;
+  let currentHeading = null;
+  let currentLeadIn = null;
+  const flushCurrent = () => {
+    if (!current) return;
+    paragraphs.push(current);
+    if (!current.isListItem && current.text.endsWith(":")) {
+      currentLeadIn = current.text;
+    } else if (!current.isListItem) {
+      currentLeadIn = null;
+    }
+    current = null;
+  };
   for (let i = 0; i < lines.length; i += 1) {
     const raw = lines[i] ?? "";
     const trimmed = raw.trim().replace(/\s+/g, " ");
     if (!trimmed) {
-      if (current) {
-        paragraphs.push(current);
-        current = null;
-      }
+      flushCurrent();
       continue;
     }
     if (/^#{1,6}\s/.test(trimmed)) {
-      if (current) {
-        paragraphs.push(current);
-        current = null;
-      }
-      paragraphs.push({ line: i + 1, text: trimmed });
+      flushCurrent();
+      currentHeading = trimmed;
+      currentLeadIn = null;
+      paragraphs.push({
+        line: i + 1,
+        text: trimmed,
+        isHeading: true,
+        isListItem: false,
+        headingContext: null,
+        leadInContext: null,
+      });
       continue;
     }
-    const startsNewBlock = /^(?:[-*+]\s|\d+[.)]\s|>)/.test(trimmed);
+    const isListItem = /^(?:[-*+]\s|\d+[.)]\s)/.test(trimmed);
+    const startsNewBlock = isListItem || /^>/.test(trimmed);
     if (!current || startsNewBlock) {
-      if (current) paragraphs.push(current);
-      current = { line: i + 1, text: trimmed };
+      flushCurrent();
+      current = {
+        line: i + 1,
+        text: trimmed,
+        isHeading: false,
+        isListItem,
+        headingContext: currentHeading,
+        leadInContext: isListItem ? currentLeadIn : null,
+      };
     } else {
       current.text = `${current.text} ${trimmed}`;
     }
   }
-  if (current) paragraphs.push(current);
+  flushCurrent();
   return paragraphs;
 }
 
@@ -3338,9 +3457,9 @@ function auditPolicyClauses(text, asOfDate) {
   // Evaluate per clause across joined paragraphs so hard-wrapped Markdown is caught while lawful exclusions stay clean.
   if (timeline.decree_117_2025_active) {
     const noWithholdEnRe =
-      /(?:(?:(?:does|do|will|shall)\s+not|(?:doesn|don|won|can)['’]t|\bcannot\b|\bnever)\s+(?:(?:currently|presently|automatically)\s+)?(?:(?:collect|declare|remit)\s+(?:or|and)\s+)?(?:withholds?|deducts?)\b|(?:is|are|will\s+be|shall\s+be)\s+not\s+(?:withheld|deducted)\b|\bnot\s+be\s+(?:withheld|deducted)\b|\bnot\s+(?:be\s+)?(?:responsible|liable|obligated|required)\s+(?:for|to)\s+(?:(?:vat\/pit|vat|pit|tax(?:es)?)\s+)?(?:(?:collect(?:ing)?|declar(?:ing|e))\s+(?:or|and)\s+)?(?:withhold(?:ing)?|deduct(?:ing)?)\b|\bno\s+(?:vat\/pit|tax(?:es)?)\s+withholding\b)/iu;
+      /(?:(?:(?:does|do|will|shall)\s+not|(?:doesn|don|won|can)['’]t|\bcannot\b|\bnever\b|\bno\s+longer\b)\s+(?:(?:currently|presently|automatically)\s+)?(?:(?:collect|declare|remit)\s+(?:or|and)\s+)?(?:withholds?|deducts?)\b|(?:the\s+)?(?:platform|marketplace|operator|shopee|lazada|tiktok\s+shop|tiki|sendo)\s+(?:(?:(?:does|do|will|shall)\s+not|(?:doesn|don|won|can)['’]t|\bcannot\b|\bnever\b|\bno\s+longer\b)\s+(?:(?:currently|presently|automatically)\s+)?(?:collects?|declares?|remits?)\b|(?:is|are|will|shall)\s+not\s+(?:be\s+)?(?:responsible|liable|obligated|required)\s+(?:for|to)\s+(?:(?:vat\/pit|vat|pit|tax(?:es)?)\s+)?(?:collect(?:ing)?|declar(?:ing|e)|remit(?:ting)?)\b)|(?:is|are|will\s+be|shall\s+be)\s+not\s+(?:withheld|deducted)\b|\bnot\s+be\s+(?:withheld|deducted)\b|\bnot\s+(?:be\s+)?(?:responsible|liable|obligated|required)\s+(?:for|to)\s+(?:(?:vat\/pit|vat|pit|tax(?:es)?)\s+)?(?:(?:collect(?:ing)?|declar(?:ing|e)|remit(?:ting)?)\s+(?:or|and)\s+)?(?:withhold(?:ing)?|deduct(?:ing)?)\b|\bno\s+(?:vat\/pit|tax(?:es)?)\s+withholding\b)/iu;
     const noWithholdViVerbRe =
-      /không\s+(?:(?:được|bị|phải|thực\s+hiện|tiến\s+hành|chịu\s+trách\s+nhiệm|có\s+trách\s+nhiệm|có\s+nghĩa\s+vụ)\s+){0,3}(?:(?:về|trong|đối\s+với)\s+)?(?:việc\s+)?(?:kê\s+khai\s*(?:,|và|hay|hoặc)\s*)?khấu\s+trừ(?:\s*(?:,|và|hay|hoặc)\s*(?:kê\s+khai|nộp\s+thay|nộp)){0,3}/iu;
+      /không\s+(?:còn\s+)?(?:(?:được|bị|phải|thực\s+hiện|tiến\s+hành|chịu\s+trách\s+nhiệm|có\s+trách\s+nhiệm|có\s+nghĩa\s+vụ)\s+){0,3}(?:(?:về|trong|đối\s+với)\s+)?(?:việc\s+)?(?:(?:kê\s+khai\s*(?:,|và|hay|hoặc)\s*)?khấu\s+trừ(?:\s*(?:,|và|hay|hoặc)\s*(?:kê\s+khai|nộp\s+thay|nộp)){0,3}|(?:kê\s+khai\s*(?:,|và|hay|hoặc)\s*)?nộp\s+thay|kê\s+khai\s+thay)/iu;
     const taxNounRe = /(?:thuế|\bgtgt\b|\btncn\b|\bvat\b|\bpit\b|\btax(?:es)?\b|117\/2025|decree\s+117|nghị\s+định\s+117)/iu;
     const inputVatContextRe =
       /(?:\binput\s+vat\b|thuế\s+gtgt\s+đầu\s+vào|(?<!\p{L})đầu\s+vào(?!\p{L})|\bcash\s+invoices?\b|thanh\s+toán\s+tiền\s+mặt)/iu;
@@ -3356,11 +3475,17 @@ function auditPolicyClauses(text, asOfDate) {
       /(?:household|individual|hộ\s+kinh\s+doanh|hkd|cá\s+nhân)/i;
     const universalSellerRe =
       /(?:\b(?:any|all|every)\s+sellers?\b|(?:(?<!\p{L})(?:mọi|tất\s+cả(?:\s+các)?)\s+người\s+bán(?!\p{L})))/iu;
+    const hasScopeMarker = (s) =>
+      Boolean(s) &&
+      (corporateSellerTargetRe.test(s) ||
+        mentionsHkdOrIndividualRe.test(s) ||
+        universalSellerRe.test(s) ||
+        nonPaymentPlatformRe.test(s));
     let noWithholdHit = null;
     for (const para of paragraphs) {
       if (noWithholdHit) break;
       const majorClauses = normalizeCitationText(para.text).split(
-        /(?:;|\.(?!\d))+|\b(?:but|while|whereas)\b|(?:(?<!\p{L})(?:nhưng|còn|trong\s+khi)(?!\p{L}))/iu
+        /(?:;|\.(?!\d))+|\b(?:but|while|whereas)\b|(?:(?<!\p{L})(?:nhưng|(?<!không\s)còn|trong\s+khi)(?!\p{L}))/iu
       );
       for (const major of majorClauses) {
         const subClauses = major.split(
@@ -3369,12 +3494,16 @@ function auditPolicyClauses(text, asOfDate) {
         for (let s = 0; s < subClauses.length; s += 1) {
           const clause = subClauses[s];
           const prev = s > 0 ? subClauses[s - 1] : "";
-          const hasExplicitScope =
-            corporateSellerTargetRe.test(clause) ||
-            mentionsHkdOrIndividualRe.test(clause) ||
-            universalSellerRe.test(clause) ||
-            nonPaymentPlatformRe.test(clause);
-          const scopeContext = !hasExplicitScope && prev ? `${prev} ${clause}` : clause;
+          let scopeContext = clause;
+          if (!hasScopeMarker(clause)) {
+            if (hasScopeMarker(prev)) {
+              scopeContext = `${prev} ${clause}`;
+            } else if (hasScopeMarker(para.leadInContext)) {
+              scopeContext = `${para.leadInContext} ${clause}`;
+            } else if (hasScopeMarker(para.headingContext)) {
+              scopeContext = `${para.headingContext} ${clause}`;
+            }
+          }
           const matchesVerb = noWithholdEnRe.test(clause) || noWithholdViVerbRe.test(clause);
           if (!matchesVerb || !taxNounRe.test(clause)) continue;
           if (inputVatContextRe.test(clause) && !platformWithholdingActorRe.test(clause)) {
@@ -3604,6 +3733,9 @@ export async function auditPolicyDocument({
   apiKey = "",
   baseUrl = DEFAULT_DOS_LAW_BASE_URL,
   allowLoopback = false,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  auditDeadlineMs = 45_000,
+  maxConsecutiveFailures = 3,
   fetchImpl = globalThis.fetch,
   nowImpl = () => new Date(),
 } = {}) {
@@ -3643,7 +3775,15 @@ export async function auditPolicyDocument({
 
   const client = offline
     ? null
-    : new DosLawEcommerceClient({ apiKey, baseUrl, allowLoopback, fetchImpl });
+    : new DosLawEcommerceClient({
+        apiKey,
+        baseUrl,
+        allowLoopback,
+        timeoutMs,
+        auditDeadlineMs,
+        maxConsecutiveFailures,
+        fetchImpl,
+      });
 
   const lines = text.split(/\r?\n/);
   const extracted = extractLegalCitations(lines);
