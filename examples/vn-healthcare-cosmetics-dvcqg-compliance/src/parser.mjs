@@ -96,7 +96,6 @@ const HEADER_ALIASES = Object.freeze({
   id: "product_id",
   sku: "product_id",
   ma_san_pham: "product_id",
-  stt: "product_id",
 
   product_name: "product_name",
   name: "product_name",
@@ -239,14 +238,16 @@ export function normalizeDeviceClass(rawClass) {
   return MEDICAL_DEVICE_CLASSES.includes(cleaned) ? cleaned : null;
 }
 
-function parseOptionalBoolean(raw, defaultValue = false) {
+function parseOptionalBoolean(raw, fieldName, defaultValue = false) {
   if (raw === undefined || raw === null) return defaultValue;
   if (typeof raw === "boolean") return raw;
   const s = String(raw).trim().toLowerCase();
   if (!s) return defaultValue;
   if (["true", "1", "yes", "y", "co", "có"].includes(s)) return true;
   if (["false", "0", "no", "n", "khong", "không"].includes(s)) return false;
-  return defaultValue;
+  throw new Error(
+    `Invalid boolean value "${String(raw).trim()}" for field "${fieldName}" (expected true/false, yes/no, 1/0, or có/không).`,
+  );
 }
 
 function cleanOptionalString(raw) {
@@ -256,10 +257,10 @@ function cleanOptionalString(raw) {
 }
 
 /**
- * Parse strict RFC 4180 CSV text into an array of row arrays.
- * Handles UTF-8 BOM, CRLF/LF, quoted fields, embedded commas/newlines, and `""` escapes.
+ * Parse strict RFC 4180 CSV text into an array of `{ cells, startLine }` records
+ * preserving exact 1-indexed physical source line numbers.
  */
-export function parseCsvRows(csvText, { maxRows = MAX_BATCH_PRODUCTS + 1 } = {}) {
+function parseCsvRowsWithLineNumbers(csvText, { maxRows = MAX_BATCH_PRODUCTS + 1 } = {}) {
   if (typeof csvText !== "string") {
     throw new Error("CSV input must be a string.");
   }
@@ -269,17 +270,21 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_PRODUCTS + 1 } = {})
   let field = "";
   let inQuotes = false;
   let fieldJustClosedQuote = false;
+  let currentLine = 1;
+  let rowStartLine = 1;
 
   const pushRow = () => {
     if (row.length === 1 && row[0] === "" && rows.length > 0) {
       row = [];
+      rowStartLine = currentLine;
       return;
     }
-    rows.push(row);
+    rows.push({ cells: row, startLine: rowStartLine });
     if (rows.length > maxRows) {
       throw new Error(`CSV batch exceeds maximum limit of ${maxRows - 1} product rows.`);
     }
     row = [];
+    rowStartLine = currentLine;
   };
 
   for (let i = 0; i < text.length; i += 1) {
@@ -295,7 +300,20 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_PRODUCTS + 1 } = {})
           fieldJustClosedQuote = true;
         }
       } else {
-        field += ch;
+        if (ch === "\r") {
+          currentLine += 1;
+          if (text[i + 1] === "\n") {
+            field += "\r\n";
+            i += 1;
+          } else {
+            field += ch;
+          }
+        } else if (ch === "\n") {
+          currentLine += 1;
+          field += ch;
+        } else {
+          field += ch;
+        }
       }
       continue;
     }
@@ -312,6 +330,7 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_PRODUCTS + 1 } = {})
         row.push(field);
         field = "";
         fieldJustClosedQuote = false;
+        currentLine += 1;
         pushRow();
         continue;
       }
@@ -319,6 +338,7 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_PRODUCTS + 1 } = {})
         row.push(field);
         field = "";
         fieldJustClosedQuote = false;
+        currentLine += 1;
         pushRow();
         continue;
       }
@@ -344,12 +364,14 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_PRODUCTS + 1 } = {})
       if (text[i + 1] === "\n") i += 1;
       row.push(field);
       field = "";
+      currentLine += 1;
       pushRow();
       continue;
     }
     if (ch === "\n") {
       row.push(field);
       field = "";
+      currentLine += 1;
       pushRow();
       continue;
     }
@@ -366,6 +388,14 @@ export function parseCsvRows(csvText, { maxRows = MAX_BATCH_PRODUCTS + 1 } = {})
   }
 
   return rows;
+}
+
+/**
+ * Parse strict RFC 4180 CSV text into an array of row arrays.
+ * Handles UTF-8 BOM, CRLF/LF, quoted fields, embedded commas/newlines, and `""` escapes.
+ */
+export function parseCsvRows(csvText, { maxRows = MAX_BATCH_PRODUCTS + 1 } = {}) {
+  return parseCsvRowsWithLineNumbers(csvText, { maxRows }).map((r) => r.cells);
 }
 
 function normalizeRawProductRecord(rawObj, index, defaults = {}) {
@@ -399,17 +429,19 @@ function normalizeRawProductRecord(rawObj, index, defaults = {}) {
     registration_type: normalizeRegistrationType(mapped.registration_type),
     registration_expiry_date: cleanOptionalString(mapped.registration_expiry_date),
     ad_confirmation_number: cleanOptionalString(mapped.ad_confirmation_number),
-    has_advertising: parseOptionalBoolean(mapped.has_advertising, false),
+    has_advertising: parseOptionalBoolean(mapped.has_advertising, "has_advertising", false),
     label_or_ad_copy: cleanOptionalString(mapped.label_or_ad_copy) ?? "",
     hs_code: cleanOptionalString(mapped.hs_code),
     fta_claimed: cleanOptionalString(mapped.fta_claimed),
     origin_country: cleanOptionalString(mapped.origin_country),
     procedure_code: cleanOptionalString(mapped.procedure_code),
     cited_doc_number: cleanOptionalString(mapped.cited_doc_number),
-    pharmacy_ecommerce: parseOptionalBoolean(mapped.pharmacy_ecommerce, false),
-    prescription_drug: parseOptionalBoolean(mapped.prescription_drug, false),
+    pharmacy_ecommerce: parseOptionalBoolean(mapped.pharmacy_ecommerce, "pharmacy_ecommerce", false),
+    prescription_drug: parseOptionalBoolean(mapped.prescription_drug, "prescription_drug", false),
+    explicit_as_of_date: cleanOptionalString(mapped.as_of_date),
     as_of_date: cleanOptionalString(mapped.as_of_date) ?? defaults.defaultAsOfDate ?? null,
     row_number: index + 1,
+    source_line: Number.isInteger(defaults.sourceLine) && defaults.sourceLine >= 1 ? defaults.sourceLine : 1,
   };
 }
 
@@ -420,12 +452,12 @@ export function parseCsvProductDossiers(
   csvText,
   { defaultAsOfDate = null, maxRows = MAX_BATCH_PRODUCTS } = {},
 ) {
-  const rows = parseCsvRows(csvText, { maxRows: maxRows + 1 });
-  if (rows.length < 2) {
+  const rowRecords = parseCsvRowsWithLineNumbers(csvText, { maxRows: maxRows + 1 });
+  if (rowRecords.length < 2) {
     throw new Error("CSV product dossier feed must include a header row and at least one product row.");
   }
 
-  const headers = rows[0].map((h) => normalizeHeaderName(h));
+  const headers = rowRecords[0].cells.map((h) => normalizeHeaderName(h));
   const seenHeaders = new Set();
   for (const h of headers) {
     if (!h) continue;
@@ -439,14 +471,14 @@ export function parseCsvProductDossiers(
   }
 
   const products = [];
-  for (let i = 1; i < rows.length; i += 1) {
-    const row = rows[i];
+  for (let i = 1; i < rowRecords.length; i += 1) {
+    const { cells: row, startLine } = rowRecords[i];
     if (row.every((cell) => String(cell ?? "").trim() === "")) {
       continue;
     }
     if (row.length !== headers.length) {
       throw new Error(
-        `Malformed CSV at row ${i + 1}: expected ${headers.length} columns but found ${row.length} (check for unquoted commas).`,
+        `Malformed CSV at line ${startLine}: expected ${headers.length} columns but found ${row.length} (check for unquoted commas).`,
       );
     }
     const obj = Object.create(null);
@@ -458,6 +490,7 @@ export function parseCsvProductDossiers(
     products.push(
       normalizeRawProductRecord(obj, products.length, {
         defaultAsOfDate,
+        sourceLine: startLine,
       }),
     );
   }
@@ -474,17 +507,31 @@ export function parseCsvProductDossiers(
   };
 }
 
+function findJsonProductLineNumber(rawJsonText, productId, fallbackLine = 1) {
+  if (typeof rawJsonText !== "string" || !productId) return fallbackLine;
+  const escaped = JSON.stringify(String(productId));
+  const idx = rawJsonText.indexOf(escaped);
+  if (idx < 0) return fallbackLine;
+  let line = 1;
+  for (let i = 0; i < idx; i += 1) {
+    if (rawJsonText[i] === "\n") line += 1;
+  }
+  return line;
+}
+
 /**
  * Parse a JSON product dossiers payload (string or parsed object/array).
  */
 export function parseJsonProductDossiers(
   jsonInput,
-  { defaultAsOfDate = null, maxRows = MAX_BATCH_PRODUCTS } = {},
+  { defaultAsOfDate = null, explicitAsOfDate = null, maxRows = MAX_BATCH_PRODUCTS } = {},
 ) {
   let parsed = jsonInput;
+  let cleanJsonText = null;
   if (typeof jsonInput === "string") {
+    cleanJsonText = jsonInput.startsWith("\uFEFF") ? jsonInput.slice(1) : jsonInput;
     try {
-      parsed = JSON.parse(jsonInput);
+      parsed = JSON.parse(cleanJsonText);
     } catch {
       throw new Error("Product dossier JSON input is not valid JSON.");
     }
@@ -492,14 +539,15 @@ export function parseJsonProductDossiers(
 
   let rawProducts;
   let batchId = null;
-  let batchAsOfDate = defaultAsOfDate;
+  // Explicit caller date (e.g. CLI --as-of or HTTP ?as_of_date=) takes precedence over envelope date
+  let batchAsOfDate = explicitAsOfDate ?? defaultAsOfDate;
 
   if (Array.isArray(parsed)) {
     rawProducts = parsed;
   } else if (parsed && typeof parsed === "object") {
     batchId = cleanOptionalString(parsed.batch_id ?? parsed.dossier_batch_id ?? parsed.id);
     const envelopeDate = cleanOptionalString(parsed.as_of_date ?? parsed.as_of);
-    if (envelopeDate) {
+    if (!explicitAsOfDate && envelopeDate) {
       batchAsOfDate = envelopeDate;
     }
     rawProducts = parsed.products ?? parsed.dossiers ?? parsed.items ?? null;
@@ -523,8 +571,11 @@ export function parseJsonProductDossiers(
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       throw new Error(`Product dossier item at index ${idx} must be a JSON object.`);
     }
+    const candidateId = item.product_id ?? item.id ?? item.sku ?? item.ma_san_pham ?? null;
+    const sourceLine = findJsonProductLineNumber(cleanJsonText, candidateId, 1);
     return normalizeRawProductRecord(item, idx, {
       defaultAsOfDate: batchAsOfDate,
+      sourceLine,
     });
   });
 
@@ -541,22 +592,28 @@ export function parseJsonProductDossiers(
  */
 export function parseProductDossierFeed(
   input,
-  { format = "auto", defaultAsOfDate = null, maxRows = MAX_BATCH_PRODUCTS } = {},
+  { format = "auto", defaultAsOfDate = null, explicitAsOfDate = null, maxRows = MAX_BATCH_PRODUCTS } = {},
 ) {
   if (format === "json" || (typeof input === "object" && input !== null)) {
-    return parseJsonProductDossiers(input, { defaultAsOfDate, maxRows });
+    return parseJsonProductDossiers(input, { defaultAsOfDate, explicitAsOfDate, maxRows });
   }
   if (format === "csv") {
-    return parseCsvProductDossiers(input, { defaultAsOfDate, maxRows });
+    return parseCsvProductDossiers(input, {
+      defaultAsOfDate: explicitAsOfDate ?? defaultAsOfDate,
+      maxRows,
+    });
   }
   if (typeof input !== "string") {
     throw new Error("Product dossier input must be a CSV/JSON string or parsed JSON object.");
   }
   const trimmed = input.replace(/^\uFEFF/, "").trimStart();
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-    return parseJsonProductDossiers(input, { defaultAsOfDate, maxRows });
+    return parseJsonProductDossiers(input, { defaultAsOfDate, explicitAsOfDate, maxRows });
   }
-  return parseCsvProductDossiers(input, { defaultAsOfDate, maxRows });
+  return parseCsvProductDossiers(input, {
+    defaultAsOfDate: explicitAsOfDate ?? defaultAsOfDate,
+    maxRows,
+  });
 }
 
 /**

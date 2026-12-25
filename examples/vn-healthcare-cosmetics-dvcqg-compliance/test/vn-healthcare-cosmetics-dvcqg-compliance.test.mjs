@@ -144,20 +144,36 @@ describe("security controls, SSRF/redirect guards, CSV neutralization & workspac
 });
 
 describe("RFC 4180 CSV & JSON parser (prototype-pollution safe & bounded)", () => {
-  it("parses BOM, CRLF, embedded commas, escaped quotes, and ignores prototype-pollution keys", () => {
+  it("parses BOM (CSV & JSON), CRLF, STT+Mã sản phẩm columns, tracks physical source lines, rejects bad booleans & ignores prototype-pollution keys", () => {
     const csv =
-      '\uFEFFproduct_id,product_name,category,__proto__,label_or_ad_copy\r\n' +
-      'P-1,"Serum, ""Gold"" Edition",cosmetics,polluted,"Dưỡng ẩm, làm mềm da"\r\n';
+      '\uFEFFSTT,Mã sản phẩm,product_name,category,__proto__,label_or_ad_copy\r\n' +
+      '1,P-1,"Serum, ""Gold"" Edition",cosmetics,polluted,"Dưỡng ẩm, làm mềm da"\r\n' +
+      '2,P-2,"Kem đêm",cosmetics,ignored,"Dưỡng ẩm"\r\n';
     const parsed = parseCsvProductDossiers(csv);
-    assert.equal(parsed.products.length, 1);
+    assert.equal(parsed.products.length, 2);
+    assert.equal(parsed.products[0].product_id, "P-1");
+    assert.equal(parsed.products[0].source_line, 2);
+    assert.equal(parsed.products[1].source_line, 3);
     assert.equal(parsed.products[0].product_name, 'Serum, "Gold" Edition');
     assert.equal(parsed.products[0].category, "cosmetics");
     assert.equal(({}).polluted, undefined);
 
-    const jsonStr = '{"products":[{"product_id":"P-2","category":"tpbvsk","__proto__":{"polluted":true}}]}';
+    const jsonStr =
+      '\uFEFF{"as_of_date":"2026-07-01","products":[{"product_id":"P-2","category":"tpbvsk","__proto__":{"polluted":true}}]}';
     const jParsed = parseJsonProductDossiers(jsonStr);
     assert.equal(jParsed.products[0].category, "health_supplement");
     assert.equal(({}).polluted, undefined);
+
+    // Explicit caller date overrides JSON envelope date
+    const overridden = parseJsonProductDossiers(jsonStr, { explicitAsOfDate: "2025-06-30" });
+    assert.equal(overridden.as_of_date, "2025-06-30");
+
+    // Unrecognized non-empty boolean values must throw fail-closed
+    assert.throws(() =>
+      parseJsonProductDossiers({
+        products: [{ product_id: "RX-BAD", category: "pharmacy", prescription_drug: "Rx" }],
+      }),
+    );
   });
 
   it("rejects oversized CSV batches and malformed unclosed quotes", () => {
@@ -171,16 +187,130 @@ describe("RFC 4180 CSV & JSON parser (prototype-pollution safe & bounded)", () =
 });
 
 describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes & VBHN Separation", () => {
-  it("never false-positives on verbatim mandatory health supplement disclaimer", () => {
+  it("never false-positives on verbatim disclaimer and catches Vietnamese Unicode boundaries, NFD, and cross-line claims", () => {
     const compliantText = `Sản phẩm hỗ trợ sức khỏe. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`;
     assert.equal(checkMandatorySupplementDisclaimer(compliantText), true);
     assert.deepEqual(scanProhibitedClaims(compliantText), []);
+
+    // NFD-decomposed Vietnamese disclaimer must still be recognized
+    const nfdDisclaimer = compliantText.normalize("NFD");
+    assert.equal(checkMandatorySupplementDisclaimer(nfdDisclaimer), true);
+    assert.deepEqual(scanProhibitedClaims(nfdDisclaimer), []);
+
+    // Every Vietnamese phrase with leading đ or trailing ể/ư must match its exact patternId
+    const phraseExpectations = [
+      ["Sản phẩm giúp điều trị bệnh dạ dày hiệu quả.", "vn-dieu-tri"],
+      ["Thuốc thảo dược đặc trị viêm xoang.", "vn-dieu-tri"],
+      ["Công thức hỗ trợ điều trị ung thư giai đoạn đầu.", "vn-dieu-tri"],
+      ["Viên uống chữa ung thư tự nhiên.", "vn-chua-benh"],
+      ["Sản phẩm chữa triệt để tiểu đường.", "vn-chua-benh"],
+      ["Kem bôi trị triệt để nám tàn nhang.", "vn-tri-khoi"],
+      ["Viên uống chữa\nbệnh đau đầu mãn tính.", "vn-chua-benh"],
+      ["Sản phẩm giúp điều trị bệnh đau dạ dày.".normalize("NFD"), "vn-dieu-tri"],
+    ];
+    for (const [text, expectedPatternId] of phraseExpectations) {
+      const hits = scanProhibitedClaims(text);
+      assert.ok(
+        hits.some((h) => h.patternId === expectedPatternId),
+        `Expected patternId="${expectedPatternId}" for text: ${JSON.stringify(text)} (got: ${JSON.stringify(hits)})`,
+      );
+    }
 
     const violatingText =
       "Sản phẩm chữa bệnh dạ dày, điều trị dứt điểm viêm loét, trị khỏi hẳn, cures disease and treats cancer.";
     assert.equal(checkMandatorySupplementDisclaimer(violatingText), false);
     const matches = scanProhibitedClaims(violatingText);
     assert.ok(matches.length >= 4);
+  });
+
+  it("enforces strict per-category registration_type allowlists, row-level as_of_date validation, explicit --as-of precedence, and safe copy inference", async () => {
+    const auditor = createVnHealthcareDvcqgAuditor({ offline: true });
+
+    // Negative registration_type tests across ALL 6 category/class allowlists
+    const mismatchedBatch = await auditor.auditDossierBatch(
+      {
+        as_of_date: "2026-07-01",
+        products: [
+          {
+            product_id: "COS-BAD",
+            category: "cosmetics",
+            registration_number: "123/CB",
+            registration_type: "self_declaration",
+          },
+          {
+            product_id: "SUP-BAD",
+            category: "health_supplement",
+            registration_number: "456/DK",
+            registration_type: "cosmetic_notification",
+          },
+          {
+            product_id: "FOOD-BAD",
+            category: "ordinary_food",
+            registration_number: "789/TCB",
+            registration_type: "cosmetic_notification",
+          },
+          {
+            product_id: "MD-AB-BAD",
+            category: "medical_device",
+            device_class: "B",
+            registration_number: "111/PCBB",
+            registration_type: "self_declaration",
+          },
+          {
+            product_id: "MD-CD-BAD",
+            category: "medical_device",
+            device_class: "C",
+            registration_number: "222/LH",
+            registration_type: "cosmetic_notification",
+          },
+          {
+            product_id: "RX-BAD",
+            category: "pharmacy",
+            registration_number: "VD-333",
+            registration_type: "self_declaration",
+          },
+          {
+            product_id: "BAD-DATE",
+            category: "ordinary_food",
+            registration_number: "01/FOOD/2025",
+            registration_type: "self_declaration",
+            as_of_date: "2025-13-01",
+          },
+        ],
+      },
+      { asOfDate: "2026-07-01" },
+    );
+    assert.equal(mismatchedBatch.decision, "HOLD");
+    assert.ok(mismatchedBatch.products[0].findings.some((f) => f.ruleId === "cosmetics-wrong-dossier-type"));
+    assert.ok(mismatchedBatch.products[1].findings.some((f) => f.ruleId === "supplement-wrong-dossier-type"));
+    assert.ok(mismatchedBatch.products[2].findings.some((f) => f.ruleId === "ordinary-food-wrong-dossier-type"));
+    assert.ok(mismatchedBatch.products[3].findings.some((f) => f.ruleId === "medical-device-ab-wrong-dossier-type"));
+    assert.ok(mismatchedBatch.products[4].findings.some((f) => f.ruleId === "medical-device-cd-wrong-dossier-type"));
+    assert.ok(mismatchedBatch.products[5].findings.some((f) => f.ruleId === "pharmacy-wrong-dossier-type"));
+    assert.ok(mismatchedBatch.products[6].findings.some((f) => f.ruleId === "invalid-as-of-date"));
+
+    // Explicit asOfDate must override JSON envelope as_of_date (2026-07-01 -> 2025-06-30)
+    const jsonWithOverride = await auditProductDossiers({
+      filePath: "samples/product-dossiers-batch.json",
+      workspaceRoot: STARTER_DIR,
+      asOfDate: "2025-06-30",
+      offline: true,
+    });
+    assert.equal(jsonWithOverride.asOfDate, "2025-06-30");
+
+    // Inferred "pharmacy" keyword ("thuốc kê đơn") must NOT disable claim scanner!
+    const deceptiveCopy = await auditor.auditCopyText(
+      "Viên uống thảo dược chữa bệnh tiểu đường, không cần thuốc kê đơn.",
+      { asOfDate: "2026-07-01" },
+    );
+    assert.equal(deceptiveCopy.decision, "HOLD");
+    assert.ok(deceptiveCopy.allFindings.some((f) => f.ruleId === "prohibited-curative-claim"));
+
+    // Invalid explicit --category must throw instead of silently falling back
+    await assert.rejects(
+      () => auditor.auditCopyText("Nội dung quảng cáo.", { category: "cosmetcs", asOfDate: "2026-07-01" }),
+      /Invalid --category/,
+    );
   });
 
   it("preserves exact canonical #545 DVCQG procedure codes and Decree 01->168 drift", () => {
@@ -335,36 +465,80 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
 });
 
 describe("Live mode against loopback mock DOS Legal Core API (procedures, hs-codes, citations/verify, effectiveness)", () => {
-  it("calls canonical DOS Legal Core REST v1 endpoints with Bearer auth and handles fail-closed errors", async () => {
+  it("calls canonical DOS Legal Core REST v1 endpoints with OpenAPI HsCodeDetail shape, routes URIs to /effectiveness, and enforces fail-closed citation verdicts", async () => {
     const calls = [];
     const mockServer = http.createServer((req, res) => {
-      calls.push({ method: req.method, url: req.url, auth: req.headers.authorization });
       const chunks = [];
       req.on("data", (c) => chunks.push(c));
       req.on("end", () => {
+        const bodyText = Buffer.concat(chunks).toString("utf8");
+        calls.push({ method: req.method, url: req.url, auth: req.headers.authorization, bodyText });
         res.writeHead(200, { "Content-Type": "application/json" });
         if (req.url.startsWith("/v1/law/procedures/2.002043")) {
           res.end(JSON.stringify(getOfflineProcedure("2.002043", "2026-07-01")));
           return;
         }
         if (req.url.startsWith("/v1/law/hs-codes/33049930")) {
+          // Canonical OpenAPI HsCodeDetail schema (code_formatted + rates[])
           res.end(
             JSON.stringify({
               code: "33049930",
-              formatted_code: "3304.99.30",
-              requested_rate_pct: 0,
-              specialized_inspection: "MOH Cosmetic Notification",
+              code_formatted: "3304.99.30",
+              parent_code: "330499",
+              level: "subheading_8",
+              chapter: "33",
+              description_vi: "Kem dưỡng da",
+              description_en: "Skin care cream",
+              unit_vi: null,
+              unit_en: null,
+              source_doc_uri: null,
+              source_url: null,
+              valid_range: ["2022-01-01", null],
+              updated_at: "2026-01-01T00:00:00Z",
+              breadcrumb: [],
+              children: [],
+              rates: [
+                { regime: "MFN", rate_pct: 20, rate_text: "20%", co_form: null },
+                { regime: "VKFTA", rate_pct: 0, rate_text: "0%", co_form: "Form VK" },
+              ],
+              as_of: "2026-07-01",
             }),
           );
           return;
         }
         if (req.url === "/v1/law/citations/verify") {
+          const parsed = JSON.parse(bodyText);
+          if (parsed.cited_doc_number === "99/2025/NĐ-CP") {
+            // Non-VBHN partially_supported with effective_on_date: null -> must fail closed!
+            res.end(
+              JSON.stringify({
+                verdict: "partially_supported",
+                citation_exists: true,
+                effective_on_date: null,
+                evidence_pack: { confidence: "medium", evidence: [], warnings: [] },
+              }),
+            );
+            return;
+          }
+          if (parsed.cited_doc_number === "88/2025/NĐ-CP") {
+            // insufficient_evidence -> must fail closed!
+            res.end(
+              JSON.stringify({
+                verdict: "supported",
+                citation_exists: true,
+                effective_on_date: true,
+                evidence_pack: { confidence: "insufficient_evidence", evidence: [], warnings: [] },
+              }),
+            );
+            return;
+          }
           res.end(
             JSON.stringify({
               verdict: "supported",
               citation_exists: true,
               effective_on_date: true,
               evidence_pack: {
+                confidence: "high",
                 evidence: [
                   {
                     doc_uri: "vn/tt/2011/06-2011-tt-byt",
@@ -379,9 +553,10 @@ describe("Live mode against loopback mock DOS Legal Core API (procedures, hs-cod
           return;
         }
         if (req.url === "/v1/law/effectiveness") {
+          const parsed = JSON.parse(bodyText);
           res.end(
             JSON.stringify({
-              node_uri: "vn/luat/2024/44-2024-qh15",
+              node_uri: parsed.node_uri,
               effectiveness_status: "effective",
             }),
           );
@@ -415,17 +590,50 @@ describe("Live mode against loopback mock DOS Legal Core API (procedures, hs-cod
             procedure_code: "2.002043",
             cited_doc_number: "06/2011/TT-BYT",
           },
+          {
+            product_id: "LIVE-MISSING-FTA",
+            product_name: "Cosmetic with unavailable FTA",
+            category: "cosmetics",
+            registration_number: "112/25/CBMP-QLD",
+            registration_type: "cosmetic_notification",
+            hs_code: "3304.99.30",
+            fta_claimed: "VIFTA",
+          },
         ],
         { asOfDate: "2026-07-01" },
       );
       assert.equal(report.mode, "live");
-      assert.equal(report.decision, "HOLD"); // 2.002043 has #545 drift alert on 2026-07-01
-      assert.equal(calls.length, 3);
+      assert.equal(report.decision, "HOLD");
+      assert.equal(report.products[0].hs_verification.code_formatted, "3304.99.30");
+      assert.equal(report.products[0].hs_verification.requested_rate_pct, 0);
+      assert.ok(
+        report.products[1].findings.some((f) => f.ruleId === "hs-fta-regime-not-found"),
+      );
       assert.ok(calls.every((c) => c.auth === "Bearer dos_sk_mock_loopback_key_123456"));
 
-      const eff = await auditor.checkEffectiveness("vn/luat/2024/44-2024-qh15", "2026-07-01");
-      assert.equal(eff.ok, true);
-      assert.equal(eff.data.effectiveness_status, "effective");
+      // Canonical URI in copy must route through POST /v1/law/effectiveness (never mangled to /citations/verify)
+      const uriCopy = await auditor.auditCopyText(
+        "Sản phẩm tuân thủ vn/nd/2018/15-2018-nd-cp. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+        { category: "health_supplement", asOfDate: "2026-07-01" },
+      );
+      assert.equal(uriCopy.decision, "ALLOW");
+      assert.ok(
+        calls.some(
+          (c) =>
+            c.url === "/v1/law/effectiveness" &&
+            c.bodyText.includes('"node_uri":"vn/nd/2018/15-2018-nd-cp"'),
+        ),
+      );
+      assert.ok(!calls.some((c) => c.url === "/v1/law/citations/verify" && c.bodyText.includes("VN/ND")));
+
+      // Fail-closed on partially_supported / effective_on_date=null and insufficient_evidence
+      const partialRes = await auditor.verifyCitation("99/2025/NĐ-CP", "2026-07-01");
+      assert.ok(partialRes.finding);
+      assert.equal(partialRes.finding.ruleId, "citation-unverified-fail-closed");
+
+      const insuffRes = await auditor.verifyCitation("88/2025/NĐ-CP", "2026-07-01");
+      assert.ok(insuffRes.finding);
+      assert.equal(insuffRes.finding.ruleId, "citation-insufficient-evidence");
     } finally {
       await new Promise((r) => mockServer.close(r));
     }
@@ -536,6 +744,29 @@ describe("Hardened Loopback HTTP Server & CLI Integration", () => {
       const effData = await effRes.json();
       assert.equal(effData.effectiveness_status, "expired");
       assert.equal(effData.replaced_by_doc_number, "168/2025/NĐ-CP");
+
+      // 8. Invalid as_of_date on /v1/healthcare/citations/verify returns 400 INVALID_AS_OF_DATE (not 502)
+      const citPath = "/v1/healthcare/citations/verify";
+      const citBody = JSON.stringify({
+        cited_doc_number: "15/2018/NĐ-CP",
+        as_of_date: "2026-02-30",
+      });
+      const citSig = signWebhookPayload(webhookSecret, ts, citBody, {
+        method: "POST",
+        path: citPath,
+      });
+      const citBadRes = await fetch(`${base}${citPath}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-compliance-timestamp": String(ts),
+          "x-compliance-signature": citSig,
+        },
+        body: citBody,
+      });
+      assert.equal(citBadRes.status, 400);
+      const citBadJson = await citBadRes.json();
+      assert.equal(citBadJson.error.code, "INVALID_AS_OF_DATE");
     } finally {
       await new Promise((r) => server.close(r));
     }

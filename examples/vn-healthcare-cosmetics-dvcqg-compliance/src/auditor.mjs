@@ -121,90 +121,129 @@ function daysBetweenIsoDates(fromIso, toIso) {
 // ---------------------------------------------------------------------------
 
 const NEGATED_DISCLAIMER_RE =
-  /(?:thực\s+phẩm\s+(?:này|bảo\s+vệ\s+sức\s+khỏe\s+này)\s+)?(?:không\s+phải\s+là\s+thuốc\s+và\s+)?không\s+có\s+tác\s+dụng\s+thay\s+thế\s+thuốc\s+chữa\s+bệnh/gi;
+  /(?:thực\s+phẩm\s+(?:này|bảo\s+vệ\s+sức\s+khỏe\s+này)\s+)?(?:không\s+phải\s+là\s+thuốc\s+và\s+)?không\s+có\s+tác\s+dụng\s+thay\s+thế\s+thuốc\s+chữa\s+bệnh/giu;
+
+const UNICODE_BOUNDARY_START = "(?<![\\p{L}\\p{M}\\p{N}_])";
+const UNICODE_BOUNDARY_END = "(?![\\p{L}\\p{M}\\p{N}_])";
+
+function buildUnicodeBoundaryRegex(patternBody) {
+  return new RegExp(`${UNICODE_BOUNDARY_START}${patternBody}${UNICODE_BOUNDARY_END}`, "giu");
+}
 
 export const PROHIBITED_CURATIVE_CLAIM_PATTERNS = Object.freeze([
   Object.freeze({
     id: "vn-chua-benh",
-    label: "chữa bệnh / chữa khỏi / chữa dứt điểm",
-    regex: /\bchữa\s+(?:bệnh|khỏi|dứt\s+điểm|triệt\s+để|tận\s+gốc|ung\s+thư|tiểu\s+đường|huyết\s+áp)\b/gi,
+    label: "chữa bệnh / chữa khỏi / chữa dứt điểm / chữa ung thư / chữa triệt để",
+    regex: buildUnicodeBoundaryRegex(
+      "chữa\\s+(?:bệnh|khỏi|dứt\\s+điểm|triệt\\s+để|tận\\s+gốc|ung\\s+thư|tiểu\\s+đường|huyết\\s+áp)",
+    ),
     basis: ["15/2018/NĐ-CP", "16/2012/QH13", "06/2011/TT-BYT"],
   }),
   Object.freeze({
     id: "vn-dieu-tri",
-    label: "điều trị dứt điểm / điều trị bệnh / đặc trị",
-    regex: /\b(?:điều\s+trị\s+(?:dứt\s+điểm|khỏi|bệnh|triệt\s+để|tận\s+gốc|ung\s+thư)|đặc\s+trị)\b/gi,
+    label: "điều trị dứt điểm / điều trị bệnh / điều trị ung thư / đặc trị",
+    regex: buildUnicodeBoundaryRegex(
+      "(?:điều\\s+trị\\s+(?:dứt\\s+điểm|khỏi|bệnh|triệt\\s+để|tận\\s+gốc|ung\\s+thư)|đặc\\s+trị)",
+    ),
     basis: ["15/2018/NĐ-CP", "16/2012/QH13", "06/2011/TT-BYT"],
   }),
   Object.freeze({
     id: "vn-tri-khoi",
-    label: "trị khỏi / trị dứt điểm",
-    regex: /\btrị\s+(?:khỏi|dứt\s+điểm|tận\s+gốc|triệt\s+để)\b/gi,
+    label: "trị khỏi / trị dứt điểm / trị triệt để",
+    regex: buildUnicodeBoundaryRegex("trị\\s+(?:khỏi|dứt\\s+điểm|tận\\s+gốc|triệt\\s+để)"),
     basis: ["15/2018/NĐ-CP", "16/2012/QH13", "06/2011/TT-BYT"],
   }),
   Object.freeze({
     id: "vn-thay-the-thuoc",
     label: "thay thế thuốc chữa bệnh / tác dụng như thuốc",
-    regex: /\b(?:thay\s+thế\s+thuốc(?:\s+chữa\s+bệnh)?|(?:có\s+)?tác\s+dụng\s+như\s+thuốc|như\s+thuốc\s+chữa\s+bệnh)\b/gi,
+    regex: buildUnicodeBoundaryRegex(
+      "(?:thay\\s+thế\\s+thuốc(?:\\s+chữa\\s+bệnh)?|(?:có\\s+)?tác\\s+dụng\\s+như\\s+thuốc|như\\s+thuốc\\s+chữa\\s+bệnh)",
+    ),
     basis: ["15/2018/NĐ-CP", "16/2012/QH13"],
   }),
   Object.freeze({
     id: "vn-bac-si-khuyen-dung",
     label: "bác sĩ khuyên dùng / bệnh viện khuyên dùng (prohibited medical endorsement)",
-    regex: /\b(?:bác\s+sĩ|dược\s+sĩ|bệnh\s+viện|cơ\s+sở\s+y\s+tế)\s+(?:khuyên\s+dùng|bảo\s+chứng|cam\s+kết\s+khỏi)\b/gi,
+    regex: buildUnicodeBoundaryRegex(
+      "(?:bác\\s+sĩ|dược\\s+sĩ|bệnh\\s+viện|cơ\\s+sở\\s+y\\s+tế)\\s+(?:khuyên\\s+dùng|bảo\\s+chứng|cam\\s+kết\\s+khỏi)",
+    ),
     basis: ["15/2018/NĐ-CP", "16/2012/QH13"],
   }),
   Object.freeze({
     id: "en-curative-claims",
     label: "cures disease / treats cancer / replaces medicine / miracle cure",
-    regex: /\b(?:cures?\s+(?:disease|cancer|diabetes|illness|hypertension)|treats?\s+(?:cancer|disease|diabetes|hypertension)|replaces?\s+(?:medicine|prescription\s+drugs?)|miracle\s+cure|clinical\s+cure)\b/gi,
+    regex: buildUnicodeBoundaryRegex(
+      "(?:cures?\\s+(?:disease|cancer|diabetes|illness|hypertension)|treats?\\s+(?:cancer|disease|diabetes|hypertension)|replaces?\\s+(?:medicine|prescription\\s+drugs?)|miracle\\s+cure|clinical\\s+cure)",
+    ),
     basis: ["15/2018/NĐ-CP", "16/2012/QH13", "06/2011/TT-BYT"],
   }),
 ]);
+
+export const ALLOWED_REGISTRATION_TYPES = Object.freeze({
+  cosmetics: Object.freeze(new Set(["cosmetic_notification"])),
+  health_supplement: Object.freeze(new Set(["product_registration"])),
+  ordinary_food: Object.freeze(new Set(["self_declaration"])),
+  medical_device_ab: Object.freeze(new Set(["applicable_standards_declaration"])),
+  medical_device_cd: Object.freeze(new Set(["circulation_registration"])),
+  pharmacy: Object.freeze(new Set(["drug_circulation_registration"])),
+});
 
 /**
  * Strip the exact negated mandatory disclaimer phrase while preserving newline positions
  * so compliant health-supplement disclaimers never false-positive as curative claims.
  */
 function maskMandatoryDisclaimerPreservingLines(rawText) {
-  return String(rawText ?? "").replace(NEGATED_DISCLAIMER_RE, (match) =>
-    match.replace(/[^\r\n]/g, " "),
-  );
+  return String(rawText ?? "")
+    .normalize("NFC")
+    .replace(NEGATED_DISCLAIMER_RE, (match) => match.replace(/[^\r\n]/g, " "));
+}
+
+function lineNumberAtOffset(text, offset) {
+  let line = 1;
+  for (let i = 0; i < offset && i < text.length; i += 1) {
+    if (text[i] === "\n") line += 1;
+  }
+  return line;
 }
 
 /**
  * Scan marketing/labeling text for prohibited curative/medical claims on cosmetics,
  * functional foods/health supplements, and ordinary foods.
+ * Uses NFC Unicode normalization, Unicode-aware boundaries, and full-text scanning so
+ * decomposed Vietnamese or claims wrapped across newlines cannot evade detection.
  */
 export function scanProhibitedClaims(rawText) {
-  const masked = maskMandatoryDisclaimerPreservingLines(rawText);
-  const lines = masked.split(/\r?\n/);
-  const origLines = String(rawText ?? "").split(/\r?\n/);
+  const nfcText = String(rawText ?? "").normalize("NFC");
+  const masked = maskMandatoryDisclaimerPreservingLines(nfcText);
+  const origLines = nfcText.split(/\r?\n/);
   const matches = [];
+  const seen = new Set();
 
-  for (let idx = 0; idx < lines.length; idx += 1) {
-    const lineText = lines[idx];
-    if (!lineText.trim()) continue;
-    const seenOnLine = new Set();
-    for (const pattern of PROHIBITED_CURATIVE_CLAIM_PATTERNS) {
-      pattern.regex.lastIndex = 0;
-      let m;
-      while ((m = pattern.regex.exec(lineText)) !== null) {
-        const matchedPhrase = m[0].trim();
-        const dedupeKey = `${pattern.id}:${matchedPhrase.toLowerCase()}`;
-        if (seenOnLine.has(dedupeKey)) continue;
-        seenOnLine.add(dedupeKey);
-        matches.push({
-          patternId: pattern.id,
-          label: pattern.label,
-          matchedPhrase,
-          line: idx + 1,
-          excerpt: (origLines[idx] ?? matchedPhrase).trim().slice(0, 240),
-          statutoryRefs: pattern.basis,
-        });
-      }
+  for (const pattern of PROHIBITED_CURATIVE_CLAIM_PATTERNS) {
+    pattern.regex.lastIndex = 0;
+    let m;
+    while ((m = pattern.regex.exec(masked)) !== null) {
+      const matchedPhrase = m[0].replace(/\s+/g, " ").trim();
+      const line = lineNumberAtOffset(masked, m.index);
+      const dedupeKey = `${line}:${pattern.id}:${matchedPhrase.toLowerCase()}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      const lineExcerpt = (origLines[line - 1] ?? matchedPhrase).trim();
+      const excerpt =
+        lineExcerpt.toLowerCase().includes(matchedPhrase.toLowerCase())
+          ? lineExcerpt.slice(0, 240)
+          : `${lineExcerpt} (${matchedPhrase})`.slice(0, 240);
+      matches.push({
+        patternId: pattern.id,
+        label: pattern.label,
+        matchedPhrase,
+        line,
+        excerpt,
+        statutoryRefs: pattern.basis,
+      });
     }
   }
+  matches.sort((a, b) => a.line - b.line);
   return matches;
 }
 
@@ -215,10 +254,11 @@ export function scanProhibitedClaims(rawText) {
  */
 export function checkMandatorySupplementDisclaimer(rawText) {
   const normalized = String(rawText ?? "")
+    .normalize("NFC")
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
-  const target = MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER.toLowerCase();
+  const target = MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER.normalize("NFC").toLowerCase();
   return normalized.includes(target);
 }
 
@@ -363,16 +403,41 @@ export const OFFLINE_STATUTE_FIXTURES = Object.freeze({
   }),
 });
 
+function buildOfflineRateEntries(rateMap) {
+  const coFormByRegime = {
+    ATIGA: "Form D",
+    ACFTA: "Form E",
+    VKFTA: "Form VK",
+    EVFTA: "EUR.1 / REX",
+    CPTPP: "CPTPP C/O / Self-Cert",
+    RCEP: "Form RCEP",
+  };
+  return Object.freeze(
+    Object.entries(rateMap).map(([regime, rate_pct]) =>
+      Object.freeze({
+        regime,
+        rate_pct,
+        rate_text: `${rate_pct}%`,
+        co_form: coFormByRegime[regime] ?? null,
+      }),
+    ),
+  );
+}
+
+/**
+ * Offline HS fixtures matching DOS Legal Core OpenAPI `HsCodeDetail` schema
+ * (`code`, `code_formatted`, `chapter`, `description_vi`, `description_en`, `rates[]`).
+ */
 export const OFFLINE_HS_FIXTURES = Object.freeze({
   "33049930": Object.freeze({
     code: "33049930",
-    formatted_code: "3304.99.30",
+    code_formatted: "3304.99.30",
+    parent_code: "330499",
+    level: "subheading_8",
     chapter: "33",
     description_en: "Other face and skin creams and lotions (cosmetics)",
     description_vi: "Kem và sữa dưỡng da mặt hoặc da khác (mỹ phẩm)",
-    category_hint: "cosmetics",
-    specialized_inspection: "MOH Cosmetic Notification Receipt (Circular 06/2011/TT-BYT)",
-    rates: Object.freeze({
+    rates: buildOfflineRateEntries({
       MFN: 20,
       ATIGA: 0,
       EVFTA: 0,
@@ -385,13 +450,13 @@ export const OFFLINE_HS_FIXTURES = Object.freeze({
   }),
   "21069072": Object.freeze({
     code: "21069072",
-    formatted_code: "2106.90.72",
+    code_formatted: "2106.90.72",
+    parent_code: "210690",
+    level: "subheading_8",
     chapter: "21",
     description_en: "Food supplements / health supplements based on extracts, vitamins or minerals",
     description_vi: "Thực phẩm bảo vệ sức khỏe / bổ sung dinh dưỡng",
-    category_hint: "health_supplement",
-    specialized_inspection: "MOH/VFA Product Registration Certificate (Decree 15/2018/NĐ-CP)",
-    rates: Object.freeze({
+    rates: buildOfflineRateEntries({
       MFN: 15,
       ATIGA: 0,
       EVFTA: 0,
@@ -404,13 +469,13 @@ export const OFFLINE_HS_FIXTURES = Object.freeze({
   }),
   "21069099": Object.freeze({
     code: "21069099",
-    formatted_code: "2106.90.99",
+    code_formatted: "2106.90.99",
+    parent_code: "210690",
+    level: "subheading_8",
     chapter: "21",
     description_en: "Other prepackaged food preparations not elsewhere specified",
     description_vi: "Chế phẩm thực phẩm bao gói sẵn khác chưa được chi tiết ở nơi khác",
-    category_hint: "ordinary_food",
-    specialized_inspection: "Food Self-Declaration (Decree 15/2018/NĐ-CP Art. 4–5)",
-    rates: Object.freeze({
+    rates: buildOfflineRateEntries({
       MFN: 15,
       ATIGA: 0,
       EVFTA: 0,
@@ -422,14 +487,13 @@ export const OFFLINE_HS_FIXTURES = Object.freeze({
   }),
   "90189090": Object.freeze({
     code: "90189090",
-    formatted_code: "9018.90.90",
+    code_formatted: "9018.90.90",
+    parent_code: "901890",
+    level: "subheading_8",
     chapter: "90",
     description_en: "Other medical, surgical, dental or veterinary instruments and appliances",
     description_vi: "Thiết bị, dụng cụ y tế, phẫu thuật, nha khoa khác",
-    category_hint: "medical_device",
-    specialized_inspection:
-      "MOH Medical Device Classification & Standards Declaration (Class A/B) or Circulation Registration (Class C/D) per Decree 98/2021/NĐ-CP & 07/2023/NĐ-CP",
-    rates: Object.freeze({
+    rates: buildOfflineRateEntries({
       MFN: 0,
       ATIGA: 0,
       EVFTA: 0,
@@ -440,14 +504,13 @@ export const OFFLINE_HS_FIXTURES = Object.freeze({
   }),
   "30049099": Object.freeze({
     code: "30049099",
-    formatted_code: "3004.90.99",
+    code_formatted: "3004.90.99",
+    parent_code: "300490",
+    level: "subheading_8",
     chapter: "30",
     description_en: "Other medicaments consisting of mixed or unmixed products for therapeutic or prophylactic uses",
     description_vi: "Thuốc khác gồm sản phẩm đã hoặc chưa pha trộn dùng để phòng hoặc chữa bệnh",
-    category_hint: "pharmacy",
-    specialized_inspection:
-      "MOH/DAV Drug Circulation Registration (Pharmacy Law 105/2016/QH13 & 44/2024/QH15)",
-    rates: Object.freeze({
+    rates: buildOfflineRateEntries({
       MFN: 5,
       ATIGA: 0,
       EVFTA: 0,
@@ -889,6 +952,37 @@ export function checkEffectivenessOffline(canonicalUri, asOfDate) {
 // Auditor Class (Live DOS Legal Core REST v1 + Deterministic Offline Mode)
 // ---------------------------------------------------------------------------
 
+class BoundedLruCache {
+  constructor({ maxEntries = 500, ttlMs = 300_000 } = {}) {
+    this.maxEntries = maxEntries;
+    this.ttlMs = ttlMs;
+    this.map = new Map();
+  }
+
+  get(key) {
+    const entry = this.map.get(key);
+    if (!entry) return undefined;
+    if (Date.now() > entry.expiresAt) {
+      this.map.delete(key);
+      return undefined;
+    }
+    // Refresh LRU order
+    this.map.delete(key);
+    this.map.set(key, entry);
+    return entry.value;
+  }
+
+  set(key, value) {
+    if (this.map.has(key)) {
+      this.map.delete(key);
+    } else if (this.map.size >= this.maxEntries) {
+      const oldestKey = this.map.keys().next().value;
+      if (oldestKey !== undefined) this.map.delete(oldestKey);
+    }
+    this.map.set(key, { value, expiresAt: Date.now() + this.ttlMs });
+  }
+}
+
 export class VnHealthcareDvcqgAuditor {
   constructor({
     offline = false,
@@ -898,6 +992,8 @@ export class VnHealthcareDvcqgAuditor {
     webhookSecret = "",
     timeoutMs = DEFAULT_TIMEOUT_MS,
     maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
+    cacheMaxEntries = 500,
+    cacheTtlMs = 300_000,
     fetchImpl = globalThis.fetch,
   } = {}) {
     this.offline = Boolean(offline);
@@ -911,7 +1007,7 @@ export class VnHealthcareDvcqgAuditor {
     this.timeoutMs = timeoutMs;
     this.maxResponseBytes = maxResponseBytes;
     this.fetchImpl = fetchImpl;
-    this.cache = new Map();
+    this.cache = new BoundedLruCache({ maxEntries: cacheMaxEntries, ttlMs: cacheTtlMs });
   }
 
   getSecretsToRedact() {
@@ -963,8 +1059,9 @@ export class VnHealthcareDvcqgAuditor {
     }
 
     const cacheKey = `proc:${cleanCode}:${effectiveDate}`;
-    if (this.cache.has(cacheKey)) {
-      return { ok: true, status: 200, error: null, data: this.cache.get(cacheKey) };
+    const cached = this.cache.get(cacheKey);
+    if (cached !== undefined) {
+      return { ok: true, status: 200, error: null, data: cached };
     }
 
     let headers;
@@ -1037,21 +1134,21 @@ export class VnHealthcareDvcqgAuditor {
           data: null,
         };
       }
+      const filteredRates = cleanRegime
+        ? fixture.rates.filter((r) => r.regime === cleanRegime)
+        : fixture.rates;
       const data = {
         ...fixture,
         as_of: effectiveDate,
-        requested_regime: cleanRegime,
-        requested_rate_pct:
-          cleanRegime && Object.hasOwn(fixture.rates, cleanRegime)
-            ? fixture.rates[cleanRegime]
-            : null,
+        rates: filteredRates,
       };
       return { ok: true, status: 200, error: null, data };
     }
 
     const cacheKey = `hs:${cleanCode}:${cleanRegime || "ALL"}:${effectiveDate}`;
-    if (this.cache.has(cacheKey)) {
-      return { ok: true, status: 200, error: null, data: this.cache.get(cacheKey) };
+    const cached = this.cache.get(cacheKey);
+    if (cached !== undefined) {
+      return { ok: true, status: 200, error: null, data: cached };
     }
 
     let headers;
@@ -1091,21 +1188,139 @@ export class VnHealthcareDvcqgAuditor {
       return verifyCitationOffline(citationInput, validDate);
     }
 
-    const rawRef =
-      typeof citationInput === "string"
-        ? citationInput
-        : citationInput.citedDocNumber || citationInput.canonicalUri || citationInput.raw;
-    const docNumber = normalizeDocNumberKey(rawRef);
     const line = typeof citationInput === "object" && citationInput?.line ? citationInput.line : 1;
     const productId = typeof citationInput === "object" ? citationInput?.productId || null : null;
+    const rawRef =
+      typeof citationInput === "string"
+        ? citationInput.trim()
+        : (citationInput.citedDocNumber || citationInput.canonicalUri || citationInput.raw || "").trim();
+    const explicitCanonicalUri =
+      typeof citationInput === "object" && citationInput?.canonicalUri && !citationInput?.citedDocNumber
+        ? citationInput.canonicalUri.trim()
+        : !validateCanonicalUriSyntax(rawRef)
+          ? rawRef
+          : null;
     const claimText = redactSecrets(
       String(
         (typeof citationInput === "object" && citationInput?.claimText) ||
-          `Reference to ${docNumber}`,
+          `Reference to ${rawRef}`,
       ).trim(),
       this.getSecretsToRedact(),
     ).slice(0, 1000);
 
+    // Route canonical ELI/AKN URIs (e.g. vn/nd/2018/15-2018-nd-cp) through /v1/law/effectiveness
+    if (explicitCanonicalUri) {
+      const effRes = await this.checkEffectiveness(explicitCanonicalUri, validDate);
+      if (!effRes.ok) {
+        throw new Error(
+          redactSecrets(
+            `Effectiveness check failed for ${explicitCanonicalUri} (${effRes.error?.code || "ERROR"}): ${effRes.error?.message || "Upstream error"}`,
+            this.getSecretsToRedact(),
+          ),
+        );
+      }
+      const eff = effRes.data;
+      const citedIsVbhn = Boolean(isConsolidatedVbhn(explicitCanonicalUri) || eff.is_vbhn);
+      const effStatus = eff.effectiveness_status;
+      const resolvedUrl = buildLuatAppUriUrl(explicitCanonicalUri);
+      const warnings = [];
+      let status = "EFFECTIVE";
+      let verdict = "supported";
+      let finding = null;
+
+      if (effStatus === "expired") {
+        status = "EXPIRED_SUPERSEDED";
+        verdict = "expired";
+        finding = {
+          source: "citation",
+          ruleId: "citation-expired-superseded",
+          category: "citation_verification",
+          severity: "critical",
+          line,
+          productId,
+          excerpt: claimText,
+          title: {
+            en: `Expired/superseded canonical URI cited: ${explicitCanonicalUri}`,
+            vi: `Viện dẫn URI văn bản đã hết hiệu lực: ${explicitCanonicalUri}`,
+          },
+          riskSummary: {
+            en: `DOS Legal Core reports ${explicitCanonicalUri} is expired as of ${validDate}.`,
+            vi: `DOS Legal Core xác nhận ${explicitCanonicalUri} đã hết hiệu lực tại ngày ${validDate}.`,
+          },
+          remediation: {
+            en: `Replace ${explicitCanonicalUri} with the operative primary statute URI effective on ${validDate}.`,
+            vi: `Thay thế ${explicitCanonicalUri} bằng văn bản quy phạm đang có hiệu lực tại ngày ${validDate}.`,
+          },
+          statutoryRefs: eff.replaced_by_doc_number ? [eff.replaced_by_doc_number] : [],
+        };
+      } else if (effStatus === "not_yet_effective") {
+        status = "NOT_YET_EFFECTIVE";
+        verdict = "partially_supported";
+        finding = {
+          source: "citation",
+          ruleId: "citation-not-yet-effective",
+          category: "citation_verification",
+          severity: "high",
+          line,
+          productId,
+          excerpt: claimText,
+          title: {
+            en: `Canonical URI not yet effective on ${validDate}: ${explicitCanonicalUri}`,
+            vi: `URI văn bản chưa có hiệu lực tại ngày ${validDate}: ${explicitCanonicalUri}`,
+          },
+          riskSummary: {
+            en: `DOS Legal Core reports ${explicitCanonicalUri} is not yet effective on ${validDate}.`,
+            vi: `DOS Legal Core xác nhận ${explicitCanonicalUri} chưa có hiệu lực tại ngày ${validDate}.`,
+          },
+          remediation: {
+            en: `Cite the statute operative on ${validDate}.`,
+            vi: `Viện dẫn văn bản có hiệu lực tại ngày ${validDate}.`,
+          },
+          statutoryRefs: [],
+        };
+      } else if (citedIsVbhn) {
+        status = "VBHN_NON_OPERATIVE";
+        verdict = "partially_supported";
+        warnings.push(VBHN_WARNING.en);
+        finding = {
+          source: "citation",
+          ruleId: "citation-vbhn-non-operative",
+          category: "vbhn_separation",
+          severity: "medium",
+          line,
+          productId,
+          excerpt: claimText,
+          title: {
+            en: `Non-operative consolidated text (VBHN) URI cited: ${explicitCanonicalUri}`,
+            vi: `Viện dẫn URI Văn bản hợp nhất (VBHN) không thay thế văn bản gốc: ${explicitCanonicalUri}`,
+          },
+          riskSummary: { en: VBHN_WARNING.en, vi: VBHN_WARNING.vi },
+          remediation: {
+            en: `Cite operative primary statutes directly instead of ${explicitCanonicalUri}.`,
+            vi: `Trích dẫn trực tiếp Luật/Nghị định/Thông tư gốc thay cho ${explicitCanonicalUri}.`,
+          },
+          statutoryRefs: [],
+        };
+      } else if (effStatus === "amended") {
+        status = "AMENDED_EFFECTIVE";
+      }
+
+      return {
+        raw: rawRef,
+        docNumber: eff.doc_number || explicitCanonicalUri,
+        canonicalUri: explicitCanonicalUri,
+        line,
+        productId,
+        isVbhn: citedIsVbhn,
+        status,
+        verdict,
+        resolvedUrl,
+        warnings,
+        finding,
+      };
+    }
+
+    const docNumber = normalizeDocNumberKey(rawRef);
     const cacheKey = `cit:${docNumber}:${validDate}:${createHash("sha256").update(claimText).digest("hex").slice(0, 12)}`;
     let apiData = this.cache.get(cacheKey);
     if (!apiData) {
@@ -1158,6 +1373,7 @@ export class VnHealthcareDvcqgAuditor {
         (partitioned.operative.length === 0 && partitioned.consolidatedVbhn.length > 0),
     );
     const verdict = apiData.verdict;
+    const confidence = apiData.evidence_pack?.confidence ?? null;
     const warnings = Array.isArray(apiData.evidence_pack?.warnings)
       ? apiData.evidence_pack.warnings.map((w) => redactSecrets(String(w), this.getSecretsToRedact()))
       : [];
@@ -1264,6 +1480,39 @@ export class VnHealthcareDvcqgAuditor {
         },
         statutoryRefs: [],
       };
+    } else if (
+      confidence === "insufficient_evidence" ||
+      verdict !== "supported" ||
+      apiData.citation_exists !== true ||
+      apiData.effective_on_date !== true
+    ) {
+      // Fail-closed: only verdict==="supported" && citation_exists===true && effective_on_date===true passes
+      status = confidence === "insufficient_evidence" ? "INSUFFICIENT_EVIDENCE" : "UNVERIFIED_FAIL_CLOSED";
+      finding = {
+        source: "citation",
+        ruleId:
+          confidence === "insufficient_evidence"
+            ? "citation-insufficient-evidence"
+            : "citation-unverified-fail-closed",
+        category: "citation_verification",
+        severity: "high",
+        line,
+        productId,
+        excerpt: claimText,
+        title: {
+          en: `Citation ${docNumber} failed strict verification (verdict=${verdict}, effective_on_date=${String(apiData.effective_on_date)}, confidence=${String(confidence)})`,
+          vi: `Trích dẫn ${docNumber} không đạt xác minh nghiêm ngặt (verdict=${verdict}, effective_on_date=${String(apiData.effective_on_date)}, confidence=${String(confidence)})`,
+        },
+        riskSummary: {
+          en: `Fail-closed gate requires verdict="supported", citation_exists=true, effective_on_date=true, and sufficient evidence for ${docNumber} on ${validDate}.`,
+          vi: `Cơ chế fail-closed yêu cầu verdict="supported", citation_exists=true, effective_on_date=true và đủ bằng chứng pháp lý cho ${docNumber} tại ngày ${validDate}.`,
+        },
+        remediation: {
+          en: `Manually verify the operative primary text of ${docNumber} on https://luat.app/ before proceeding.`,
+          vi: `Đối chiếu thủ công văn bản gốc ${docNumber} tại https://luat.app/ trước khi tiếp tục.`,
+        },
+        statutoryRefs: [],
+      };
     }
 
     return {
@@ -1313,6 +1562,12 @@ export class VnHealthcareDvcqgAuditor {
       };
     }
 
+    const cacheKey = `eff:${canonicalUri.trim()}:${validDate}`;
+    const cached = this.cache.get(cacheKey);
+    if (cached !== undefined) {
+      return { ok: true, status: 200, error: null, data: cached };
+    }
+
     const res = await fetchJsonStrict(`${this.baseUrl}/effectiveness`, {
       method: "POST",
       headers,
@@ -1344,6 +1599,7 @@ export class VnHealthcareDvcqgAuditor {
         data: null,
       };
     }
+    this.cache.set(cacheKey, res.data);
     return res;
   }
 
@@ -1355,18 +1611,20 @@ export class VnHealthcareDvcqgAuditor {
     input,
     { format = "auto", asOfDate = null, relPath = null, nowMs = Date.now() } = {},
   ) {
-    const defaultDate = asOfDate
-      ? validateIsoDate(asOfDate, "as_of_date")
-      : formatVietnamIsoDate(new Date(nowMs));
+    const explicitAsOfDate = asOfDate ? validateIsoDate(asOfDate, "as_of_date") : null;
+    const fallbackDate = formatVietnamIsoDate(new Date(nowMs));
 
     const parsed = parseProductDossierFeed(input, {
       format,
-      defaultAsOfDate: defaultDate,
+      defaultAsOfDate: fallbackDate,
+      explicitAsOfDate,
     });
 
-    const batchAsOfDate = parsed.as_of_date
-      ? validateIsoDate(normalizeIsoDate(parsed.as_of_date) || parsed.as_of_date, "as_of_date")
-      : defaultDate;
+    const batchAsOfDate = explicitAsOfDate
+      ? explicitAsOfDate
+      : parsed.as_of_date
+        ? validateIsoDate(normalizeIsoDate(parsed.as_of_date) || parsed.as_of_date, "as_of_date")
+        : fallbackDate;
 
     const evaluatedProducts = [];
     const allFindings = [];
@@ -1379,19 +1637,44 @@ export class VnHealthcareDvcqgAuditor {
 
     for (const product of parsed.products) {
       const findings = [];
-      const rowAsOfDate = product.as_of_date
-        ? normalizeIsoDate(product.as_of_date) || batchAsOfDate
-        : batchAsOfDate;
-
       const addFinding = (f) => {
         const record = {
           ...f,
           productId: product.product_id,
-          line: product.row_number,
+          line: product.source_line || product.row_number,
         };
         findings.push(record);
         allFindings.push(record);
       };
+
+      let rowAsOfDate = batchAsOfDate;
+      if (product.explicit_as_of_date) {
+        const normalizedRowDate = normalizeIsoDate(product.explicit_as_of_date);
+        if (!normalizedRowDate) {
+          addFinding({
+            source: "dossier_rule",
+            ruleId: "invalid-as-of-date",
+            category: "registration_gate",
+            severity: "high",
+            excerpt: `as_of_date=${product.explicit_as_of_date}`,
+            title: {
+              en: `Malformed row-level as_of_date "${product.explicit_as_of_date}"`,
+              vi: `Ngày kiểm tra as_of_date không hợp lệ ở dòng sản phẩm: "${product.explicit_as_of_date}"`,
+            },
+            riskSummary: {
+              en: "Cannot evaluate point-in-time statutory cutovers reliably when as_of_date is malformed (fail-closed).",
+              vi: "Không thể đánh giá mốc hiệu lực văn bản theo thời điểm khi as_of_date sai định dạng (fail-closed).",
+            },
+            remediation: {
+              en: "Provide a valid ISO calendar date (YYYY-MM-DD).",
+              vi: "Cung cấp ngày lịch hợp lệ theo chuẩn ISO (YYYY-MM-DD).",
+            },
+            statutoryRefs: [],
+          });
+        } else {
+          rowAsOfDate = explicitAsOfDate ?? normalizedRowDate;
+        }
+      }
 
       // 1. Validate category
       if (!product.category) {
@@ -1510,23 +1793,34 @@ export class VnHealthcareDvcqgAuditor {
             },
             statutoryRefs: ["15/2018/NĐ-CP"],
           });
-        } else if (product.registration_type === "self_declaration") {
+        } else if (
+          product.registration_type &&
+          !ALLOWED_REGISTRATION_TYPES.health_supplement.has(product.registration_type)
+        ) {
+          const isSelfDecl = product.registration_type === "self_declaration";
           addFinding({
             source: "dossier_rule",
-            ruleId: "supplement-wrong-self-declaration",
+            ruleId: isSelfDecl
+              ? "supplement-wrong-self-declaration"
+              : "supplement-wrong-dossier-type",
             category: "registration_gate",
             severity: "critical",
-            excerpt: `registration_type=self_declaration (${product.registration_number})`,
-            title: {
-              en: "Health supplement unlawfully uses ordinary food self-declaration (Tự công bố)",
-              vi: "Thực phẩm bảo vệ sức khỏe sử dụng sai hồ sơ Tự công bố (bắt buộc Đăng ký bản công bố theo NĐ 15/2018/NĐ-CP)",
-            },
+            excerpt: `registration_type=${product.registration_type} (${product.registration_number})`,
+            title: isSelfDecl
+              ? {
+                  en: "Health supplement unlawfully uses ordinary food self-declaration (Tự công bố)",
+                  vi: "Thực phẩm bảo vệ sức khỏe sử dụng sai hồ sơ Tự công bố (bắt buộc Đăng ký bản công bố theo NĐ 15/2018/NĐ-CP)",
+                }
+              : {
+                  en: `Invalid dossier type "${product.registration_type}" for health supplement (must be product_registration)`,
+                  vi: `Loại hồ sơ "${product.registration_type}" không hợp lệ cho Thực phẩm bảo vệ sức khỏe (bắt buộc product_registration theo NĐ 15/2018/NĐ-CP)`,
+                },
             riskSummary: {
-              en: "Under Decree 15/2018/NĐ-CP Art. 6(1), health supplements are excluded from self-declaration and require formal MOH/VFA Product Registration Certificates.",
-              vi: "Theo Khoản 1 Điều 6 Nghị định 15/2018/NĐ-CP, thực phẩm bảo vệ sức khỏe không thuộc diện tự công bố mà phải đăng ký bản công bố sản phẩm.",
+              en: "Under Decree 15/2018/NĐ-CP Art. 6(1), health supplements strictly require formal MOH/VFA Product Registration Certificates (product_registration).",
+              vi: "Theo Khoản 1 Điều 6 Nghị định 15/2018/NĐ-CP, thực phẩm bảo vệ sức khỏe bắt buộc có Giấy tiếp nhận đăng ký bản công bố sản phẩm (product_registration).",
             },
             remediation: {
-              en: "Replace self-declaration with a MOH/VFA Giấy tiếp nhận đăng ký bản công bố sản phẩm.",
+              en: "Replace with a valid MOH/VFA Giấy tiếp nhận đăng ký bản công bố sản phẩm.",
               vi: "Thực hiện thủ tục cấp Giấy tiếp nhận đăng ký bản công bố sản phẩm tại Cục ATTP.",
             },
             statutoryRefs: ["15/2018/NĐ-CP"],
@@ -1603,6 +1897,30 @@ export class VnHealthcareDvcqgAuditor {
             },
             statutoryRefs: ["15/2018/NĐ-CP"],
           });
+        } else if (
+          product.registration_type &&
+          !ALLOWED_REGISTRATION_TYPES.ordinary_food.has(product.registration_type)
+        ) {
+          addFinding({
+            source: "dossier_rule",
+            ruleId: "ordinary-food-wrong-dossier-type",
+            category: "registration_gate",
+            severity: "critical",
+            excerpt: `registration_type=${product.registration_type}`,
+            title: {
+              en: `Invalid dossier type "${product.registration_type}" for ordinary food (expected self_declaration)`,
+              vi: `Loại hồ sơ "${product.registration_type}" không hợp lệ cho thực phẩm thường (yêu cầu self_declaration theo NĐ 15/2018/NĐ-CP)`,
+            },
+            riskSummary: {
+              en: "Ordinary prepackaged foods must be filed under Self-Declaration (self_declaration) per Decree 15/2018/NĐ-CP Art. 4–5.",
+              vi: "Thực phẩm thường bao gói sẵn phải sử dụng hồ sơ Tự công bố sản phẩm (self_declaration) theo Điều 4–5 NĐ 15/2018/NĐ-CP.",
+            },
+            remediation: {
+              en: "File a valid Self-Declaration (self_declaration) dossier.",
+              vi: "Nộp hồ sơ Tự công bố sản phẩm (self_declaration) hợp lệ.",
+            },
+            statutoryRefs: ["15/2018/NĐ-CP"],
+          });
         }
       } else if (product.category === "medical_device") {
         if (!product.device_class || !MEDICAL_DEVICE_CLASSES.includes(product.device_class)) {
@@ -1648,6 +1966,30 @@ export class VnHealthcareDvcqgAuditor {
               },
               statutoryRefs: ["98/2021/NĐ-CP", "07/2023/NĐ-CP"],
             });
+          } else if (
+            product.registration_type &&
+            !ALLOWED_REGISTRATION_TYPES.medical_device_ab.has(product.registration_type)
+          ) {
+            addFinding({
+              source: "dossier_rule",
+              ruleId: "medical-device-ab-wrong-dossier-type",
+              category: "registration_gate",
+              severity: "critical",
+              excerpt: `Class ${product.device_class} with registration_type=${product.registration_type}`,
+              title: {
+                en: `Medical Device Class ${product.device_class} invalid dossier type "${product.registration_type}" (expected applicable_standards_declaration)`,
+                vi: `TTBYT Loại ${product.device_class} dùng sai loại hồ sơ "${product.registration_type}" (yêu cầu applicable_standards_declaration)`,
+              },
+              riskSummary: {
+                en: `Class ${product.device_class} devices must use Declaration of Applicable Standards (applicable_standards_declaration) under Decree 98/2021/NĐ-CP Art. 22–23.`,
+                vi: `TTBYT Loại ${product.device_class} phải sử dụng Công bố tiêu chuẩn áp dụng (applicable_standards_declaration) theo NĐ 98/2021/NĐ-CP.`,
+              },
+              remediation: {
+                en: "Submit a valid applicable_standards_declaration dossier to the Department of Health.",
+                vi: "Nộp hồ sơ Công bố tiêu chuẩn áp dụng hợp lệ tại Sở Y tế.",
+              },
+              statutoryRefs: ["98/2021/NĐ-CP", "07/2023/NĐ-CP"],
+            });
           }
         } else {
           // Class C / D
@@ -1673,8 +2015,8 @@ export class VnHealthcareDvcqgAuditor {
               statutoryRefs: ["98/2021/NĐ-CP", "07/2023/NĐ-CP"],
             });
           } else if (
-            product.registration_type === "applicable_standards_declaration" ||
-            product.registration_type === "self_declaration"
+            product.registration_type &&
+            !ALLOWED_REGISTRATION_TYPES.medical_device_cd.has(product.registration_type)
           ) {
             addFinding({
               source: "dossier_rule",
@@ -1687,8 +2029,8 @@ export class VnHealthcareDvcqgAuditor {
                 vi: `TTBYT Loại ${product.device_class} không được dùng "${product.registration_type}" — bắt buộc có Số đăng ký lưu hành`,
               },
               riskSummary: {
-                en: "Applicable Standards Declaration only covers Class A/B devices; Class C/D devices strictly require MOH Circulation Registration under Decree 98/2021/NĐ-CP.",
-                vi: "Công bố tiêu chuẩn áp dụng chỉ áp dụng cho TTBYT loại A/B; loại C/D bắt buộc đăng ký lưu hành tại Bộ Y tế.",
+                en: "Class C/D devices strictly require MOH Circulation Registration (circulation_registration) under Decree 98/2021/NĐ-CP.",
+                vi: "TTBYT loại C/D bắt buộc đăng ký lưu hành (circulation_registration) tại Bộ Y tế theo NĐ 98/2021/NĐ-CP.",
               },
               remediation: {
                 en: "Submit a Class C/D Circulation Registration dossier (CSDT) to MOH.",
@@ -1717,6 +2059,30 @@ export class VnHealthcareDvcqgAuditor {
             remediation: {
               en: "Obtain valid Drug Circulation Registration from MOH / Drug Administration of Vietnam (DAV).",
               vi: "Xin cấp Giấy đăng ký lưu hành thuốc tại Cục Quản lý Dược (Bộ Y tế).",
+            },
+            statutoryRefs: ["105/2016/QH13", "44/2024/QH15"],
+          });
+        } else if (
+          product.registration_type &&
+          !ALLOWED_REGISTRATION_TYPES.pharmacy.has(product.registration_type)
+        ) {
+          addFinding({
+            source: "dossier_rule",
+            ruleId: "pharmacy-wrong-dossier-type",
+            category: "registration_gate",
+            severity: "critical",
+            excerpt: `registration_type=${product.registration_type}`,
+            title: {
+              en: `Invalid dossier type "${product.registration_type}" for pharmaceutical product (expected drug_circulation_registration)`,
+              vi: `Loại hồ sơ "${product.registration_type}" không hợp lệ cho dược phẩm (bắt buộc drug_circulation_registration)`,
+            },
+            riskSummary: {
+              en: "Pharmaceuticals strictly require MOH/DAV Drug Circulation Registration (drug_circulation_registration) under Pharmacy Law 105/2016/QH13 & 44/2024/QH15.",
+              vi: "Dược phẩm bắt buộc sử dụng Giấy đăng ký lưu hành thuốc (drug_circulation_registration) theo Luật Dược 105/2016/QH13 & 44/2024/QH15.",
+            },
+            remediation: {
+              en: "Provide a valid MOH/DAV drug_circulation_registration certificate.",
+              vi: "Cung cấp Giấy đăng ký lưu hành thuốc (drug_circulation_registration) do Cục Quản lý Dược cấp.",
             },
             statutoryRefs: ["105/2016/QH13", "44/2024/QH15"],
           });
@@ -1926,14 +2292,67 @@ export class VnHealthcareDvcqgAuditor {
             },
             statutoryRefs: [],
           });
+        } else if (!Array.isArray(hsRes.data?.rates)) {
+          addFinding({
+            source: "hs_verification",
+            ruleId: "hs-code-malformed-response",
+            category: "hs_fta_verification",
+            severity: "high",
+            excerpt: `hs_code=${product.hs_code}`,
+            title: {
+              en: `Malformed HS tariff schedule response for "${product.hs_code}"`,
+              vi: `Phản hồi biểu thuế mã HS "${product.hs_code}" sai cấu trúc OpenAPI`,
+            },
+            riskSummary: {
+              en: "Expected OpenAPI HsCodeDetail with rates[] array; failing closed.",
+              vi: "Phản hồi thiếu mảng rates[] chuẩn OpenAPI HsCodeDetail (fail-closed).",
+            },
+            remediation: {
+              en: "Verify HS schedule directly via GET /v1/law/hs-codes/{code}.",
+              vi: "Kiểm tra lại biểu thuế trực tiếp qua GET /v1/law/hs-codes/{code}.",
+            },
+            statutoryRefs: [],
+          });
         } else {
+          const requestedRegime = product.fta_claimed
+            ? normalizeHsRegime(product.fta_claimed)
+            : null;
+          const matchedRate = requestedRegime
+            ? hsRes.data.rates.find((r) => r && r.regime === requestedRegime) ?? null
+            : null;
+          const requestedRatePct =
+            matchedRate && typeof matchedRate.rate_pct === "number" ? matchedRate.rate_pct : null;
+
+          if (requestedRegime && requestedRatePct === null) {
+            addFinding({
+              source: "hs_verification",
+              ruleId: "hs-fta-regime-not-found",
+              category: "hs_fta_verification",
+              severity: "high",
+              excerpt: `hs_code=${product.hs_code}, fta_claimed=${requestedRegime}`,
+              title: {
+                en: `Claimed FTA/tariff regime "${requestedRegime}" not available for HS ${hsRes.data.code_formatted || formatHsCode(product.hs_code)}`,
+                vi: `Không tìm thấy thuế suất biểu thuế "${requestedRegime}" cho mã HS ${hsRes.data.code_formatted || formatHsCode(product.hs_code)}`,
+              },
+              riskSummary: {
+                en: `DOS Legal Core HsCodeDetail.rates[] has no applicable numeric rate for regime "${requestedRegime}" on ${rowAsOfDate}.`,
+                vi: `Biểu thuế HsCodeDetail.rates[] không có thuế suất áp dụng cho "${requestedRegime}" tại ngày ${rowAsOfDate}.`,
+              },
+              remediation: {
+                en: "Verify FTA eligibility and C/O form or fall back to MFN rate.",
+                vi: "Kiểm tra lại điều kiện hưởng ưu đãi FTA và mẫu C/O hoặc áp dụng thuế suất MFN.",
+              },
+              statutoryRefs: [],
+            });
+          }
+
           hsCheck = {
             product_id: product.product_id,
             code: hsRes.data.code || normalizeHsCode(product.hs_code),
-            formatted_code: hsRes.data.formatted_code || formatHsCode(product.hs_code),
-            requested_regime: product.fta_claimed ? normalizeHsRegime(product.fta_claimed) : null,
-            requested_rate_pct: hsRes.data.requested_rate_pct ?? null,
-            specialized_inspection: hsRes.data.specialized_inspection ?? null,
+            code_formatted: hsRes.data.code_formatted || formatHsCode(product.hs_code),
+            requested_regime: requestedRegime,
+            requested_rate_pct: requestedRatePct,
+            co_form: matchedRate?.co_form ?? null,
           };
           hsChecks.push(hsCheck);
         }
@@ -2010,12 +2429,13 @@ export class VnHealthcareDvcqgAuditor {
       // 7. Statutory citation verification (explicit cited_doc_number + inline citations in copy)
       const rowCitations = [];
       if (product.cited_doc_number) {
+        const isUri = !validateCanonicalUriSyntax(product.cited_doc_number);
         rowCitations.push({
           raw: product.cited_doc_number,
-          citedDocNumber: normalizeDocNumberKey(product.cited_doc_number),
-          canonicalUri: null,
+          citedDocNumber: isUri ? null : normalizeDocNumberKey(product.cited_doc_number),
+          canonicalUri: isUri ? product.cited_doc_number.trim().toLowerCase() : null,
           isVbhn: isConsolidatedVbhn(product.cited_doc_number),
-          line: product.row_number,
+          line: product.source_line || product.row_number,
           productId: product.product_id,
           claimText: `${product.product_id} cites ${product.cited_doc_number}`,
         });
@@ -2024,7 +2444,7 @@ export class VnHealthcareDvcqgAuditor {
         for (const extracted of extractCitationsFromText(product.label_or_ad_copy)) {
           rowCitations.push({
             ...extracted,
-            line: product.row_number,
+            line: product.source_line || product.row_number,
             productId: product.product_id,
           });
         }
@@ -2101,7 +2521,7 @@ export class VnHealthcareDvcqgAuditor {
         registration_expiry_date: product.registration_expiry_date,
         ad_confirmation_number: product.ad_confirmation_number,
         has_advertising: product.has_advertising,
-        hs_code: hsCheck?.formatted_code ?? product.hs_code,
+        hs_code: hsCheck?.code_formatted ?? product.hs_code,
         fta_claimed: product.fta_claimed,
         procedure_code: product.procedure_code,
         as_of_date: rowAsOfDate,
@@ -2172,14 +2592,22 @@ export class VnHealthcareDvcqgAuditor {
       ? validateIsoDate(asOfDate, "as_of_date")
       : formatVietnamIsoDate(new Date(nowMs));
 
-    const inferredCategory =
-      (category ? normalizeProductCategory(category) : null) || inferCategoryFromDocument(rawText);
+    let explicitCategory = null;
+    if (category !== null && category !== undefined && String(category).trim() !== "") {
+      explicitCategory = normalizeProductCategory(String(category));
+      if (!explicitCategory) {
+        throw new Error(
+          `Invalid --category "${category}" (expected one of: ${PRODUCT_CATEGORIES.join(", ")}).`,
+        );
+      }
+    }
+    const inferredCategory = explicitCategory || inferCategoryFromDocument(rawText);
 
     const allFindings = [];
     const citationResults = [];
 
-    // 1. Prohibited curative / medical claims
-    if (inferredCategory !== "pharmacy" && inferredCategory !== "medical_device") {
+    // 1. Prohibited curative / medical claims — ONLY skip when caller EXPLICITLY declares pharmacy or medical_device
+    if (explicitCategory !== "pharmacy" && explicitCategory !== "medical_device") {
       const claimMatches = scanProhibitedClaims(rawText);
       for (const match of claimMatches) {
         allFindings.push({

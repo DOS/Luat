@@ -685,8 +685,19 @@ export async function handleHealthcareHttpRequest(
       return;
     }
 
+    let asOfDate;
     try {
-      const asOfDate = resolveRequestAsOfDate(body.as_of_date);
+      asOfDate = resolveRequestAsOfDate(body.as_of_date);
+    } catch (err) {
+      sendJson(400, {
+        ok: false,
+        error: { code: "INVALID_AS_OF_DATE", message: err.message },
+        disclaimer: BILINGUAL_DISCLAIMER,
+      });
+      return;
+    }
+
+    try {
       const result = await auditor.verifyCitation(
         { citedDocNumber, claimText: body.claim_text || `Reference to ${citedDocNumber}` },
         asOfDate,
