@@ -23,9 +23,11 @@
 
 import http from "node:http";
 import {
+  CalendarValidationError,
   buildUpcomingDigest,
   formatScheduleMarkdown,
   generateEnrichedStatutorySchedule,
+  getTodayVietnamIsoDate,
 } from "./calendar-engine.mjs";
 import { serializeScheduleToIcs } from "./ics.mjs";
 import {
@@ -164,6 +166,7 @@ export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
     maxBodyBytes = MAX_HTTP_BODY_BYTES,
     fetchImpl = globalThis.fetch,
     dtstamp = undefined,
+    nowMs = () => Date.now(),
   } = serverConfig;
 
   const secretsToRedact = [apiKey].filter(Boolean);
@@ -299,7 +302,10 @@ export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
         fetchImpl,
       });
     } catch (err) {
-      const isValidationErr = err instanceof RangeError || /Invalid|Unsupported|must be/i.test(String(err?.message));
+      const isValidationErr =
+        err instanceof CalendarValidationError ||
+        err instanceof RangeError ||
+        /Invalid|Unsupported|Non-existent|must be/i.test(String(err?.message));
       sendJson(isValidationErr ? 400 : 500, {
         ok: false,
         error: {
@@ -431,10 +437,12 @@ export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
           fetchImpl,
         },
       );
+      const currentNowMs = typeof nowMs === "function" ? nowMs() : Number(nowMs);
       const digest = buildUpcomingDigest(schedule, {
-        fromDate: body.from_date ?? `${schedule.profile.year}-01-01`,
+        fromDate: body.from_date ?? getTodayVietnamIsoDate(currentNowMs),
         windowDays: body.window_days ?? 14,
         format: body.format ?? "generic",
+        nowMs: currentNowMs,
       });
       sendJson(200, { ok: true, digest });
     } catch (err) {

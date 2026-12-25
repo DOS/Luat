@@ -17,7 +17,7 @@
     "generate:json": "node src/cli.mjs generate --year 2026 --cadence quarterly --format json --offline",
     "generate:md": "node src/cli.mjs generate --year 2026 --cadence quarterly --format markdown --offline",
     "serve": "node src/cli.mjs serve",
-    "serve:env": "node --env-file=.env src/cli.mjs serve",
+    "serve:env": "node --env-file=.env src/cli.mjs serve --live",
     "serve:offline": "node src/cli.mjs serve --offline",
     "remind:dry-run": "node src/cli.mjs remind --year 2026 --cadence quarterly --dry-run --offline",
     "test": "node --test test/*.test.mjs"

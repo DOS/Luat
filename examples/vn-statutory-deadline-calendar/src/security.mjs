@@ -1,6 +1,6 @@
 /**
  * Hardened security controls for `examples/vn-statutory-deadline-calendar`:
- * - Strict DOS Legal Core REST v1 URL allowlist & outbound webhook SSRF/DNS/redirect guards
+ * - Strict DOS Legal Core REST v1 URL allowlist & outbound webhook SSRF/DNS-pinning/redirect guards
  * - Pre-HTTP `dos_sk_` API key leak detection (raw & percent-encoded)
  * - Pre-HTTP rejection of server-bound organization fields supplied by clients
  * - Deep secret redaction across strings, Errors, headers, and nested objects
@@ -14,6 +14,8 @@
 
 import crypto from "node:crypto";
 import dns from "node:dns";
+import http from "node:http";
+import https from "node:https";
 import net from "node:net";
 
 export const PACKAGE_VERSION = "0.49.0";
@@ -333,7 +335,7 @@ export function redactSecrets(input, extraSecrets = [], memo = new WeakMap(), an
 }
 
 // ---------------------------------------------------------------------------
-// IP classification, URL allowlists & SSRF / DNS / redirect guards
+// IP classification, URL allowlists & SSRF / DNS-pinning / redirect guards
 // ---------------------------------------------------------------------------
 
 export function isPrivateOrBlockedIpv4(ip) {
@@ -342,15 +344,15 @@ export function isPrivateOrBlockedIpv4(ip) {
     return true;
   }
   const [a, b, c] = parts;
-  if (a === 0 || a === 10 || a === 127) return true; // Unspecified, RFC 1918, Loopback
+  if (a === 0 || a === 10 || a === 127) return true;
   if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64.0.0/10
   if (a === 169 && b === 254) return true; // Link-local & cloud metadata
   if (a === 172 && b >= 16 && b <= 31) return true; // RFC 1918
-  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true; // IETF protocol / TEST-NET-1
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
   if (a === 192 && b === 168) return true; // RFC 1918
-  if (a === 198 && (b === 18 || b === 19)) return true; // Benchmarking
-  if (a === 198 && b === 51 && c === 100) return true; // TEST-NET-2
-  if (a === 203 && b === 0 && c === 113) return true; // TEST-NET-3
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a === 198 && b === 51 && c === 100) return true;
+  if (a === 203 && b === 0 && c === 113) return true;
   if (a >= 224) return true; // Multicast & reserved
   return false;
 }
@@ -361,8 +363,8 @@ export function isPrivateOrBlockedIpv6(rawIp) {
   if (ip.startsWith("fc") || ip.startsWith("fd")) return true; // ULA fc00::/7
   if (/^fe[89ab]/.test(ip)) return true; // Link-local fe80::/10
   if (ip.startsWith("ff")) return true; // Multicast ff00::/8
-  if (ip.startsWith("2001:db8:")) return true; // Documentation range
-  if (ip.startsWith("64:ff9b:")) return true; // NAT64 well-known prefix
+  if (ip.startsWith("2001:db8:")) return true;
+  if (ip.startsWith("64:ff9b:")) return true;
   if (ip.startsWith("::ffff:")) {
     const mapped = ip.slice(7);
     if (net.isIP(mapped) === 4) {
@@ -561,18 +563,20 @@ export function validateWebhookUrlSync(rawUrl, options = {}) {
 }
 
 /**
- * Full async SSRF validation for outbound reminder webhook URLs, including DNS resolution
- * verification so hostnames resolving to loopback, RFC 1918, CGNAT, link-local, or cloud
- * metadata IPv4/IPv6 addresses are blocked before any HTTP request is issued.
+ * Resolve & validate an outbound webhook URL and return both the normalized URL
+ * and the verified resolved IP address/family for DNS-pinned connections (prevents
+ * TOCTOU DNS rebinding between validation and TCP connect).
  */
-export async function validateWebhookUrl(rawUrl, options = {}) {
+export async function resolveValidatedWebhookTarget(rawUrl, options = {}) {
   const { allowLoopbackHttp = false, dnsLookup = dns.promises.lookup } = options;
   const normalized = validateWebhookUrlSync(rawUrl, { allowLoopbackHttp });
   const parsed = new URL(normalized);
   const bareHost = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
 
   if (isLoopbackHost(bareHost) && allowLoopbackHttp) {
-    return normalized;
+    const family = bareHost === "::1" ? 6 : 4;
+    const address = bareHost === "localhost" ? "127.0.0.1" : bareHost;
+    return { url: normalized, address, family, loopback: true };
   }
 
   let records;
@@ -588,6 +592,8 @@ export async function validateWebhookUrl(rawUrl, options = {}) {
   if (list.length === 0) {
     throw new Error(`SSRF guard: webhook host "${bareHost}" returned no DNS address records.`);
   }
+
+  const verified = [];
   for (const record of list) {
     const addr = typeof record === "string" ? record : record?.address;
     if (!addr || isPrivateOrBlockedIp(addr)) {
@@ -595,8 +601,240 @@ export async function validateWebhookUrl(rawUrl, options = {}) {
         `SSRF guard: webhook host "${bareHost}" resolved to blocked private/reserved address "${addr ?? "unknown"}".`,
       );
     }
+    const fam = net.isIP(addr);
+    verified.push({ address: addr, family: fam });
   }
-  return normalized;
+
+  return {
+    url: normalized,
+    address: verified[0].address,
+    family: verified[0].family,
+    loopback: false,
+  };
+}
+
+/**
+ * Full async SSRF validation for outbound reminder webhook URLs.
+ */
+export async function validateWebhookUrl(rawUrl, options = {}) {
+  const target = await resolveValidatedWebhookTarget(rawUrl, options);
+  return target.url;
+}
+
+/**
+ * Send a JSON POST request to a DNS-pinned validated target using `node:https` / `node:http`
+ * so TCP connects strictly to the pre-verified IP address (eliminating TOCTOU DNS rebinding)
+ * while preserving HTTPS SNI/certificate verification and rejecting all 3xx redirects.
+ */
+export async function postJsonPinned(
+  target,
+  {
+    headers = {},
+    body,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
+    secretsToRedact = [],
+    allowTextResponse = true,
+  } = {},
+) {
+  if (containsDosApiKey(target.url) || (body !== undefined && containsDosApiKey(body))) {
+    return {
+      ok: false,
+      status: null,
+      error: {
+        code: "PRE_HTTP_SECRET_LEAK_BLOCKED",
+        status: null,
+        message: "Blocked outbound request: dos_sk_ API key must never appear in URL or JSON body.",
+      },
+      data: null,
+    };
+  }
+  if (body !== undefined && containsServerBoundTenantField(body)) {
+    return {
+      ok: false,
+      status: null,
+      error: {
+        code: "FORBIDDEN_SERVER_BOUND_FIELD",
+        status: null,
+        message:
+          "Blocked outbound request: server-bound organization identifiers must never be sent by the client.",
+      },
+      data: null,
+    };
+  }
+
+  const parsed = new URL(target.url);
+  const isHttps = parsed.protocol === "https:";
+  const transport = isHttps ? https : http;
+  const payloadStr = typeof body === "string" ? body : JSON.stringify(body ?? {});
+  const payloadBuf = Buffer.from(payloadStr, "utf8");
+
+  return new Promise((resolvePromise) => {
+    let settled = false;
+    const finish = (result) => {
+      if (!settled) {
+        settled = true;
+        resolvePromise(result);
+      }
+    };
+
+    const reqOptions = {
+      protocol: parsed.protocol,
+      hostname: parsed.hostname,
+      port: parsed.port ? Number(parsed.port) : isHttps ? 443 : 80,
+      path: `${parsed.pathname}${parsed.search}`,
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "Content-Length": String(payloadBuf.byteLength),
+        "User-Agent": USER_AGENT,
+        ...headers,
+      },
+      lookup: (_hostname, lookupOpts, cb) => {
+        const callback = typeof lookupOpts === "function" ? lookupOpts : cb;
+        if (typeof lookupOpts === "object" && lookupOpts?.all) {
+          callback(null, [{ address: target.address, family: target.family }]);
+          return;
+        }
+        callback(null, target.address, target.family);
+      },
+      ...(isHttps ? { servername: parsed.hostname } : {}),
+      timeout: timeoutMs,
+    };
+
+    const req = transport.request(reqOptions, (res) => {
+      const status = res.statusCode ?? 0;
+      if (status >= 300 && status < 400) {
+        res.destroy();
+        finish({
+          ok: false,
+          status,
+          error: {
+            code: "UPSTREAM_REDIRECT_BLOCKED",
+            status,
+            message: `Blocked HTTP ${status} redirect from upstream target.`,
+          },
+          data: null,
+        });
+        return;
+      }
+
+      const declared = res.headers["content-length"];
+      if (typeof declared === "string" && /^\d+$/.test(declared.trim())) {
+        if (Number(declared.trim()) > maxResponseBytes) {
+          res.destroy();
+          finish({
+            ok: false,
+            status,
+            error: {
+              code: "UPSTREAM_RESPONSE_TOO_LARGE",
+              status,
+              message: `Upstream response exceeded maximum size of ${maxResponseBytes} bytes.`,
+            },
+            data: null,
+          });
+          return;
+        }
+      }
+
+      const chunks = [];
+      let total = 0;
+      res.on("data", (chunk) => {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        total += buf.byteLength;
+        if (total > maxResponseBytes) {
+          res.destroy();
+          finish({
+            ok: false,
+            status,
+            error: {
+              code: "UPSTREAM_RESPONSE_TOO_LARGE",
+              status,
+              message: `Upstream response exceeded maximum size of ${maxResponseBytes} bytes.`,
+            },
+            data: null,
+          });
+          return;
+        }
+        chunks.push(buf);
+      });
+
+      res.on("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        const isOk = status >= 200 && status < 300;
+        let parsedBody = null;
+        if (text.trim().length > 0) {
+          try {
+            parsedBody = JSON.parse(text);
+          } catch {
+            if (!allowTextResponse || !isOk) {
+              finish({
+                ok: false,
+                status,
+                error: {
+                  code: isOk ? "UPSTREAM_INVALID_JSON" : "UPSTREAM_HTTP_ERROR",
+                  status,
+                  message: redactSecrets(text.slice(0, 400), secretsToRedact),
+                },
+                data: null,
+              });
+              return;
+            }
+            parsedBody = { raw_text: redactSecrets(text.slice(0, 400), secretsToRedact) };
+          }
+        }
+        if (!isOk) {
+          const msg = parsedBody?.error?.message ?? parsedBody?.message ?? (text ? text.slice(0, 400) : `HTTP ${status}`);
+          finish({
+            ok: false,
+            status,
+            error: {
+              code: parsedBody?.error?.code ?? `UPSTREAM_HTTP_${status}`,
+              status,
+              message: redactSecrets(String(msg), secretsToRedact),
+            },
+            data: null,
+          });
+          return;
+        }
+        finish({ ok: true, status, error: null, data: parsedBody });
+      });
+
+      res.on("error", (err) => {
+        finish({
+          ok: false,
+          status,
+          error: {
+            code: "UPSTREAM_READ_ERROR",
+            status,
+            message: redactSecrets(err instanceof Error ? err.message : String(err), secretsToRedact),
+          },
+          data: null,
+        });
+      });
+    });
+
+    req.on("timeout", () => {
+      req.destroy(Object.assign(new Error("Request timed out"), { name: "TimeoutError" }));
+    });
+
+    req.on("error", (err) => {
+      const isTimeout = err?.name === "TimeoutError" || err?.name === "AbortError";
+      finish({
+        ok: false,
+        status: null,
+        error: {
+          code: isTimeout ? "UPSTREAM_TIMEOUT" : "UPSTREAM_NETWORK_ERROR",
+          status: null,
+          message: redactSecrets(err instanceof Error ? err.message : String(err), secretsToRedact),
+        },
+        data: null,
+      });
+    });
+
+    req.end(payloadBuf);
+  });
 }
 
 /**

@@ -8,7 +8,7 @@
  * @license Apache-2.0
  */
 
-import { writeFileSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,6 +17,7 @@ import {
   formatScheduleJson,
   formatScheduleMarkdown,
   generateEnrichedStatutorySchedule,
+  getTodayVietnamIsoDate,
   sendWebhookDigest,
 } from "./calendar-engine.mjs";
 import { serializeScheduleToIcs } from "./ics.mjs";
@@ -58,8 +59,9 @@ Options:
   --host <addr>                    Bind host for serve (default: 127.0.0.1)
   --port <num>                     Bind port for serve (default: 8789)
   --allowed-host <host>            Extra allowed HTTP Host header for serve (repeatable)
-  --from <YYYY-MM-DD>              Start date for remind window (default: <year>-01-01)
+  --from <YYYY-MM-DD>              Start date for remind window (default: today in Asia/Ho_Chi_Minh)
   --window-days <0..366>           Reminder lookahead window in days (default: 14)
+  --enrich-periods <YYYY-MM,...>   Optional comma-separated months for live obligations (default: all 12)
   --webhook-url <https://...>      Outbound webhook URL for remind
   --webhook-format <fmt>           generic|slack|teams (default: generic)
   --dry-run                        Print remind digest JSON to stdout without sending HTTP
@@ -101,6 +103,7 @@ export function parseCliArgs(argv, env = process.env) {
     webhookUrl: env.CALENDAR_WEBHOOK_URL || "",
     webhookFormat: env.CALENDAR_WEBHOOK_FORMAT || "generic",
     dryRun: false,
+    enrichPeriods: null,
   };
 
   const nextValue = (flag, idx) => {
@@ -197,6 +200,13 @@ export function parseCliArgs(argv, env = process.env) {
       case "--dry-run":
         parsed.dryRun = true;
         break;
+      case "--enrich-periods":
+        parsed.enrichPeriods = nextValue(arg, i)
+          .split(",")
+          .map((p) => p.trim())
+          .filter(Boolean);
+        i += 1;
+        break;
       default:
         throw new Error(`Unknown CLI argument: ${arg}`);
     }
@@ -211,10 +221,14 @@ export function parseCliArgs(argv, env = process.env) {
   return parsed;
 }
 
-export async function runCli(argv = process.argv.slice(2), env = process.env) {
+export async function runCli(
+  argv = process.argv.slice(2),
+  env = process.env,
+  { nowMs = () => Date.now(), stdout = process.stdout, stderr = process.stderr } = {},
+) {
   const opts = parseCliArgs(argv, env);
   if (opts.help) {
-    process.stdout.write(USAGE);
+    stdout.write(USAGE);
     return 0;
   }
 
@@ -240,6 +254,7 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
       offline: opts.offline,
       apiKey,
       baseUrl,
+      enrichPeriods: opts.enrichPeriods,
     });
 
     let rendered;
@@ -259,43 +274,48 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
       }
       const targetPath = resolve(opts.output);
       writeFileSync(targetPath, rendered, "utf8");
-      process.stdout.write(
+      stdout.write(
         `Wrote ${schedule.summary.total_events} statutory deadline events (${opts.format}) to ${targetPath}\n`,
       );
     } else {
-      process.stdout.write(rendered);
+      stdout.write(rendered);
     }
     return 0;
   }
 
   if (opts.command === "remind") {
+    const currentNowMs = typeof nowMs === "function" ? nowMs() : Number(nowMs);
     const schedule = await generateEnrichedStatutorySchedule(profile, {
       offline: opts.offline,
       apiKey,
       baseUrl,
+      enrichPeriods: opts.enrichPeriods,
     });
     const digest = buildUpcomingDigest(schedule, {
-      fromDate: opts.fromDate ?? `${schedule.profile.year}-01-01`,
+      fromDate: opts.fromDate ?? getTodayVietnamIsoDate(currentNowMs),
       windowDays: opts.windowDays,
       format: opts.webhookFormat,
+      nowMs: currentNowMs,
     });
 
     if (opts.dryRun || !opts.webhookUrl) {
-      process.stdout.write(`${JSON.stringify(digest, null, 2)}\n`);
+      stdout.write(`${JSON.stringify(digest, null, 2)}\n`);
       return 0;
     }
 
+    // Fail closed if CALENDAR_WEBHOOK_SECRET is configured with a placeholder value;
+    // unsigned delivery is only allowed when CALENDAR_WEBHOOK_SECRET is unset/empty.
     const delivery = await sendWebhookDigest(opts.webhookUrl, digest, {
-      webhookSecret:
-        webhookSecret && !webhookSecret.includes("replace_with") ? webhookSecret : "",
+      webhookSecret: webhookSecret.trim(),
+      nowMs: currentNowMs,
     });
     if (!delivery.ok) {
-      process.stderr.write(
+      stderr.write(
         `Webhook delivery failed [${delivery.error?.code}]: ${redactSecrets(delivery.error?.message ?? "unknown error", secrets)}\n`,
       );
       return 1;
     }
-    process.stdout.write(
+    stdout.write(
       `${JSON.stringify({ ok: true, status: delivery.status, upcoming_count: digest.upcoming_count ?? digest.metadata?.upcoming_count ?? 0 })}\n`,
     );
     return 0;
@@ -312,6 +332,7 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
       baseUrl,
       defaultProfile: profile,
       allowedHosts,
+      nowMs,
     });
 
     await new Promise((resolveListen, rejectListen) => {
@@ -321,7 +342,7 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
 
     const address = server.address();
     const boundPort = typeof address === "object" && address ? address.port : opts.port;
-    process.stdout.write(
+    stdout.write(
       `VN Statutory Deadline Calendar server listening on http://${opts.host}:${boundPort} (mode: ${opts.offline ? "offline" : "live"})\n` +
         `  - RFC 5545 Feed: http://${opts.host}:${boundPort}/calendar.ics\n` +
         `  - JSON Feed:     http://${opts.host}:${boundPort}/calendar.json\n` +
@@ -340,10 +361,17 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
   return 0;
 }
 
-const isMain =
-  process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+function isDirectCliInvocation() {
+  if (!process.argv[1]) return false;
+  const selfPath = fileURLToPath(import.meta.url);
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(selfPath);
+  } catch {
+    return resolve(process.argv[1]) === resolve(selfPath);
+  }
+}
 
-if (isMain) {
+if (isDirectCliInvocation()) {
   runCli().then(
     (code) => {
       if (code !== 0) process.exit(code);
