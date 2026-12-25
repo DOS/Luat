@@ -462,6 +462,55 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
     });
     assert.ok(unverifiedHkdEinv.allFindings.some((f) => f.ruleId === "hkd-einvoice-pos-unverified"));
 
+    // order_date-only, row as_of_date-only, and blank settlement_date + order_date must NEVER bypass settlement-date-missing
+    const noSettleCsv =
+      "order_id,order_date,settlement_date,seller_type,residency_status,seller_cccd,supply_category,gross_revenue_vnd,vat_withheld_vnd,pit_withheld_vnd\r\n" +
+      "ONLY-OD-1,2025-06-28,,household_business,resident,001095012345,goods,10000000,0,0\r\n";
+    const noSettleRes = await auditSettlementBatch({
+      input: noSettleCsv,
+      format: "csv",
+      asOfDate: "2025-06-28",
+      offline: true,
+    });
+    assert.equal(noSettleRes.decision, "HOLD");
+    assert.ok(noSettleRes.allFindings.some((f) => f.ruleId === "settlement-date-missing"));
+
+    const rowAsOfOnly = await auditSettlementBatch({
+      input: {
+        orders: [
+          {
+            order_id: "ONLY-ASOF-1",
+            as_of_date: "2025-06-28",
+            seller_type: "household_business",
+            residency_status: "resident",
+            seller_cccd: "001095012345",
+            supply_category: "goods",
+            gross_revenue_vnd: 10_000_000,
+            vat_withheld_vnd: 0,
+            pit_withheld_vnd: 0,
+          },
+          {
+            order_id: "ONLY-OD-JSON",
+            order_date: "2025-06-28",
+            seller_type: "household_business",
+            residency_status: "resident",
+            seller_cccd: "001095012345",
+            supply_category: "goods",
+            gross_revenue_vnd: 10_000_000,
+            vat_withheld_vnd: 0,
+            pit_withheld_vnd: 0,
+          },
+        ],
+      },
+      asOfDate: "2025-06-28",
+      offline: true,
+    });
+    assert.equal(rowAsOfOnly.decision, "HOLD");
+    assert.equal(
+      rowAsOfOnly.allFindings.filter((f) => f.ruleId === "settlement-date-missing").length,
+      2
+    );
+
     const jsonSarif = buildSarifReport(failClosedJson);
     assert.equal(jsonSarif.runs[0].results[0].locations[0].physicalLocation.region, undefined);
     assert.ok(jsonSarif.runs[0].results[0].locations[0].logicalLocations.some((l) => l.name === "FC-1"));
@@ -522,10 +571,13 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
       content: [
         "# Scoped Corporate Exclusion Policy",
         "Registered with MOIT at https://moit.gov.vn/tin-tuc/2025/abc (Decree 52/2013/NĐ-CP & 85/2021/NĐ-CP).",
-        "The platform does not withhold VAT/PIT for corporate sellers; household sellers are withheld under Decree 117/2025/NĐ-CP.",
+        "The platform does not withhold VAT/PIT for corporate sellers but withholds for household sellers under Decree 117/2025/NĐ-CP.",
         "This non-payment platform does not withhold VAT/PIT for household sellers.",
         "Sàn không khấu trừ thuế đối với doanh nghiệp đã đăng ký MST.",
+        "Thuế khoán không còn tiếp tục áp dụng từ 01/01/2026 theo Điều 52 Luật 108/2025/QH15.",
+        "Presumptive tax no longer continues unchanged after 2026-01-01.",
         "Cashless VAT threshold was lowered from 20,000,000 VND to 5,000,000 VND (orders up to 120,000,000 VND VAT cashless).",
+        "New sellers receive a 20 million VND activation bonus on private campaigns.",
         "Sellers must file their own tax return on time.",
       ].join("\n"),
       asOfDate: "2026-07-15",
@@ -534,13 +586,26 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
     assert.equal(
       scopedPolicy.allFindings.some((f) => f.ruleId === "policy-decree-117-withholding-omitted"),
       false,
-      "Corporate-only and non-payment-platform non-withholding clauses must not trigger Decree 117 omission"
+      "Corporate-only (including 'but' clauses) and non-payment-platform clauses must not trigger Decree 117 omission"
+    );
+    assert.equal(
+      scopedPolicy.allFindings.some((f) => f.ruleId === "policy-law-108-2025-presumptive-legacy"),
+      false,
+      "Negated presumptive tax statements (EN & VI) must not trigger Law 108 HOLD"
     );
     assert.equal(
       scopedPolicy.allFindings.some((f) => f.ruleId === "policy-law-48-2024-legacy-20m-threshold"),
       false,
-      "Compliant 20M->5M transition wording and 120,000,000 VND must not trigger legacy 20M threshold HOLD"
+      "Compliant 20M->5M wording, 120,000,000 VND, and 'activation'/'private' must not trigger legacy 20M threshold HOLD"
     );
+
+    // Same-line multi-article deduplication keeps both Điều 5 and Điều 99 of the same decree
+    const multiArt = extractLegalCitations([
+      "Theo Điều 5 Nghị định 117/2025/NĐ-CP và Điều 99 Nghị định 117/2025/NĐ-CP.",
+    ]);
+    assert.equal(multiArt.all.length, 2);
+    assert.equal(multiArt.all[0].citedArticle, "Điều 5");
+    assert.equal(multiArt.all[1].citedArticle, "Điều 99");
 
     // Reversed word order ("Cashless payment is required for invoices of 20,000,000 VND or more") must still be caught
     const reversed20mPolicy = await auditPolicyDocument({
@@ -898,12 +963,17 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
         }
         if (req.url === "/v1/law/effectiveness") {
           res.writeHead(200, { "Content-Type": "application/json" });
+          const status =
+            body.doc_uri_or_node_uri === "vn/nd/2025/999-nd-cp"
+              ? "unknown"
+              : body.doc_uri_or_node_uri === "vn/vbhn/2020/99-vbhn-btc"
+                ? "expired"
+                : "effective";
           res.end(
             JSON.stringify({
               uri: body.doc_uri_or_node_uri,
               as_of_date: body.as_of_date,
-              effectiveness_status:
-                body.doc_uri_or_node_uri === "vn/nd/2025/999-nd-cp" ? "unknown" : "effective",
+              effectiveness_status: status,
               valid_range: ["2025-07-01", null],
               modifying_edges: [],
               warnings: [],
@@ -1022,10 +1092,10 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
       assert.equal(prePolicyRes.complianceImpact.mode, "live_error");
 
       // Fail-closed live citations: effective_on_date=null, confidence="insufficient_evidence",
-      // nonexistent VBHN, expired statute with VBHN-only evidence, and out-of-contract effectiveness status must all HOLD
+      // nonexistent VBHN, expired statute with VBHN-only evidence, expired VBHN URI, and unknown effectiveness status must all HOLD
       const unconfRes = await auditPolicyDocument({
         content:
-          "Citing 91/2022/NĐ-CP, 40/2021/TT-BTC, 999/VBHN-BTC, 13/2008/QH12, and vn/nd/2025/999-nd-cp with MOIT online.gov.vn and refund policy.",
+          "Citing 91/2022/NĐ-CP, 40/2021/TT-BTC, 999/VBHN-BTC, 13/2008/QH12, vn/nd/2025/999-nd-cp, and vn/vbhn/2020/99-vbhn-btc with MOIT online.gov.vn and refund policy.",
         asOfDate: "2026-07-15",
         offline: false,
         apiKey: mockKey,
@@ -1039,9 +1109,11 @@ describe("Security Guards, Reporters (JSON/Markdown/SARIF 2.1.0/CSV) & Live API 
         unconfRes.allFindings.some((f) => f.ruleId === "citation-not-found" && f.severity === "high"),
         "Nonexistent VBHN must fail closed as high/not-found"
       );
-      assert.ok(
-        unconfRes.allFindings.some((f) => f.ruleId === "citation-expired-superseded" && f.severity === "high"),
-        "Expired statute with VBHN-only evidence must remain high/expired"
+      assert.equal(
+        unconfRes.allFindings.filter((f) => f.ruleId === "citation-expired-superseded" && f.severity === "high")
+          .length,
+        2,
+        "Both expired statute with VBHN-only evidence and expired VBHN URI must remain high/expired"
       );
 
       // Live risk fail-closed across no_adverse_record, tax_status_abnormal, status_unverified, and degraded:true
@@ -1326,6 +1398,10 @@ describe("Hardened Loopback HTTP Server & CLI", () => {
     assert.equal(passRun.status, 0);
     assert.equal(shouldFailOnSeverity([{ severity: "high" }], "high"), true);
     assert.equal(parseCliArgs(["--format", "sarif"]).format, "sarif");
+    assert.deepEqual(
+      parseCliArgs(["--allowed-host", "tax-gw.internal"]).allowedHosts,
+      ["tax-gw.internal"]
+    );
     assert.equal(OFFLINE_STATUTE_FIXTURES["01/2021/NĐ-CP"].replaced_by_doc_number, "168/2025/NĐ-CP");
     assert.equal(buildOfflineEcommerceTaxImpact().human_review_required, true);
     assert.equal(extractLegalCitations(["Decree 117/2025/NĐ-CP & 15/VBHN-BTC"]).consolidatedVbhn.length, 1);

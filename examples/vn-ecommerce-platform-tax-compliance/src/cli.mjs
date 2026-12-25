@@ -73,6 +73,10 @@ export function parseCliArgs(argv, env = process.env) {
     serve: false,
     host: env.ECOMMERCE_TAX_HOST || "127.0.0.1",
     port: Number(env.ECOMMERCE_TAX_PORT || 8791),
+    allowedHosts: (env.ECOMMERCE_TAX_ALLOWED_HOSTS || "")
+      .split(",")
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean),
     includeImpact: false,
     baseUrl: env.DOS_LAW_BASE_URL || DEFAULT_DOS_LAW_BASE_URL,
     allowLoopback: false,
@@ -147,6 +151,19 @@ export function parseCliArgs(argv, env = process.env) {
       i += 1;
     } else if (arg.startsWith("--host=")) {
       opts.host = requireNonEmpty(arg.slice("--host=".length), "--host");
+    } else if (arg === "--allowed-host") {
+      const vals = requireNonEmpty(nextValue(i, arg), arg)
+        .split(",")
+        .map((h) => h.trim().toLowerCase())
+        .filter(Boolean);
+      opts.allowedHosts.push(...vals);
+      i += 1;
+    } else if (arg.startsWith("--allowed-host=")) {
+      const vals = requireNonEmpty(arg.slice("--allowed-host=".length), "--allowed-host")
+        .split(",")
+        .map((h) => h.trim().toLowerCase())
+        .filter(Boolean);
+      opts.allowedHosts.push(...vals);
     } else if (arg === "--port") {
       opts.port = Number(requireNonEmpty(nextValue(i, arg), arg));
       i += 1;
@@ -206,6 +223,7 @@ export function getHelpText() {
     "  --serve                            Start hardened loopback HTTP compliance server",
     "  --host <host>                      HTTP server bind host (default: 127.0.0.1)",
     "  --port <port>                      HTTP server bind port (default: 8791)",
+    "  --allowed-host <host>              Additional allowed Host/Origin for gateway proxy (or ECOMMERCE_TAX_ALLOWED_HOSTS)",
     "  -h, --help                         Show help",
     "  -v, --version                      Show version",
     "",
@@ -241,12 +259,14 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
     }
 
     if (opts.serve) {
+      const allowedHostSet = new Set([...opts.allowedHosts, opts.host.toLowerCase()]);
       const server = createEcommerceTaxServer({
         offline: opts.offline,
         apiKey,
         baseUrl: opts.baseUrl,
         allowLoopback: opts.allowLoopback,
         defaultAsOfDate: opts.asOfDate,
+        allowedHosts: allowedHostSet,
       });
       await new Promise((resolveListen, rejectListen) => {
         server.once("error", rejectListen);

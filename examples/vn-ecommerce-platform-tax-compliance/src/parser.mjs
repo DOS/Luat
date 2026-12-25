@@ -102,8 +102,8 @@ const HEADER_ALIASES = Object.freeze({
   ngay_doi_soat: { field: "settlement_date", priority: 9 },
   payout_date: { field: "settlement_date", priority: 8 },
   ngay_thanh_toan: { field: "settlement_date", priority: 7 },
-  order_date: { field: "settlement_date", priority: 5 },
-  as_of_date: { field: "settlement_date", priority: 4 },
+  order_date: { field: "order_date", priority: 10 },
+  as_of_date: { field: "row_as_of_date", priority: 10 },
 
   payment_method: { field: "payment_method", priority: 10 },
   phuong_thuc_thanh_toan: { field: "payment_method", priority: 9 },
@@ -524,6 +524,7 @@ function normalizeRawOrderRecord(rawObj, index, defaults = {}) {
     vat_withheld_vnd: parseOptionalAmountVnd(mapped.vat_withheld_vnd),
     pit_withheld_vnd: parseOptionalAmountVnd(mapped.pit_withheld_vnd),
     settlement_date: cleanOptionalString(mapped.settlement_date),
+    order_date: cleanOptionalString(mapped.order_date),
     payment_method: normalizePaymentMethod(mapped.payment_method),
     einvoice_issued: einvoiceIssued,
     einvoice_type: cleanOptionalString(mapped.einvoice_type),

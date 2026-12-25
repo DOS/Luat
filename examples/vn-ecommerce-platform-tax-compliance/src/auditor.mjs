@@ -592,10 +592,6 @@ export function extractLegalCitations(lines) {
     let lastDocEnd = 0;
     while ((docMatch = STATUTORY_NUMBER_RE.exec(rawLine)) !== null) {
       const docNumber = normalizeDocNumber(docMatch[1]);
-      const dedupeKey = `doc:${lineNum}:${docNumber}`;
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
-
       const prefixStart = Math.max(lastDocEnd, docMatch.index - 40);
       const prefixWindow = rawLine.slice(prefixStart, docMatch.index);
       lastDocEnd = docMatch.index + docMatch[0].length;
@@ -605,6 +601,10 @@ export function extractLegalCitations(lines) {
       while ((artMatch = PRECEDING_ARTICLE_RE.exec(prefixWindow)) !== null) {
         citedArticle = artMatch[1];
       }
+
+      const dedupeKey = `doc:${lineNum}:${docNumber}:${(citedArticle || "").toLowerCase()}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
 
       all.push({
         kind: "doc_number",
@@ -1602,10 +1602,6 @@ export class DosLawEcommerceClient {
     const resolvedUrl = buildLuatAppUriUrl(uri);
     const isVbhn = Boolean(citation.isVbhn || isConsolidatedVbhn(uri));
 
-    if (isVbhn) {
-      return verifyCitationOffline({ ...citation, canonicalUri: uri, isVbhn: true }, validDate);
-    }
-
     if (effStatus === "expired") {
       return {
         ...citation,
@@ -1618,7 +1614,7 @@ export class DosLawEcommerceClient {
         severity: "high",
         verified: false,
         superseded: true,
-        isVbhn: false,
+        isVbhn,
         resolvedUrl,
         warnings: Array.isArray(apiData.warnings) ? apiData.warnings : [],
         finding: {
@@ -1659,7 +1655,7 @@ export class DosLawEcommerceClient {
         severity: "medium",
         verified: false,
         superseded: false,
-        isVbhn: false,
+        isVbhn,
         resolvedUrl,
         warnings: Array.isArray(apiData.warnings) ? apiData.warnings : [],
         finding: {
@@ -1700,7 +1696,7 @@ export class DosLawEcommerceClient {
         severity: "high",
         verified: false,
         superseded: false,
-        isVbhn: false,
+        isVbhn,
         resolvedUrl,
         warnings: Array.isArray(apiData.warnings) ? apiData.warnings : [],
         finding: {
@@ -1723,6 +1719,44 @@ export class DosLawEcommerceClient {
           remediation: {
             en: "Verify statutory effectiveness directly on https://luat.app/.",
             vi: "Đối chiếu hiệu lực văn bản trực tiếp tại https://luat.app/.",
+          },
+          statutoryRefs: [uri],
+        },
+      };
+    }
+
+    if (isVbhn) {
+      return {
+        ...citation,
+        mode: "live",
+        asOfDate: validDate,
+        docNumber: citation.citedDocNumber || uri,
+        canonicalUri: uri,
+        verdict: "vbhn_non_operative",
+        status: "VBHN_NON_OPERATIVE",
+        severity: "medium",
+        verified: true,
+        superseded: false,
+        isVbhn: true,
+        resolvedUrl,
+        warnings: [VBHN_WARNING.en],
+        finding: {
+          source: "citation",
+          ruleId: "citation-vbhn-non-operative",
+          category: "vbhn_separation",
+          severity: "medium",
+          line: citation.line ?? null,
+          orderId: citation.orderId || null,
+          sellerId: citation.sellerId || null,
+          excerpt: citation.claimText || uri,
+          title: {
+            en: `Non-operative consolidated text (VBHN) cited: ${uri}`,
+            vi: `Trích dẫn Văn bản hợp nhất (VBHN) không thay thế văn bản gốc: ${uri}`,
+          },
+          riskSummary: { en: VBHN_WARNING.en, vi: VBHN_WARNING.vi },
+          remediation: {
+            en: "Cite the operative primary Law/Decree and amending acts directly.",
+            vi: "Viện dẫn trực tiếp Luật/Nghị định gốc và các văn bản sửa đổi, bổ sung.",
           },
           statutoryRefs: [uri],
         },
@@ -3111,7 +3145,9 @@ function auditPolicyClauses(text, asOfDate) {
       /(?:household|individual|hộ\s+kinh\s+doanh|hkd|cá\s+nhân)/i;
     let noWithholdHit = null;
     for (let i = 0; i < lines.length && !noWithholdHit; i += 1) {
-      const clauses = normalizeCitationText(lines[i]).split(/[;.]+/);
+      const clauses = normalizeCitationText(lines[i]).split(
+        /[;.]+|\b(?:but|while|whereas)\b|(?:(?<!\p{L})(?:nhưng|còn|trong\s+khi)(?!\p{L}))/iu
+      );
       for (const clause of clauses) {
         if (!noWithholdRe.test(clause)) continue;
         if (nonPaymentPlatformRe.test(clause)) continue;
@@ -3151,7 +3187,7 @@ function auditPolicyClauses(text, asOfDate) {
   // Match cashless/VAT keyword on either side of 20,000,000 within the clause; guard against 120,000,000 and 20M->5M transition notes.
   if (asOfDate >= LAW_48_2024_EFFECTIVE_DATE) {
     const amount20mRe = /(?<![\d.,])(?:20[.,]000[.,]000|20\s*(?:million|triệu))(?:\s*(?:vnd|vnđ|đồng))?(?!\d)/i;
-    const cashlessVatKwRe = /(?:cashless|không\s+dùng\s+tiền\s+mặt|vat|gtgt)/i;
+    const cashlessVatKwRe = /(?:cashless|không\s+dùng\s+tiền\s+mặt|\bvat\b|\bgtgt\b)/i;
     const mentionsNew5mRe = /(?<![\d.,])(?:5[.,]000[.,]000|5\s*(?:million|triệu))/i;
     let legacy20mHit = null;
     for (let i = 0; i < lines.length && !legacy20mHit; i += 1) {
@@ -3189,10 +3225,23 @@ function auditPolicyClauses(text, asOfDate) {
   }
 
   // Rule 3: Presumptive lump-sum tax (thuế khoán) claimed unchanged on/after 2026-01-01 (Law 108/2025/QH15 Art. 52)
+  // Ignore clauses that negate continuation (e.g. "không còn tiếp tục áp dụng", "no longer continues").
   if (timeline.hkd_law_108_art_52_active) {
-    const presumptiveHit = findFirstLine(
-      /(?:thuế\s+khoán|presumptive\s+(?:lump[- ]sum\s+)?tax)[^.\n]{0,80}(?:unchanged|continues|áp\s+dụng\s+bình\s+thường|tiếp\s+tục\s+áp\s+dụng|không\s+cần\s+hóa\s+đơn)/i
-    );
+    const presumptiveRe =
+      /(?:thuế\s+khoán|presumptive\s+(?:lump[- ]sum\s+)?tax)([^.\n;]{0,90})(?:unchanged|continues|áp\s+dụng\s+bình\s+thường|tiếp\s+tục\s+áp\s+dụng|không\s+cần\s+hóa\s+đơn)/i;
+    const negatedContinuationRe =
+      /(?:no\s+longer|does\s+not|do\s+not|not\s+continue|abolished|ended|ceases|không\s+còn|không\s+tiếp\s+tục|chấm\s+dứt|bãi\s+bỏ)/i;
+    let presumptiveHit = null;
+    for (let i = 0; i < lines.length && !presumptiveHit; i += 1) {
+      const clauses = normalizeCitationText(lines[i]).split(/[;.]+/);
+      for (const clause of clauses) {
+        const m = presumptiveRe.exec(clause);
+        if (!m) continue;
+        if (negatedContinuationRe.test(m[1])) continue;
+        presumptiveHit = { line: i + 1, excerpt: lines[i].trim().slice(0, 240) };
+        break;
+      }
+    }
     if (presumptiveHit) {
       findings.push({
         source: "policy_clause",
