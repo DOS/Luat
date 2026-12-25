@@ -1095,6 +1095,112 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
     );
     assert.equal(foreignBankNotFdi.length, 0, "Mentioning Bên Bán's foreign bank must not mark domestic developer as FDI");
 
+    // 2j. Regression tests for deposit refund exclusion, temporal deposit date ref, Markdown emphasis stripping,
+    //     initial_payment_includes_deposit ambiguity parity, hard-wrapped lines, and mixed % + VND installments
+    const refundAndTemporalCompliant = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện mở bán.",
+        "Chủ đầu tư đã được ngân hàng chấp thuận cấp bảo lãnh.",
+        "Tiền đặt cọc: 5% giá bán.",
+        "Chủ đầu tư hoàn trả 100% tiền đặt cọc cho Bên Mua nếu hủy hợp đồng do lỗi Bên Bán.",
+        "Trong vòng 7 ngày kể từ ngày đặt cọc, Bên Mua thanh toán 20% giá trị hợp đồng (đã bao gồm tiền đặt cọc) đợt 1.",
+        "Tổng thanh toán trước khi bàn giao: 70%.",
+        "Tổng thanh toán trước khi cấp sổ hồng: 95%.",
+        "Các bên **không** thanh toán bằng tiền mặt.",
+      ],
+      "2026-07-01"
+    );
+    assert.equal(
+      refundAndTemporalCompliant.length,
+      0,
+      `Deposit refund 100%, temporal ref, and **không** emphasis must produce 0 findings, got: ${JSON.stringify(refundAndTemporalCompliant.map((f) => f.ruleId))}`
+    );
+
+    const mdBoldFdiSeller = evaluateRealEstateContractClauses(
+      [
+        "**Bên Bán (Chủ đầu tư):** Công ty X (FDI).",
+        "Đối tượng: Căn hộ hình thành trong tương lai.",
+        "Tổng thanh toán trước khi bàn giao: 60%.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(mdBoldFdiSeller.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"));
+
+    const mdHeadingFdiSeller = evaluateRealEstateContractClauses(
+      [
+        "## Bên Bán",
+        "Công ty TNHH Phát triển Đô thị Y (100% vốn nước ngoài).",
+        "Đối tượng: Căn hộ hình thành trong tương lai.",
+        "Tổng thanh toán trước khi bàn giao: 60%.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(mdHeadingFdiSeller.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"));
+
+    const docMissingIncludesDeposit = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Dự án đã có văn bản thông báo đủ điều kiện mở bán.",
+        "Chủ đầu tư đã được ngân hàng chấp thuận cấp bảo lãnh.",
+        "Đặt cọc 5% giá bán.",
+        "Đợt 1: 30% giá trị hợp đồng.",
+        "Tổng thanh toán trước khi bàn giao: 70%.",
+        "Tổng thanh toán trước khi cấp sổ hồng: 95%.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      docMissingIncludesDeposit.some(
+        (f) =>
+          f.ruleId === "re-offplan-insufficient-data" &&
+          f.excerpt.includes("initial_payment_includes_deposit")
+      ),
+      "Document omitting whether đợt 1 includes deposit must emit WARN parity with JSON batch"
+    );
+
+    const wrappedLinesBreach = evaluateRealEstateContractClauses(
+      [
+        "Bên Mua thanh toán bằng",
+        "tiền mặt tại văn phòng.",
+        "",
+        "Hai bên đồng ý lập hợp đồng",
+        "hai giá để giảm thuế.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(wrappedLinesBreach.some((f) => f.ruleId === "re-non-cash-bank-payment-required"));
+    assert.ok(wrappedLinesBreach.some((f) => f.ruleId === "re-dual-price-tax-evasion"));
+
+    const mixedPctAndVndInstallments = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Đợt 1: 30% giá trị hợp đồng; Đợt 2: 20% giá trị hợp đồng; Đợt 3: 1.500.000.000 đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      mixedPctAndVndInstallments.some(
+        (f) =>
+          f.ruleId === "re-offplan-insufficient-data" &&
+          f.excerpt.includes("pre_handover_cumulative_percent")
+      ),
+      "Mixed % + unresolved VND installment must not mark pre-handover cap evaluated"
+    );
+
+    const mixedPctAndVndWithPriceBreach = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Giá bán: 5.000.000.000 đồng.",
+        "Đợt 1: 30% giá trị hợp đồng; Đợt 2: 20% giá trị hợp đồng; Đợt 3: 1.500.000.000 đồng.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      mixedPctAndVndWithPriceBreach.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"),
+      "30% + 20% + 1.5B/5B (30%) = 80% > 70%"
+    );
+
     // 3. Compliant phrasing must NOT false-HOLD:
     const compliantEdgeFindings = evaluateRealEstateContractClauses(
       [

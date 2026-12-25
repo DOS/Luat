@@ -383,8 +383,14 @@ function normalizeCitationText(text) {
     .replace(/\u00F0/g, "đ");
 }
 
+function stripMarkdownEmphasis(text) {
+  return String(text ?? "")
+    .replace(/\*\*|__/g, "")
+    .replace(/(?<![\p{L}\p{N}])\*|\*(?![\p{L}\p{N}])/gu, "");
+}
+
 function normalizeForMatch(text) {
-  return normalizeCitationText(text).toLowerCase().replace(/\s+/g, " ");
+  return stripMarkdownEmphasis(normalizeCitationText(text)).toLowerCase().replace(/\s+/g, " ");
 }
 
 function lookupOfflineFixture(citation) {
@@ -1730,7 +1736,51 @@ const STAGE_OWN_ANCHOR_RE =
   /(?:trước\s+(?:(?:khi|thời\s+điểm|ngày)\s+)?bàn\s+giao|trước\s+khi[^.,;%\n]{0,70}?(?:giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|đợt\s*\d|lần\s+đầu|đặt\s+cọc|prior\s+to|before\s+(?:handover|lurc|pink\s+book)|initial|first\s+(?:installment|payment)|deposit)/iu;
 const PENALTY_OR_INTEREST_CONTEXT_RE =
   /(?:lãi\s+suất|tiền\s+lãi|(?<![\p{L}\p{N}])lãi(?![\p{L}\p{N}])|phạt|bồi\s+thường|chậm\s+thanh\s+toán|chậm\s+hoàn\s+trả|\binterest(?:\s+rate)?\b|\bpenalty\b|\blate\s+fee\b)/iu;
+const DEPOSIT_REFUND_OR_FORFEIT_RE =
+  /(?:hoàn\s+trả|hoàn\s+lại|trả\s+lại|mất\s+(?:cọc|(?:số\s+|khoản\s+)?(?:tiền\s+)?đặt\s+cọc)|khấu\s+trừ|bồi\s+hoàn|\brefund(?:ed|ing)?\b|\bforfeit(?:ed|ure)?\b)/iu;
+const TEMPORAL_DEPOSIT_REF_RE =
+  /(?:(?:kể\s+)?từ\s+(?:ngày|thời\s+điểm)|sau\s+(?:khi|ngày)|(?:after|from)\s+(?:the\s+)?deposit\s+date)[^.,;%\n]{0,30}?(?:tiền\s+)?đặt\s+cọc/iu;
 const RATE_UNIT_SUFFIX_RE = /^\s*\/\s*(?:năm|tháng|ngày|year|month|day)(?![\p{L}\p{N}])/iu;
+
+const PARAGRAPH_BREAK_START_RE =
+  /^\s*(?:#{1,6}\s|[-*•+]\s|\d+(?:\.\d+)*[.)]\s|[a-z]\)\s|\||điều\s+\d|article\s+\d|đợt\s*\d|installment\s*\d|bên\s+(?:bán|mua|a|b)\b)/iu;
+
+function buildLogicalParagraphs(lines) {
+  const entries = [];
+  let curr = null;
+  const flush = () => {
+    if (curr) {
+      entries.push({
+        raw: curr.raw,
+        norm: normalizeForMatch(curr.raw),
+        lineNum: curr.lineNum,
+      });
+      curr = null;
+    }
+  };
+  for (let i = 0; i < lines.length; i += 1) {
+    const rawLine = lines[i] ?? "";
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      flush();
+      continue;
+    }
+    const strippedForBreak = stripMarkdownEmphasis(trimmed);
+    const startsNewBlock =
+      !curr ||
+      /^\s*#{1,6}\s/.test(curr.raw) ||
+      PARAGRAPH_BREAK_START_RE.test(strippedForBreak) ||
+      /[.;:!?]\s*$/.test(curr.raw.trim());
+    if (startsNewBlock) {
+      flush();
+      curr = { raw: trimmed, lineNum: i + 1 };
+    } else {
+      curr.raw = `${curr.raw} ${trimmed}`;
+    }
+  }
+  flush();
+  return entries;
+}
 
 function isPenaltyOrInterestMatch(clause, matchStart, matchEnd) {
   const before = clause.slice(Math.max(0, matchStart - 45), matchStart);
@@ -1770,6 +1820,8 @@ function splitIntoClauses(lineNorm) {
         next &&
         !curr.includes("%") &&
         !/^sau\s+khi\b/iu.test(curr) &&
+        !TEMPORAL_DEPOSIT_REF_RE.test(curr) &&
+        !DEPOSIT_REFUND_OR_FORFEIT_RE.test(curr) &&
         !PENALTY_OR_INTEREST_CONTEXT_RE.test(curr) &&
         STAGE_ANCHOR_NO_PCT_RE.test(curr) &&
         next.includes("%") &&
@@ -1796,7 +1848,8 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
   const postTripleLaw = asOfDate >= TRIPLE_LAW_EFFECTIVE_DATE;
   const postVat2025 = asOfDate >= VAT_48_2024_EFFECTIVE_DATE;
 
-  const normalizedLines = lines.map((l) => normalizeForMatch(l));
+  const logicalEntries = buildLogicalParagraphs(lines);
+  const normalizedLines = logicalEntries.map((e) => e.norm);
   const fullDocNorm = normalizedLines.join("\n");
 
   const isOffPlanContext =
@@ -1804,11 +1857,11 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
       fullDocNorm
     );
 
-  // Detect FDI developer & individual-only seller strictly from seller/developer identity blocks
+  // Detect FDI developer & individual-only seller strictly from seller/developer identity blocks (including Markdown headings)
   const RECITAL_OR_COMPARISON_RE =
     /^(?:\s*[-*]\s*)?(?:căn\s+cứ|theo\s+(?:điều|khoản|luật|nghị\s+định))|(?:đối\s+với\s+(?:chủ\s+đầu\s+tư|tổ\s+chức\s+kinh\s+tế|doanh\s+nghiệp))/iu;
   const SELLER_IDENTITY_LINE_RE =
-    /^(?:\s*(?:\d+(?:\.\d+)*\.?|[-*•])\s*)?(?:bên\s+bán|bên\s+cho\s+thuê\s+mua|chủ\s+đầu\s+tư|seller|developer|bên\s+a)\s*(?:\([^)]{0,40}\))?\s*(?:[:\-]|là(?![\p{L}\p{N}]))/iu;
+    /^(?:\s*(?:#{1,6}\s+|(?:\d+(?:\.\d+)*\.?|[-*•])\s+))?(?:bên\s+bán|bên\s+cho\s+thuê\s+mua|chủ\s+đầu\s+tư|seller|developer|bên\s+a)\s*(?:\([^)]{0,40}\))?\s*(?:[:\-]|là(?![\p{L}\p{N}])|$)/iu;
   const SELLER_BLOCK_END_RE =
     /^(?:#{1,6}\s|điều\s+\d|article\s+\d)|(?:bên\s+mua|bên\s+thuê\s+mua|bên\s+b\s*(?:\([^)]{0,40}\))?\s*[:\-]|buyer\s*[:\-]|đối\s+tượng\s+(?:mua\s+bán|thuê\s+mua|hợp\s+đồng))/iu;
   const FOREIGN_BANK_PHRASE_RE =
@@ -1927,8 +1980,10 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
     /(?:đợt|installment)\s*(\d{1,2})(?!\d)[^.%\n]{0,70}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%|(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^.%\n]{0,50}?(?:trong\s+|cho\s+|tại\s+|ở\s+)?(?:đợt|installment)\s*(\d{1,2})(?!\d)/giu;
   const AT_OR_POST_HANDOVER_RE =
     /(?:(?<!trước\s+)khi[^.,;%\n]{0,45}?(?:(?:nhận|được|cấp)\s+)?(?:bàn\s+giao|giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|tại\s+thời\s+điểm\s+bàn\s+giao|sau\s+(?:khi\s+|ngày\s+|thời\s+điểm\s+)?[^.,;%\n]{0,35}?bàn\s+giao|(?:kể\s+)?từ\s+(?:ngày|thời\s+điểm)[^.,;%\n]{0,45}?bàn\s+giao|trước\s+khi[^.,;%\n]{0,70}?(?:giấy\s+chứng\s+nhận|sổ\s+hồng|sổ\s+đỏ)|upon\s+(?:handover|lurc|pink\s+book)|after\s+handover)/iu;
+  const INCLUDING_DEPOSIT_RE =
+    /(?:(?:đã\s+)?(?:bao\s+gồm|gồm|trừ|khấu\s+trừ)\s+(?:cả\s+)?(?:(?:số|khoản)\s+)?(?:tiền\s+)?đặt\s+cọc|includ(?:ing|es)\s+(?:the\s+)?(?:deposit\s+amount|deposit)|deduct(?:ing|ed)?\s+(?:the\s+)?(?:deposit\s+amount|deposit))/iu;
   const EXCLUDING_DEPOSIT_RE =
-    /(?:(?:chưa|không)\s+bao\s+gồm\s+(?:cả\s+)?(?:(?:số|khoản)\s+)?(?:tiền\s+)?đặt\s+cọc|exclud(?:ing|es)\s+(?:the\s+)?(?:deposit\s+amount|deposit)|in\s+addition\s+to\s+(?:the\s+)?(?:deposit\s+amount|deposit))/iu;
+    /(?:(?:chưa|không)\s+(?:bao\s+gồm|gồm)\s+(?:cả\s+)?(?:(?:số|khoản)\s+)?(?:tiền\s+)?đặt\s+cọc|exclud(?:ing|es)\s+(?:the\s+)?(?:deposit\s+amount|deposit)|in\s+addition\s+to\s+(?:the\s+)?(?:deposit\s+amount|deposit))/iu;
   const PREHANDOVER_CLAUSE_RE =
     /(?:trước\s+(?:(?:khi|thời\s+điểm|ngày)\s+)?bàn\s+giao|prior\s+to\s+handover|before\s+handover)[^.%\n]{0,70}?(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%|(?<!\d)(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^.%\n]{0,70}?(?:trước\s+(?:(?:khi|thời\s+điểm|ngày)\s+)?bàn\s+giao|prior\s+to\s+handover|before\s+handover)/giu;
   const LURC_ANCHOR =
@@ -1993,6 +2048,8 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
       if (!anchorMatch) continue;
       if (OTHER_STAGE_IN_GAP_RE.test(cleanedSeg)) continue;
       if (PENALTY_OR_INTEREST_CONTEXT_RE.test(cleanedSeg)) continue;
+      if (DEPOSIT_REFUND_OR_FORFEIT_RE.test(cleanedSeg)) continue;
+      if (TEMPORAL_DEPOSIT_REF_RE.test(cleanedSeg)) continue;
       if (hasPrecedingNegation(cleanedSeg, anchorMatch.index, true)) continue;
       if (cleanedSeg.includes("%")) continue;
 
@@ -2029,6 +2086,8 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
         while ((depMatch = DEPOSIT_CLAUSE_RE.exec(depCandidate)) !== null) {
           if (hasPrecedingNegation(depCandidate, depMatch.index, true)) continue;
           if (isPenaltyOrInterestMatch(depCandidate, depMatch.index, depMatch.index + depMatch[0].length)) continue;
+          if (DEPOSIT_REFUND_OR_FORFEIT_RE.test(depCandidate.slice(0, depMatch.index + depMatch[0].length))) continue;
+          if (TEMPORAL_DEPOSIT_REF_RE.test(depCandidate)) continue;
           if (OTHER_STAGE_IN_GAP_RE.test(depMatch[0])) continue;
           if (depMatch[2] && OTHER_STAGE_IN_GAP_RE.test(depCandidate.slice(0, depMatch.index))) continue;
           const pctStr = depMatch[1] || depMatch[2];
@@ -2067,14 +2126,16 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
   let hasBankGuaranteeEvidence = false;
   let hasExplicitMissingBankGuarantee = false;
   let installment1ExcludesDeposit = false;
+  let hasInitialDepositInclusionClarity = false;
+  let maxObservedInitialPct = 0;
   let hasUnresolvedInstallmentRange = false;
   const preHandoverInstallments = new Map(); // installmentNum -> { pct, line, excerpt }
 
-  for (let i = 0; i < lines.length; i += 1) {
-    const rawLine = lines[i] ?? "";
-    const lineNum = i + 1;
-    const excerpt = rawLine.trim().slice(0, 320);
-    const norm = normalizedLines[i];
+  for (let i = 0; i < logicalEntries.length; i += 1) {
+    const entry = logicalEntries[i];
+    const lineNum = entry.lineNum;
+    const excerpt = entry.raw.slice(0, 320);
+    const norm = entry.norm;
     if (!norm) continue;
     const pctNorm = normalizeCompoundLurcPhrase(maskGroupedAmounts(norm));
 
@@ -2176,6 +2237,8 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
         while ((depMatch = DEPOSIT_CLAUSE_RE.exec(depositClause)) !== null) {
           if (hasPrecedingNegation(depositClause, depMatch.index, true)) continue;
           if (isPenaltyOrInterestMatch(depositClause, depMatch.index, depMatch.index + depMatch[0].length)) continue;
+          if (DEPOSIT_REFUND_OR_FORFEIT_RE.test(depositClause.slice(0, depMatch.index + depMatch[0].length))) continue;
+          if (TEMPORAL_DEPOSIT_REF_RE.test(depositClause)) continue;
           if (OTHER_STAGE_IN_GAP_RE.test(depMatch[0])) continue;
           if (depMatch[2] && OTHER_STAGE_IN_GAP_RE.test(depositClause.slice(0, depMatch.index))) continue;
           const pctStr = depMatch[1] || depMatch[2];
@@ -2225,8 +2288,15 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
           const rawInitPct = Number(pctStr.replace(",", "."));
           if (Number.isFinite(rawInitPct) && rawInitPct <= 100) {
             hasEvaluatedInitialCap = true;
+            maxObservedInitialPct = Math.max(maxObservedInitialPct, rawInitPct);
             const excludesDeposit = EXCLUDING_DEPOSIT_RE.test(clause);
-            if (excludesDeposit) installment1ExcludesDeposit = true;
+            const includesDepositExplicitly = INCLUDING_DEPOSIT_RE.test(clause);
+            if (excludesDeposit) {
+              installment1ExcludesDeposit = true;
+              hasInitialDepositInclusionClarity = true;
+            } else if (includesDepositExplicitly) {
+              hasInitialDepositInclusionClarity = true;
+            }
             const effectiveInitPct = excludesDeposit ? rawInitPct + detectedDepositPct : rawInitPct;
             if (effectiveInitPct > OFFPLAN_INITIAL_PAYMENT_CAP_PERCENT) {
               findings.push({
@@ -2524,6 +2594,33 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
       }
     }
 
+    // 3a. VND-only numbered pre-handover installments (e.g. "Đợt 3: 1.500.000.000 đồng")
+    if (isOffPlanContext) {
+      for (const rawSeg of norm.split(/;+|\.(?!\d)|(?<!\d)\./)) {
+        if (rawSeg.includes("%")) continue;
+        if (AT_OR_POST_HANDOVER_RE.test(rawSeg) || /lũy\s+kế|cumulative/iu.test(rawSeg)) continue;
+        if (PENALTY_OR_INTEREST_CONTEXT_RE.test(rawSeg)) continue;
+        const vndInstMatch = /(?:đợt|installment)\s*(\d{1,2})(?!\d)/iu.exec(rawSeg);
+        if (!vndInstMatch) continue;
+        const instNo = Number(vndInstMatch[1]);
+        if (!Number.isInteger(instNo) || instNo < 1 || preHandoverInstallments.has(instNo)) continue;
+        const parsed = parseVndAmountsWithAmbiguity(rawSeg);
+        if (parsed.ambiguous) {
+          hasUnresolvedInstallmentRange = true;
+        } else if (parsed.maxVal !== null && parsed.maxVal > 0) {
+          if (contractPriceVnd && !contractPriceAmbiguous && parsed.maxVal <= contractPriceVnd) {
+            preHandoverInstallments.set(instNo, {
+              pct: (parsed.maxVal * 100) / contractPriceVnd,
+              line: lineNum,
+              excerpt,
+            });
+          } else {
+            hasUnresolvedInstallmentRange = true;
+          }
+        }
+      }
+    }
+
     // 3b. Clause-scoped VND-only deposit check (reads amount only from the deposit clause, never sibling price clause)
     if (isOffPlanContext) {
       const depVndInfo = extractVndDepositFromUnmaskedLine(norm);
@@ -2700,6 +2797,13 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
     }
     if (!isDepositOnlyDoc) {
       if (!hasEvaluatedInitialCap) missingCaps.push("initial_payment_percent (<= 30%, Art. 25(1))");
+      if (
+        detectedDepositPct > 0 &&
+        maxObservedInitialPct > 0 &&
+        !hasInitialDepositInclusionClarity
+      ) {
+        missingCaps.push("initial_payment_includes_deposit (Art. 25(1))");
+      }
       if (!hasEvaluatedPreHandoverCap) {
         missingCaps.push("pre_handover_cumulative_percent (<= 70%/50%, Art. 25(1)-(2))");
       }
