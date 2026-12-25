@@ -3069,7 +3069,7 @@
   }
 
   .tthc-drift-gate-card.is-warn {
-    border-inline-start: 4px solid var(--brand-gold);
+    border-inline-start: 4px solid var(--gold);
   }
 
   .tthc-drift-gate-card.is-hold {
@@ -3100,7 +3100,7 @@
   .tthc-drift-severity-tile.is-amended,
   .tthc-drift-severity-tile.is-not-yet-effective,
   .tthc-drift-severity-tile.is-unverified {
-    border-inline-start: 3px solid var(--brand-gold);
+    border-inline-start: 3px solid var(--gold);
   }
 
   .tthc-drift-severity-tile.is-active {
@@ -3117,11 +3117,11 @@
   .tthc-drift-vbhn-banner {
     padding: 0.65rem 0.85rem;
     border: 1px solid var(--border-color);
-    border-inline-start: 4px solid var(--brand-gold);
+    border-inline-start: 4px solid var(--gold);
     border-radius: var(--radius-sm);
     background-color: var(--bg-subtle);
     font-size: 0.82rem;
-    color: var(--text-secondary);
+    color: var(--text-muted);
     margin-block-end: 0.75rem;
   }
 

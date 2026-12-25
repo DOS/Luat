@@ -4546,8 +4546,11 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(searchProcTool.inputSchema.properties.level.enum.includes(searchRpc.params.arguments.level));
       assert.equal(typeof searchRpc.params.arguments.full_process, "boolean");
 
-      // Parse Make / n8n Webhook JSON payload
+      // Parse Make / n8n Webhook JSON payload (top-level keys match workflows/make & workflows/n8n directly)
       const webhookObj = JSON.parse(prodSnips.snippets.webhook);
+      assert.equal(webhookObj.code_or_slug, "1.001193");
+      assert.equal(webhookObj.procedure_code, "1.001193");
+      assert.equal(webhookObj.as_of_date, "2025-07-01");
       assert.equal(webhookObj.request.code_or_slug, "1.001193");
       assert.equal(webhookObj.request.as_of_date, "2025-07-01");
       assert.equal(webhookObj.audit_summary.gate, "HOLD");
@@ -4559,6 +4562,66 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       );
       assert.ok(webhookObj.disclaimer.en.includes("not legal advice"));
       assert.ok(webhookObj.disclaimer.vi.includes("không phải tư vấn pháp lý"));
+
+      // Regression: editing procedureCode on Preset 1 must NOT inherit Preset 1's basisSpecs
+      const editedCodeRes = portal.evaluateTthcDrift({
+        presetId: "enterprise_1001193",
+        procedureCode: "1.000123",
+        asOfDate: "2026-03-15",
+        level: "province",
+        manualBasesText: "",
+      });
+      assert.equal(editedCodeRes.valid, true);
+      assert.equal(editedCodeRes.legalBases.length, 0);
+      assert.equal(editedCodeRes.hasDriftAlert, false);
+      assert.equal(editedCodeRes.liveAuditRecommended, true);
+      assert.equal(editedCodeRes.gate, "WARN");
+
+      // Regression: zero bitemporal future-law leakage in superseded_by before expiry cutover
+      const p3Jun30Snips = JSON.parse(portal.buildTthcDriftSnippets(p3Jun30_2026, { env: "prod" }).snippets.webhook);
+      const dec123DriftBefore = p3Jun30Snips.audit_summary.drifted_legal_bases.find(
+        (item) => item.doc_number === "123/2020/NĐ-CP"
+      );
+      assert.ok(dec123DriftBefore);
+      assert.equal(dec123DriftBefore.status, "amended");
+      assert.equal(dec123DriftBefore.superseded_by, null);
+
+      const p2BeforeSnips = JSON.parse(portal.buildTthcDriftSnippets(p2Before, { env: "prod" }).snippets.webhook);
+      const vbhnBefore = p2BeforeSnips.audit_summary.drifted_legal_bases.find(
+        (item) => item.doc_number === "05/VBHN-BKHĐT"
+      );
+      assert.ok(vbhnBefore);
+      assert.equal(vbhnBefore.superseded_by, null);
+
+      // Regression: short Canonical URI aliases (vn/nd/2025/168-nd-cp) & secret redaction in manual input
+      const shortAliasRes = portal.evaluateTthcDrift({
+        presetId: "custom_audit",
+        procedureCode: "1.000123",
+        asOfDate: "2026-03-15",
+        level: "",
+        manualBasesText: "vn/nd/2025/168-nd-cp",
+      });
+      assert.equal(shortAliasRes.valid, true);
+      assert.equal(shortAliasRes.gate, "ALLOW");
+      assert.equal(shortAliasRes.severityCounts.active, 1);
+
+      const unverifiedAndSecretRes = portal.evaluateTthcDrift({
+        presetId: "custom_audit",
+        procedureCode: "1.000123",
+        asOfDate: "2026-03-15",
+        level: "",
+        manualBasesText: "99/2024/TT-BTC\ndos_sk_live_secret_token_123456789012345",
+      });
+      assert.equal(unverifiedAndSecretRes.valid, true);
+      assert.equal(unverifiedAndSecretRes.gate, "WARN");
+      assert.equal(unverifiedAndSecretRes.hasDriftAlert, false);
+      assert.equal(unverifiedAndSecretRes.driftedBases.length, 0);
+      assert.equal(unverifiedAndSecretRes.unverifiedBases.length, 2);
+      const unverifiedWebhook = portal.buildTthcDriftSnippets(unverifiedAndSecretRes, { env: "prod" }).snippets.webhook;
+      assert.equal(/dos_sk_[A-Za-z0-9_]{12,}/.test(unverifiedWebhook), false);
+      const unverifiedWebhookObj = JSON.parse(unverifiedWebhook);
+      assert.equal(unverifiedWebhookObj.audit_summary.drifted_legal_bases.length, 0);
+      assert.equal(unverifiedWebhookObj.audit_summary.unverified_legal_bases.length, 2);
 
       // Click all 4 snippet tabs + Beta gateway switch + zero secret leaks
       document.querySelector('.tthc-drift-preset-btn[data-tthc-drift-preset="enterprise_1001193"]').click();

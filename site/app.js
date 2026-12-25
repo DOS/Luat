@@ -12970,6 +12970,7 @@
       amendedByUri: null,
       partiallyRepealedFrom: null,
       expiredFrom: null,
+      supersededFrom: "2025-07-01",
       supersededBy: "168/2025/NĐ-CP",
       supersededByUri: "vn/nd/2025/168-2025-nd-cp",
       isVbhn: true,
@@ -13114,6 +13115,10 @@
     TTHC_DRIFT_BASIS_LOOKUP.set(normalizeDocNumber(basis.docNumber), basis);
     TTHC_DRIFT_BASIS_LOOKUP.set(basis.uri.toLowerCase(), basis);
     TTHC_DRIFT_BASIS_LOOKUP.set(basis.id, basis);
+    const shortUri = basis.uri.toLowerCase().replace(/^vn\/([a-z]+)\/(\d{4})\/([a-z0-9]+)-\2-/, "vn/$1/$2/$3-");
+    if (shortUri !== basis.uri.toLowerCase()) {
+      TTHC_DRIFT_BASIS_LOOKUP.set(shortUri, basis);
+    }
   }
 
   const TTHC_DRIFT_PRESETS = Object.freeze({
@@ -13280,7 +13285,8 @@
       .slice(0, 25);
     const seen = new Set();
     const parsed = [];
-    for (const token of tokens) {
+    for (const rawItem of tokens) {
+      const token = sanitizeSecretLikeText(rawItem);
       const lower = token.toLowerCase();
       const normKey = normalizeDocNumber(token);
       const matched =
@@ -13351,6 +13357,7 @@
         unverifiedCount: 0,
         legalBases: [],
         driftedBases: [],
+        unverifiedBases: [],
       };
     }
 
@@ -13371,6 +13378,7 @@
             expiredFrom: entry.matched.expiredFrom,
             amendedFrom: entry.matched.amendedFrom,
             partiallyRepealedFrom: entry.matched.partiallyRepealedFrom,
+            supersededFrom: entry.matched.supersededFrom || null,
             amendedBy: entry.matched.amendedBy,
             supersededBy: entry.matched.supersededBy,
             supersededByUri: entry.matched.supersededByUri,
@@ -13393,6 +13401,7 @@
             expiredFrom: null,
             amendedFrom: null,
             partiallyRepealedFrom: null,
+            supersededFrom: null,
             amendedBy: null,
             supersededBy: null,
             supersededByUri: null,
@@ -13402,13 +13411,13 @@
             noteVi: "Chưa nằm trong bộ mẫu offline — chạy GET /v1/law/procedures/{code} hoặc POST /v1/law/effectiveness trên api.dos.ai để xác thực trực tuyến.",
             noteEn: "Not in the offline sample catalog — run GET /v1/law/procedures/{code} or POST /v1/law/effectiveness on api.dos.ai for live verification.",
             status: "unverified",
-            driftAlert: true,
+            driftAlert: false,
             driftSeverity: null,
             isVbhn: Boolean(entry.isVbhn),
           });
         }
       }
-    } else if (preset) {
+    } else if (preset && codeCheck.normalized === preset.procedureCode) {
       for (const spec of preset.basisSpecs) {
         if (spec.citedFrom && asOfRaw < spec.citedFrom) {
           continue;
@@ -13424,6 +13433,7 @@
           expiredFrom: basis.expiredFrom,
           amendedFrom: basis.amendedFrom,
           partiallyRepealedFrom: basis.partiallyRepealedFrom,
+          supersededFrom: basis.supersededFrom || null,
           amendedBy: basis.amendedBy,
           supersededBy: basis.supersededBy,
           supersededByUri: basis.supersededByUri,
@@ -13452,7 +13462,10 @@
       }
     }
 
-    const driftedBases = evaluatedBases.filter((item) => item.driftAlert || item.isVbhn);
+    const driftedBases = evaluatedBases.filter(
+      (item) => (item.driftAlert && item.status !== "unverified") || item.isVbhn
+    );
+    const unverifiedBases = evaluatedBases.filter((item) => item.status === "unverified");
     const liveAuditRecommended = evaluatedBases.length === 0 || unverifiedCount > 0;
     const hasDriftAlert =
       severityCounts.expired > 0 ||
@@ -13514,6 +13527,7 @@
       unverifiedCount,
       legalBases: evaluatedBases,
       driftedBases,
+      unverifiedBases,
     };
   }
 
@@ -13629,21 +13643,35 @@
       cliSearchParts.join(" "),
     ].join("\n");
 
+    const resolveActiveSupersededBy = (item) => {
+      if (!item.supersededBy) return null;
+      if (item.status === "expired" || item.status === "partially_repealed") {
+        return item.supersededBy;
+      }
+      if (item.isVbhn && item.supersededFrom && asOfDate >= item.supersededFrom) {
+        return item.supersededBy;
+      }
+      return null;
+    };
+
+    const webhookRequestFields = {
+      code_or_slug: code,
+      procedure_code: code,
+      as_of_date: asOfDate,
+      q: evalRes.searchQuery || code,
+      ...(evalRes.level ? { level: evalRes.level } : {}),
+      ...(evalRes.agencyCode ? { agency_code: evalRes.agencyCode } : {}),
+      ...(evalRes.fullProcess ? { full_process: true } : {}),
+    };
+
     const webhookPayload = {
+      ...webhookRequestFields,
       workflow_template: "tthc-procedure-drift-alert",
       webhook_endpoints: {
         n8n: "/webhook/dos-mcp-tthc-drift-monitor",
         make: "gateway:CustomWebHook (workflows/make/tthc-procedure-drift-alert.blueprint.json)",
       },
-      request: {
-        code_or_slug: code,
-        procedure_code: code,
-        as_of_date: asOfDate,
-        q: evalRes.searchQuery || code,
-        ...(evalRes.level ? { level: evalRes.level } : {}),
-        ...(evalRes.agencyCode ? { agency_code: evalRes.agencyCode } : {}),
-        ...(evalRes.fullProcess ? { full_process: true } : {}),
-      },
+      request: webhookRequestFields,
       audit_summary: {
         gate: evalRes.gate,
         has_drift_alert: evalRes.hasDriftAlert,
@@ -13654,7 +13682,12 @@
           doc_uri: item.uri,
           status: item.status,
           drift_severity: item.driftSeverity,
-          superseded_by: item.supersededBy,
+          superseded_by: resolveActiveSupersededBy(item),
+          is_vbhn: item.isVbhn,
+        })),
+        unverified_legal_bases: (evalRes.unverifiedBases || []).map((item) => ({
+          doc_number: item.docNumber,
+          status: item.status,
           is_vbhn: item.isVbhn,
         })),
         dvcqg_source_url: evalRes.dvcqgUrl,
@@ -13843,7 +13876,11 @@
           "div",
           { className: "einvoice-gate-badges" },
           el("span", { className: gateBadgeCls }, evalRes.gate),
-          el("span", { className: "badge" }, evalRes.hasDriftAlert ? "DRIFT" : "ACTIVE")
+          el(
+            "span",
+            { className: "badge" },
+            evalRes.hasDriftAlert ? "DRIFT" : evalRes.liveAuditRecommended ? "LIVE AUDIT" : "ACTIVE"
+          )
         )
       )
     );
@@ -13953,10 +13990,18 @@
         const metaChildren = [];
         if (basis.uri) metaChildren.push(el("code", {}, basis.uri));
         if (basis.effectiveFrom) metaChildren.push(el("span", {}, `effective ${basis.effectiveFrom}`));
-        if (basis.expiredFrom) metaChildren.push(el("span", {}, `expired ${basis.expiredFrom}`));
+        if (basis.expiredFrom) {
+          const expVerb = evalRes.asOfDate >= basis.expiredFrom ? "expired" : "expires";
+          metaChildren.push(el("span", {}, `${expVerb} ${basis.expiredFrom}`));
+        }
 
         const extraLines = [];
-        if (basis.supersededBy && (basis.status === "expired" || basis.status === "partially_repealed" || basis.isVbhn)) {
+        const isSupersededAtDate =
+          basis.supersededBy &&
+          (basis.status === "expired" ||
+            basis.status === "partially_repealed" ||
+            (basis.isVbhn && basis.supersededFrom && evalRes.asOfDate >= basis.supersededFrom));
+        if (isSupersededAtDate) {
           extraLines.push(
             el("div", { className: "kv-label" }, t("tthcDriftSupersededByLabel", basis.supersededBy))
           );
