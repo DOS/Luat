@@ -1506,5 +1506,117 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     const cit59 = cuaExt.citations.find((c) => c.citedDocNumber === "59/2020/QH14");
     assert.equal(cit168?.citedArticle, "");
     assert.equal(cit59?.citedArticle, "Điều 10");
+
+    // 13. Old-style Vietnamese tone placement (`hoá đơn`) triggers cashless gate without corrupting `thanh toán` / `tài khoản`
+    const oldToneBody =
+      "Gửi Quý công ty hoá đơn tháng này. MST: 0101234567. Giá trị hoá đơn: 12.000.000.";
+    const oldToneExt = extractEmailEntities({ subject: "Hoá đơn", body: oldToneBody });
+    assert.equal(oldToneExt.hasInvoiceContext, true);
+    assert.equal(oldToneExt.maxInvoiceAmountVnd, 12_000_000);
+    const oldToneAudit = await auditEmailCompliance(
+      { subject: "Hoá đơn", body: oldToneBody },
+      { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+    );
+    assert.equal(oldToneAudit.overall_verdict, "WARN");
+    assert.equal(oldToneAudit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+
+    // 14. Active replacement/repeal relations fail-closed to HOLD when effective_from <= asOfDate
+    const activeReplacedCitation = classifyCitationVerification(
+      {
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: true,
+        evidence_pack: {
+          confidence: "high",
+          evidence: [
+            {
+              doc_number: "01/2021/NĐ-CP",
+              effectiveness_at_date: "effective",
+              node_uri: "/vn/decree/2021/01-2021-nd-cp",
+              related_modifications: [
+                {
+                  relation_type: "replaced_by",
+                  target_doc: "168/2025/NĐ-CP",
+                  effective_from: "2025-07-01",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      { citedDocNumber: "01/2021/NĐ-CP", asOfDate: "2025-07-01" }
+    );
+    assert.equal(activeReplacedCitation.decision, "HOLD");
+    assert.equal(activeReplacedCitation.label, "EXPIRED");
+    assert.equal(activeReplacedCitation.replaced_by, "168/2025/NĐ-CP (2025-07-01)");
+
+    const futureReplacedCitation = classifyCitationVerification(
+      {
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: true,
+        evidence_pack: {
+          confidence: "high",
+          evidence: [
+            {
+              doc_number: "01/2021/NĐ-CP",
+              effectiveness_at_date: "effective",
+              node_uri: "/vn/decree/2021/01-2021-nd-cp",
+              related_modifications: [
+                {
+                  relation_type: "replaced_by",
+                  target_doc: "168/2025/NĐ-CP",
+                  effective_from: "2025-07-01",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      { citedDocNumber: "01/2021/NĐ-CP", asOfDate: "2025-06-30" }
+    );
+    assert.equal(futureReplacedCitation.decision, "ALLOW");
+
+    const activeRepealedEff = classifyEffectivenessStatus(
+      {
+        uri: "/vn/decree/2021/01-2021-nd-cp",
+        effectiveness_status: "effective",
+        modifying_edges: [
+          {
+            relation_type: "replaces",
+            source_node_uri: "/vn/decree/2025/168-2025-nd-cp",
+            effective_from: "2025-07-01",
+          },
+        ],
+      },
+      { canonicalUri: "/vn/decree/2021/01-2021-nd-cp", asOfDate: "2025-07-01" }
+    );
+    assert.equal(activeRepealedEff.decision, "HOLD");
+
+    const futureRepealedEff = classifyEffectivenessStatus(
+      {
+        uri: "/vn/decree/2021/01-2021-nd-cp",
+        effectiveness_status: "effective",
+        modifying_edges: [
+          {
+            relation_type: "replaces",
+            source_node_uri: "/vn/decree/2025/168-2025-nd-cp",
+            effective_from: "2025-07-01",
+          },
+        ],
+      },
+      { canonicalUri: "/vn/decree/2021/01-2021-nd-cp", asOfDate: "2025-06-30" }
+    );
+    assert.equal(futureRepealedEff.decision, "ALLOW");
+
+    // 15. HS-labelled list preserves Chapter 20 codes like `2008.11.10` while unlabeled dates stay skipped
+    const hsListExt = extractEmailEntities({
+      subject: "Xuất nhập khẩu",
+      body: "Mã HS 8517.13.00, 2008.11.10. Ngày ký 2025.07.01.",
+    });
+    assert.deepEqual(
+      hsListExt.hsCodes.map((h) => h.code),
+      ["85171300", "20081110"]
+    );
   });
 });

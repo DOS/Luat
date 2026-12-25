@@ -125,6 +125,46 @@ function looksLikeDottedCalendarDate(rawGrouped) {
   return isValidIsoDate(`${match[1]}-${match[2]}-${match[3]}`);
 }
 
+/**
+ * Folds old-style Vietnamese open-syllable tone placement (`hoá` -> `hóa`, `toà` -> `tòa`)
+ * while leaving closed syllables (`thanh toán`, `tài khoản`) untouched.
+ */
+function normalizeVietnameseTonePlacement(text) {
+  return String(text || "").replace(
+    /([Oo])([àáảãạÀÁẢÃẠ])(?![A-Za-zÀ-ỹĐđ])/g,
+    (_m, o, a) => {
+      const map = {
+        à: "òa",
+        á: "óa",
+        ả: "ỏa",
+        ã: "õa",
+        ạ: "ọa",
+        À: "ÒA",
+        Á: "ÓA",
+        Ả: "ỎA",
+        Ã: "ÕA",
+        Ạ: "ỌA",
+      };
+      const rep = map[a] || `${o}${a}`;
+      if (o === "O" && a === a.toLowerCase()) {
+        return rep[0].toUpperCase() + rep.slice(1);
+      }
+      return rep;
+    }
+  );
+}
+
+function isEffectiveOnOrBefore(effectiveFrom, asOfDate) {
+  if (typeof effectiveFrom !== "string" || !effectiveFrom.trim()) {
+    return true;
+  }
+  const iso = effectiveFrom.trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+    return true;
+  }
+  return iso <= asOfDate;
+}
+
 async function runBounded(items, concurrency, fn) {
   const results = new Array(items.length);
   let nextIdx = 0;
@@ -200,7 +240,7 @@ export function extractEmailEntities(email, options = {}) {
   const sender = sanitizePlainText(rawSender, MAX_SENDER_CHARS);
   const body = sanitizePlainText(rawBody, maxBodyChars);
 
-  const combined = [subject, sender, body].filter(Boolean).join("\n");
+  const combined = normalizeVietnameseTonePlacement([subject, sender, body].filter(Boolean).join("\n"));
   let entitiesTruncated = false;
 
   // 1. Vietnamese MST / 12-digit CCCD HKD tax codes (order-independent buyer vs supplier resolution)
@@ -491,11 +531,17 @@ export function extractEmailEntities(email, options = {}) {
     }
   }
 
-  // 5b. Labeled 4/6/8-digit HS codes (space grouping ONLY for exact 8-digit `\d{4} \d{2} \d{2}` so quantities like `8517 12 chiếc` stay 4-digit)
-  const labeledHsRe =
-    /(?:^|[\s([,;:|])(?:M[ãa][ \t]{1,4}HS|HS(?:[ \t]{1,4}(?:code|tariff))?)[ \t]{0,8}(?:[:#—–-][ \t]{0,8})?(\d{4} \d{2} \d{2}|\d{4}(?:\.?\d{2}){0,2})(?!\d)/gi;
-  while ((m = labeledHsRe.exec(combined)) !== null) {
-    pushHs(m[1]);
+  // 5b. Labeled 4/6/8-digit HS codes and HS-labelled lists (`Mã HS 8517.13.00, 2008.11.10`),
+  // preserving codes like `2008.11.10` (HS Chapter 20) that would otherwise look like calendar dates.
+  // Space grouping is restricted to exact 8-digit `\d{4} \d{2} \d{2}` so quantities like `8517 12 chiếc` stay 4-digit.
+  const labeledHsListRe =
+    /(?:^|[\s([,;:|])(?:M[ãa][ \t]{1,4}HS|HS(?:[ \t]{1,4}(?:codes?|tariff))?)[ \t]{0,8}(?:[:#—–-][ \t]{0,8})?((?:\d{4} \d{2} \d{2}|\d{4}(?:\.?\d{2}){0,2})(?:[ \t]{0,4}(?:[,;/&]|và|and)[ \t]{0,4}(?:\d{4} \d{2} \d{2}|\d{4}(?:\.?\d{2}){0,2})){0,19})(?!\d)/gi;
+  const hsTokenRe = /\d{4} \d{2} \d{2}|\d{4}(?:\.?\d{2}){0,2}/g;
+  while ((m = labeledHsListRe.exec(combined)) !== null) {
+    const tokens = m[1].match(hsTokenRe) || [];
+    for (const tok of tokens) {
+      pushHs(tok);
+    }
   }
 
   // 6. Mentioned FTA regimes in email appearance order (`EVFTA`, `ATIGA`, `CPTPP`, `AKFTA`, `VN-EAEU` -> `VN_EAEU`, ...)
@@ -841,6 +887,40 @@ export function classifyCitationVerification(payload, options = {}) {
     typeof primaryEvidence?.effectiveness_at_date === "string"
       ? primaryEvidence.effectiveness_at_date.trim().toLowerCase()
       : "";
+  const effectiveAsOf =
+    typeof options.asOfDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(options.asOfDate)
+      ? options.asOfDate
+      : typeof payload.as_of_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(payload.as_of_date)
+        ? payload.as_of_date
+        : formatVietnamIsoDate(new Date());
+
+  const relatedMods = Array.isArray(primaryEvidence?.related_modifications)
+    ? primaryEvidence.related_modifications
+    : [];
+  const incomingReplacementMods = relatedMods.filter((rm) => {
+    const rel = String(rm?.relation_type || "").trim().toLowerCase();
+    return /^(?:replaced_by|repealed_by|superseded_by|abolished_by)$/.test(rel);
+  });
+  const activeReplacementMods = incomingReplacementMods.filter((rm) =>
+    isEffectiveOnOrBefore(rm?.effective_from, effectiveAsOf)
+  );
+  const replacementMods = incomingReplacementMods
+    .map((rm) => {
+      const target = String(rm?.target_doc || rm?.target_uri || "").trim();
+      const effFrom =
+        typeof rm?.effective_from === "string" && rm.effective_from.trim()
+          ? ` (${rm.effective_from.trim()})`
+          : "";
+      return target ? `${target}${effFrom}` : "";
+    })
+    .filter(Boolean);
+  const replacedBy =
+    replacementMods.length > 0
+      ? replacementMods.join(", ")
+      : typeof primaryEvidence?.replaced_by === "string" && primaryEvidence.replaced_by.trim()
+        ? primaryEvidence.replaced_by.trim()
+        : null;
+
   let luatUrl = sanitizeOfficialLegalUrl(primaryEvidence?.official_url);
   if (!luatUrl && typeof primaryEvidence?.node_uri === "string") {
     try {
@@ -861,11 +941,12 @@ export function classifyCitationVerification(payload, options = {}) {
     verdict === "expired" ||
     verdict === "contradicted" ||
     primaryEffAtDate === "expired" ||
-    primaryEffAtDate === "not_yet_effective"
+    primaryEffAtDate === "not_yet_effective" ||
+    activeReplacementMods.length > 0
   ) {
     decision = "HOLD";
     label =
-      verdict === "expired" || primaryEffAtDate === "expired"
+      verdict === "expired" || primaryEffAtDate === "expired" || activeReplacementMods.length > 0
         ? "EXPIRED"
         : verdict === "contradicted"
           ? "CONTRADICTED"
@@ -891,30 +972,6 @@ export function classifyCitationVerification(payload, options = {}) {
     decision = "WARN";
     label = "PARTIALLY SUPPORTED";
   }
-
-  const relatedMods = Array.isArray(primaryEvidence?.related_modifications)
-    ? primaryEvidence.related_modifications
-    : [];
-  const replacementMods = relatedMods
-    .filter((rm) => {
-      const rel = String(rm?.relation_type || "").trim().toLowerCase();
-      return /^(?:replaced_by|repealed_by|superseded_by|abolished_by)$/.test(rel);
-    })
-    .map((rm) => {
-      const target = String(rm?.target_doc || rm?.target_uri || "").trim();
-      const effFrom =
-        typeof rm?.effective_from === "string" && rm.effective_from.trim()
-          ? ` (${rm.effective_from.trim()})`
-          : "";
-      return target ? `${target}${effFrom}` : "";
-    })
-    .filter(Boolean);
-  const replacedBy =
-    replacementMods.length > 0
-      ? replacementMods.join(", ")
-      : typeof primaryEvidence?.replaced_by === "string" && primaryEvidence.replaced_by.trim()
-        ? primaryEvidence.replaced_by.trim()
-        : null;
 
   return {
     decision,
@@ -980,12 +1037,32 @@ export function classifyEffectivenessStatus(payload, options = {}) {
     .filter(Boolean)
     .join(", ");
 
+  const effectiveAsOf =
+    typeof options.asOfDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(options.asOfDate)
+      ? options.asOfDate
+      : typeof payload.as_of_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(payload.as_of_date)
+        ? payload.as_of_date
+        : formatVietnamIsoDate(new Date());
+  const hasActiveRepealOrReplaceEdge = edges.some((e) => {
+    const rel = String(e?.relation_type || "").trim().toLowerCase();
+    return (
+      /^(?:repeals|replaces|abolishes|supersedes|repealed_by|replaced_by|superseded_by|abolished_by)$/.test(
+        rel
+      ) && isEffectiveOnOrBefore(e?.effective_from, effectiveAsOf)
+    );
+  });
+
   const warnings = Array.isArray(payload.warnings)
     ? payload.warnings.map((w) => String(w)).filter(Boolean)
     : [];
 
   let decision = "HOLD";
-  if (effStatus === "expired" || effStatus === "repealed" || effStatus === "not_yet_effective") {
+  if (
+    effStatus === "expired" ||
+    effStatus === "repealed" ||
+    effStatus === "not_yet_effective" ||
+    hasActiveRepealOrReplaceEdge
+  ) {
     decision = "HOLD";
   } else if (effStatus === "amended") {
     decision = "WARN";
@@ -2425,6 +2502,7 @@ export async function auditEmailCompliance(emailInput, options = {}) {
       const classified = classifyCitationVerification(resp?.data, {
         isVbhn: cit.isVbhn,
         citedDocNumber: cit.citedDocNumber,
+        asOfDate,
         lang,
       });
       overallVerdict = maxVerdict(overallVerdict, classified.decision);
@@ -2463,7 +2541,7 @@ export async function auditEmailCompliance(emailInput, options = {}) {
             asOfDate
           )
         : await withAuditDeadline(() => client.checkEffectiveness(uri, asOfDate));
-      const classified = classifyEffectivenessStatus(resp?.data, { canonicalUri: uri, lang });
+      const classified = classifyEffectivenessStatus(resp?.data, { canonicalUri: uri, asOfDate, lang });
       overallVerdict = maxVerdict(overallVerdict, classified.decision);
       return { uri, ...classified };
     } catch (err) {
