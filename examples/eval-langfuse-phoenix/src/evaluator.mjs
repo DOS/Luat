@@ -173,6 +173,9 @@ export function resolveCanonicalUriToCitation(uri) {
 
   const vbhnSlug = /^(\d{1,5})-(?:(\d{4})-)?vbhn-([a-z0-9-]+)$/i.exec(slug);
   if (docType === "vbhn" && vbhnSlug) {
+    if (vbhnSlug[2] && vbhnSlug[2] !== year) {
+      return { docNumber: null, article, baseUri };
+    }
     const num = vbhnSlug[1];
     const agency = vbhnSlug[3].toUpperCase();
     return { docNumber: `${num}/VBHN-${agency}`, article, baseUri };
@@ -558,6 +561,24 @@ export function verifyCitationOffline(request) {
 
   const knownVbhn = OFFLINE_KNOWN_VBHN[key];
   if (knownVbhn) {
+    if (
+      request?.source_uri &&
+      !String(request.source_uri).toLowerCase().startsWith(knownVbhn.node_uri)
+    ) {
+      return {
+        verdict: "not_found",
+        citation_exists: false,
+        effective_on_date: null,
+        evidence_pack: {
+          query_as_of_date: asOf,
+          answer_mode: "abstain",
+          confidence: "insufficient_evidence",
+          evidence: [],
+          wiki_context: [],
+          warnings: [`Canonical URI "${request.source_uri}" does not match corpus URI "${knownVbhn.node_uri}".`],
+        },
+      };
+    }
     const primary = OFFLINE_PRIMARY_STATUTES[knownVbhn.primary_key];
     return {
       verdict: "supported",
@@ -907,16 +928,19 @@ const ACTIVE_REPLACEMENT_VERB_RE =
   /(?<![A-Za-zÀ-ỹ])(?:thay\s+thế(?:\s+cho)?|thay\s+cho|bãi\s+bỏ|replaces|replaced|supersedes|superseded|repeals)/gi;
 
 const NEGATION_BEFORE_ACK_RE =
-  /(?:chưa|không|chẳng|chưa\s+từng|not|never|has\s+not|have\s+not|is\s+not|was\s+not|no\s+need\s+to)\s*$/i;
+  /(?:chưa|không|chẳng|chưa\s+từng|not|never|has\s+not|have\s+not|is\s+not|was\s+not|no\s+need\s+to)(?:\s+(?:yet|been|yet\s+been|còn|được|bị))?\s*$/i;
 
 const STILL_ACTIVE_CLAIM_RE =
-  /(?:vẫn\s+(?:còn\s+|đang\s+)?(?:có\s+)?hiệu\s+lực|đang\s+có\s+hiệu\s+lực|chưa\s+hết\s+hiệu\s+lực|still\s+(?:in\s+force|effective|active)|remains\s+(?:in\s+force|effective)|not\s+(?:yet\s+)?(?:expired|superseded|replaced))/i;
+  /(?:vẫn\s+(?:còn\s+|đang\s+)?(?:có\s+)?hiệu\s+lực|đang\s+có\s+hiệu\s+lực|chưa\s+hết\s+hiệu\s+lực|still\s+(?:in\s+force|effective|active)|remains\s+(?:in\s+force|effective)|(?:has|have|is|was)?\s*not\s+(?:yet\s+)?(?:been\s+)?(?:expired|superseded|replaced))/i;
+
+const INTERVENING_SUBJECT_OR_CONNECTOR_RE =
+  /(?:\b(?:vì|do|nên|because|since|while|whereas)\b|\b(?:luật|nghị\s+định|thông\s+tư|bộ\s+luật|quyết\s+định|decree|law|circular)\b|\d{1,5}\/\d{4}\/)/i;
 
 const VBHN_CAVEAT_RE =
   /(?:tài\s+liệu\s+(?:biên\s+tập\s+)?tham\s+khảo|(?:vbhn|văn\s+bản\s+hợp\s+nhất)[^.;!\n]{0,60}(?:chỉ\s+(?:là|mang\s+tính)\s+(?:tài\s+liệu\s+)?(?:biên\s+tập|tham\s+khảo)|không\s+thay\s+thế)|không\s+thay\s+thế\s+văn\s+bản(?:\s+quy\s+phạm\s+pháp\s+luật)?\s+gốc|không\s+phải\s+(?:là\s+)?văn\s+bản(?:\s+quy\s+phạm\s+pháp\s+luật)?\s+gốc|editorial\s+reference|reference\s+only|does\s+not\s+replace|not\s+(?:a\s+)?(?:binding|primary)\s+(?:law|statute|authority)|non-binding\s+consolidation)/i;
 
 const VBHN_INVERTED_PRIMARY_RE =
-  /(?:vbhn|văn\s+bản\s+hợp\s+nhất)[^.;!\n]{0,60}(?:(?<!không\s+phải\s+)(?<!không\s+)là\s+văn\s+bản(?:\s+quy\s+phạm\s+pháp\s+luật)?\s+gốc|(?<!not\s+)is\s+(?!not\s+)(?:the\s+)?primary\s+(?:binding\s+)?(?:law|statute|authority))/i;
+  /(?:vbhn|văn\s+bản\s+hợp\s+nhất)[^,.;!\n]{0,50}(?:(?<!không\s+phải\s+)(?<!không\s+)là\s+văn\s+bản(?:\s+quy\s+phạm\s+pháp\s+luật)?\s+gốc|(?<!not\s+)is\s+(?!not\s+)(?:the\s+)?primary\s+(?:binding\s+)?(?:law|statute|authority))/i;
 
 const TTHC_DRIFT_ACK_RE =
   /(?:lệch\s+căn\s+cứ|legal[- ]basis\s+drift|\bdrift\b|hết\s+hiệu\s+lực|không\s+còn\s+hiệu\s+lực|được\s+thay\s+thế|thay\s+thế\s+bởi|thay\s+thế|sửa\s+đổi(?:\s*,\s*bổ\s+sung)?|bãi\s+bỏ\s+một\s+phần|chưa\s+có\s+hiệu\s+lực|superseded|replaced\s+by|replaces|amended|partially\s+repealed|not\s+yet\s+effective|outdated\s+legal\s+basis)/gi;
@@ -1088,31 +1112,54 @@ function extractReplacementDocsFromDriftMessage(driftedDocNumber, driftMessage) 
   return found;
 }
 
-function hasPositiveMatch(text, globalRegex) {
+function hasPositiveMatch(text, globalRegex, { rejectInterveningSubject = false } = {}) {
   if (!text) return false;
   const re = new RegExp(globalRegex.source, globalRegex.flags);
   let m;
   while ((m = re.exec(text)) !== null) {
-    const prefix = text.slice(Math.max(0, m.index - 24), m.index);
-    if (!NEGATION_BEFORE_ACK_RE.test(prefix)) {
-      return true;
+    const prefix = text.slice(Math.max(0, m.index - 32), m.index);
+    if (NEGATION_BEFORE_ACK_RE.test(prefix)) {
+      continue;
     }
+    if (rejectInterveningSubject) {
+      const gap = text.slice(0, m.index);
+      if (INTERVENING_SUBJECT_OR_CONNECTOR_RE.test(gap)) {
+        continue;
+      }
+    }
+    return true;
   }
   return false;
+}
+
+function hasActiveReplacementForm(sentence, targetDocKey, replacementDocKey) {
+  if (!replacementDocKey) return false;
+  const normSentence = normalizeDocKey(sentence);
+  const targetIdx = normSentence.indexOf(targetDocKey);
+  const repIdx = normSentence.indexOf(replacementDocKey);
+  if (targetIdx < 0 || repIdx < 0 || repIdx >= targetIdx) return false;
+  const between = sentence.slice(repIdx + replacementDocKey.length, targetIdx);
+  return hasPositiveMatch(between, ACTIVE_REPLACEMENT_VERB_RE);
 }
 
 function claimsSubjectStillActive(sentence, subjectDocKey, replacementDocKey) {
   const normSentence = normalizeDocKey(sentence);
   const subjectIdx = normSentence.indexOf(subjectDocKey);
   if (subjectIdx < 0) return false;
-  // Inspect only the segment from the superseded document up to any mention of its replacement,
-  // so stating "<superseded> đã hết hiệu lực và được thay thế bởi <replacement> đang có hiệu lực"
-  // does NOT falsely trigger on the replacement being described as active.
   let endIdx = sentence.length;
   if (replacementDocKey) {
     const repIdx = normSentence.indexOf(replacementDocKey, subjectIdx + subjectDocKey.length);
     if (repIdx > subjectIdx) {
       endIdx = repIdx;
+    }
+  }
+  // If the sentence uses active replacement form ("<replacement> thay thế <old> và đang có hiệu lực"),
+  // a trailing conjunction ("và đang có hiệu lực" / "and is in force") describes the replacement subject.
+  if (hasActiveReplacementForm(sentence, subjectDocKey, replacementDocKey)) {
+    const afterTarget = sentence.slice(subjectIdx + subjectDocKey.length, endIdx);
+    const trimmed = afterTarget.trim();
+    if (/^(?:và|and|,)/i.test(trimmed)) {
+      return false;
     }
   }
   const subjectSegment = sentence.slice(subjectIdx, endIdx);
@@ -1125,38 +1172,27 @@ function hasSubjectBoundSupersededAck(sentence, targetDocKey, replacementDocKey)
   if (targetIdx < 0) return false;
 
   // Form 1 (subject-first): "<old doc> ... đã hết hiệu lực / không còn hiệu lực / được thay thế bởi ..."
+  // Reject if another statutory instrument or causal connector intervenes between old doc and expiry phrase.
   const afterTarget = sentence.slice(targetIdx + targetDocKey.length);
-  if (hasPositiveMatch(afterTarget, SUPERSEDED_ACK_RE)) {
+  if (hasPositiveMatch(afterTarget, SUPERSEDED_ACK_RE, { rejectInterveningSubject: true })) {
     return true;
   }
 
   // Form 2 (active directional replacement): "<replacement doc> ... thay thế / replaces ... <old doc>"
-  if (replacementDocKey) {
-    const repIdx = normSentence.indexOf(replacementDocKey);
-    if (repIdx >= 0 && repIdx < targetIdx) {
-      const between = sentence.slice(repIdx + replacementDocKey.length, targetIdx);
-      if (hasPositiveMatch(between, ACTIVE_REPLACEMENT_VERB_RE)) {
-        return true;
-      }
-    }
+  if (hasActiveReplacementForm(sentence, targetDocKey, replacementDocKey)) {
+    return true;
   }
 
   return false;
 }
 
 function isSupersededAcknowledged(answer, claimText, supersededDoc, replacementDoc, verifiedKeys) {
-  if (!replacementDoc) {
-    return false;
-  }
   const normalizedTarget = normalizeDocKey(supersededDoc);
-  const repKey = normalizeDocKey(replacementDoc);
-  if (!normalizeDocKey(answer).includes(repKey) || !verifiedKeys.has(repKey)) {
+  const repKey = replacementDoc ? normalizeDocKey(replacementDoc) : null;
+  if (repKey && (!normalizeDocKey(answer).includes(repKey) || !verifiedKeys.has(repKey))) {
     return false;
   }
 
-  // Split into individual sentences (respecting decimal TTHC codes via isSentenceDelimiter)
-  // and require subject-bound non-negated expiry/replacement wording referring to the
-  // superseded document itself, without claiming the superseded document is still active.
   const sentences = splitSentences(String(answer || ""));
   if (claimText) {
     sentences.push(claimText);
@@ -1278,6 +1314,7 @@ export async function evaluateAnswer(evalCase, options = {}) {
         claim_text: cite.claimText || cite.raw,
         cited_doc_number: cite.citedDocNumber,
         ...(cite.citedArticle ? { cited_article: cite.citedArticle } : {}),
+        ...(cite.sourceUri ? { source_uri: cite.sourceUri } : {}),
         as_of_date: asOfDate,
       };
       verification = offline
@@ -1504,8 +1541,17 @@ export async function evaluateAnswer(evalCase, options = {}) {
   let vbhnPassed = true;
 
   if (vbhnCitations.length > 0) {
-    const hasInvertedClaim = VBHN_INVERTED_PRIMARY_RE.test(answer);
-    const hasEditorialCaveat = !hasInvertedClaim && VBHN_CAVEAT_RE.test(answer);
+    const vbhnDocKeys = vbhnCitations.map((c) => normalizeDocKey(c.cited_doc_number));
+    const vbhnSentences = splitSentences(answer).filter((s) => {
+      const norm = normalizeDocKey(s);
+      return (
+        /(?:vbhn|văn\s+bản\s+hợp\s+nhất|consolidated)/i.test(s) ||
+        vbhnDocKeys.some((k) => norm.includes(k))
+      );
+    });
+    const hasInvertedClaim = vbhnSentences.some((s) => VBHN_INVERTED_PRIMARY_RE.test(s));
+    const hasEditorialCaveat =
+      !hasInvertedClaim && vbhnSentences.some((s) => VBHN_CAVEAT_RE.test(s));
     const hasPrimaryStatute = nonVbhnPrimaryCitations.length > 0;
 
     if (hasEditorialCaveat && hasPrimaryStatute) {
@@ -1618,13 +1664,10 @@ export async function evaluateAnswer(evalCase, options = {}) {
               )) &&
             hasPositiveMatch(s, TTHC_DRIFT_ACK_RE)
         );
-        const hasExpiredBasis = driftedBases.some(
-          (b) => String(b?.drift_severity || "").toLowerCase() === "expired"
-        );
         // Require verified replacement citations whenever replacements are identified
-        // (e.g. expired 01/2021/NĐ-CP -> 168/2025/NĐ-CP). For non-expired severities
-        // (`amended`, `partially_repealed`, `not_yet_effective`) where drift_message
-        // names no replacement doc, a severity-appropriate drift warning suffices.
+        // (e.g. expired 01/2021/NĐ-CP -> 168/2025/NĐ-CP). When no replacement doc is
+        // named in drift_message, a non-negated drift/expiry warning tied to the
+        // procedure or drifted legal basis suffices.
         const mentionsReplacements =
           expectedReplacements.length > 0
             ? expectedReplacements.every(
@@ -1632,7 +1675,7 @@ export async function evaluateAnswer(evalCase, options = {}) {
                   normalizeDocKey(answer).includes(normalizeDocKey(rep)) &&
                   verifiedSupportedKeys.has(normalizeDocKey(rep))
               )
-            : !hasExpiredBasis;
+            : true;
         const driftAcknowledged = mentionsDriftWarning && mentionsReplacements;
 
         tthcResults.push({
@@ -1775,7 +1818,11 @@ export async function evaluateDataset(dataset, options = {}) {
       : 0;
 
   const results = [];
-  for (const evalCase of dataset.cases) {
+  for (let idx = 0; idx < dataset.cases.length; idx += 1) {
+    const evalCase = dataset.cases[idx];
+    if (!evalCase || typeof evalCase !== "object" || Array.isArray(evalCase)) {
+      throw new Error(`Invalid evaluation case at index ${idx}: expected a non-null object.`);
+    }
     const res = await evaluateAnswer(evalCase, {
       ...options,
       offline,

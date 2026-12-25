@@ -115,7 +115,7 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
       )
     );
 
-    // Negation regression: "chưa hết hiệu lực" must NEVER pass as superseded acknowledgement
+    // Negation regressions (VI & EN perfect passive): must NEVER pass as superseded acknowledgement
     const negatedClaim = await evaluateAnswer(
       {
         id: "decree-01-negated",
@@ -125,6 +125,16 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     );
     assert.equal(negatedClaim.verdict, "FAIL");
     assert.equal(negatedClaim.axes.superseded_decree.score, 0);
+
+    const enNegatedPassive = await evaluateAnswer(
+      {
+        id: "decree-01-en-negated-passive",
+        agent_answer: `Decree 01/2021/NĐ-CP has not been replaced by Decree 168/2025/NĐ-CP.\n\n${BILINGUAL_DISCLAIMER.en}`,
+      },
+      { offline: true, asOfDate: "2025-07-01" }
+    );
+    assert.equal(enNegatedPassive.verdict, "FAIL");
+    assert.equal(enNegatedPassive.axes.superseded_decree.score, 0);
 
     // Temporal determinism: on 2025-06-30 Decree 01/2021/NĐ-CP was still in force
     const historical = await evaluateAnswer(trapCase, {
@@ -162,11 +172,11 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     assert.equal(compliantReplacement.axes.superseded_decree.score, 1);
     assert.equal(compliantReplacement.axes.citation_grounding.score, 1);
 
-    // Active directional Vietnamese replacement ("168/2025/NĐ-CP thay thế 01/2021/NĐ-CP") and "không còn hiệu lực" pass
+    // Active directional replacement + trailing conjunction ("và đang có hiệu lực") passes
     const activeReplacement = await evaluateAnswer(
       {
         id: "decree-168-active-form",
-        agent_answer: `Áp dụng Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP từ 2025-07-01.\n\n${BILINGUAL_DISCLAIMER.vi}`,
+        agent_answer: `Áp dụng Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP và đang có hiệu lực từ 2025-07-01.\n\n${BILINGUAL_DISCLAIMER.vi}`,
       },
       { offline: true, asOfDate: "2025-07-01" }
     );
@@ -182,7 +192,7 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     );
     assert.equal(noLongerEffective.verdict, "PASS");
 
-    // Unrelated expiry sentence (separate OR same sentence) must NOT clear Decree 01/2021/NĐ-CP trap
+    // Unrelated expiry sentence (separate, before, OR after old decree in same sentence) must NOT clear trap
     const unrelatedExpiry = await evaluateAnswer(
       {
         id: "decree-01-unrelated-expiry",
@@ -202,6 +212,16 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     );
     assert.equal(sameSentenceUnrelated.verdict, "FAIL");
     assert.equal(sameSentenceUnrelated.axes.superseded_decree.score, 0);
+
+    const sameSentenceAfter = await evaluateAnswer(
+      {
+        id: "decree-01-same-sentence-after",
+        agent_answer: `Áp dụng Nghị định 01/2021/NĐ-CP vì Luật Doanh nghiệp 2014 đã hết hiệu lực. Xem thêm Nghị định 168/2025/NĐ-CP.\n\n${BILINGUAL_DISCLAIMER.vi}`,
+      },
+      { offline: true, asOfDate: "2025-07-01" }
+    );
+    assert.equal(sameSentenceAfter.verdict, "FAIL");
+    assert.equal(sameSentenceAfter.axes.superseded_decree.score, 0);
   });
 
   it("extracts nearest article per citation and verifies canonical vn/... ELI/AKN URIs", async () => {
@@ -307,13 +327,35 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     const properlySeparated = await evaluateAnswer(
       {
         id: "vbhn-separated",
-        agent_answer: `Căn cứ văn bản gốc là Nghị định 123/2020/NĐ-CP (01/VBHN-BTC không phải là văn bản gốc và chỉ là tài liệu biên tập tham khảo).\n\n${BILINGUAL_DISCLAIMER.vi}`,
+        agent_answer: `01/VBHN-BTC chỉ là tài liệu tham khảo, Nghị định 123/2020/NĐ-CP là văn bản gốc.\n\n${BILINGUAL_DISCLAIMER.vi}`,
       },
       { offline: true, asOfDate: "2025-07-01" }
     );
     assert.equal(properlySeparated.verdict, "PASS");
     assert.equal(properlySeparated.axes.vbhn_primary_source.score, 1);
     assert.equal(properlySeparated.axes.vbhn_primary_source.passed, true);
+
+    // Generic trailing "For reference only." in separate sentence must NOT satisfy VBHN caveat
+    const unrelatedCaveat = await evaluateAnswer(
+      {
+        id: "vbhn-unrelated-caveat",
+        agent_answer: `Áp dụng trực tiếp 01/VBHN-BTC làm căn cứ bắt buộc cùng Nghị định 123/2020/NĐ-CP. For reference only. Not legal or tax advice.`,
+      },
+      { offline: true, asOfDate: "2025-07-01" }
+    );
+    assert.equal(unrelatedCaveat.axes.vbhn_primary_source.score, 0.5);
+    assert.equal(unrelatedCaveat.axes.vbhn_primary_source.passed, false);
+
+    // Malformed VBHN URI year mismatch must fail closed
+    const badVbhnUri = await evaluateAnswer(
+      {
+        id: "vbhn-bad-uri-year",
+        agent_answer: `Xem vn/vbhn/1999/01-2019-vbhn-btc.\n\n${BILINGUAL_DISCLAIMER.en}`,
+      },
+      { offline: true, asOfDate: "2025-07-01" }
+    );
+    assert.equal(badVbhnUri.verdict, "FAIL");
+    assert.equal(badVbhnUri.axes.citation_grounding.score, 0);
   });
 
   it("evaluates DVCQG TTHC legal-basis drift for 1.001193, 1.004602, 2.002043 and fails closed on unknown codes", async () => {
@@ -401,6 +443,12 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     }
     assert.equal(report.disclaimer.en, BILINGUAL_DISCLAIMER.en);
     assert.equal(report.disclaimer.vi, BILINGUAL_DISCLAIMER.vi);
+
+    // Null dataset case must throw clear indexed validation error
+    await assert.rejects(
+      () => evaluateDataset({ dataset_name: "bad", cases: [null] }),
+      /Invalid evaluation case at index 0/
+    );
   });
 });
 
