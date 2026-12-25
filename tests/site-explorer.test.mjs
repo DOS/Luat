@@ -391,12 +391,22 @@ function createMiniDom(html) {
       if (!docListeners.has(type)) docListeners.set(type, []);
       docListeners.get(type).push(fn);
     },
+    dispatchEvent(event) {
+      event.preventDefault = event.preventDefault || (() => {
+        event.defaultPrevented = true;
+      });
+      const list = docListeners.get(event.type) || [];
+      for (const fn of list) {
+        fn.call(document, event);
+      }
+      return !event.defaultPrevented;
+    },
   };
 
   return { document, portalData: JSON.parse(portalDataJson) };
 }
 
-function bootPortalInVm(html, appJs) {
+function bootPortalInVm(html, appJs, extraContext = {}) {
   const { document, portalData } = createMiniDom(html);
   const storageMap = new Map();
   const localStorage = {
@@ -437,6 +447,7 @@ function bootPortalInVm(html, appJs) {
     requestAnimationFrame: (cb) => cb(),
     navigator: {},
     CommandEvent: function CommandEvent() {},
+    ...extraContext,
     // Explicitly omit fetch, XMLHttpRequest, WebSocket, EventSource to prove 0 network dependency
   };
   context.globalThis = context;
@@ -5510,7 +5521,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
     }
   });
 
-  it("renders Interactive Vietnam Statutory Legal, Tax & BHXH Deadline Calendar Explorer (#statutory-deadline-explorer) with 2025-2027 schedules, Art. 86 rollovers, BHXH Art. 34(4), 90-day FS, RFC 5545 .ics folding, WAI-ARIA tabs, zero network/innerHTML & EN/VI disclaimers", () => {
+  it("renders Interactive Vietnam Statutory Legal, Tax & BHXH Deadline Calendar Explorer (#statutory-deadline-explorer) with 2025-2027 schedules, Art. 86 rollovers, BHXH Art. 34(4), 90-day FS, RFC 5545 .ics folding, P2 polish (exact CRLF copy, canonical URIs, FYE UIDs, keyboard region, dynamic i18n timer, real Blob download), WAI-ARIA tabs, zero network/innerHTML & EN/VI disclaimers", async () => {
     const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-stat-cal-"));
     try {
       buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
@@ -5523,7 +5534,69 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         "site/styles.css must use responsive minmax(min(100%, ...), 1fr) on #statutory-deadline-explorer"
       );
 
-      const { document, portal } = bootPortalInVm(html, appJs);
+      const clipboardWrites = [];
+      const createdBlobs = [];
+      const createdObjectUrls = [];
+      const revokedObjectUrls = [];
+      const scheduledTimers = [];
+      let nextTimerId = 1;
+
+      class MockBlob {
+        constructor(parts, options = {}) {
+          this.parts = parts;
+          this.type = options.type || "";
+          this.text = parts.map((p) => String(p)).join("");
+          createdBlobs.push(this);
+        }
+      }
+      class MockURL extends URL {
+        static createObjectURL(blob) {
+          const objUrl = `blob:https://dos.luat.test/ics-${createdObjectUrls.length + 1}`;
+          createdObjectUrls.push({ url: objUrl, blob });
+          return objUrl;
+        }
+        static revokeObjectURL(url) {
+          revokedObjectUrls.push(url);
+        }
+      }
+
+      const { document, portal } = bootPortalInVm(html, appJs, {
+        Blob: MockBlob,
+        URL: MockURL,
+        navigator: {
+          clipboard: {
+            async writeText(text) {
+              clipboardWrites.push(text);
+            },
+          },
+        },
+        setTimeout(fn, delay) {
+          const id = nextTimerId++;
+          scheduledTimers.push({ id, fn, delay, cleared: false });
+          return id;
+        },
+        clearTimeout(id) {
+          const entry = scheduledTimers.find((t) => t.id === id);
+          if (entry) entry.cleared = true;
+        },
+      });
+
+      const clickedAnchors = [];
+      const origCreateElement = document.createElement.bind(document);
+      document.createElement = (tag) => {
+        const node = origCreateElement(tag);
+        if (String(tag).toLowerCase() === "a") {
+          const origClick = node.click.bind(node);
+          node.click = () => {
+            clickedAnchors.push({
+              href: node.getAttribute("href"),
+              download: node.getAttribute("download"),
+            });
+            return origClick();
+          };
+        }
+        return node;
+      };
 
       for (const id of [
         "statutory-deadline-explorer",
@@ -5561,11 +5634,11 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(q1Vat2026.nominal_date, "2026-04-30");
       assert.equal(q1Vat2026.effective_due_date, "2026-05-04");
       assert.equal(q1Vat2026.rollover_applied, true);
-      assert.equal(q1Vat2026.rollover_legal_basis, "vn/tt/2021/80-tt-btc#dieu_86");
+      assert.equal(q1Vat2026.rollover_legal_basis, "vn/tt/2021/80-tt-btc/art-86");
       // Tax Administration Law 38/2019 -> 108/2025/QH15 cutover on 2026-07-01
       const q2Vat2026 = s2026Q.events.find((e) => e.id === "vn-tax-quarterly-vat-pit-2026-q2");
       assert.ok(q2Vat2026.legal_basis.includes("vn/luat/2025/108-2025-qh15"));
-      assert.ok(q1Vat2026.legal_basis.includes("vn/luat/2019/38-2019-qh14#dieu_44"));
+      assert.ok(q1Vat2026.legal_basis.includes("vn/luat/2019/38-2019-qh14/art-44"));
       // 2026-07-01 statutory cutovers present
       assert.ok(s2026Q.events.some((e) => e.id === "transition-2026-07-01-law-108-2025-tax-administration"));
       assert.ok(s2026Q.events.some((e) => e.id === "transition-2026-07-01-decree-254-2026-einvoice-cutover"));
@@ -5584,6 +5657,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(bhxhJun2025.bhxh_regime, "58/2014/QH13");
       assert.ok(bhxhJul2025 && bhxhJul2025.effective_due_date === "2025-08-29");
       assert.equal(bhxhJul2025.bhxh_regime, "41/2024/QH15 Art. 34(4)");
+      assert.ok(bhxhJul2025.legal_basis.includes("vn/luat/2024/41-2024-qh15/art-34/cl-4"));
       assert.ok(s2025M.events.some((e) => e.id === "transition-2025-07-01-law-41-2024-bhxh"));
       assert.ok(s2025M.events.some((e) => e.id === "transition-2025-07-01-decree-168-2025-enterprise-registration"));
 
@@ -5598,7 +5672,26 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       const pitMar = sFyeMar.events.find((e) => e.category === "tax_annual_pit");
       assert.equal(citMar.nominal_date, "2026-06-30");
       assert.equal(fsMar.nominal_date, "2026-06-29");
+      assert.ok(fsMar.legal_basis.includes("vn/luat/2015/88-2015-qh13/art-29/cl-3"));
       assert.equal(pitMar.nominal_date, "2026-03-31", "PIT finalization must stay calendar-year anchored (Mar 31)");
+
+      // P2 #2: Every legal_basis URI across schedules must be a valid Canonical ELI/AKN URI (zero # fragments)
+      for (const sched of [s2026Q, s2025M, sFyeMar]) {
+        for (const ev of sched.events) {
+          for (const uri of ev.legal_basis || []) {
+            assert.equal(uri.includes("#"), false, `Event ${ev.id} emitted # fragment URI: ${uri}`);
+            const parsed = portal.parseAndValidateCanonicalUri(uri);
+            assert.equal(
+              parsed.valid,
+              true,
+              `Event ${ev.id} emitted invalid Canonical ELI/AKN URI "${uri}": ${JSON.stringify(parsed.errors)}`
+            );
+          }
+          if (ev.rollover_legal_basis) {
+            assert.equal(portal.parseAndValidateCanonicalUri(ev.rollover_legal_basis).valid, true);
+          }
+        }
+      }
 
       // 4. HKD 2026 (Law 108/2025 active from 2026-01-01) & Individual PIT (Apr 30 -> May 4, zero BHXH/CIT)
       const sHkd = portal.generatePortalStatutorySchedule({
@@ -5620,8 +5713,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(indPit.effective_due_date, "2026-05-04");
       assert.equal(sInd.summary.bhxh_events, 0);
 
-      // 5. RFC 5545 .ics serializer: strict CRLF, <= 75 UTF-8 octets per physical line, UTF-8 Vietnamese diacritics preserved
+      // 5. RFC 5545 .ics serializer: strict CRLF, <= 75 UTF-8 octets per physical line, UTF-8 diacritics & FYE-scoped UIDs (P2 #3)
       const icsBundle = portal.serializePortalScheduleToIcs(s2026Q);
+      const icsBundleFyeMar = portal.serializePortalScheduleToIcs(sFyeMar);
       assert.ok(icsBundle.icsText.startsWith("BEGIN:VCALENDAR\r\n"));
       assert.ok(icsBundle.icsText.endsWith("END:VCALENDAR\r\n"));
       assert.equal(icsBundle.icsText.replace(/\r\n/g, "").includes("\n"), false, ".ics must use strict CRLF only");
@@ -5630,6 +5724,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         assert.ok(Buffer.byteLength(line, "utf8") <= 75, `Line exceeded 75 UTF-8 octets: ${line}`);
       }
       const unfolded = icsBundle.icsText.replace(/\r\n[ \t]/g, "");
+      const unfoldedFyeMar = icsBundleFyeMar.icsText.replace(/\r\n[ \t]/g, "");
       assert.ok(unfolded.includes("BEGIN:VTIMEZONE"));
       assert.ok(unfolded.includes("TZID:Asia/Ho_Chi_Minh"));
       assert.ok(unfolded.includes("BEGIN:VEVENT"));
@@ -5637,12 +5732,28 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(unfolded.includes("Quyết toán thuế"));
       assert.ok(unfolded.includes("Not legal advice\\, not tax advice\\, and not professional advice"));
       assert.ok(unfolded.includes("Không phải tư vấn pháp lý\\, không phải tư vấn thuế"));
+      // P2 #3: UIDs carry FYE month suffix (-fye12@luat.app vs -fye03@luat.app) and never collide across FYEs
+      const uidsFye12 = [...unfolded.matchAll(/^UID:(.+)$/gm)].map((m) => m[1]);
+      const uidsFye03 = [...unfoldedFyeMar.matchAll(/^UID:(.+)$/gm)].map((m) => m[1]);
+      assert.ok(uidsFye12.length > 0 && uidsFye12.every((u) => u.endsWith("-fye12@luat.app")));
+      assert.ok(uidsFye03.length > 0 && uidsFye03.every((u) => u.endsWith("-fye03@luat.app")));
+      const fye12Set = new Set(uidsFye12);
+      for (const u of uidsFye03) {
+        assert.equal(fye12Set.has(u), false, `FYE03 UID collided with FYE12 UID: ${u}`);
+      }
 
-      // 6. DOM interactions: presets, category filter, WAI-ARIA tabs, Beta switch, Download button, VI/EN disclaimers
+      // 6. DOM interactions: presets, category filter, keyboard-accessible events list (P2 #4), WAI-ARIA tabs, Beta switch, exact CRLF copy (P2 #1), dynamic i18n copy timer (P2 #5), real Blob download (P2 #6)
       const summaryOut = document.getElementById("stat-cal-summary-output");
       const eventsOut = document.getElementById("stat-cal-events-output");
       const snippetsOut = document.getElementById("stat-cal-snippets-output");
       const fyeSelect = document.getElementById("stat-cal-fye-select");
+
+      // P2 #4: .stat-cal-events-list is keyboard-accessible with tabindex="0", role="region", and localized aria-label
+      const eventsListVi = eventsOut.querySelector(".stat-cal-events-list");
+      assert.ok(eventsListVi, "Missing .stat-cal-events-list");
+      assert.equal(eventsListVi.getAttribute("tabindex"), "0");
+      assert.equal(eventsListVi.getAttribute("role"), "region");
+      assert.ok(eventsListVi.getAttribute("aria-label")?.includes("mốc nghĩa vụ"));
 
       document.querySelector('.stat-cal-preset-btn[data-stat-cal-preset="fdi_2026_fye_mar"]').click();
       assert.equal(fyeSelect.value, "3");
@@ -5657,6 +5768,24 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       document.querySelector('.stat-cal-preset-btn[data-stat-cal-preset="sme_2026_quarterly"]').click();
       document.querySelector('.stat-cal-cat-btn[data-stat-cal-cat="rollover"]').click();
       assert.ok(eventsOut.textContent.includes("2026-04-30 → 2026-05-04"));
+
+      // P2 #1: Preview copy button preserves exact serialized CRLF .ics bytes (including trailing \r\n)
+      document.getElementById("stat-cal-tab-ics").click();
+      const previewCopyBtn = snippetsOut.querySelector(".copy-button");
+      const previewCodeEl = document.getElementById("stat-cal-snippet-code-ics");
+      assert.ok(previewCopyBtn && previewCodeEl, "Missing .ics preview copy button or code element");
+      document.dispatchEvent({
+        type: "command",
+        command: "--copy",
+        source: previewCopyBtn,
+        target: previewCodeEl,
+      });
+      await Promise.resolve();
+      assert.equal(
+        clipboardWrites[clipboardWrites.length - 1],
+        icsBundle.icsText,
+        "Preview copy button must preserve exact serialized CRLF .ics bytes including trailing CRLF"
+      );
 
       for (const [tabKey, expectedSub] of [
         ["ics", "BEGIN:VCALENDAR"],
@@ -5690,20 +5819,589 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       document.getElementById("stat-cal-tab-rest").click();
       assert.ok(snippetsOut.textContent.includes("https://beta-api.dos.ai/v1/law/compliance/obligations"));
 
+      // P2 #6: Real .ics Blob + URL.createObjectURL + anchor download click + URL.revokeObjectURL end-to-end
       document.getElementById("stat-cal-download-ics-btn").click();
+      assert.equal(createdBlobs.length, 1, "Expected real Blob creation on .ics download");
+      assert.equal(createdBlobs[0].type, "text/calendar;charset=utf-8");
+      assert.equal(createdBlobs[0].text, icsBundle.icsText, "Downloaded Blob must match exact serialized CRLF .ics");
+      assert.equal(createdObjectUrls.length, 1);
+      assert.equal(clickedAnchors.length, 1);
+      assert.equal(clickedAnchors[0].href, createdObjectUrls[0].url);
+      assert.equal(clickedAnchors[0].download, icsBundle.fileName);
       assert.ok(document.getElementById("stat-cal-status-announcer").textContent.includes(".ics"));
+      // Flush 1000ms revokeObjectURL timer
+      for (const timer of scheduledTimers.filter((t) => !t.cleared && t.delay === 1000)) {
+        timer.fn();
+      }
+      assert.deepEqual(revokedObjectUrls, [createdObjectUrls[0].url]);
 
-      // Verify VI & EN disclaimers
+      // P2 #5: Switching VI -> EN within the 1.8s copy-button feedback window resolves label dynamically in EN
+      const copyIcsBtn = document.getElementById("stat-cal-copy-ics-btn");
+      copyIcsBtn.click();
+      await new Promise((r) => setImmediate(r));
+      assert.equal(copyIcsBtn.textContent, portal.I18N.vi.statCalCopiedIcs);
+      const copyResetTimer = scheduledTimers.find((t) => !t.cleared && t.delay === 1800);
+      assert.ok(copyResetTimer, "Expected 1800ms copy reset timer");
+
+      // Verify VI disclaimers before switching to EN
       const disclaimerEl = document.getElementById("stat-cal-disclaimer");
       assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
       assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));
       assert.ok(disclaimerEl.textContent.includes("không thay thế tư vấn chuyên môn"));
 
       portal.setLanguage("en", false);
+      copyResetTimer.fn();
+      assert.equal(
+        copyIcsBtn.textContent,
+        portal.I18N.en.statCalCopyIcsBtn,
+        "Copy button label must resolve dynamically to English when language switches within 1.8s"
+      );
+
+      // Verify localized EN aria-label on .stat-cal-events-list (P2 #4)
+      const eventsListEn = eventsOut.querySelector(".stat-cal-events-list");
+      assert.equal(eventsListEn.getAttribute("tabindex"), "0");
+      assert.equal(eventsListEn.getAttribute("role"), "region");
+      assert.ok(eventsListEn.getAttribute("aria-label")?.includes("statutory legal, tax, and BHXH"));
+
       assert.ok(disclaimerEl.textContent.includes("Not legal advice"));
       assert.ok(disclaimerEl.textContent.includes("not tax advice"));
       assert.ok(disclaimerEl.textContent.includes("not professional advice"));
       assert.ok(summaryOut.textContent.includes("108/2025/QH15"));
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
+
+  it("renders Interactive Vietnam Vertical Compliance Playground (#vn-industry-compliance-playground) across all 4 industry domains (Real Estate 31/2024 & 29/2023, FinTech & AML 14/2022 & 2345/QĐ-NHNN, Healthcare/Cosmetics/Supplements, E-Commerce 117/2025/NĐ-CP) with WAI-ARIA tabs, validated Canonical URIs, CLI/REST/MCP snippets, responsive grids, zero network/innerHTML & EN/VI disclaimers", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-vn-ind-"));
+    try {
+      buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      const css = readFileSync(join(REPO_ROOT, "site/styles.css"), "utf8");
+
+      assert.ok(
+        css.includes(".vn-ind-controls-grid") &&
+          css.includes("minmax(min(100%, 13.5rem), 1fr)") &&
+          css.includes(".vn-ind-metrics-grid") &&
+          css.includes("minmax(min(100%, 8.5rem), 1fr)") &&
+          /\[hidden\]\s*\{\s*display:\s*none\s*!important;/.test(css),
+        "site/styles.css must use responsive minmax(min(100%, ...), 1fr) grids and [hidden] { display: none !important; }"
+      );
+
+      const { document, portal } = bootPortalInVm(html, appJs);
+
+      for (const id of [
+        "vn-industry-compliance-playground",
+        "vn-ind-heading",
+        "vn-ind-disclaimer",
+        "vn-ind-domain-tabs",
+        "vn-ind-tab-real_estate",
+        "vn-ind-tab-fintech_aml",
+        "vn-ind-tab-healthcare",
+        "vn-ind-tab-ecommerce_tax",
+        "vn-ind-domain-panel",
+        "vn-ind-form",
+        "vn-ind-env-select",
+        "vn-ind-status-announcer",
+        "vn-ind-result-output",
+        "vn-ind-citations-output",
+        "vn-ind-snippet-tabs",
+        "vn-ind-snippet-tab-cli",
+        "vn-ind-snippet-tab-rest",
+        "vn-ind-snippet-tab-mcp",
+        "vn-ind-snippets-output",
+      ]) {
+        assert.ok(document.getElementById(id), `Missing #vn-industry-compliance-playground element #${id}`);
+      }
+
+      // 1. Domain 1: Real Estate (31/2024/QH15 & 29/2023/QH15)
+      const reAllow = portal.evaluateRealEstateCompliance({
+        contractDate: "2026-06-15",
+        developerType: "domestic",
+        contractValueVnd: 5_000_000_000,
+        depositPct: 5,
+        initialPct: 30,
+        preHandoverPct: 70,
+        preCertPct: 95,
+        paymentMethod: "bank_transfer",
+      });
+      assert.equal(reAllow.gate, "ALLOW");
+      assert.equal(reAllow.is_post_triple_law_cutover, true);
+      assert.equal(reAllow.pre_handover_cap_pct, 70);
+
+      const reFdiHold = portal.evaluateRealEstateCompliance({
+        contractDate: "2026-06-15",
+        developerType: "fdi",
+        contractValueVnd: 8_000_000_000,
+        depositPct: 10,
+        initialPct: 35,
+        preHandoverPct: 65,
+        preCertPct: 98,
+        paymentMethod: "cash",
+      });
+      assert.equal(reFdiHold.gate, "HOLD");
+      assert.equal(reFdiHold.pre_handover_cap_pct, 50);
+      assert.equal(reFdiHold.checks.find((c) => c.id === "deposit_cap").status, "HOLD");
+      assert.equal(reFdiHold.checks.find((c) => c.id === "initial_installment").status, "HOLD");
+      assert.equal(reFdiHold.checks.find((c) => c.id === "pre_handover_cap").status, "HOLD");
+      assert.equal(reFdiHold.checks.find((c) => c.id === "pre_pink_book_cap").status, "HOLD");
+      assert.equal(reFdiHold.checks.find((c) => c.id === "non_cash_enterprise_gate").status, "HOLD");
+
+      const rePreCutover = portal.evaluateRealEstateCompliance({
+        contractDate: "2024-07-01",
+        developerType: "domestic",
+        contractValueVnd: 4_000_000_000,
+        depositPct: 10,
+        initialPct: 30,
+        preHandoverPct: 70,
+        preCertPct: 95,
+        paymentMethod: "cash",
+      });
+      assert.equal(rePreCutover.is_post_triple_law_cutover, false);
+      assert.equal(rePreCutover.gate, "WARN", "Pre-2024-08-01 contract with 10% deposit & cash must WARN (not HOLD) for post-cutover 29/2023 rules");
+      assert.equal(rePreCutover.checks.find((c) => c.id === "deposit_cap").status, "WARN");
+      assert.equal(rePreCutover.checks.find((c) => c.id === "non_cash_enterprise_gate").status, "WARN");
+      assert.equal(rePreCutover.as_of_date, "2024-07-01");
+
+      // Fail-closed validation: malformed/impossible/empty dates & empty/negative numeric fields -> HOLD
+      for (const badDate of ["", "abc", "2026-02-30"]) {
+        const badRe = portal.evaluateRealEstateCompliance({
+          contractDate: badDate,
+          developerType: "domestic",
+          contractValueVnd: 5_000_000_000,
+          depositPct: 5,
+          initialPct: 30,
+          preHandoverPct: 70,
+          preCertPct: 95,
+          paymentMethod: "bank_transfer",
+        });
+        assert.equal(badRe.gate, "HOLD", `Expected fail-closed HOLD for invalid contractDate "${badDate}"`);
+      }
+      assert.equal(
+        portal.evaluateRealEstateCompliance({
+          contractDate: "2026-06-15",
+          developerType: "domestic",
+          contractValueVnd: 5_000_000_000,
+          depositPct: "",
+          initialPct: 30,
+          preHandoverPct: 70,
+          preCertPct: 95,
+          paymentMethod: "bank_transfer",
+        }).gate,
+        "HOLD",
+        "Cleared depositPct must fail-closed HOLD instead of coercing to 0"
+      );
+
+      // 2. Domain 2: FinTech & AML (14/2022/QH15, 11/2023/QĐ-TTg, 52/2024/NĐ-CP, 2345/QĐ-NHNN, 48/2024/QH15)
+      const ftBioHold = portal.evaluateFintechAmlCompliance({
+        txAmountVnd: 15_000_000,
+        dailyTotalVnd: 25_000_000,
+        channel: "online_transfer",
+        biometric: "unverified",
+        suspicious: "none",
+      });
+      assert.equal(ftBioHold.gate, "HOLD");
+      assert.equal(ftBioHold.biometric_required, true);
+      assert.equal(ftBioHold.biometric_blocked, true);
+
+      // Exact SBV 2345 Type B vs Type C boundaries: (10M, 20M) -> Type B; (9M, 21M) -> Type C biometric required
+      const ftTypeBBoundary = portal.evaluateFintechAmlCompliance({
+        txAmountVnd: 10_000_000,
+        dailyTotalVnd: 20_000_000,
+        channel: "online_transfer",
+        biometric: "unverified",
+        suspicious: "none",
+      });
+      assert.equal(ftTypeBBoundary.biometric_required, false);
+      assert.equal(ftTypeBBoundary.gate, "ALLOW");
+
+      const ftDailyTypeC = portal.evaluateFintechAmlCompliance({
+        txAmountVnd: 9_000_000,
+        dailyTotalVnd: 21_000_000,
+        channel: "online_transfer",
+        biometric: "unverified",
+        suspicious: "none",
+      });
+      assert.equal(ftDailyTypeC.biometric_required, true);
+      assert.equal(ftDailyTypeC.gate, "HOLD");
+
+      assert.equal(
+        portal.evaluateFintechAmlCompliance({
+          txAmountVnd: "",
+          dailyTotalVnd: 10_000_000,
+          channel: "online_transfer",
+          biometric: "verified",
+          suspicious: "none",
+        }).gate,
+        "HOLD",
+        "Cleared txAmountVnd must fail-closed HOLD"
+      );
+
+      const ftAmlWarn = portal.evaluateFintechAmlCompliance({
+        txAmountVnd: 400_000_000,
+        dailyTotalVnd: 400_000_000,
+        channel: "online_transfer",
+        biometric: "verified",
+        suspicious: "none",
+      });
+      assert.equal(ftAmlWarn.gate, "WARN");
+      assert.equal(ftAmlWarn.aml_large_tx_triggered, true);
+      assert.equal(ftAmlWarn.metrics[0].value, "≥ 400M EDD WATCH");
+
+      // Circular 27/2025/TT-NHNN (eff. 2025-11-01, superseding 09/2023/TT-NHNN) EFT thresholds: cross-border >= USD 1,000 (~25M VND) & domestic >= 500M VND
+      const ftCrossBorderWarn = portal.evaluateFintechAmlCompliance({
+        txAmountVnd: 30_000_000,
+        dailyTotalVnd: 30_000_000,
+        channel: "cross_border",
+        biometric: "verified",
+        suspicious: "none",
+      });
+      assert.equal(ftCrossBorderWarn.gate, "WARN");
+      assert.equal(ftCrossBorderWarn.cross_border_eft_triggered, true);
+      assert.equal(ftCrossBorderWarn.checks.find((c) => c.id === "aml_400m_str").uri, "vn/tt/2025/27-tt-nhnn");
+      assert.ok(ftCrossBorderWarn.summary_en.includes("USD 1,000") && ftCrossBorderWarn.summary_en.includes("27/2025/TT-NHNN"));
+      assert.equal(ftCrossBorderWarn.summary_en.includes("400,000,000"), false);
+      assert.ok(ftCrossBorderWarn.summary_vi.includes("1.000 USD") && ftCrossBorderWarn.summary_vi.includes("27/2025/TT-NHNN"));
+
+      const ftDomesticEftWarn = portal.evaluateFintechAmlCompliance({
+        txAmountVnd: 500_000_000,
+        dailyTotalVnd: 500_000_000,
+        channel: "online_transfer",
+        biometric: "verified",
+        suspicious: "none",
+      });
+      assert.equal(ftDomesticEftWarn.gate, "WARN");
+      assert.equal(ftDomesticEftWarn.domestic_eft_triggered, true);
+      assert.equal(ftDomesticEftWarn.checks.find((c) => c.id === "aml_400m_str").uri, "vn/tt/2025/27-tt-nhnn");
+
+      // EFT reporting threshold is per transfer: 10M single transfer with 600M daily total does NOT trigger per-tx 500M EFT
+      const ftLowTxHighDaily = portal.evaluateFintechAmlCompliance({
+        txAmountVnd: 10_000_000,
+        dailyTotalVnd: 600_000_000,
+        channel: "online_transfer",
+        biometric: "verified",
+        suspicious: "none",
+      });
+      assert.equal(ftLowTxHighDaily.domestic_eft_triggered, false);
+
+      const ftCashHold = portal.evaluateFintechAmlCompliance({
+        txAmountVnd: 3_000_000,
+        dailyTotalVnd: 5_000_000,
+        channel: "cash",
+        biometric: "unverified",
+        suspicious: "none",
+      });
+      assert.equal(ftCashHold.gate, "HOLD");
+      assert.equal(ftCashHold.vat_cashless_breach, true);
+      const vatCheck = ftCashHold.checks.find((c) => c.id === "vat_5m_cashless");
+      assert.ok(vatCheck.detail_en.includes("5,000,000 VND") && vatCheck.detail_en.includes("same-day cash total"));
+      assert.ok(vatCheck.detail_vi.includes("5,000,000 VND") && vatCheck.detail_vi.includes("trong ngày"));
+
+      // 3. Domain 3: Healthcare, Cosmetics & Supplements (06/2011/TT-BYT, 15/2018/NĐ-CP, 98/2021/NĐ-CP, 16/2012/QH13)
+      for (const catKey of ["cosmetics", "health_supplement", "ordinary_food", "medical_device_ab", "medical_device_cd"]) {
+        const res = portal.evaluateHealthcareCompliance({
+          category: catKey,
+          adCopy:
+            "Hỗ trợ chăm sóc hàng ngày. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+        });
+        assert.equal(res.gate, "ALLOW", `Expected ALLOW for clean ${catKey}`);
+      }
+      // Comma-form VI disclaimer, negated non-treatment copy (incl. chẩn đoán & Oxford comma), ordinary food "treat"/"giá trị cảm quan"/"giá trị hoàn hảo"/"dry-cured ham" must ALLOW
+      for (const [cat, validCopy] of [
+        ["health_supplement", "Hỗ trợ tiêu hóa. Thực phẩm này không phải là thuốc, không có tác dụng thay thế thuốc chữa bệnh."],
+        ["health_supplement", "Sản phẩm không dùng để chẩn đoán, điều trị bệnh. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh."],
+        ["health_supplement", "Sản phẩm không thay thế thuốc chữa bệnh. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh."],
+        ["health_supplement", "Not intended to diagnose, treat, or cure any disease. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh."],
+        ["ordinary_food", "A crunchy treat for the whole family, rich in giá trị dinh dưỡng, giá trị cảm quan và giá trị hoàn hảo. Dry-cured ham."],
+        ["cosmetics", "Sản phẩm này không phải là thuốc chữa bệnh."],
+      ]) {
+        const res = portal.evaluateHealthcareCompliance({ category: cat, adCopy: validCopy });
+        assert.equal(res.gate, "ALLOW", `Valid copy must ALLOW (${cat}): ${validCopy}`);
+        assert.equal(res.matched_claims.length, 0);
+      }
+      // English-only TPBVSK disclaimer (no prohibited claims) returns WARN requiring Vietnamese Art. 27 wording (not HOLD, not ALLOW)
+      for (const enOnlyCopy of [
+        "Daily immune support. Not a medicine / not intended to replace medicine.",
+        "Daily immune support. Not a medicine and does not replace medicine.",
+        "This product is not a medicine. It does not replace medicine.",
+      ]) {
+        const res = portal.evaluateHealthcareCompliance({ category: "health_supplement", adCopy: enOnlyCopy });
+        assert.equal(res.gate, "WARN", `English-only TPBVSK disclaimer must WARN: ${enOnlyCopy}`);
+        assert.equal(res.matched_claims.length, 0);
+        assert.ok(res.summary_en.includes("Vietnamese wording") && res.summary_vi.includes("tiếng Việt"));
+      }
+      // Regression: bypass attempts, common VI/EN curative phrasings, thay thế thuốc huyết áp & NFD decomposed Vietnamese must HOLD
+      for (const bypassCopy of [
+        "This product is not a medicine, it cures cancer, and does not replace medicine.",
+        "Viên uống thay thế thuốc chữa bệnh tiểu đường! Lưu ý không có tác dụng phụ.",
+        "Viên uống thay thế thuốc huyết áp. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+        "Viên uống cam kết khỏi bệnh 100%. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+        "Sản phẩm bác sỹ khuyên dùng. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+        "Not a medicine, replaces medicine.",
+        "Viên uống chữa bệnh tiểu đường. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+        "Viên uống chữa tiểu đường. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+        "Kem trị mụn và chữa viêm khớp, chữa lành nhanh chóng. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+        "Cures diabetes. Not a medicine and does not replace medicine.",
+        "Does not treat, cures diabetes. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+        "Doctor-recommended formula. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+        "Treatment for diabetes and curing diabetes. Not a medicine and does not replace medicine.",
+        "Hỗ trợ " + "chữa khỏi".normalize("NFD") + " viêm da. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+      ]) {
+        const res = portal.evaluateHealthcareCompliance({ category: "health_supplement", adCopy: bypassCopy });
+        assert.equal(res.gate, "HOLD", `Bypass/curative/NFD copy must HOLD: ${bypassCopy}`);
+      }
+
+      // Category-specific healthcare snippets follow selected category
+      const medCdEval = portal.evaluateHealthcareCompliance({
+        category: "medical_device_cd",
+        adCopy: "Thiết bị chẩn đoán hình ảnh hỗ trợ điều trị lâm sàng đạt ISO 13485.",
+      });
+      assert.equal(medCdEval.gate, "ALLOW");
+      const medCdSnips = portal.buildVnIndustrySnippets("healthcare", medCdEval, { env: "prod" });
+      assert.ok(medCdSnips.snippets.mcp.includes("loại C D"));
+      assert.ok(medCdSnips.snippets.rest.includes("98/2021/NĐ-CP"));
+
+      const hcBreach = portal.evaluateHealthcareCompliance({
+        category: "health_supplement",
+        adCopy: "Đặc trị chữa khỏi ung thư và cam kết khỏi 100%, bác sĩ khuyên dùng.",
+      });
+      assert.equal(hcBreach.gate, "HOLD");
+      assert.ok(hcBreach.matched_claims.length >= 3);
+      assert.equal(hcBreach.missing_mandatory_disclaimer, true);
+
+      // 4. Domain 4: E-Commerce Platform Tax (117/2025/NĐ-CP effective 2025-07-01)
+      const ecGoodsRes = portal.evaluateEcommerceTaxCompliance({
+        category: "goods",
+        residency: "resident",
+        revenueVnd: 100_000_000,
+        paymentEnabled: "yes",
+        txDate: "2026-06-15",
+      });
+      assert.equal(ecGoodsRes.gate, "ALLOW");
+      assert.equal(ecGoodsRes.vat_withheld_vnd, 1_000_000);
+      assert.equal(ecGoodsRes.pit_withheld_vnd, 500_000);
+      assert.equal(ecGoodsRes.total_withheld_vnd, 1_500_000);
+      assert.equal(ecGoodsRes.net_seller_payout_vnd, 98_500_000);
+
+      const ecGoodsNonRes = portal.evaluateEcommerceTaxCompliance({
+        category: "goods",
+        residency: "non_resident",
+        revenueVnd: 100_000_000,
+        paymentEnabled: "yes",
+        txDate: "2026-06-15",
+      });
+      assert.equal(ecGoodsNonRes.vat_withheld_vnd, 1_000_000);
+      assert.equal(ecGoodsNonRes.pit_withheld_vnd, 1_000_000);
+      assert.equal(ecGoodsNonRes.net_seller_payout_vnd, 98_000_000);
+
+      const ecSvcRes = portal.evaluateEcommerceTaxCompliance({
+        category: "services",
+        residency: "resident",
+        revenueVnd: 100_000_000,
+        paymentEnabled: "yes",
+        txDate: "2026-06-15",
+      });
+      assert.equal(ecSvcRes.vat_withheld_vnd, 5_000_000);
+      assert.equal(ecSvcRes.pit_withheld_vnd, 2_000_000);
+
+      const ecSvcNonRes = portal.evaluateEcommerceTaxCompliance({
+        category: "services",
+        residency: "non_resident",
+        revenueVnd: 200_000_000,
+        paymentEnabled: "yes",
+        txDate: "2026-06-15",
+      });
+      assert.equal(ecSvcNonRes.vat_withheld_vnd, 10_000_000);
+      assert.equal(ecSvcNonRes.pit_withheld_vnd, 10_000_000);
+      assert.equal(ecSvcNonRes.net_seller_payout_vnd, 180_000_000);
+
+      const ecTransRes = portal.evaluateEcommerceTaxCompliance({
+        category: "transport_or_attached_services",
+        residency: "resident",
+        revenueVnd: 100_000_000,
+        paymentEnabled: "yes",
+        txDate: "2026-06-15",
+      });
+      assert.equal(ecTransRes.vat_withheld_vnd, 3_000_000);
+      assert.equal(ecTransRes.pit_withheld_vnd, 1_500_000);
+
+      const ecTransNonRes = portal.evaluateEcommerceTaxCompliance({
+        category: "transport_or_attached_services",
+        residency: "non_resident",
+        revenueVnd: 100_000_000,
+        paymentEnabled: "yes",
+        txDate: "2026-06-15",
+      });
+      assert.equal(ecTransNonRes.vat_withheld_vnd, 3_000_000);
+      assert.equal(ecTransNonRes.pit_withheld_vnd, 2_000_000);
+
+      // E-Commerce pre-cutover, non-payment platform, empty revenue & invalid date fail-closed
+      const ecPreCutover = portal.evaluateEcommerceTaxCompliance({
+        category: "goods",
+        residency: "resident",
+        revenueVnd: 100_000_000,
+        paymentEnabled: "yes",
+        txDate: "2025-05-15",
+      });
+      assert.equal(ecPreCutover.gate, "WARN");
+      assert.equal(ecPreCutover.withholding_applies, false);
+      assert.equal(ecPreCutover.total_withheld_vnd, 0);
+
+      const ecNoPay = portal.evaluateEcommerceTaxCompliance({
+        category: "goods",
+        residency: "resident",
+        revenueVnd: 100_000_000,
+        paymentEnabled: "no",
+        txDate: "2026-06-15",
+      });
+      assert.equal(ecNoPay.gate, "WARN");
+      assert.equal(ecNoPay.withholding_applies, false);
+
+      assert.equal(
+        portal.evaluateEcommerceTaxCompliance({
+          category: "goods",
+          residency: "resident",
+          revenueVnd: "",
+          paymentEnabled: "yes",
+          txDate: "2026-06-15",
+        }).gate,
+        "HOLD"
+      );
+      assert.equal(
+        portal.evaluateEcommerceTaxCompliance({
+          category: "goods",
+          residency: "resident",
+          revenueVnd: 100_000_000,
+          paymentEnabled: "yes",
+          txDate: "2026-02-30",
+        }).gate,
+        "HOLD"
+      );
+
+      const ecCorpPreCutover = portal.evaluateEcommerceTaxCompliance({
+        category: "corporate",
+        residency: "resident",
+        revenueVnd: 500_000_000,
+        paymentEnabled: "yes",
+        txDate: "2025-05-15",
+      });
+      assert.equal(ecCorpPreCutover.gate, "WARN");
+      assert.equal(ecCorpPreCutover.withholding_applies, false);
+      assert.ok(ecCorpPreCutover.legal_basis.includes("vn/nd/2020/123-nd-cp"));
+      assert.equal(ecCorpPreCutover.legal_basis.includes("vn/tt/2021/40-tt-btc"), false);
+      assert.equal(ecCorpPreCutover.checks[0].id, "corporate_mst_pre_cutover");
+
+      const ecCorp = portal.evaluateEcommerceTaxCompliance({
+        category: "corporate",
+        residency: "resident",
+        revenueVnd: 500_000_000,
+        paymentEnabled: "yes",
+        txDate: "2026-07-15",
+      });
+      assert.equal(ecCorp.gate, "WARN");
+      assert.equal(ecCorp.withholding_applies, false);
+      assert.equal(ecCorp.total_withheld_vnd, 0);
+      assert.equal(ecCorp.net_seller_payout_vnd, 500_000_000);
+      assert.ok(ecCorp.legal_basis.includes("vn/nd/2026/254-nd-cp"));
+
+      // Verify dynamic as_of_date propagation in effectiveness snippets
+      const rePreSnips = portal.buildVnIndustrySnippets("real_estate", rePreCutover, { env: "prod" });
+      assert.ok(rePreSnips.snippets.rest.includes('"as_of_date":"2024-07-01"'));
+      assert.ok(rePreSnips.snippets.mcp.includes('"as_of_date":"2024-07-01"'));
+
+      // Validate EVERY Canonical ELI/AKN URI emitted across all 4 domains
+      for (const res of [reAllow, reFdiHold, rePreCutover, ftBioHold, ftAmlWarn, ftCashHold, hcBreach, ecGoodsRes, ecCorp]) {
+        for (const uri of res.legal_basis) {
+          assert.equal(uri.includes("#"), false, `Unexpected # fragment URI: ${uri}`);
+          assert.equal(portal.parseAndValidateCanonicalUri(uri).valid, true, `Invalid Canonical URI: ${uri}`);
+        }
+      }
+
+      // 5. DOM & WAI-ARIA tabs + keyboard nav + snippet tabs + Beta env + disclaimers (VI & EN)
+      const domainPanel = document.getElementById("vn-ind-domain-panel");
+      const domainTabsBar = document.getElementById("vn-ind-domain-tabs");
+      const resultOut = document.getElementById("vn-ind-result-output");
+      const snippetsOut = document.getElementById("vn-ind-snippets-output");
+
+      const allDomainKeys = ["real_estate", "fintech_aml", "healthcare", "ecommerce_tax"];
+      for (const domainKey of allDomainKeys) {
+        const tabBtn = document.getElementById(`vn-ind-tab-${domainKey}`);
+        assert.equal(tabBtn.getAttribute("aria-controls"), "vn-ind-domain-panel");
+        tabBtn.click();
+        assert.equal(tabBtn.getAttribute("aria-selected"), "true");
+        assert.equal(domainPanel.getAttribute("aria-labelledby"), `vn-ind-tab-${domainKey}`);
+        assert.equal(document.getElementById(`vn-ind-fields-${domainKey}`).hidden, false);
+        for (const otherKey of allDomainKeys) {
+          if (otherKey === domainKey) continue;
+          const otherGroup = document.getElementById(`vn-ind-fields-${otherKey}`);
+          assert.equal(otherGroup.hidden, true, `Inactive domain group #vn-ind-fields-${otherKey} must be hidden`);
+          assert.equal(otherGroup.hasAttribute("hidden"), true);
+        }
+        assert.ok(resultOut.textContent.length > 0);
+      }
+
+      // Keyboard ArrowRight / Home navigation on #vn-ind-domain-tabs
+      const tabRealEstate = document.getElementById("vn-ind-tab-real_estate");
+      tabRealEstate.click();
+      tabRealEstate.focus();
+      domainTabsBar.dispatchEvent({ type: "keydown", key: "ArrowRight", target: tabRealEstate });
+      assert.equal(document.getElementById("vn-ind-tab-fintech_aml").getAttribute("aria-selected"), "true");
+      assert.equal(domainPanel.getAttribute("aria-labelledby"), "vn-ind-tab-fintech_aml");
+
+      // Preset button DOM nodes stay intact across input + blur/change so clicks & keyboard focus are never lost
+      const reTab = document.getElementById("vn-ind-tab-real_estate");
+      reTab.click();
+      const presetsBarEl = document.getElementById("vn-ind-presets-bar");
+      const firstPresetBefore = presetsBarEl.querySelector(".vn-ind-preset-btn");
+      assert.ok(firstPresetBefore, "Expected real_estate preset button");
+      const depositInput = document.getElementById("vn-ind-re-deposit-pct");
+      depositInput.value = "4";
+      depositInput.dispatchEvent({ type: "input", target: depositInput });
+      depositInput.dispatchEvent({ type: "change", target: depositInput });
+      const firstPresetAfter = presetsBarEl.querySelector(".vn-ind-preset-btn");
+      assert.equal(firstPresetAfter, firstPresetBefore, "Preset button node must not be detached on input/change");
+
+      // Corporate MST disables residency selector & routes REST snippet to canonical POST /v1/law/risk/lookup
+      portal.applyVnIndustryPreset("ec_corporate_mst", true);
+      assert.equal(document.getElementById("vn-ind-ec-residency").disabled, true);
+
+      // Snippet tabs: CLI / REST / MCP + $DOS_API_KEY hygiene + Beta toggle
+      for (const [tabKey, expectedSub] of [
+        ["cli", "$DOS_API_KEY"],
+        ["rest", "https://api.dos.ai/v1/law/risk/lookup"],
+        ["mcp", '"name":"check_business_risk"'],
+      ]) {
+        const tabBtn = document.getElementById(`vn-ind-snippet-tab-${tabKey}`);
+        assert.equal(tabBtn.getAttribute("aria-controls"), "vn-ind-snippets-output");
+        tabBtn.click();
+        assert.equal(tabBtn.getAttribute("aria-selected"), "true");
+        assert.equal(snippetsOut.getAttribute("aria-labelledby"), `vn-ind-snippet-tab-${tabKey}`);
+        assert.ok(snippetsOut.textContent.includes(expectedSub));
+        assert.equal(/dos_sk_[A-Za-z0-9]{20,}/.test(snippetsOut.textContent), false);
+        assert.equal(snippetsOut.textContent.includes('"tenant_org_id"'), false);
+        assert.equal(snippetsOut.querySelector("code").textContent.includes("tenant_org_id"), false);
+      }
+
+      const envSelect = document.getElementById("vn-ind-env-select");
+      envSelect.value = "beta";
+      envSelect.dispatchEvent({ type: "change", target: envSelect });
+      document.getElementById("vn-ind-snippet-tab-rest").click();
+      assert.ok(snippetsOut.textContent.includes("https://beta-api.dos.ai/v1/law/risk/lookup"));
+      document.getElementById("vn-ind-snippet-tab-cli").click();
+      assert.ok(snippetsOut.textContent.includes("--base-url 'https://beta-api.dos.ai/v1/law'"));
+
+      // Verify VI & EN non-legal / non-medical / non-tax disclaimers
+      const disclaimerEl = document.getElementById("vn-ind-disclaimer");
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn pháp lý"));
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn y tế"));
+      assert.ok(disclaimerEl.textContent.includes("không phải tư vấn thuế"));
+
+      portal.setLanguage("en", false);
+      assert.ok(disclaimerEl.textContent.includes("Not legal advice"));
+      assert.ok(disclaimerEl.textContent.includes("not medical advice"));
+      assert.ok(disclaimerEl.textContent.includes("not tax advice"));
+      assert.ok(resultOut.textContent.includes("Corporate MST"));
     } finally {
       rmSync(tempOut, { recursive: true, force: true });
     }

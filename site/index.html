@@ -2664,6 +2664,313 @@
               </div>
             </article>
 
+            <article id="vn-industry-compliance-playground" class="track-card">
+              <div class="track-header">
+                <h3 id="vn-ind-heading" data-i18n="vnIndTitle">Sân chơi Tuân thủ Pháp lý Theo Ngành Việt Nam (#vn-industry-compliance-playground)</h3>
+                <span class="badge badge-free" data-i18n="badgeClientOnly">● 100% Trình duyệt</span>
+              </div>
+              <p class="track-desc" data-i18n="vnIndDesc">
+                Mô phỏng 4 bộ quy tắc tuân thủ chuyên ngành Việt Nam hoàn toàn trên trình duyệt (0 kết nối mạng): <strong>Bất động sản</strong> (<code>31/2024/QH15</code> &amp; <code>29/2023/QH15</code>), <strong>FinTech &amp; Phòng chống rửa tiền AML</strong> (<code>14/2022/QH15</code>, <code>11/2023/QĐ-TTg</code>, <code>52/2024/NĐ-CP</code>, <code>2345/QĐ-NHNN</code>), <strong>Y tế, Mỹ phẩm &amp; TPBVSK</strong> (<code>06/2011/TT-BYT</code>, <code>15/2018/NĐ-CP</code>, <code>98/2021/NĐ-CP</code>, <code>16/2012/QH13</code>) và <strong>Thuế Sàn Thương mại điện tử</strong> (<code>117/2025/NĐ-CP</code> hiệu lực <code>2025-07-01</code>), kèm trích dẫn Canonical ELI/AKN URI và đoạn mã CLI / REST / MCP.
+              </p>
+
+              <div id="vn-ind-disclaimer" class="callout callout-warn" role="note">
+                <strong data-i18n="vnIndDisclaimerTitle">Miễn trừ trách nhiệm pháp lý, y tế &amp; thuế:</strong>
+                <span data-i18n="vnIndDisclaimerBody">
+                  Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn y tế, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức trên luat.app, dichvucong.gov.vn, thuedientu.gdt.gov.vn và tham khảo luật sư, bác sĩ/dược sĩ hoặc chuyên gia thuế trước khi áp dụng thực tế.
+                </span>
+              </div>
+
+              <div
+                id="vn-ind-domain-tabs"
+                class="tabs-bar vn-ind-tabs-bar"
+                role="tablist"
+                aria-label="Chọn lĩnh vực tuân thủ chuyên ngành Việt Nam"
+                data-i18n-aria="vnIndDomainTabsAria"
+              >
+                <button
+                  type="button"
+                  id="vn-ind-tab-real_estate"
+                  class="tab-btn"
+                  role="tab"
+                  aria-selected="true"
+                  aria-controls="vn-ind-domain-panel"
+                  tabindex="0"
+                  data-tab-key="real_estate"
+                  data-i18n="vnIndTabRealEstate"
+                >
+                  1. Bất động sản (31/2024 &amp; 29/2023)
+                </button>
+                <button
+                  type="button"
+                  id="vn-ind-tab-fintech_aml"
+                  class="tab-btn"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="vn-ind-domain-panel"
+                  tabindex="-1"
+                  data-tab-key="fintech_aml"
+                  data-i18n="vnIndTabFintechAml"
+                >
+                  2. FinTech &amp; AML (14/2022 &amp; 2345/QĐ-NHNN)
+                </button>
+                <button
+                  type="button"
+                  id="vn-ind-tab-healthcare"
+                  class="tab-btn"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="vn-ind-domain-panel"
+                  tabindex="-1"
+                  data-tab-key="healthcare"
+                  data-i18n="vnIndTabHealthcare"
+                >
+                  3. Y tế, Mỹ phẩm &amp; TPBVSK (DVCQG)
+                </button>
+                <button
+                  type="button"
+                  id="vn-ind-tab-ecommerce_tax"
+                  class="tab-btn"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="vn-ind-domain-panel"
+                  tabindex="-1"
+                  data-tab-key="ecommerce_tax"
+                  data-i18n="vnIndTabEcommerceTax"
+                >
+                  4. Thuế Sàn TMĐT (117/2025/NĐ-CP)
+                </button>
+              </div>
+
+              <div
+                id="vn-ind-domain-panel"
+                class="vn-ind-domain-panel"
+                role="tabpanel"
+                aria-labelledby="vn-ind-tab-real_estate"
+                tabindex="0"
+              >
+                <form id="vn-ind-form" aria-labelledby="vn-ind-heading" novalidate>
+                  <div class="vn-ind-toolbar">
+                    <div id="vn-ind-presets-bar" class="filter-pills" role="group" aria-label="Kịch bản mẫu theo ngành" data-i18n-aria="vnIndPresetsAria"></div>
+                    <div class="playground-field vn-ind-env-field">
+                      <label for="vn-ind-env-select" data-i18n="vnIndEnvLabel">Môi trường Gateway (REST / MCP)</label>
+                      <select id="vn-ind-env-select" name="env" class="search-input mono-input">
+                        <option value="prod" data-i18n="vnIndEnvProd">Production (api.dos.ai)</option>
+                        <option value="beta" data-i18n="vnIndEnvBeta">Beta (beta-api.dos.ai)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <!-- Domain 1: Real Estate (31/2024/QH15 & 29/2023/QH15) -->
+                  <div id="vn-ind-fields-real_estate" class="composer-grid vn-ind-controls-grid">
+                    <div class="playground-field">
+                      <label for="vn-ind-re-contract-date" data-i18n="vnIndReDateLabel">Ngày ký hợp đồng (mốc hiệu lực 2024-08-01)</label>
+                      <input id="vn-ind-re-contract-date" name="re_contract_date" type="date" class="search-input mono-input" value="2026-06-15" />
+                    </div>
+                    <div class="playground-field">
+                      <label for="vn-ind-re-developer-type" data-i18n="vnIndReDevLabel">Chủ đầu tư (Trần thu trước bàn giao)</label>
+                      <select id="vn-ind-re-developer-type" name="re_developer_type" class="search-input mono-input">
+                        <option value="domestic" selected data-i18n="vnIndReDevDomestic">Doanh nghiệp trong nước (≤ 70%)</option>
+                        <option value="fdi" data-i18n="vnIndReDevFdi">Tổ chức kinh tế có vốn FDI (≤ 50%)</option>
+                      </select>
+                    </div>
+                    <div class="playground-field">
+                      <label for="vn-ind-re-contract-value" data-i18n="vnIndReValueLabel">Giá trị hợp đồng (VND)</label>
+                      <input id="vn-ind-re-contract-value" name="re_contract_value" type="number" min="0" step="100000000" class="search-input mono-input" value="5000000000" />
+                    </div>
+                    <div class="playground-field">
+                      <label for="vn-ind-re-deposit-pct" data-i18n="vnIndReDepositLabel">Tiền đặt cọc (%) — Điều 23(5) ≤ 5%</label>
+                      <input id="vn-ind-re-deposit-pct" name="re_deposit_pct" type="number" min="0" max="100" step="0.5" class="search-input mono-input" value="5" />
+                    </div>
+                    <div class="playground-field">
+                      <label for="vn-ind-re-initial-pct" data-i18n="vnIndReInitialLabel">Đợt thanh toán đầu (%) — gồm cọc, ≤ 30%</label>
+                      <input id="vn-ind-re-initial-pct" name="re_initial_pct" type="number" min="0" max="100" step="1" class="search-input mono-input" value="30" />
+                    </div>
+                    <div class="playground-field">
+                      <label for="vn-ind-re-prehandover-pct" data-i18n="vnIndRePreHandoverLabel">Tổng thu trước bàn giao (%) — ≤ 70% / 50%</label>
+                      <input id="vn-ind-re-prehandover-pct" name="re_prehandover_pct" type="number" min="0" max="100" step="1" class="search-input mono-input" value="70" />
+                    </div>
+                    <div class="playground-field">
+                      <label for="vn-ind-re-precert-pct" data-i18n="vnIndRePreCertLabel">Tổng thu trước khi cấp sổ hồng (%) — ≤ 95%</label>
+                      <input id="vn-ind-re-precert-pct" name="re_precert_pct" type="number" min="0" max="100" step="1" class="search-input mono-input" value="95" />
+                    </div>
+                    <div class="playground-field">
+                      <label for="vn-ind-re-payment-method" data-i18n="vnIndRePaymentLabel">Phương thức thanh toán qua DN BĐS (Điều 48)</label>
+                      <select id="vn-ind-re-payment-method" name="re_payment_method" class="search-input mono-input">
+                        <option value="bank_transfer" selected data-i18n="vnIndRePayBank">Chuyển khoản ngân hàng (Không tiền mặt)</option>
+                        <option value="cash" data-i18n="vnIndRePayCash">Tiền mặt (Vi phạm Điều 48 Luật 29/2023)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <!-- Domain 2: FinTech & AML (14/2022/QH15, 11/2023/QĐ-TTg, 52/2024/NĐ-CP, 2345/QĐ-NHNN) -->
+                  <div id="vn-ind-fields-fintech_aml" class="composer-grid vn-ind-controls-grid" hidden>
+                    <div class="playground-field">
+                      <label for="vn-ind-ft-tx-amount" data-i18n="vnIndFtTxLabel">Giá trị 1 giao dịch (VND)</label>
+                      <input id="vn-ind-ft-tx-amount" name="ft_tx_amount" type="number" min="0" step="1000000" class="search-input mono-input" value="15000000" />
+                    </div>
+                    <div class="playground-field">
+                      <label for="vn-ind-ft-daily-total" data-i18n="vnIndFtDailyLabel">Tổng giao dịch trong ngày (VND)</label>
+                      <input id="vn-ind-ft-daily-total" name="ft_daily_total" type="number" min="0" step="1000000" class="search-input mono-input" value="25000000" />
+                    </div>
+                    <div class="playground-field">
+                      <label for="vn-ind-ft-channel" data-i18n="vnIndFtChannelLabel">Kênh thanh toán (NĐ 52/2024 &amp; Luật 48/2024)</label>
+                      <select id="vn-ind-ft-channel" name="ft_channel" class="search-input mono-input">
+                        <option value="online_transfer" selected data-i18n="vnIndFtChanOnline">Chuyển khoản trực tuyến / Mobile Banking</option>
+                        <option value="ewallet" data-i18n="vnIndFtChanEwallet">Ví điện tử / Trung gian thanh toán</option>
+                        <option value="cross_border" data-i18n="vnIndFtChanCrossBorder">Chuyển tiền xuyên biên giới</option>
+                        <option value="cash" data-i18n="vnIndFtChanCash">Tiền mặt (Kiểm tra ngưỡng 5M VAT &amp; 400M AML)</option>
+                      </select>
+                    </div>
+                    <div class="playground-field">
+                      <label for="vn-ind-ft-biometric" data-i18n="vnIndFtBioLabel">Xác thực sinh trắc học CCCD/VNeID (2345/QĐ-NHNN)</label>
+                      <select id="vn-ind-ft-biometric" name="ft_biometric" class="search-input mono-input">
+                        <option value="verified" selected data-i18n="vnIndFtBioVerified">Đã xác thực sinh trắc học khớp CCCD gắn chip</option>
+                        <option value="unverified" data-i18n="vnIndFtBioUnverified">Chưa xác thực sinh trắc học (OTP thường)</option>
+                      </select>
+                    </div>
+                    <div class="playground-field">
+                      <label for="vn-ind-ft-suspicious" data-i18n="vnIndFtStrLabel">Dấu hiệu giao dịch đáng ngờ (STR Điều 26)</label>
+                      <select id="vn-ind-ft-suspicious" name="ft_suspicious" class="search-input mono-input">
+                        <option value="none" selected data-i18n="vnIndFtStrNone">Không có dấu hiệu đáng ngờ</option>
+                        <option value="structuring" data-i18n="vnIndFtStrStructuring">Chia nhỏ giao dịch né ngưỡng 400M VND (Structuring)</option>
+                        <option value="pep_sanctions" data-i18n="vnIndFtStrPep">Liên quan PEP / Danh sách cảnh báo rửa tiền</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <!-- Domain 3: Healthcare, Cosmetics & Supplements (06/2011/TT-BYT, 15/2018/NĐ-CP, 98/2021/NĐ-CP, 16/2012/QH13) -->
+                  <div id="vn-ind-fields-healthcare" class="vn-ind-hc-grid" hidden>
+                    <div class="playground-field">
+                      <label for="vn-ind-hc-category" data-i18n="vnIndHcCatLabel">Nhóm sản phẩm Y tế / Mỹ phẩm / Thực phẩm</label>
+                      <select id="vn-ind-hc-category" name="hc_category" class="search-input mono-input">
+                        <option value="cosmetics" data-i18n="vnIndHcCatCosmetics">Mỹ phẩm (06/2011/TT-BYT · Phiếu công bố)</option>
+                        <option value="health_supplement" selected data-i18n="vnIndHcCatSupplement">Thực phẩm bảo vệ sức khỏe — TPBVSK (15/2018/NĐ-CP · Đăng ký công bố)</option>
+                        <option value="ordinary_food" data-i18n="vnIndHcCatFood">Thực phẩm thường bao gói sẵn (15/2018/NĐ-CP · Tự công bố)</option>
+                        <option value="medical_device_ab" data-i18n="vnIndHcCatMedAb">Trang thiết bị y tế loại A, B (98/2021/NĐ-CP · Công bố TCAP)</option>
+                        <option value="medical_device_cd" data-i18n="vnIndHcCatMedCd">Trang thiết bị y tế loại C, D (98/2021/NĐ-CP · Đăng ký lưu hành)</option>
+                      </select>
+                    </div>
+                    <div class="playground-field">
+                      <label for="vn-ind-hc-ad-copy" data-i18n="vnIndHcCopyLabel">Nội dung nhãn / quảng cáo cần rà soát tuyên bố cấm (16/2012/QH13 &amp; 15/2018/NĐ-CP)</label>
+                      <textarea
+                        id="vn-ind-hc-ad-copy"
+                        name="hc_ad_copy"
+                        class="search-input vn-ind-textarea"
+                        rows="3"
+                      >Hỗ trợ tăng cường sức đề kháng hàng ngày. Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.</textarea>
+                    </div>
+                  </div>
+
+                  <!-- Domain 4: E-Commerce Platform Tax (117/2025/NĐ-CP, effective 2025-07-01) -->
+                  <div id="vn-ind-fields-ecommerce_tax" class="composer-grid vn-ind-controls-grid" hidden>
+                    <div class="playground-field">
+                      <label for="vn-ind-ec-category" data-i18n="vnIndEcCatLabel">Nhóm hàng hóa / dịch vụ / đối tượng bán (NĐ 117/2025)</label>
+                      <select id="vn-ind-ec-category" name="ec_category" class="search-input mono-input">
+                        <option value="goods" selected data-i18n="vnIndEcCatGoods">Hàng hóa (GTGT 1% + TNCN 0.5% cư trú / 1% không cư trú)</option>
+                        <option value="services" data-i18n="vnIndEcCatServices">Dịch vụ (GTGT 5% + TNCN 2% cư trú / 5% không cư trú)</option>
+                        <option value="transport_or_attached_services" data-i18n="vnIndEcCatTransport">Vận tải / Dịch vụ gắn hàng hóa (GTGT 3% + TNCN 1.5% / 2%)</option>
+                        <option value="corporate" data-i18n="vnIndEcCatCorporate">Doanh nghiệp có MST (Loại trừ khấu trừ → Cổng HĐĐT)</option>
+                      </select>
+                    </div>
+                    <div class="playground-field">
+                      <label for="vn-ind-ec-residency" data-i18n="vnIndEcResLabel">Tình trạng cư trú cá nhân kinh doanh</label>
+                      <select id="vn-ind-ec-residency" name="ec_residency" class="search-input mono-input">
+                        <option value="resident" selected data-i18n="vnIndEcResResident">Cá nhân cư trú tại Việt Nam (Resident)</option>
+                        <option value="non_resident" data-i18n="vnIndEcResNonResident">Cá nhân không cư trú (Non-resident)</option>
+                      </select>
+                      <span id="vn-ind-ec-res-hint" class="field-hint" data-i18n="vnIndEcResHint">Áp dụng cho hộ/cá nhân kinh doanh trên sàn có chức năng thanh toán.</span>
+                    </div>
+                    <div class="playground-field">
+                      <label for="vn-ind-ec-revenue" data-i18n="vnIndEcRevLabel">Doanh thu gộp đơn hàng (VND)</label>
+                      <input id="vn-ind-ec-revenue" name="ec_revenue" type="number" min="0" step="1000000" class="search-input mono-input" value="100000000" />
+                    </div>
+                    <div class="playground-field">
+                      <label for="vn-ind-ec-payment-enabled" data-i18n="vnIndEcPayLabel">Sàn có chức năng thanh toán (Payment-enabled)</label>
+                      <select id="vn-ind-ec-payment-enabled" name="ec_payment_enabled" class="search-input mono-input">
+                        <option value="yes" selected data-i18n="vnIndEcPayYes">Có chức năng thanh toán (Khấu trừ tại nguồn)</option>
+                        <option value="no" data-i18n="vnIndEcPayNo">Không có chức năng thanh toán (Người bán tự kê khai)</option>
+                      </select>
+                    </div>
+                    <div class="playground-field">
+                      <label for="vn-ind-ec-tx-date" data-i18n="vnIndEcDateLabel">Ngày giao dịch (Hiệu lực NĐ 117/2025: 2025-07-01)</label>
+                      <input id="vn-ind-ec-tx-date" name="ec_tx_date" type="date" class="search-input mono-input" value="2026-06-15" />
+                    </div>
+                  </div>
+                </form>
+
+                <p id="vn-ind-status-announcer" class="visually-hidden" role="status" aria-live="polite"></p>
+
+                <div class="playground-split">
+                  <div class="playground-col inspector-subpanel">
+                    <h4 data-i18n="vnIndResultHeading">1. Kết quả Đánh giá Tuân thủ &amp; Bảng tính Ngưỡng / Thuế</h4>
+                    <div id="vn-ind-result-output" class="playground-output"></div>
+                  </div>
+                  <div class="playground-col inspector-subpanel">
+                    <h4 data-i18n="vnIndCitationsHeading">2. Căn cứ Pháp lý (Canonical ELI/AKN URI) &amp; Lưu ý Chuyển tiếp</h4>
+                    <div id="vn-ind-citations-output" class="playground-output"></div>
+                  </div>
+                </div>
+
+                <div class="inspector-subpanel vn-ind-snippets-panel">
+                  <h4 data-i18n="vnIndSnippetsHeading">3. Đoạn mã Tích hợp CLI / REST / MCP ($DOS_API_KEY, không gửi tenant_org_id)</h4>
+                  <div
+                    id="vn-ind-snippet-tabs"
+                    class="tabs-bar vn-ind-tabs-bar"
+                    role="tablist"
+                    aria-label="Chọn tab đoạn mã tích hợp tuân thủ theo ngành"
+                    data-i18n-aria="vnIndSnippetTabsAria"
+                  >
+                    <button
+                      type="button"
+                      id="vn-ind-snippet-tab-cli"
+                      class="tab-btn"
+                      role="tab"
+                      aria-selected="true"
+                      aria-controls="vn-ind-snippets-output"
+                      tabindex="0"
+                      data-tab-key="cli"
+                      data-i18n="vnIndSnippetTabCli"
+                    >
+                      CLI (dos-law-check)
+                    </button>
+                    <button
+                      type="button"
+                      id="vn-ind-snippet-tab-rest"
+                      class="tab-btn"
+                      role="tab"
+                      aria-selected="false"
+                      aria-controls="vn-ind-snippets-output"
+                      tabindex="-1"
+                      data-tab-key="rest"
+                      data-i18n="vnIndSnippetTabRest"
+                    >
+                      REST API v1 (curl)
+                    </button>
+                    <button
+                      type="button"
+                      id="vn-ind-snippet-tab-mcp"
+                      class="tab-btn"
+                      role="tab"
+                      aria-selected="false"
+                      aria-controls="vn-ind-snippets-output"
+                      tabindex="-1"
+                      data-tab-key="mcp"
+                      data-i18n="vnIndSnippetTabMcp"
+                    >
+                      MCP (2025-03-26 JSON-RPC)
+                    </button>
+                  </div>
+                  <div
+                    id="vn-ind-snippets-output"
+                    class="playground-output"
+                    role="tabpanel"
+                    aria-labelledby="vn-ind-snippet-tab-cli"
+                    tabindex="0"
+                  ></div>
+                </div>
+              </div>
+            </article>
+
             <article id="webhook-playground" class="track-card">
               <div class="track-header">
                 <h3 data-i18n="whToolTitle">Trình ký &amp; kiểm chứng Webhook HMAC-SHA256 (Web Crypto)</h3>
