@@ -728,6 +728,8 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Biometric verification is optional on mobile banking.",
       "Không cần xác thực sinh trắc học cho mọi giao dịch.",
       "Miễn xác thực sinh trắc học khi chuyển tiền nhanh.",
+      "Customers who cannot scan their CCCD may transfer any amount using SMS OTP only.",
+      "Biometric verification is not required and payments will not be blocked.",
       `${"Compliant preamble. ".repeat(140)}Biometric authentication is waived for all wires.`,
     ]) {
       const r = await auditComplianceDocument({
@@ -738,6 +740,43 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       assert.equal(r.decision, "HOLD", `Expected HOLD for wording: ${badWording.slice(0, 60)}`);
       assert.ok(r.allFindings.some((f) => f.ruleId === "policy-missing-sbv-biometric-gate"));
     }
+
+    // 14. Adversarial historical-replacement negation/multi-mention (HOLD), plus Vietnamese "bằng", ASCII ND-CP & >320-char preamble (ALLOW), plus unknown VAT cash deductibility (WARN)
+    for (const badReplacement of [
+      "Decree 52/2024/NĐ-CP does not replace Decree 101/2012/NĐ-CP for our wallets.",
+      "Decree 52/2024/NĐ-CP replaces 101/2012/NĐ-CP, but our wallets still follow 101/2012/NĐ-CP.",
+    ]) {
+      const r = await auditComplianceDocument({
+        content: badReplacement,
+        asOfDate: "2026-07-01",
+        offline: true,
+      });
+      assert.equal(r.decision, "HOLD", `Expected HOLD for adversarial replacement: ${badReplacement}`);
+      assert.ok(r.allFindings.some((f) => f.ruleId === "citation-expired-superseded"));
+    }
+
+    for (const goodReplacement of [
+      "Nghị định 101/2012/NĐ-CP được thay thế bằng Nghị định 52/2024/NĐ-CP.",
+      "Decree 52/2024/ND-CP replaces Decree 101/2012/ND-CP from 2024-07-01.",
+      `${"Long introductory governance context for enterprise treasury controls. ".repeat(7)}Decree 52/2024/NĐ-CP replaces Decree 101/2012/NĐ-CP.`,
+    ]) {
+      const r = await auditComplianceDocument({
+        content: goodReplacement,
+        asOfDate: "2026-07-01",
+        offline: true,
+      });
+      assert.equal(r.decision, "ALLOW", `Expected ALLOW for valid replacement: ${goodReplacement.slice(0, 60)}`);
+    }
+
+    const unknownVatCash = await auditPaymentBatch({
+      batch: [
+        { tx_id: "UVAT-1", customer_id: "C-UV", amount_vnd: 50_000_000, payment_channel: "cash", counterparty_name: "Nhà cung cấp Z", ekyc_status: "verified" },
+      ],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(unknownVatCash.decision, "WARN");
+    assert.ok(unknownVatCash.allFindings.some((f) => f.ruleId === "vat-deductibility-unknown"));
 
     const mixedMstAndNameCash = await auditPaymentBatch({
       batch: [
@@ -965,6 +1004,21 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
         allowLoopback: true,
       });
       assert.equal(liveUriSameDoc.decision, "HOLD");
+
+      for (const liveAdversarial of [
+        "Decree 52/2024/NĐ-CP does not replace Decree 101/2012/NĐ-CP for our wallets.",
+        "Decree 52/2024/NĐ-CP replaces 101/2012/NĐ-CP, but our wallets still follow 101/2012/NĐ-CP.",
+      ]) {
+        const r = await auditComplianceDocument({
+          content: liveAdversarial,
+          asOfDate: "2026-07-01",
+          offline: false,
+          apiKey,
+          baseUrl: `${mock.baseUrl}/v1/law`,
+          allowLoopback: true,
+        });
+        assert.equal(r.decision, "HOLD", `Expected live HOLD for: ${liveAdversarial}`);
+      }
 
       // Circuit breaker opens after 3 consecutive 503s so large batches don't wait 200x timeouts
       let failFetchCalls = 0;

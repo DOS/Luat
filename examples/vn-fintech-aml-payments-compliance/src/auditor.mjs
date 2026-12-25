@@ -427,13 +427,22 @@ function normalizeCitationText(text) {
 const ACTIVE_REPLACEMENT_RE =
   /\b(?:replaces?|supersedes?|superseded|repeals?|repealed)\b|thay\s+thế|bãi\s+bỏ/gi;
 const PASSIVE_REPLACEMENT_RE =
-  /\b(?:replaced\s+by|superseded\s+by|repealed\s+by)\b|(?:được|bị)\s+(?:thay\s+thế|bãi\s+bỏ)\s+(?:bởi|theo)/gi;
+  /\b(?:replaced\s+by|superseded\s+by|repealed\s+by)\b|(?:được|bị)\s+(?:thay\s+thế|bãi\s+bỏ)\s+(?:bởi|theo|bằng)/gi;
+const NEGATED_REPLACEMENT_RE =
+  /\b(?:not|never|no\s+longer|doesn't|does\s+not|did\s+not|didn't|cannot|can't)\b|\b(?:không|chưa)\s+(?:thay\s+thế|bãi\s+bỏ|được\s+thay\s+thế|bị\s+thay\s+thế)/i;
+
+function normalizeClaimForStatuteMatch(raw) {
+  return normalizeCitationText(raw)
+    .replace(/\/ND-CP\b/gi, "/NĐ-CP")
+    .replace(/\/QD-/gi, "/QĐ-");
+}
 
 function findIdentifierIndex(textUpper, identifiers) {
   let best = -1;
   for (const id of identifiers) {
     if (!id) continue;
-    const idx = textUpper.indexOf(id.toUpperCase());
+    const normId = normalizeClaimForStatuteMatch(id).toUpperCase();
+    const idx = textUpper.indexOf(normId);
     if (idx >= 0 && (best === -1 || idx < best)) {
       best = idx;
     }
@@ -441,14 +450,57 @@ function findIdentifierIndex(textUpper, identifiers) {
   return best;
 }
 
+function isSingleOccurrenceHistoricalReplacement(
+  occurrenceText,
+  expiredIds,
+  successorIds
+) {
+  const claimNorm = normalizeClaimForStatuteMatch(occurrenceText || "");
+  // Split adversarial contrast clauses like "A replaces B, but we still follow B"
+  const clauses = claimNorm
+    .split(/(?:;\s*|,\s*(?:but|however|yet|whereas|while|nhưng|tuy\s+nhiên)\b)/i)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  let sawExpired = false;
+  for (const clause of clauses) {
+    const clauseUpper = clause.toUpperCase();
+    const expiredIdx = findIdentifierIndex(clauseUpper, expiredIds);
+    if (expiredIdx < 0) continue;
+    sawExpired = true;
+
+    const successorIdx = findIdentifierIndex(clauseUpper, successorIds);
+    if (successorIdx < 0 || expiredIdx === successorIdx) {
+      return false;
+    }
+
+    if (successorIdx < expiredIdx) {
+      const between = clause.slice(successorIdx, expiredIdx);
+      ACTIVE_REPLACEMENT_RE.lastIndex = 0;
+      if (!ACTIVE_REPLACEMENT_RE.test(between) || NEGATED_REPLACEMENT_RE.test(between)) {
+        return false;
+      }
+    } else {
+      const between = clause.slice(expiredIdx, successorIdx);
+      PASSIVE_REPLACEMENT_RE.lastIndex = 0;
+      if (!PASSIVE_REPLACEMENT_RE.test(between) || NEGATED_REPLACEMENT_RE.test(between)) {
+        return false;
+      }
+    }
+  }
+  return sawExpired;
+}
+
 /**
- * Verifies directional historical-replacement phrasing against a CONFIRMED successor statute:
+ * Verifies directional, un-negated historical-replacement phrasing against a CONFIRMED successor
+ * statute across EVERY occurrence of the expired citation on the line:
  * - Active voice: `<successor> ... (replaces|supersedes|superseded|thay thế|bãi bỏ) ... <expired>`
- * - Passive voice: `<expired> ... (replaced by|superseded by|được thay thế bởi) ... <successor>`
- * Fail-closed: returns false whenever no confirmed successor is known or direction is wrong.
+ * - Passive voice: `<expired> ... (replaced by|superseded by|được thay thế bởi/bằng) ... <successor>`
+ * Fail-closed: returns false whenever no confirmed successor is known, replacement is negated,
+ * direction is wrong, or ANY occurrence on the line cites the expired statute operatively.
  */
 function isHistoricalReplacementContext(
-  claimText,
+  claimOrOccurrences,
   expiredIdentifiers,
   confirmedSuccessorIdentifiers
 ) {
@@ -463,22 +515,44 @@ function isHistoricalReplacementContext(
     return false;
   }
 
-  const claimNorm = normalizeCitationText(claimText || "");
-  const claimUpper = claimNorm.toUpperCase();
-  const expiredIdx = findIdentifierIndex(claimUpper, expiredIds);
-  const successorIdx = findIdentifierIndex(claimUpper, successorIds);
-  if (expiredIdx < 0 || successorIdx < 0 || expiredIdx === successorIdx) {
+  const occurrences = Array.isArray(claimOrOccurrences)
+    ? claimOrOccurrences.filter((t) => typeof t === "string" && t.trim().length > 0)
+    : typeof claimOrOccurrences === "string" && claimOrOccurrences.trim().length > 0
+      ? [claimOrOccurrences]
+      : [];
+  if (occurrences.length === 0) {
     return false;
   }
 
-  if (successorIdx < expiredIdx) {
-    const between = claimNorm.slice(successorIdx, expiredIdx);
-    ACTIVE_REPLACEMENT_RE.lastIndex = 0;
-    return ACTIVE_REPLACEMENT_RE.test(between);
+  return occurrences.every((occ) =>
+    isSingleOccurrenceHistoricalReplacement(occ, expiredIds, successorIds)
+  );
+}
+
+function extractClaimWindow(rawLine, matchIndex, matchLength, maxLen = 320) {
+  const trimmed = rawLine.trim();
+  if (trimmed.length <= maxLen) {
+    return trimmed;
   }
-  const between = claimNorm.slice(expiredIdx, successorIdx);
-  PASSIVE_REPLACEMENT_RE.lastIndex = 0;
-  return PASSIVE_REPLACEMENT_RE.test(between);
+  const half = Math.floor((maxLen - matchLength) / 2);
+  let start = Math.max(0, matchIndex - half);
+  let end = Math.min(rawLine.length, start + maxLen);
+  if (end - start < maxLen) {
+    start = Math.max(0, end - maxLen);
+  }
+  if (start > 0) {
+    const nextSpace = rawLine.indexOf(" ", start);
+    if (nextSpace > start && nextSpace < matchIndex) {
+      start = nextSpace + 1;
+    }
+  }
+  if (end < rawLine.length) {
+    const prevSpace = rawLine.lastIndexOf(" ", end);
+    if (prevSpace > matchIndex + matchLength) {
+      end = prevSpace;
+    }
+  }
+  return rawLine.slice(start, end).trim();
 }
 function lookupOfflineFixture(citation) {
   if (citation.canonicalUri) {
@@ -507,22 +581,24 @@ function lookupOfflineFixture(citation) {
  */
 export function extractLegalCitations(lines) {
   const all = [];
-  const seen = new Set();
+  const byDedupeKey = new Map();
 
   for (let i = 0; i < lines.length; i += 1) {
     const rawLine = normalizeCitationText(lines[i] ?? "");
     const lineNum = i + 1;
-    const excerpt = rawLine.trim().slice(0, 320);
 
     CANONICAL_URI_RE.lastIndex = 0;
     let uriMatch;
     while ((uriMatch = CANONICAL_URI_RE.exec(rawLine)) !== null) {
       const candidate = uriMatch[1].toLowerCase();
+      const excerpt = extractClaimWindow(rawLine, uriMatch.index, uriMatch[0].length, 320);
       const dedupeKey = `uri:${lineNum}:${candidate}`;
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
+      if (byDedupeKey.has(dedupeKey)) {
+        byDedupeKey.get(dedupeKey).occurrences.push(excerpt);
+        continue;
+      }
       const syntaxError = validateCanonicalUriSyntax(candidate);
-      all.push({
+      const entry = {
         kind: "canonical_uri",
         raw: uriMatch[1],
         canonicalUri: candidate,
@@ -530,10 +606,13 @@ export function extractLegalCitations(lines) {
         citedArticle: null,
         line: lineNum,
         claimText: excerpt,
+        occurrences: [excerpt],
         invalidSyntax: Boolean(syntaxError),
         syntaxError,
         isVbhn: isConsolidatedVbhn(candidate),
-      });
+      };
+      byDedupeKey.set(dedupeKey, entry);
+      all.push(entry);
     }
 
     STATUTORY_NUMBER_RE.lastIndex = 0;
@@ -541,9 +620,13 @@ export function extractLegalCitations(lines) {
     let lastDocEnd = 0;
     while ((docMatch = STATUTORY_NUMBER_RE.exec(rawLine)) !== null) {
       const docNumber = normalizeDocNumber(docMatch[1]);
+      const excerpt = extractClaimWindow(rawLine, docMatch.index, docMatch[0].length, 320);
       const dedupeKey = `doc:${lineNum}:${docNumber}`;
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
+      if (byDedupeKey.has(dedupeKey)) {
+        byDedupeKey.get(dedupeKey).occurrences.push(excerpt);
+        lastDocEnd = docMatch.index + docMatch[0].length;
+        continue;
+      }
 
       const prefixStart = Math.max(lastDocEnd, docMatch.index - 40);
       const prefixWindow = rawLine.slice(prefixStart, docMatch.index);
@@ -555,7 +638,7 @@ export function extractLegalCitations(lines) {
         citedArticle = artMatch[1];
       }
 
-      all.push({
+      const entry = {
         kind: "doc_number",
         raw: docMatch[1],
         citedDocNumber: docNumber,
@@ -563,10 +646,13 @@ export function extractLegalCitations(lines) {
         canonicalUri: null,
         line: lineNum,
         claimText: excerpt,
+        occurrences: [excerpt],
         invalidSyntax: false,
         syntaxError: null,
         isVbhn: isConsolidatedVbhn(docNumber),
-      });
+      };
+      byDedupeKey.set(dedupeKey, entry);
+      all.push(entry);
     }
   }
 
@@ -743,7 +829,7 @@ export function verifyCitationOffline(citation, asOfDate) {
       const citesReplacementInContext =
         Boolean(fixture.replaced_by_doc_number) &&
         isHistoricalReplacementContext(
-          citation.claimText || "",
+          citation.occurrences || citation.claimText || "",
           [fixture.doc_number, fixture.canonical_uri],
           [fixture.replaced_by_doc_number, fixture.replaced_by_uri]
         );
@@ -1104,7 +1190,7 @@ export class DosLawFintechClient {
         verdict === "expired" &&
         confirmedSuccessors.length > 0 &&
         isHistoricalReplacementContext(
-          claimText,
+          citation.occurrences || claimText,
           [docNumber, knownFixture?.canonical_uri],
           confirmedSuccessors
         )
@@ -1390,7 +1476,7 @@ export class DosLawFintechClient {
       if (
         confirmedSuccessors.length > 0 &&
         isHistoricalReplacementContext(
-          citation.claimText || "",
+          citation.occurrences || citation.claimText || "",
           [uri, knownFixture?.doc_number],
           confirmedSuccessors
         )
@@ -1724,9 +1810,28 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
 
   const waivedBioRe =
     /(?:(?:sms\s*)?otp[- ]?only|chỉ\s*(?:cần|dùng)\s*otp|(?:không\s*(?:yêu cầu|bắt buộc|cần)|miễn)\s*(?:xác thực\s*)?sinh trắc học|biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:optional|not\s*required|waived)|without\s*(?:mandatory\s*)?biometric)/i;
-  const bioProhibitionRe =
-    /(?:prohibited|forbidden|not\s+permitted|not\s+allowed|disallowed|reject(?:ed)?|block(?:ed)?|declin(?:ed|e)|deni(?:ed|es)|must\s+not|cannot|cấm|không được phép|không chấp nhận|từ\s+chối|bị\s+chặn|không\s+thực\s+hiện)/i;
+  const bioProhibitionAfterWaiverRe =
+    /(?:(?:is|are|will\s+be|must\s+be|bị|sẽ\s+bị)\s+(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|từ\s+chối|chặn)|(?:is|are)\s+not\s+(?:permitted|allowed)|không\s+(?:được\s+phép|chấp\s+nhận|thực\s+hiện))/i;
+  const bioProhibitionBeforeWaiverRe =
+    /\b(?:prohibit(?:s|ed)?|forbid(?:s|den)?|disallow(?:s|ed)?|reject(?:s|ed)?|block(?:s|ed)?|cấm|từ\s+chối|chặn)\b/i;
+  const negatedProhibitionVerbRe =
+    /\b(?:not|never|won't|will\s+not|shall\s+not|do\s+not|does\s+not|không)\s+(?:be\s+)?(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|cấm|từ\s+chối|chặn)/i;
   const bioKeywordRe = /(?:biometric|sinh\s+trắc\s+học)/i;
+
+  const isBiometricWaiverProhibited = (clause) => {
+    const m = waivedBioRe.exec(clause);
+    if (!m) return false;
+    const before = clause.slice(0, m.index);
+    const after = clause.slice(m.index + m[0].length);
+    if (negatedProhibitionVerbRe.test(after) || negatedProhibitionVerbRe.test(before)) {
+      return false;
+    }
+    if (bioProhibitionAfterWaiverRe.test(after)) {
+      return true;
+    }
+    const immediateBefore = before.slice(-40);
+    return bioProhibitionBeforeWaiverRe.test(immediateBefore);
+  };
   const below10mCapRe =
     /(?:dưới|under|below|up\s*to|tối\s*đa|<=|≤|không\s*quá)\s*10(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million)(?![\p{L}\p{N}]))/iu;
   const daily20mCapRe =
@@ -1796,7 +1901,7 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
         const bioBasis = getBiometricStatutoryBasis(asOfDate);
         const clauses = sample.split(/(?:[;\n]+|\.(?=\s|$))+/).filter((c) => c.trim().length > 0);
         for (const clause of clauses) {
-          if (!waivedBioRe.test(clause) || bioProhibitionRe.test(clause)) {
+          if (!waivedBioRe.test(clause) || isBiometricWaiverProhibited(clause)) {
             continue;
           }
           if (below10mCapRe.test(clause)) {
@@ -2399,6 +2504,7 @@ export async function auditPaymentBatch({
   // Group by (customer_id, effective_date) for AML split-structuring & SBV cumulative daily tracking
   const customerDayGroups = new Map();
   const cashCounterpartyDayTotals = new Map();
+  const unknownVatCashDayTotals = new Map();
 
   // Map normalized counterparty_name -> Set of MSTs so name-only rows unify with MST-tagged rows
   const nameToMsts = new Map();
@@ -2467,13 +2573,19 @@ export async function auditPaymentBatch({
       }
       customerDayGroups.get(custKey).push(tx);
     }
-    if (isCashChannel(tx.payment_channel) && isCashVatEligible(tx)) {
+    if (isCashChannel(tx.payment_channel)) {
       const cpKey = getCashCounterpartyKey(tx);
-      if (cpKey) {
+      if (isCashVatEligible(tx) && cpKey) {
         const cashKey = `${cpKey}::${tx.effective_date}`;
         cashCounterpartyDayTotals.set(
           cashKey,
           (cashCounterpartyDayTotals.get(cashKey) || 0) + tx.amount_vnd
+        );
+      } else if (tx.is_vat_deductible_expense === null && !tx.counterparty_tax_code && cpKey) {
+        const cashKey = `${cpKey}::${tx.effective_date}`;
+        unknownVatCashDayTotals.set(
+          cashKey,
+          (unknownVatCashDayTotals.get(cashKey) || 0) + tx.amount_vnd
         );
       }
     }
@@ -2667,6 +2779,41 @@ export async function auditPaymentBatch({
         const sameDayCashTotal = cpKey
           ? cashCounterpartyDayTotals.get(`${cpKey}::${tx.effective_date}`) || tx.amount_vnd
           : tx.amount_vnd;
+
+        const sameDayUnknownCashTotal = cpKey
+          ? unknownVatCashDayTotals.get(`${cpKey}::${tx.effective_date}`) || tx.amount_vnd
+          : tx.amount_vnd;
+
+        if (
+          !cashEligibleCheck &&
+          tx.is_vat_deductible_expense === null &&
+          !tx.counterparty_tax_code &&
+          (tx.amount_vnd >= vatThreshold || sameDayUnknownCashTotal >= vatThreshold)
+        ) {
+          tx.findings.push({
+            source: "payment_rule",
+            ruleId: "vat-deductibility-unknown",
+            category: "vat_cashless_proof",
+            severity: "medium",
+            line: findingLine,
+            txId: tx.tx_id,
+            customerId: tx.customer_id || null,
+            excerpt: `tx=${tx.tx_id}, channel=cash, amount=${formatVnd(tx.amount_vnd)}, is_vat_deductible_expense=null, mst=null`,
+            title: {
+              en: `Cash payment ${tx.tx_id} (${formatVnd(tx.amount_vnd)}) reaches ${formatVnd(vatThreshold)} VAT cashless threshold with unknown VAT deductibility`,
+              vi: `Khoản chi tiền mặt ${tx.tx_id} (${formatVnd(tx.amount_vnd)}) chạm ngưỡng ${formatVnd(vatThreshold)} nhưng chưa khai báo trạng thái khấu trừ GTGT`,
+            },
+            riskSummary: {
+              en: `Without is_vat_deductible_expense or counterparty_tax_code, this cash payment >= ${formatVnd(vatThreshold)} cannot be cleared for VAT/CIT non-cash proof compliance.`,
+              vi: `Thiếu cờ is_vat_deductible_expense và mã số thuế đối tác khiến không thể xác định khoản chi tiền mặt >= ${formatVnd(vatThreshold)} có thuộc diện bắt buộc chứng từ không dùng tiền mặt hay không.`,
+            },
+            remediation: {
+              en: "Set explicit is_vat_deductible_expense=true/false (and counterparty_tax_code for B2B vendors).",
+              vi: "Khai báo rõ is_vat_deductible_expense=true/false (và counterparty_tax_code nếu là nhà cung cấp doanh nghiệp).",
+            },
+            statutoryRefs: tx.effective_date >= VAT_LAW_48_2024_EFFECTIVE_DATE ? ["48/2024/QH15", "181/2025/NĐ-CP"] : [],
+          });
+        }
 
         if (cashEligibleCheck && !cpKey && tx.amount_vnd < vatThreshold) {
           tx.findings.push({
