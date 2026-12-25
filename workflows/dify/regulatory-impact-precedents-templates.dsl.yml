@@ -201,12 +201,32 @@ workflow:
                         "precedent_slug": "",
                         "template_id": "",
                     }
-                slug = (precedent_slug or "an-le-so-08-2016-al").strip()
+                raw_slug = (precedent_slug or "").strip()
+                slug = raw_slug or "an-le-so-08-2016-al"
                 if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
-                    slug = "an-le-so-08-2016-al"
-                tid = (template_id or "curated:hdld-xac-dinh-thoi-han").strip()
+                    return {
+                        "valid_input": False,
+                        "error_message": "Slug Án lệ precedent_slug không hợp lệ (chỉ chấp nhận chữ thường, số và dấu gạch ngang, vd: an-le-so-08-2016-al).",
+                        "doc_uri": "",
+                        "date_a": da,
+                        "date_b": db,
+                        "entity_profile_json": "",
+                        "precedent_slug": "",
+                        "template_id": "",
+                    }
+                raw_tid = (template_id or "").strip()
+                tid = raw_tid or "curated:hdld-xac-dinh-thoi-han"
                 if not re.fullmatch(r"(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)", tid):
-                    tid = "curated:hdld-xac-dinh-thoi-han"
+                    return {
+                        "valid_input": False,
+                        "error_message": "ID biểu mẫu template_id không hợp lệ (phải có tiền tố proc:, app: hoặc curated:).",
+                        "doc_uri": "",
+                        "date_a": da,
+                        "date_b": db,
+                        "entity_profile_json": "",
+                        "precedent_slug": "",
+                        "template_id": "",
+                    }
                 return {
                     "valid_input": True,
                     "error_message": "",
@@ -423,7 +443,7 @@ workflow:
                     lines.append(f"- [{code}] {title}" + (f" ({summary})" if summary else ""))
                 return "\n".join(lines) if lines else "None"
 
-            def main(raw_impact_json: str, raw_precedents_json: str) -> dict:
+            def main(raw_impact_json: str, raw_precedents_json: str, raw_precedent_detail_json: str = "") -> dict:
                 try:
                     impact = json.loads(raw_impact_json) if isinstance(raw_impact_json, str) else raw_impact_json
                 except Exception:
@@ -441,12 +461,21 @@ workflow:
                         "operative_acts_text": "None",
                         "vbhn_refs_text": "None",
                         "verified_precedents_text": "None",
+                        "verified_precedent_detail_text": "None",
                         "human_review_required": True,
                     }
                 try:
                     precs = json.loads(raw_precedents_json) if isinstance(raw_precedents_json, str) else (raw_precedents_json or {})
                 except Exception:
                     precs = {}
+                try:
+                    prec_detail = (
+                        json.loads(raw_precedent_detail_json)
+                        if isinstance(raw_precedent_detail_json, str) and raw_precedent_detail_json.strip()
+                        else (raw_precedent_detail_json if isinstance(raw_precedent_detail_json, dict) else {})
+                    )
+                except Exception:
+                    prec_detail = {}
                 diff = impact.get("diff_summary") or {}
                 operative = []
                 vbhn = []
@@ -466,6 +495,23 @@ workflow:
                     for it in (precs.get("items") or [])
                     if isinstance(it, dict) and str(it.get("source_url") or "").startswith("https://anle.toaan.gov.vn/")
                 ]
+                verified_detail = "None (unverified or missing https://anle.toaan.gov.vn/ source_url rejected)"
+                if (
+                    isinstance(prec_detail, dict)
+                    and not prec_detail.get("error")
+                    and str(prec_detail.get("source_url") or "").startswith("https://anle.toaan.gov.vn/")
+                ):
+                    verified_detail = json.dumps(
+                        {
+                            "slug": prec_detail.get("slug"),
+                            "precedent_number": prec_detail.get("precedent_number"),
+                            "title": prec_detail.get("title"),
+                            "status": prec_detail.get("status"),
+                            "source_url": prec_detail.get("source_url"),
+                            "summary": prec_detail.get("summary") or prec_detail.get("holding") or "",
+                        },
+                        ensure_ascii=False,
+                    )
                 action_items = [str(a) for a in (impact.get("action_items") or []) if a]
                 warnings = [str(w) for w in (impact.get("warnings") or []) if w]
                 return {
@@ -480,6 +526,7 @@ workflow:
                     "operative_acts_text": ", ".join(operative) if operative else "None",
                     "vbhn_refs_text": ", ".join(vbhn) if vbhn else "None",
                     "verified_precedents_text": ", ".join(verified_precs) if verified_precs else "None",
+                    "verified_precedent_detail_text": verified_detail,
                     "human_review_required": True,
                 }
           code_language: python3
@@ -505,6 +552,8 @@ workflow:
               type: string
             vbhn_refs_text:
               type: string
+            verified_precedent_detail_text:
+              type: string
             verified_precedents_text:
               type: string
             warnings_text:
@@ -520,6 +569,10 @@ workflow:
                 - "1739000001004"
                 - text
               variable: raw_precedents_json
+            - value_selector:
+                - "1739000001005"
+                - text
+              variable: raw_precedent_detail_json
         id: "1739000001008"
         position:
           x: 2100
@@ -591,7 +644,7 @@ workflow:
                 Văn bản gốc sửa đổi: {{#1739000001008.operative_acts_text#}}
                 Văn bản hợp nhất (VBHN - chỉ tham khảo): {{#1739000001008.vbhn_refs_text#}}
                 Án lệ xác thực (anle.toaan.gov.vn): {{#1739000001008.verified_precedents_text#}}
-                Chi tiết Án lệ: {{#1739000001005.text#}}
+                Chi tiết Án lệ xác thực (anle.toaan.gov.vn): {{#1739000001008.verified_precedent_detail_text#}}
                 Chi tiết Biểu mẫu: {{#1739000001007.text#}}
           title: Synthesize Impact, Precedents & Templates (LLM)
           type: llm

@@ -40,7 +40,7 @@ workflow:
       - id: risk-e3
         source: "1738000001003"
         sourceHandle: "true"
-        target: "1738000001004"
+        target: "1738000001012"
         targetHandle: target
         type: custom
       - id: risk-e4
@@ -49,8 +49,26 @@ workflow:
         target: "1738000001011"
         targetHandle: target
         type: custom
+      - id: risk-e4b
+        source: "1738000001012"
+        sourceHandle: "true"
+        target: "1738000001004"
+        targetHandle: target
+        type: custom
+      - id: risk-e4c
+        source: "1738000001012"
+        sourceHandle: "false"
+        target: "1738000001013"
+        targetHandle: target
+        type: custom
       - id: risk-e5
         source: "1738000001004"
+        sourceHandle: source
+        target: "1738000001005"
+        targetHandle: target
+        type: custom
+      - id: risk-e5b
+        source: "1738000001013"
         sourceHandle: source
         target: "1738000001005"
         targetHandle: target
@@ -105,6 +123,10 @@ workflow:
               required: true
               type: number
               variable: invoice_amount_vnd
+            - label: Tổng giá trị các hóa đơn cùng ngày từ cùng người bán (VND, để trống nếu chưa kiểm tổng)
+              required: false
+              type: text-input
+              variable: same_day_total_vnd
             - default: "false"
               label: Đã có chứng từ thanh toán không dùng tiền mặt (true/false)
               options:
@@ -121,6 +143,7 @@ workflow:
       - data:
           code: |
             import datetime
+            import math
             import re
 
             MST_RE = re.compile(r"^(?:\d{10}(?:-\d{3})?|\d{12})$")
@@ -134,33 +157,58 @@ workflow:
                 except Exception:
                     return False
 
-            def main(tax_code: str, invoice_date: str, invoice_amount_vnd: float, cashless_proof_provided: str) -> dict:
+            def main(tax_code: str, invoice_date: str, invoice_amount_vnd: float, same_day_total_vnd: str, cashless_proof_provided: str) -> dict:
                 tc = (tax_code or "").strip()
                 dt = (invoice_date or "").strip()
                 try:
                     amt = float(invoice_amount_vnd if invoice_amount_vnd is not None else -1)
+                    if not math.isfinite(amt):
+                        amt = -1.0
                 except Exception:
                     amt = -1.0
-                valid = bool(MST_RE.fullmatch(tc)) and is_valid_date(dt) and amt >= 0
+
+                raw_sdt = "" if same_day_total_vnd is None else str(same_day_total_vnd).strip()
+                sdt = None
+                sdt_valid = True
+                if raw_sdt != "":
+                    try:
+                        parsed_sdt = float(raw_sdt)
+                        if not math.isfinite(parsed_sdt) or parsed_sdt < 0 or (amt >= 0 and parsed_sdt < amt):
+                            sdt_valid = False
+                        else:
+                            sdt = parsed_sdt
+                    except Exception:
+                        sdt_valid = False
+
+                base_valid = bool(MST_RE.fullmatch(tc)) and is_valid_date(dt) and amt >= 0
+                valid = base_valid and sdt_valid
                 threshold = 5000000 if (is_valid_date(dt) and dt >= "2025-07-01") else 20000000
-                cashless_mandatory = amt >= threshold
+                effective_amount = max(amt, sdt) if (amt >= 0 and sdt is not None) else amt
+                cashless_mandatory = (effective_amount >= threshold) if valid else True
                 cashless_ok = str(cashless_proof_provided).strip().lower() == "true"
+                reason = ""
+                if not base_valid:
+                    reason = "invalid_mst_or_invoice_date"
+                elif not sdt_valid:
+                    reason = "invalid_same_day_total_vnd"
                 return {
                     "valid_input": valid,
                     "tax_code": tc,
                     "invoice_date": dt,
                     "invoice_amount_vnd": amt,
+                    "same_day_total_vnd": sdt if sdt is not None else 0.0,
+                    "same_day_total_known": sdt is not None,
                     "statutory_threshold_vnd": threshold,
                     "cashless_proof_mandatory": cashless_mandatory,
                     "cashless_proof_provided": cashless_ok,
                     "decision": "PENDING" if valid else "HOLD",
                     "block_payment": not valid,
-                    "reason": "" if valid else "invalid_mst_or_invoice_date",
+                    "reason": reason,
                     "disclaimer_en": DISCLAIMER_EN,
                     "disclaimer_vi": DISCLAIMER_VI,
                 }
           code_language: python3
-          desc: Kiểm tra MST Việt Nam & ngưỡng 5.000.000 VND theo Luật 48/2024/QH15 từ 2025-07-01
+          desc: Kiểm tra MST Việt Nam, tổng cùng ngày (same_day_total_vnd) & ngưỡng 5.000.000 VND theo Luật 48/2024/QH15 từ 2025-07-01
           outputs:
             block_payment:
               type: boolean
@@ -180,6 +228,10 @@ workflow:
               type: string
             reason:
               type: string
+            same_day_total_known:
+              type: boolean
+            same_day_total_vnd:
+              type: number
             statutory_threshold_vnd:
               type: number
             tax_code:
@@ -201,6 +253,10 @@ workflow:
                 - "1738000001001"
                 - invoice_amount_vnd
               variable: invoice_amount_vnd
+            - value_selector:
+                - "1738000001001"
+                - same_day_total_vnd
+              variable: same_day_total_vnd
             - value_selector:
                 - "1738000001001"
                 - cashless_proof_provided
@@ -230,11 +286,61 @@ workflow:
           y: 240
         type: custom
       - data:
-          desc: Gọi POST https://api.dos.ai/v1/law/risk/invoice-check (MCP check_invoice_vendor_risk)
+          cases:
+            - case_id: "true"
+              conditions:
+                - comparison_operator: is
+                  id: cond-has-same-day-total
+                  value: true
+                  varType: boolean
+                  variable_selector:
+                    - "1738000001002"
+                    - same_day_total_known
+              logical_operator: and
+          title: Has Same-Day Total?
+          type: if-else
+        id: "1738000001012"
+        position:
+          x: 840
+          y: 160
+        type: custom
+      - data:
+          desc: Gọi POST https://api.dos.ai/v1/law/risk/invoice-check (MCP check_invoice_vendor_risk) kèm same_day_total_vnd
           provider_id: dos-law-api-22tools
           provider_name: dos-law-api-22tools
           provider_type: api
-          title: Check Invoice Vendor Risk (check_invoice_vendor_risk)
+          title: Check Invoice Vendor Risk With Same-Day Total (check_invoice_vendor_risk)
+          tool_configurations: {}
+          tool_label: check_invoice_vendor_risk
+          tool_name: check_invoice_vendor_risk
+          tool_parameters:
+            invoice_amount_vnd:
+              type: mixed
+              value: "{{#1738000001002.invoice_amount_vnd#}}"
+            invoice_date:
+              type: mixed
+              value: "{{#1738000001002.invoice_date#}}"
+            invoice_type:
+              type: constant
+              value: vat_einvoice
+            same_day_total_vnd:
+              type: mixed
+              value: "{{#1738000001002.same_day_total_vnd#}}"
+            tax_code:
+              type: mixed
+              value: "{{#1738000001002.tax_code#}}"
+          type: tool
+        id: "1738000001004"
+        position:
+          x: 1080
+          y: 80
+        type: custom
+      - data:
+          desc: Gọi POST https://api.dos.ai/v1/law/risk/invoice-check (MCP check_invoice_vendor_risk) khi chưa có same_day_total_vnd
+          provider_id: dos-law-api-22tools
+          provider_name: dos-law-api-22tools
+          provider_type: api
+          title: Check Invoice Vendor Risk Without Same-Day Total (check_invoice_vendor_risk)
           tool_configurations: {}
           tool_label: check_invoice_vendor_risk
           tool_name: check_invoice_vendor_risk
@@ -252,10 +358,10 @@ workflow:
               type: mixed
               value: "{{#1738000001002.tax_code#}}"
           type: tool
-        id: "1738000001004"
+        id: "1738000001013"
         position:
-          x: 900
-          y: 160
+          x: 1080
+          y: 240
         type: custom
       - data:
           desc: Gọi POST https://api.dos.ai/v1/law/risk/lookup (MCP check_business_risk)
@@ -299,7 +405,16 @@ workflow:
                     "vbhn_warning": VBHN_WARNING,
                 }
 
-            def main(raw_invoice_json: str, raw_biz_json: str, statutory_threshold_vnd: float, cashless_proof_mandatory: bool, cashless_proof_provided: bool) -> dict:
+            def main(
+                raw_invoice_json_with_total: str,
+                raw_invoice_json_no_total: str,
+                raw_biz_json: str,
+                statutory_threshold_vnd: float,
+                cashless_proof_mandatory: bool,
+                same_day_total_known: bool,
+                cashless_proof_provided: bool,
+            ) -> dict:
+                raw_invoice_json = raw_invoice_json_with_total if same_day_total_known else raw_invoice_json_no_total
                 try:
                     inv = json.loads(raw_invoice_json) if isinstance(raw_invoice_json, str) else raw_invoice_json
                 except Exception:
@@ -320,6 +435,7 @@ workflow:
                 biz_overall = str(biz.get("overall_status") or "status_unverified")
                 regime = inv.get("applicable_regime")
                 gate4_approved = isinstance(regime, dict) and regime.get("gate4_approved") is True
+                api_cashless = str(regime.get("cashless_proof_required") or "") if isinstance(regime, dict) else ""
 
                 if (
                     verdict not in ALLOWED_NON_HOLD_VERDICTS
@@ -329,17 +445,26 @@ workflow:
                 ):
                     return fail_hold(f"fail_closed:{verdict}:{inv_overall}:{biz_overall}:gate4={gate4_approved}")
 
+                cashless_review_needed = (not cashless_proof_provided) and (
+                    cashless_proof_mandatory
+                    or (not same_day_total_known)
+                    or api_cashless in {"mandatory", "conditional_on_same_day_total", "unknown_amount"}
+                )
+
                 if (
                     verdict == "issued_before_notice"
                     or inv_overall == "adverse_bulletin_recorded"
                     or biz_overall == "adverse_bulletin_recorded"
-                    or (cashless_proof_mandatory and not cashless_proof_provided)
+                    or cashless_review_needed
                 ):
-                    reason = (
-                        f"cashless_proof_required_gte_{int(statutory_threshold_vnd)}_vnd_law_48_2024_qh15"
-                        if (cashless_proof_mandatory and not cashless_proof_provided)
-                        else f"review_required:{verdict}:{inv_overall}:{biz_overall}"
-                    )
+                    if cashless_review_needed:
+                        reason = (
+                            f"cashless_proof_required_gte_{int(statutory_threshold_vnd)}_vnd_law_48_2024_qh15"
+                            if (cashless_proof_mandatory or api_cashless == "mandatory")
+                            else f"same_day_total_unverified_cashless_check_law_48_2024_qh15:{api_cashless or 'unknown'}"
+                        )
+                    else:
+                        reason = f"review_required:{verdict}:{inv_overall}:{biz_overall}"
                     return {
                         "decision": "WARN",
                         "block_payment": False,
@@ -378,7 +503,11 @@ workflow:
             - value_selector:
                 - "1738000001004"
                 - text
-              variable: raw_invoice_json
+              variable: raw_invoice_json_with_total
+            - value_selector:
+                - "1738000001013"
+                - text
+              variable: raw_invoice_json_no_total
             - value_selector:
                 - "1738000001005"
                 - text
@@ -391,6 +520,10 @@ workflow:
                 - "1738000001002"
                 - cashless_proof_mandatory
               variable: cashless_proof_mandatory
+            - value_selector:
+                - "1738000001002"
+                - same_day_total_known
+              variable: same_day_total_known
             - value_selector:
                 - "1738000001002"
                 - cashless_proof_provided

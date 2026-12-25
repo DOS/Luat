@@ -417,6 +417,27 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     });
     assert.equal(emptyRates.json.ok, false);
     assert.equal(emptyRates.json.error_code, "NO_TARIFF_RATES");
+
+    // 7. FTA rate >= MFN rate (e.g. MFN 0% vs EVFTA 5%, ATIGA 0%) must NOT be recommended as best_fta_option
+    const [mfnZero] = await runN8nCodeNode(cmpNode.parameters.jsCode, {
+      nodes: { "Resolve HS Code From Search Result": resolvedExplicit.json },
+      inputItem: {
+        json: {
+          statusCode: 200,
+          body: {
+            code: "84713020",
+            rates: [
+              { regime: "MFN", rate_pct: 0 },
+              { regime: "EVFTA", rate_pct: 5, co_form: "EUR.1 / REX" },
+              { regime: "ATIGA", rate_pct: 0, co_form: "Form D" },
+            ],
+          },
+        },
+      },
+    });
+    assert.equal(mfnZero.json.ok, true);
+    assert.equal(mfnZero.json.mfn_rate_pct, 0);
+    assert.equal(mfnZero.json.best_fta_option, null);
   });
 
   it("executes DVCQG TTHC & #545 Drift Monitor Code nodes (2.002043 drift + 1.001193 no false drift)", async () => {
@@ -437,6 +458,14 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
       inputItem: { json: { body: { code_or_slug: "../etc/passwd" } } },
     });
     assert.equal(badCode.json.valid_input, false);
+
+    // Omitted as_of_date resolves dynamically to current Asia/Ho_Chi_Minh date (never stale hardcoded 2026-07-01)
+    const todayVn = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+    const [defaultDateCtx] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: { json: { body: { code_or_slug: "2.002043" } } },
+    });
+    assert.equal(defaultDateCtx.json.valid_input, true);
+    assert.equal(defaultDateCtx.json.as_of_date, todayVn);
 
     // 1. 2.002043 with Decree 01/2021/NĐ-CP at 2025-07-01 -> drift alert naming 168/2025/NĐ-CP
     const [ctx2002043] = await runN8nCodeNode(valNode.parameters.jsCode, {
@@ -553,6 +582,37 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     assert.equal(nullBasisAudit.json.effectiveness_verified, false);
     assert.equal(nullBasisAudit.json.has_drift_alert, true);
     assert.equal(nullBasisAudit.json.unverified_legal_bases.length, 1);
+
+    // 5. Explicit unlinked legal_basis_doc_uri (not in procedure legal_bases) fails closed & records mismatch + expired drift
+    const [ctxUnlinkedOverride] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: {
+        json: {
+          body: {
+            code_or_slug: "1.001193",
+            as_of_date: "2026-07-01",
+            legal_basis_doc_uri: "vn/nd/2021/01-2021-nd-cp",
+          },
+        },
+      },
+    });
+    const [selOverride] = await runN8nCodeNode(selNode.parameters.jsCode, {
+      nodes: { "Validate DVCQG Code & Build TTHC Drift Payloads": ctxUnlinkedOverride.json },
+      inputItem: { json: proc1001193 },
+    });
+    assert.equal(selOverride.json.target_doc_uri, "vn/nd/2021/01-2021-nd-cp");
+    const [unlinkedAudit] = await runN8nCodeNode(auditNode.parameters.jsCode, {
+      nodes: {
+        "Validate DVCQG Code & Build TTHC Drift Payloads": ctxUnlinkedOverride.json,
+        "Get DVCQG Procedure (GET /v1/law/procedures/{codeOrSlug})": proc1001193,
+        "Select Linked Legal Basis URI For Effectiveness Check": selOverride.json,
+      },
+      inputItem: { json: { statusCode: 200, body: { uri: "vn/nd/2021/01-2021-nd-cp", effectiveness_status: "expired" } } },
+    });
+    assert.equal(unlinkedAudit.json.ok, false);
+    assert.equal(unlinkedAudit.json.effectiveness_verified, false);
+    assert.equal(unlinkedAudit.json.has_drift_alert, true);
+    assert.equal(unlinkedAudit.json.source_errors.check_effectiveness.code, "TARGET_URI_NOT_IN_PROCEDURE_BASES");
+    assert.equal(unlinkedAudit.json.effectiveness_check.in_procedure_bases, false);
   });
 
   it("executes E-Invoice & Supplier MST Pre-Posting Risk Gate Code nodes with strict fail-closed HOLD/WARN/ALLOW", async () => {
@@ -728,6 +788,110 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     });
     assert.equal(allowRes.json.decision, "ALLOW");
     assert.equal(allowRes.json.block_payment, false);
+
+    // 8. Split-invoice / omitted same_day_total_vnd safeguards under Law 48/2024/QH15
+    const [ctxOmittedSdt] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: {
+        json: {
+          body: {
+            tax_code: "0101234567",
+            invoice_date: "2026-07-15",
+            invoice_amount_vnd: 4000000,
+            cashless_proof_provided: false,
+          },
+        },
+      },
+    });
+    assert.equal(ctxOmittedSdt.json.valid_input, true);
+    assert.equal(ctxOmittedSdt.json.same_day_total_known, false);
+    assert.equal("same_day_total_vnd" in ctxOmittedSdt.json.invoice_check_request, false);
+
+    const [omittedSdtWarn] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+      nodes: {
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxOmittedSdt.json,
+        "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+          statusCode: 200,
+          body: {
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: {
+              gate4_approved: true,
+              cashless_threshold_vnd: 5000000,
+              cashless_proof_required: "conditional_on_same_day_total",
+            },
+            business_risk_summary: { overall_status: "no_adverse_record" },
+          },
+        },
+      },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+    });
+    assert.equal(omittedSdtWarn.json.decision, "WARN");
+
+    const [ctxSplitWarn] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: {
+        json: {
+          body: {
+            tax_code: "0101234567",
+            invoice_date: "2026-07-15",
+            invoice_amount_vnd: 4000000,
+            same_day_total_vnd: 8000000,
+            cashless_proof_provided: false,
+          },
+        },
+      },
+    });
+    assert.equal(ctxSplitWarn.json.valid_input, true);
+    assert.equal(ctxSplitWarn.json.same_day_total_known, true);
+    assert.equal(ctxSplitWarn.json.invoice_check_request.same_day_total_vnd, 8000000);
+    assert.equal(ctxSplitWarn.json.cashless_proof_mandatory, true);
+
+    const [badSdt] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: {
+        json: {
+          body: {
+            tax_code: "0101234567",
+            invoice_date: "2026-07-15",
+            invoice_amount_vnd: 4000000,
+            same_day_total_vnd: 3000000,
+          },
+        },
+      },
+    });
+    assert.equal(badSdt.json.valid_input, false);
+    assert.equal(badSdt.json.error_code, "INVALID_SAME_DAY_TOTAL");
+    assert.equal(badSdt.json.decision, "HOLD");
+
+    const [ctxConfirmedSmall] = await runN8nCodeNode(valNode.parameters.jsCode, {
+      inputItem: {
+        json: {
+          body: {
+            tax_code: "0101234567",
+            invoice_date: "2026-07-15",
+            invoice_amount_vnd: 4000000,
+            same_day_total_vnd: 4000000,
+            cashless_proof_provided: false,
+          },
+        },
+      },
+    });
+    const [confirmedSmallAllow] = await runN8nCodeNode(evalNode.parameters.jsCode, {
+      nodes: {
+        "Validate MST & Law 48/2024 5M VND Threshold": ctxConfirmedSmall.json,
+        "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)": {
+          statusCode: 200,
+          body: {
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: {
+              gate4_approved: true,
+              cashless_threshold_vnd: 5000000,
+              cashless_proof_required: "recommended",
+            },
+            business_risk_summary: { overall_status: "no_adverse_record" },
+          },
+        },
+      },
+      inputItem: { json: { statusCode: 200, body: { overall_status: "no_adverse_record" } } },
+    });
+    assert.equal(confirmedSmallAllow.json.decision, "ALLOW");
   });
 
   it("executes Regulatory Impact, Precedents & Templates Code nodes (22-tool parity, VBHN separation, upstream failure handling)", async () => {
@@ -751,6 +915,37 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
     });
     assert.equal(badEntity.json.valid_input, false);
     assert.equal(badEntity.json.error_code, "INVALID_ENTITY_TYPE");
+
+    // Malformed precedent_slug and template_id are rejected instead of silently defaulting
+    const [badSlug] = await runN8nCodeNode(prepNode.parameters.jsCode, {
+      inputItem: {
+        json: {
+          body: {
+            doc_uri: "vn/nd/2020/123-2020-nd-cp",
+            date_a: "2025-05-01",
+            date_b: "2025-07-01",
+            precedent_slug: "../etc/passwd",
+          },
+        },
+      },
+    });
+    assert.equal(badSlug.json.valid_input, false);
+    assert.equal(badSlug.json.error_code, "INVALID_PRECEDENT_SLUG");
+
+    const [badTpl] = await runN8nCodeNode(prepNode.parameters.jsCode, {
+      inputItem: {
+        json: {
+          body: {
+            doc_uri: "vn/nd/2020/123-2020-nd-cp",
+            date_a: "2025-05-01",
+            date_b: "2025-07-01",
+            template_id: "evil:../../secret",
+          },
+        },
+      },
+    });
+    assert.equal(badTpl.json.valid_input, false);
+    assert.equal(badTpl.json.error_code, "INVALID_TEMPLATE_ID");
 
     const [prep] = await runN8nCodeNode(prepNode.parameters.jsCode, {
       inputItem: {
@@ -777,6 +972,12 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
           statusCode: 200,
           body: {
             impact_level: "high",
+            impact_basis: "mapped_obligations",
+            added_obligations: [{ rule_code: "EINVOICE_POS_2025", title: "Hóa đơn máy tính tiền" }],
+            modified_obligations: [{ rule_code: "VAT_CASHLESS", title: "Ngưỡng 5M VND" }],
+            removed_obligations: [{ rule_code: "OLD_RULE", title: "Bãi bỏ" }],
+            action_items: ["Cập nhật mẫu hóa đơn"],
+            warnings: ["Kiểm tra chuyển tiếp"],
             diff_summary: {
               operative_amending_acts: [
                 { doc_uri: "vn/nd/2025/70-2025-nd-cp", doc_number: "70/2025/NĐ-CP" },
@@ -800,6 +1001,11 @@ describe("n8n 22-Tool MCP Workflow Templates (workflows/n8n/mcp-22tools/)", () =
       inputItem: { json: { statusCode: 200, body: { id: "curated:hdld-xac-dinh-thoi-han" } } },
     });
     assert.equal(agg.json.ok, true);
+    assert.equal(agg.json.added_obligations.length, 1);
+    assert.equal(agg.json.modified_obligations.length, 1);
+    assert.equal(agg.json.removed_obligations.length, 1);
+    assert.equal(agg.json.action_items.length, 1);
+    assert.equal(agg.json.warnings.length, 1);
     assert.equal(agg.json.operative_amending_acts.length, 1);
     assert.equal(agg.json.vbhn_reference_only_docs.length, 1);
     assert.equal(agg.json.verified_precedents.length, 1);
@@ -873,6 +1079,13 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       .find((n) => String(n.id) === "1736000001001")
       .data.variables.find((v) => v.variable === "hs_code");
     assert.equal(hsStartVar.default, undefined, "hs_code Start field must not default to 09012110");
+
+    // Verify tthc-dvcqg-drift-monitor Start as_of_date has no stale hardcoded default
+    const tthcDsl = parseSimpleYaml(readFileSync(join(DIFY_DIR, "tthc-dvcqg-drift-monitor.dsl.yml"), "utf8"));
+    const tthcDateVar = tthcDsl.workflow.graph.nodes
+      .find((n) => String(n.id) === "1737000001001")
+      .data.variables.find((v) => v.variable === "as_of_date");
+    assert.equal(tthcDateVar.default, undefined, "TTHC as_of_date Start field must default dynamically to today in Asia/Ho_Chi_Minh");
   });
 
   it("executes embedded Python3 Code nodes across all 4 Dify DSL templates including edge & fail-closed cases", () => {
@@ -912,6 +1125,20 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(hsOut.ok, true);
     assert.ok(hsOut.best_fta.startsWith("EVFTA"));
 
+    // FTA >= MFN (e.g. MFN 0% vs EVFTA 5%, ATIGA 0%) must NOT recommend an FTA
+    const hsMfnZero = runPythonFunction(hsCompareCode, [
+      JSON.stringify({
+        rates: [
+          { regime: "MFN", rate_pct: 0 },
+          { regime: "EVFTA", rate_pct: 5, co_form: "EUR.1 / REX" },
+          { regime: "ATIGA", rate_pct: 0, co_form: "Form D" },
+        ],
+      }),
+      1000000000,
+    ]);
+    assert.equal(hsMfnZero.ok, true);
+    assert.equal(hsMfnZero.best_fta, "");
+
     // 2. TTHC #545 drift monitor (2.002043 drift, 1.001193 no drift, amended severity, expired check_effectiveness, invalid date)
     const tthcRaw = readFileSync(join(DIFY_DIR, "tthc-dvcqg-drift-monitor.dsl.yml"), "utf8");
     const tthcValCode = extractDifyPythonCodeByNodeId(tthcRaw, "1737000001002");
@@ -920,6 +1147,11 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
 
     const badTthcDate = runPythonFunction(tthcValCode, ["", "2.002043", "2026-13-45"]);
     assert.equal(badTthcDate.valid_input, false);
+
+    const todayVn = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+    const defaultTthcDate = runPythonFunction(tthcValCode, ["", "2.002043", ""]);
+    assert.equal(defaultTthcDate.valid_input, true);
+    assert.equal(defaultTthcDate.as_of_date, todayVn);
 
     const selBirth = runPythonFunction(tthcSelectCode, [
       JSON.stringify({ legal_bases: [{ doc_number: "60/2014/QH13", doc_uri: "vn/luat/2014/60-2014-qh13" }] }),
@@ -972,28 +1204,101 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(tthcNullBasis.has_drift_alert, true);
     assert.equal(tthcNullBasis.effectiveness_verified, false);
 
-    // 3. E-Invoice 5M VND & strict fail-closed HOLD/WARN/ALLOW gate
+    // Empty raw_eff_json when procedure has linked URIs must fail closed (effectiveness_verified: false)
+    const tthcMissingEff = runPythonFunction(tthcAuditCode, [
+      JSON.stringify({
+        source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+        has_drift_alert: false,
+        legal_bases: [{ doc_number: "60/2014/QH13", doc_uri: "vn/luat/2014/60-2014-qh13", effectiveness_status: "effective", drift_alert: false }],
+      }),
+      "",
+      "2026-07-01",
+    ]);
+    assert.equal(tthcMissingEff.effectiveness_verified, false);
+    assert.equal(tthcMissingEff.has_drift_alert, true);
+
+    // Mismatched checked_uri (not in proc_uris) must fail closed (effectiveness_verified: false)
+    const tthcMismatchedEff = runPythonFunction(tthcAuditCode, [
+      JSON.stringify({
+        source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+        has_drift_alert: false,
+        legal_bases: [{ doc_number: "60/2014/QH13", doc_uri: "vn/luat/2014/60-2014-qh13", effectiveness_status: "effective", drift_alert: false }],
+      }),
+      JSON.stringify({ uri: "vn/nd/2021/01-2021-nd-cp", effectiveness_status: "expired" }),
+      "2026-07-01",
+    ]);
+    assert.equal(tthcMismatchedEff.effectiveness_verified, false);
+    assert.equal(tthcMismatchedEff.has_drift_alert, true);
+
+    // 3. E-Invoice 5M VND & strict fail-closed HOLD/WARN/ALLOW gate (including same_day_total_vnd split-invoice rules)
     const riskRaw = readFileSync(join(DIFY_DIR, "einvoice-mst-risk-gate.dsl.yml"), "utf8");
     const riskValCode = extractDifyPythonCodeByNodeId(riskRaw, "1738000001002");
     const riskEvalCode = extractDifyPythonCodeByNodeId(riskRaw, "1738000001006");
 
-    const badMst = runPythonFunction(riskValCode, ["INVALID", "2025-07-01", 5000000, "false"]);
+    const badMst = runPythonFunction(riskValCode, ["INVALID", "2025-07-01", 5000000, "", "false"]);
     assert.equal(badMst.valid_input, false);
     assert.equal(badMst.decision, "HOLD");
     assert.equal(badMst.block_payment, true);
 
+    const badSdtDify = runPythonFunction(riskValCode, ["0101234567", "2026-07-15", 4000000, "3000000", "false"]);
+    assert.equal(badSdtDify.valid_input, false);
+    assert.equal(badSdtDify.decision, "HOLD");
+    assert.equal(badSdtDify.reason, "invalid_same_day_total_vnd");
+
+    const splitVal = runPythonFunction(riskValCode, ["0101234567", "2026-07-15", 4000000, "8000000", "false"]);
+    assert.equal(splitVal.valid_input, true);
+    assert.equal(splitVal.same_day_total_known, true);
+    assert.equal(splitVal.same_day_total_vnd, 8000000);
+    assert.equal(splitVal.cashless_proof_mandatory, true);
+
+    const omittedSdtVal = runPythonFunction(riskValCode, ["0101234567", "2026-07-15", 4000000, "", "false"]);
+    assert.equal(omittedSdtVal.valid_input, true);
+    assert.equal(omittedSdtVal.same_day_total_known, false);
+
     const warnDecision = runPythonFunction(riskEvalCode, [
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
-        applicable_regime: { gate4_approved: true },
+        applicable_regime: { gate4_approved: true, cashless_proof_required: "mandatory" },
         business_risk_summary: { overall_status: "no_adverse_record" },
       }),
+      "",
       JSON.stringify({ overall_status: "no_adverse_record" }),
       5000000,
+      true,
       true,
       false,
     ]);
     assert.equal(warnDecision.decision, "WARN");
+
+    const omittedSdtWarnDify = runPythonFunction(riskEvalCode, [
+      "",
+      JSON.stringify({
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: { gate4_approved: true, cashless_proof_required: "conditional_on_same_day_total" },
+        business_risk_summary: { overall_status: "no_adverse_record" },
+      }),
+      JSON.stringify({ overall_status: "no_adverse_record" }),
+      5000000,
+      false,
+      false,
+      false,
+    ]);
+    assert.equal(omittedSdtWarnDify.decision, "WARN");
+
+    const confirmedSmallAllowDify = runPythonFunction(riskEvalCode, [
+      JSON.stringify({
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: { gate4_approved: true, cashless_proof_required: "recommended" },
+        business_risk_summary: { overall_status: "no_adverse_record" },
+      }),
+      "",
+      JSON.stringify({ overall_status: "no_adverse_record" }),
+      5000000,
+      false,
+      true,
+      false,
+    ]);
+    assert.equal(confirmedSmallAllowDify.decision, "ALLOW");
 
     const nullRegimeHold = runPythonFunction(riskEvalCode, [
       JSON.stringify({
@@ -1001,8 +1306,10 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
         applicable_regime: null,
         business_risk_summary: { overall_status: "no_adverse_record" },
       }),
+      "",
       JSON.stringify({ overall_status: "no_adverse_record" }),
       5000000,
+      true,
       true,
       true,
     ]);
@@ -1014,8 +1321,10 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
         applicable_regime: { gate4_approved: true },
         business_risk_summary: { overall_status: "no_adverse_record" },
       }),
+      "",
       JSON.stringify({ overall_status: "status_unverified" }),
       5000000,
+      true,
       true,
       true,
     ]);
@@ -1024,11 +1333,13 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     const allowDecision = runPythonFunction(riskEvalCode, [
       JSON.stringify({
         temporal_verdict: "no_notice_recorded_verify_directly",
-        applicable_regime: { gate4_approved: true },
+        applicable_regime: { gate4_approved: true, cashless_proof_required: "mandatory" },
         business_risk_summary: { overall_status: "no_adverse_record" },
       }),
+      "",
       JSON.stringify({ overall_status: "no_adverse_record" }),
       5000000,
+      true,
       true,
       true,
     ]);
@@ -1062,6 +1373,26 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     ]);
     assert.equal(badRange.valid_input, false);
 
+    const badDifySlug = runPythonFunction(impNormCode, [
+      "vn/nd/2020/123-2020-nd-cp",
+      "2025-05-01",
+      "2025-07-01",
+      "sme",
+      "../invalid_slug",
+      "curated:hdld-xac-dinh-thoi-han",
+    ]);
+    assert.equal(badDifySlug.valid_input, false);
+
+    const badDifyTpl = runPythonFunction(impNormCode, [
+      "vn/nd/2020/123-2020-nd-cp",
+      "2025-05-01",
+      "2025-07-01",
+      "sme",
+      "an-le-so-08-2016-al",
+      "evil:bad-template",
+    ]);
+    assert.equal(badDifyTpl.valid_input, false);
+
     const impOut = runPythonFunction(impSepCode, [
       JSON.stringify({
         impact_level: "high",
@@ -1084,6 +1415,12 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
           { precedent_number: "Spoof", source_url: "https://evil.example.com/spoof" },
         ],
       }),
+      JSON.stringify({
+        slug: "an-le-so-08-2016-al",
+        precedent_number: "Án lệ số 08/2016/AL",
+        source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/08",
+        summary: "Lãi suất quá hạn",
+      }),
     ]);
     assert.equal(impOut.impact_ok, true);
     assert.equal(impOut.impact_level, "high");
@@ -1095,7 +1432,16 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
     assert.equal(impOut.operative_acts_text, "70/2025/NĐ-CP");
     assert.equal(impOut.vbhn_refs_text, "01/VBHN-BTC");
     assert.equal(impOut.verified_precedents_text, "Án lệ số 08/2016/AL");
+    assert.ok(impOut.verified_precedent_detail_text.includes("https://anle.toaan.gov.vn/"));
     assert.equal(impOut.human_review_required, true);
+
+    const spoofDetailOut = runPythonFunction(impSepCode, [
+      JSON.stringify({ impact_level: "low", impact_basis: "diff_only", diff_summary: {} }),
+      JSON.stringify({ items: [] }),
+      JSON.stringify({ slug: "spoof", source_url: "https://evil.example.com/spoof" }),
+    ]);
+    assert.ok(spoofDetailOut.verified_precedent_detail_text.startsWith("None"));
+
     for (const marker of [
       "impact_level",
       "impact_basis",
@@ -1104,9 +1450,11 @@ describe("Dify 22-Tool MCP DSL Workflows (workflows/dify/*.dsl.yml)", () => {
       "removed_obligations_text",
       "action_items_text",
       "warnings_text",
+      "verified_precedent_detail_text",
     ]) {
       assert.ok(impRaw.includes(`1739000001008.${marker}`), `Impact LLM prompt missing ${marker}`);
     }
+    assert.equal(impRaw.includes("{{#1739000001005.text#}}"), false, "Impact LLM prompt must not pass unverified raw get_precedent output");
   });
 });
 

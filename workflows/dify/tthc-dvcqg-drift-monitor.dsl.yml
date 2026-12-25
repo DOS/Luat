@@ -121,8 +121,7 @@ workflow:
               required: false
               type: select
               variable: procedure_code
-            - default: "2026-07-01"
-              label: Mốc ngày kiểm tra hiệu lực (YYYY-MM-DD)
+            - label: Mốc ngày kiểm tra hiệu lực (YYYY-MM-DD, để trống = hôm nay theo giờ Việt Nam)
               required: false
               type: text-input
               variable: as_of_date
@@ -143,6 +142,9 @@ workflow:
             }
             CODE_RE = re.compile(r"^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$")
 
+            def today_vn_iso() -> str:
+                return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).date().isoformat()
+
             def is_valid_date(iso: str) -> bool:
                 try:
                     datetime.date.fromisoformat(iso)
@@ -161,7 +163,7 @@ workflow:
                         "preset_name": "",
                         "as_of_date": "",
                     }
-                eff_date = (as_of_date or "2026-07-01").strip()
+                eff_date = (as_of_date or "").strip() or today_vn_iso()
                 if not is_valid_date(eff_date):
                     return {
                         "valid_input": False,
@@ -418,12 +420,24 @@ workflow:
                         unverified.append("- check_effectiveness [error]: Không thể xác minh hiệu lực từ /v1/law/effectiveness.")
                     else:
                         checked_uri = str(eff.get("uri") or "").strip()
-                        if checked_uri in proc_uris and eff.get("effectiveness_status") != "effective":
+                        eff_status_val = eff.get("effectiveness_status")
+                        if not checked_uri or checked_uri not in proc_uris:
+                            effectiveness_verified = False
+                            unverified.append(
+                                f"- {checked_uri or 'unknown_uri'} [unverified]: Kết quả check_effectiveness không khớp doc_uri thuộc TTHC này."
+                            )
+                            if eff_status_val != "effective":
+                                eff_drifted = True
+                                sev = str(eff_status_val or "unverified")
+                                drifted.append(f"- {checked_uri or 'unknown_uri'} [{sev}]: Kết quả check_effectiveness báo trạng thái {sev}.")
+                        elif eff_status_val != "effective":
                             eff_drifted = True
-                            sev = str(eff.get("effectiveness_status") or "unverified")
+                            sev = str(eff_status_val or "unverified")
                             drifted.append(f"- {checked_uri} [{sev}]: Kết quả check_effectiveness báo trạng thái {sev}.")
-                elif not proc_uris:
+                else:
                     effectiveness_verified = False
+                    if proc_uris:
+                        unverified.append("- check_effectiveness [missing]: Không nhận được phản hồi xác minh hiệu lực từ /v1/law/effectiveness.")
 
                 has_drift = bool(data.get("has_drift_alert")) or len(drifted) > 0 or eff_drifted or (not effectiveness_verified)
                 all_notes = drifted + unverified

@@ -417,7 +417,12 @@ workflow:
                     duty = round(cif_value_vnd * pct / 100.0) if pct is not None else None
                     save = round(cif_value_vnd * (mfn_rate - pct) / 100.0) if (pct is not None and mfn_rate is not None) else None
                     lines.append(f"| {reg} | {f'{pct}%' if pct is not None else 'N/A'} | {co} | {duty if duty is not None else 'N/A'} | {save if save is not None else 'N/A'} |")
-                    if reg in FTA_REGIMES and pct is not None and (best_pct is None or pct < best_pct):
+                    if (
+                        reg in FTA_REGIMES
+                        and pct is not None
+                        and (mfn_rate is None or pct < mfn_rate)
+                        and (best_pct is None or pct < best_pct)
+                    ):
                         best_pct = pct
                         best_fta = f"{reg} ({pct}%, {co})"
                 return {
