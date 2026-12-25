@@ -63,8 +63,9 @@ function isDriveRateLimit403(res) {
 function isTransientProviderError(err) {
   const msg = String(err?.message || "");
   return (
-    /failed:|timeout|aborted|ECONNRESET|ETIMEDOUT|fetch failed/i.test(msg) &&
-    !/blocked|SSRF|unexpected redirect|Chained download redirect|413 guard/i.test(msg)
+    /failed:|timeout|aborted|ECONNRESET|ETIMEDOUT|fetch failed|terminated|other side closed|UND_ERR_SOCKET/i.test(
+      msg
+    ) && !/blocked|SSRF|unexpected redirect|Chained download redirect|413 guard/i.test(msg)
   );
 }
 

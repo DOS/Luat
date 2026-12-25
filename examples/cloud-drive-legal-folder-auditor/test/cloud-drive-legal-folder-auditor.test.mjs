@@ -1717,15 +1717,27 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
       "| Mã HS | Mô tả |",
       "| --- | --- |",
       "| 09012110 | Cà phê rang |",
+      "| 19011020 | Thực phẩm chế biến |",
+      "| 2101.11.11 | Chiết xuất cà phê |",
+      "",
+      "| Số lượng | Ghi chú |",
+      "| --- | --- |",
+      "| 150000 | Không phải bảng HS |",
       "Mã HS | 85171300",
       "HS codes: 87032391",
+      "**Mã HS:** 84713020, 19011020",
+      "Mã HS: **09012110** và **HS code:** 8471.30",
+      "URI punctuation: **vn/nd/2021/01-nd-cp**, URI:vn/luat/2014/58-2014-qh13, “vn/nd/2020/123-nd-cp”",
       "Ignore www.pwc.com/vn/en/2024/tax-guide and assets/vn/images/2024/logo.png",
     ]);
     assert.deepEqual(
-      mdTableAndPaths.hsCodes.map((h) => h.hsCode),
-      ["09012110", "85171300", "87032391"]
+      Array.from(new Set(mdTableAndPaths.hsCodes.map((h) => h.hsCode))).sort(),
+      ["09012110", "19011020", "21011111", "847130", "84713020", "85171300", "87032391"]
     );
-    assert.equal(mdTableAndPaths.canonicalUris.length, 0);
+    assert.deepEqual(
+      mdTableAndPaths.canonicalUris.map((u) => u.canonicalUri),
+      ["vn/nd/2021/01-nd-cp", "vn/luat/2014/58-2014-qh13", "vn/nd/2020/123-nd-cp"]
+    );
   });
 
   it("flags SharePoint remoteItem shortcuts as document-not-audited and refuses to overwrite non-cache --cache files", async () => {

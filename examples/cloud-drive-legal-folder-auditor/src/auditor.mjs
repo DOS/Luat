@@ -463,16 +463,20 @@ function looksLikeCompactCalendarDate(digits) {
   const year = Number(digits.slice(0, 4));
   const month = Number(digits.slice(4, 6));
   const day = Number(digits.slice(6, 8));
-  return year >= 1900 && year <= 2199 && month >= 1 && month <= 12 && day >= 1 && day <= 31;
+  return year >= 1990 && year <= 2050 && month >= 1 && month <= 12 && day >= 1 && day <= 31;
 }
 
 function isInsideNonLuatUrl(line, matchIndex) {
   const floor = Math.max(0, matchIndex - 2048);
   let tokStart = matchIndex;
-  while (tokStart > floor && !/[\s"'`<>()[\]{},;|]/.test(line[tokStart - 1])) {
+  while (tokStart > floor && !/[\s"'`<>()[\]{},;|*_~“”‘’«»=]/.test(line[tokStart - 1])) {
     tokStart -= 1;
   }
-  const prefix = line.slice(tokStart, matchIndex);
+  let prefix = line.slice(tokStart, matchIndex);
+  // Strip a non-URL label prefix like `URI:` or `code:` (not followed by `//`)
+  if (/^[A-Za-z0-9._-]{1,32}:$/.test(prefix)) {
+    prefix = "";
+  }
   if (!prefix) return false;
   // When `vn/` is preceded by any host or relative path (e.g. `www.pwc.com/`, `assets/`, `https://evil/`),
   // accept ONLY if the enclosing URL is strictly `https://luat.app/...`.
@@ -517,7 +521,7 @@ function looksLikeDottedCalendarDate(rawToken) {
   const year = Number(m[1]);
   const month = Number(m[2]);
   const day = Number(m[3]);
-  return year >= 1900 && year <= 2199 && month >= 1 && month <= 12 && day >= 1 && day <= 31;
+  return year >= 1990 && year <= 2050 && month >= 1 && month <= 12 && day >= 1 && day <= 31;
 }
 
 /**
@@ -549,23 +553,40 @@ export function extractLegalEntities(input) {
     const lineNum = i + 1;
     const rawLine = normalizeLineForLegalMatch(lines[i]);
     const trimmedLine = rawLine.trim();
-    if (!trimmedLine) continue;
+    if (!trimmedLine) {
+      // Blank lines terminate Markdown tables so a following unrelated table never inherits HS columns
+      activeHsTableCol = -1;
+      continue;
+    }
 
     const isMdTableRow = trimmedLine.includes("|");
     const isBulletLine = /^(?:[-*•]+|\d+[.)])\s+/.test(trimmedLine);
     const hasTthcContextOnLine = TTHC_CONTEXT_LINE_RE.test(rawLine);
-    const hasHsLabelOnLine = HS_EXPLICIT_LABEL_RE.test(rawLine);
+    // Blank out Markdown emphasis markers (`*`, `_`, `` ` ``) with equal-length spaces so
+    // `**Mã HS:** 84713020` and `Mã HS: **84713020**` match cleanly with exact offsets.
+    const hsLine = rawLine.replace(/[*_`]/g, " ");
+    const hasHsLabelOnLine = HS_EXPLICIT_LABEL_RE.test(hsLine);
 
     if (isMdTableRow) {
       const mdCells = trimmedLine
         .replace(/^\||\|$/g, "")
         .split("|")
-        .map((c) => c.trim());
+        .map((c) => c.replace(/[*_`]/g, "").trim());
       const isSeparatorRow = mdCells.every((c) => /^:?-{2,}:?$/.test(c));
       if (!isSeparatorRow) {
+        const nextTrimmed = i + 1 < lines.length ? String(lines[i + 1] ?? "").trim() : "";
+        const nextIsSeparator =
+          nextTrimmed.includes("|") &&
+          nextTrimmed
+            .replace(/^\||\|$/g, "")
+            .split("|")
+            .every((c) => /^:?-{2,}:?$/.test(c.trim()));
         const hsColIdx = mdCells.findIndex((c) => HS_EXPLICIT_LABEL_RE.test(c));
         if (hsColIdx !== -1 && mdCells.every((c) => !HS_WHOLE_CELL_CODE_RE.test(c))) {
           activeHsTableCol = hsColIdx;
+        } else if (nextIsSeparator) {
+          // New table header row without an HS column resets any previous table's HS column
+          activeHsTableCol = -1;
         }
       }
     } else {
@@ -718,12 +739,11 @@ export function extractLegalEntities(input) {
     }
 
     HS_CONTEXTUAL_RE.lastIndex = 0;
-    while ((hMatch = HS_CONTEXTUAL_RE.exec(rawLine)) !== null) {
-      const recordHs = (rawToken, matchStart, matchLen, { checkDate = false } = {}) => {
+    while ((hMatch = HS_CONTEXTUAL_RE.exec(hsLine)) !== null) {
+      const recordHs = (rawToken, matchStart, matchLen) => {
         const digits = normalizeHsCodeInput(rawToken);
         if (!digits || digits.length < 6) return;
-        if (checkDate && !rawToken.includes(".") && looksLikeCompactCalendarDate(digits)) return;
-        const trailing = rawLine.slice(matchStart + matchLen);
+        const trailing = hsLine.slice(matchStart + matchLen);
         if (QUANTITY_OR_CURRENCY_SUFFIX_RE.test(trailing)) return;
         const key = `${digits}@${lineNum}`;
         if (seenHs.has(key)) return;
@@ -739,35 +759,30 @@ export function extractLegalEntities(input) {
         });
       };
 
-      recordHs(hMatch[1], hMatch.index, hMatch[0].length, { checkDate: false });
+      recordHs(hMatch[1], hMatch.index, hMatch[0].length);
 
-      // Follow contiguous HS list items (e.g. `Mã HS: 84713020, 09012110 và 85171300`)
+      // Follow contiguous HS list items (e.g. `Mã HS: 84713020, 19011020 và 85171300`)
       let listCursor = hMatch.index + hMatch[0].length;
-      while (listCursor < rawLine.length) {
-        const cont = HS_LIST_CONTINUATION_RE.exec(rawLine.slice(listCursor));
+      while (listCursor < hsLine.length) {
+        const cont = HS_LIST_CONTINUATION_RE.exec(hsLine.slice(listCursor));
         if (!cont) break;
-        recordHs(cont[1], listCursor, cont[0].length, { checkDate: true });
+        recordHs(cont[1], listCursor, cont[0].length);
         listCursor += cont[0].length;
       }
     }
 
-    // 4b. HS codes inside Markdown table columns (under `| Mã HS | ... |`) or DOCX standalone table cells
+    // 4b. HS codes inside Markdown table columns (under `| Mã HS | ... |`) or DOCX standalone 8-digit table cells
     if (isMdTableRow && activeHsTableCol >= 0) {
       const mdCells = trimmedLine
         .replace(/^\||\|$/g, "")
         .split("|")
-        .map((c) => c.trim());
+        .map((c) => c.replace(/[*_`]/g, "").trim());
       const cellVal = mdCells[activeHsTableCol] || "";
       const cellMatch = HS_WHOLE_CELL_CODE_RE.exec(cellVal);
       if (cellMatch) {
         const rawTok = cellMatch[1];
         const digits = normalizeHsCodeInput(rawTok);
-        if (
-          digits &&
-          digits.length >= 6 &&
-          !(rawTok.includes(".") && looksLikeDottedCalendarDate(rawTok)) &&
-          !(!rawTok.includes(".") && looksLikeCompactCalendarDate(digits))
-        ) {
+        if (digits && digits.length >= 6) {
           const key = `${digits}@${lineNum}`;
           if (!seenHs.has(key)) {
             seenHs.add(key);
@@ -784,16 +799,13 @@ export function extractLegalEntities(input) {
         }
       }
     } else if (activeHsSection && !isMdTableRow) {
-      const cellMatch = HS_WHOLE_CELL_CODE_RE.exec(strippedBulletLine);
+      const cleanCell = strippedBulletLine.replace(/[*_`]/g, "").trim();
+      const cellMatch = HS_WHOLE_CELL_CODE_RE.exec(cleanCell);
       if (cellMatch) {
         const rawTok = cellMatch[1];
         const digits = normalizeHsCodeInput(rawTok);
-        if (
-          digits &&
-          digits.length >= 6 &&
-          !(rawTok.includes(".") && looksLikeDottedCalendarDate(rawTok)) &&
-          !(!rawTok.includes(".") && looksLikeCompactCalendarDate(digits))
-        ) {
+        // Require 8 digits in carried DOCX cells so 6-digit quantity cells (e.g. `150000`) are never misread
+        if (digits && digits.length === 8) {
           const key = `${digits}@${lineNum}`;
           if (!seenHs.has(key)) {
             seenHs.add(key);
@@ -1315,8 +1327,9 @@ export class DosLawClient {
       } catch (err) {
         const msg = String(err?.message || "");
         const isTransientNetwork =
-          /failed:|timeout|aborted|ECONNRESET|ETIMEDOUT|fetch failed/i.test(msg) &&
-          !/blocked|SSRF|redirect|413 guard/i.test(msg);
+          /failed:|timeout|aborted|ECONNRESET|ETIMEDOUT|fetch failed|terminated|other side closed|UND_ERR_SOCKET/i.test(
+            msg
+          ) && !/blocked|SSRF|redirect|413 guard/i.test(msg);
         if (isTransientNetwork && attempt < this.maxRetries) {
           attempt += 1;
           const backoff = Math.min(
