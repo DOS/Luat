@@ -17,7 +17,7 @@ This playbook documents how **DOS Legal Core (Vietnamese Law MCP)** — hosted d
    - Violates our Closed Core direct-gateway boundary and audit/rate-limit attribution.
 3. **Zero Secret Leaks:** Never commit real `dos_sk_...` keys in manifests, docs, or directory forms. Always reference `DOS_API_KEY` or 1-click `DOS.Me` OAuth 2.1 (`law:read`, `law:risk:read`, `law:watch:write`).
 4. **Server-Bound Tenant Isolation:** Authenticated tenant identity is resolved strictly server-side on `api.dos.ai` and is never passed as a client tool parameter.
-5. **Version Parity:** Keep directory manifests aligned with [`server.json`](../../server.json) and all 7 SDKs (`0.51.0`; bumped together on scheduled releases).
+5. **Version Parity:** Keep directory manifests aligned with [`server.json`](../../server.json) and all 8 SDKs (`0.51.0`; bumped together on scheduled releases).
 
 ---
 

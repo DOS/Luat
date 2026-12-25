@@ -74,7 +74,7 @@ Recommended protection rules for every publish environment:
    gh variable set ENABLE_REGISTRY_PUBLISH --body "true" --repo DOS/Luat
    ```
 
-> **Note:** `@dos.ai/law` must be live on `https://registry.npmjs.org` with `"mcpName": "ai.dos/law"` **before** publishing to the Official MCP Registry (Channel 8).
+> **Note:** `@dos.ai/law` must be live on `https://registry.npmjs.org` with `"mcpName": "ai.dos/law"` **before** publishing to the Official MCP Registry (Channel 9).
 
 ---
 
@@ -285,6 +285,13 @@ fi
    gh variable set ENABLE_RUBYGEMS_PUBLISH --body "true" --repo DOS/Luat
    ```
 
+**Build and push command (used for manual publishing and the `publish-rubygems` job):**
+
+```bash
+(cd sdks/ruby && gem build dos-law.gemspec -o "../../release-artifacts/ruby/dos-law-0.51.0.gem")
+gem push release-artifacts/ruby/dos-law-0.51.0.gem
+```
+
 ---
 
 ### 3.9 Official MCP Registry (`ai.dos/law`)
@@ -358,7 +365,7 @@ gh workflow run announce-dosclaw-release.yml --repo DOS/Luat --ref main -f tag=v
    git push origin v0.51.0
    git push origin sdks/go/v0.51.0
    ```
-4. **Monitor `release.yml`:** Verify `verify-and-build`, `github-release`, all wired opt-in publish jobs, and (when `ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true`) `announce-dosclaw` succeed (approve any protected environment gates). For any channel not yet wired in `release.yml`, run its manual publish command from §3.4–3.7.
+4. **Monitor `release.yml`:** Verify `verify-and-build`, `github-release`, all wired opt-in publish jobs, and (when `ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true`) `announce-dosclaw` succeed (approve any protected environment gates). For any channel not yet wired in `release.yml`, run its manual publish command from §3.4–3.8.
 5. **Dispatch Official MCP Registry publish:** After `@dos.ai/law@<ver>` is live on npm, dispatch `mcp-registry-publish.yml` on `main` with `dry_run=false`.
 6. **Post-publish smoke verification:**
    - npm: `npm view @dos.ai/law version mcpName`

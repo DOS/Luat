@@ -74,7 +74,7 @@ Quy tắc bảo vệ khuyến nghị cho từng environment:
    gh variable set ENABLE_REGISTRY_PUBLISH --body "true" --repo DOS/Luat
    ```
 
-> **Lưu ý:** Gói `@dos.ai/law` phải xuất hiện trên `https://registry.npmjs.org` kèm trường `"mcpName": "ai.dos/law"` **trước khi** phát hành lên Official MCP Registry (Kênh 8).
+> **Lưu ý:** Gói `@dos.ai/law` phải xuất hiện trên `https://registry.npmjs.org` kèm trường `"mcpName": "ai.dos/law"` **trước khi** phát hành lên Official MCP Registry (Kênh 9).
 
 ---
 
@@ -285,6 +285,13 @@ fi
    gh variable set ENABLE_RUBYGEMS_PUBLISH --body "true" --repo DOS/Luat
    ```
 
+**Lệnh đóng gói và đẩy (dùng cho phát hành thủ công và job `publish-rubygems`):**
+
+```bash
+(cd sdks/ruby && gem build dos-law.gemspec -o "../../release-artifacts/ruby/dos-law-0.51.0.gem")
+gem push release-artifacts/ruby/dos-law-0.51.0.gem
+```
+
 ---
 
 ### 3.9 Official MCP Registry (`ai.dos/law`)
@@ -358,7 +365,7 @@ gh workflow run announce-dosclaw-release.yml --repo DOS/Luat --ref main -f tag=v
    git push origin v0.51.0
    git push origin sdks/go/v0.51.0
    ```
-4. **Theo dõi `release.yml`:** Xác nhận `verify-and-build`, `github-release`, mọi job publish đã bật opt-in và (khi bật `ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true`) `announce-dosclaw` đều thành công (phê duyệt cổng bảo vệ environment nếu có). Với các kênh chưa nối vào `release.yml`, chạy lệnh phát hành thủ công ở mục §3.4–3.7.
+4. **Theo dõi `release.yml`:** Xác nhận `verify-and-build`, `github-release`, mọi job publish đã bật opt-in và (khi bật `ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true`) `announce-dosclaw` đều thành công (phê duyệt cổng bảo vệ environment nếu có). Với các kênh chưa nối vào `release.yml`, chạy lệnh phát hành thủ công ở mục §3.4–3.8.
 5. **Kích hoạt Official MCP Registry:** Sau khi `@dos.ai/law@<ver>` đã lên npm, chạy `mcp-registry-publish.yml` trên nhánh `main` với `dry_run=false`.
 6. **Kiểm chứng sau phát hành (Smoke checks):**
    - npm: `npm view @dos.ai/law version mcpName`

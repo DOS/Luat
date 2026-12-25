@@ -17,7 +17,7 @@ Tài liệu này hướng dẫn cách lập chỉ mục, xác nhận quyền s�
    - Vi phạm ranh giới kiến trúc Closed Core, phá vỡ khả năng kiểm soát giới hạn tốc độ (rate limit) và nhật ký kiểm toán trực tiếp tại biên `api.dos.ai`.
 3. **Không rò rỉ khóa bí mật:** Không bao giờ ghi cứng API key `dos_sk_...` thật trong tệp manifest, tài liệu hoặc biểu mẫu đăng ký thư mục. Luôn dùng biến môi trường `DOS_API_KEY` hoặc đăng nhập 1-click OAuth 2.1 `DOS.Me` (`law:read`, `law:risk:read`, `law:watch:write`).
 4. **Cô lập tenant hoàn toàn ở phía server:** Danh tính tenant đã xác thực được ánh xạ chặt chẽ ở phía server trên `api.dos.ai` và không bao giờ lộ ra dưới dạng tham số công cụ phía client.
-5. **Đồng bộ phiên bản:** Giữ phiên bản trên mọi manifest thư mục đồng nhất với [`server.json`](../../server.json) và cả 7 SDK (`0.51.0`; chỉ tăng phiên bản đồng loạt trong đợt phát hành chính thức).
+5. **Đồng bộ phiên bản:** Giữ phiên bản trên mọi manifest thư mục đồng nhất với [`server.json`](../../server.json) và cả 8 SDK (`0.51.0`; chỉ tăng phiên bản đồng loạt trong đợt phát hành chính thức).
 
 ---
 

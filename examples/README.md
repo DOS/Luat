@@ -93,7 +93,8 @@ Production-oriented, fail-closed enterprise backend starters built directly on t
 | [`dotnet-aspnet-core/`](./dotnet-aspnet-core/README.md) ([Tiếng Việt](./dotnet-aspnet-core/README.vi.md)) | .NET 8+ / ASP.NET Core Minimal API middleware & compliance guard (`Dos.Law`), `WebhookReplayCache`, `DosLawWebhookGuard`, `LegalComplianceGuard` | `dotnet build examples/dotnet-aspnet-core/Dos.Law.AspNetCore.sln --warnaserror && dotnet run --project examples/dotnet-aspnet-core/tests/Dos.Law.AspNetCore.Tests` |
 | [`php-laravel/`](./php-laravel/README.md) ([Tiếng Việt](./php-laravel/README.vi.md)) | PHP 8.2+ / Laravel 11 middleware & Symfony `EventSubscriber` adapters (`dos-ai/law`), `DeliveryIdStore`, `DosLawWebhookMiddleware`, `LegalComplianceGuard` | `php examples/php-laravel/tests/run.php` |
 | [`go-gin/`](./go-gin/README.md) ([Tiếng Việt](./go-gin/README.vi.md)) | Go 1.22+ / `net/http` + Gin & Fiber adapter templates (`github.com/DOS/Luat/sdks/go`), `ReplayCache`, webhook middleware & compliance guard | `(cd examples/go-gin && go vet ./... && go test -race -v ./...)` |
-| [`rust-axum/`](./rust-axum/README.md) ([Tiếng Việt](./rust-axum/README.vi.md)) | Rust 1.75+ / Axum router adapter template (`dos-law`, `#![forbid(unsafe_code)]`), `ReplayCache`, `WebhookGuard`, `LegalComplianceService` | `(cd examples/rust-axum && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --offline)` |
+| [`rust-axum/`](./rust-axum/README.md) ([Tiếng Việt](./rust-axum/README.vi.md)) | Rust 1.75+ / Axum router adapter template (`dos-law`, `#![forbid(unsafe_code)]`), `ReplayCache`, `WebhookGuard`, `LegalComplianceService` | `(cd examples/rust-axum && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --offline)
+ruby -w sdks/ruby/test/run_tests.rb && ruby -w examples/ruby-rails/test/run_tests.rb && REQUIRE_RUBY_TESTS=1 node --test tests/ruby-sdk-contract.test.mjs tests/ruby-rails.test.mjs` |
 | [`ruby-rails/`](./ruby-rails/README.md) ([Tiếng Việt](./ruby-rails/README.vi.md)) | Ruby 3.2+ / Rails & Rack middleware & compliance guard (`dos-law` gem, pure stdlib), `WebhookReplayCache`, `DosLawWebhookVerifier`, `RackWebhookMiddleware`, `LegalComplianceGuard`, `DemoServer` | `ruby -w examples/ruby-rails/test/run_tests.rb && REQUIRE_RUBY_TESTS=1 node --test tests/ruby-rails.test.mjs` |
 
 ## IDE, Desktop & Production Observability Starters (Zero Third-Party Dependencies)
@@ -161,7 +162,7 @@ Fail-closed Vietnam accounting & ERP pre-posting gates and HMAC-SHA256 Legal Wat
 
 ## Offline Conformance & Contract Smoke Verification
 
-Run the **7-SDK** (TypeScript + Python + Go + PHP + .NET + Java/Kotlin + Rust) offline conformance suite and unit test suites (zero real network calls):
+Run the **8-SDK** (TypeScript + Python + Go + PHP + .NET + Java/Kotlin + Rust + Ruby) offline conformance suite and unit test suites (zero real network calls):
 
 ```bash
 node --experimental-strip-types scripts/run-conformance.mjs
@@ -174,6 +175,7 @@ dotnet build sdks/dotnet/Dos.Law.sln --warnaserror && dotnet run --project sdks/
 php examples/php-laravel/tests/run.php
 dotnet build examples/dotnet-aspnet-core/Dos.Law.AspNetCore.sln --warnaserror && dotnet run --project examples/dotnet-aspnet-core/tests/Dos.Law.AspNetCore.Tests
 (cd examples/rust-axum && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --offline)
+ruby -w sdks/ruby/test/run_tests.rb && ruby -w examples/ruby-rails/test/run_tests.rb && REQUIRE_RUBY_TESTS=1 node --test tests/ruby-sdk-contract.test.mjs tests/ruby-rails.test.mjs
 npm --prefix examples/zalo-oa-law-bot test && npm --prefix examples/slack-lark-law-bot test && npm --prefix examples/discord-law-bot test && npm --prefix examples/teams-law-bot test
 npm --prefix examples/nextjs-app test && npm --prefix examples/nuxt-app test && npm --prefix examples/sveltekit-app test
 PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/fastapi-app -v && PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/django-app -v
