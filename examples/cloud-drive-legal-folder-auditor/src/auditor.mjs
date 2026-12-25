@@ -404,7 +404,10 @@ const URI_TO_DOC_MAP = (() => {
     if (fixture.canonical_uri.startsWith("vn/nd/")) {
       const parts = fixture.canonical_uri.split("/");
       if (parts.length === 4) {
-        const alias = `vn/nd/${parts[2]}/${parts[3].replace("-nd-cp", `-${parts[2]}-nd-cp`)}`;
+        const longSuffix = `-${parts[2]}-nd-cp`;
+        const alias = parts[3].endsWith(longSuffix)
+          ? `vn/nd/${parts[2]}/${parts[3].slice(0, -longSuffix.length)}-nd-cp`
+          : `vn/nd/${parts[2]}/${parts[3].replace("-nd-cp", longSuffix)}`;
         if (alias !== fixture.canonical_uri) {
           map.set(alias, fixture);
         }
@@ -679,10 +682,10 @@ export function extractLegalEntities(input) {
 
     HS_CONTEXTUAL_RE.lastIndex = 0;
     while ((hMatch = HS_CONTEXTUAL_RE.exec(rawLine)) !== null) {
-      const recordHs = (rawToken, matchStart, matchLen) => {
+      const recordHs = (rawToken, matchStart, matchLen, { checkDate = false } = {}) => {
         const digits = normalizeHsCodeInput(rawToken);
         if (!digits || digits.length < 6) return;
-        if (!rawToken.includes(".") && looksLikeCompactCalendarDate(digits)) return;
+        if (checkDate && !rawToken.includes(".") && looksLikeCompactCalendarDate(digits)) return;
         const trailing = rawLine.slice(matchStart + matchLen);
         if (QUANTITY_OR_CURRENCY_SUFFIX_RE.test(trailing)) return;
         const key = `${digits}@${lineNum}`;
@@ -699,14 +702,14 @@ export function extractLegalEntities(input) {
         });
       };
 
-      recordHs(hMatch[1], hMatch.index, hMatch[0].length);
+      recordHs(hMatch[1], hMatch.index, hMatch[0].length, { checkDate: false });
 
       // Follow contiguous HS list items (e.g. `Mã HS: 84713020, 09012110 và 85171300`)
       let listCursor = hMatch.index + hMatch[0].length;
       while (listCursor < rawLine.length) {
         const cont = HS_LIST_CONTINUATION_RE.exec(rawLine.slice(listCursor));
         if (!cont) break;
-        recordHs(cont[1], listCursor, cont[0].length);
+        recordHs(cont[1], listCursor, cont[0].length, { checkDate: true });
         listCursor += cont[0].length;
       }
     }
@@ -1784,6 +1787,8 @@ export class DosLawClient {
           Array.isArray(detail) ||
           typeof detail.procedure_code !== "string" ||
           normalizeTthcProcedureCode(detail.procedure_code) !== code ||
+          typeof detail.state !== "string" ||
+          !detail.state.trim() ||
           typeof detail.has_drift_alert !== "boolean" ||
           !Array.isArray(detail.legal_bases)
         ) {
@@ -1834,10 +1839,50 @@ export class DosLawClient {
     }
 
     const safeUrl = sanitizeDvcqgUrl(apiData?.source_url);
+    const stateUpper = String(apiData?.state || "").trim().toUpperCase();
+    const isProcedureExpired =
+      stateUpper === "EXPIRED" || stateUpper === "REPEALED" || stateUpper === "ABOLISHED";
     const legalBases = Array.isArray(apiData?.legal_bases) ? apiData.legal_bases : [];
     const drifted = legalBases.filter((b) => b?.drift_alert === true);
     const hasDrift = Boolean(apiData?.has_drift_alert || drifted.length > 0);
     const procName = typeof apiData?.name === "string" ? apiData.name : code;
+
+    if (isProcedureExpired) {
+      const expMsg = `DVCQG TTHC procedure ${code} (${procName}) has terminal state "${stateUpper}".`;
+      return {
+        ...entity,
+        mode: "live",
+        asOfDate: validDate,
+        procedureName: procName,
+        procedureState: stateUpper,
+        status: "EXPIRED",
+        verdict: "expired",
+        severity: "critical",
+        verified: false,
+        superseded: true,
+        hasDriftAlert: true,
+        resolvedUrl: safeUrl,
+        warnings: [expMsg],
+        finding: {
+          source: "tthc",
+          ruleId: "tthc-procedure-expired",
+          category: "tthc_drift",
+          severity: "critical",
+          line: entity.line,
+          citation: code,
+          excerpt: entity.claimText,
+          title: {
+            en: `DVCQG TTHC procedure ${code} (${procName}) is ${stateUpper}`,
+            vi: `Thủ tục hành chính DVCQG ${code} (${procName}) đã bãi bỏ/hết hiệu lực (${stateUpper})`,
+          },
+          riskSummary: { en: expMsg, vi: expMsg },
+          recommendation: {
+            en: `Replace abolished/expired TTHC ${code} with the active procedure on ${safeUrl || "https://dichvucong.gov.vn/"}.`,
+            vi: `Thay thế mã TTHC đã bãi bỏ/hết hiệu lực ${code} bằng thủ tục hiện hành tại ${safeUrl || "https://dichvucong.gov.vn/"}.`,
+          },
+        },
+      };
+    }
 
     if (hasDrift) {
       const msg = redactSecrets(
@@ -2129,11 +2174,9 @@ export function loadAuditCache(workspaceRoot, cachePath) {
       return { schemaVersion: CACHE_SCHEMA_VERSION, entries: {}, _warning: null };
     }
     if (st.size > MAX_CACHE_FILE_BYTES) {
-      return {
-        schemaVersion: CACHE_SCHEMA_VERSION,
-        entries: {},
-        _warning: `Audit cache "${relPath}" (${st.size} bytes) exceeded ${MAX_CACHE_FILE_BYTES} bytes cap; starting with pruned empty cache.`,
-      };
+      throw new Error(
+        `Refusing to overwrite oversized file at --cache "${cachePath}" (${st.size} bytes exceeds ${MAX_CACHE_FILE_BYTES} bytes audit cache cap)`
+      );
     }
     const raw = readFileSync(fd, "utf8");
     let parsed;

@@ -1771,6 +1771,76 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
       );
       assert.equal(readFileSync(join(dir, "policy.md"), "utf8"), "Important user document\n");
       assert.equal(readFileSync(join(dir, "config.json"), "utf8"), '{"app":"my-app"}\n');
+
+      // Oversized (> 5 MiB) user JSON file must NOT be overwritten
+      const bigPath = join(dir, "big-data.json");
+      const bigPayload = Buffer.concat([
+        Buffer.from('{"data":"'),
+        Buffer.alloc(5 * 1024 * 1024 + 64, 0x61),
+        Buffer.from('"}'),
+      ]);
+      writeFileSync(bigPath, bigPayload);
+      await assert.rejects(
+        () =>
+          auditFolder({
+            source: "local",
+            folderDir: dir,
+            workspaceRoot: dir,
+            asOfDate: "2026-07-01",
+            offline: true,
+            cachePath: "big-data.json",
+          }),
+        /Refusing to overwrite oversized file/i
+      );
+      assert.equal(Buffer.compare(readFileSync(bigPath), bigPayload), 0);
     });
+
+    // Live TTHC `state: "ABOLISHED"` with `has_drift_alert: false` emits critical `tthc-procedure-expired`
+    // Plus direct-label HS `19011020` & short Decree 26/2023 URI `vn/nd/2023/26-nd-cp`
+    const hs1901 = extractLegalEntities(["Mã HS: 19011020 và vn/nd/2023/26-nd-cp"]);
+    assert.deepEqual(hs1901.hsCodes.map((h) => h.hsCode), ["19011020"]);
+    assert.equal(verifyEntityOffline(hs1901.canonicalUris[0], "2026-07-01").status, "EFFECTIVE");
+
+    const mockAbolishedDos = await startLoopbackServer((req, res) => {
+      const u = new URL(req.url, "http://127.0.0.1");
+      if (u.pathname === "/v1/law/procedures/1.001193") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            procedure_code: "1.001193",
+            name: "Thủ tục đã bãi bỏ",
+            state: "ABOLISHED",
+            source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001193",
+            has_drift_alert: false,
+            legal_bases: [],
+          })
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    try {
+      await withTempDirAsync(async (dir) => {
+        writeFileSync(join(dir, "proc.md"), "TTHC 1.001193\n", "utf8");
+        const rep = await auditFolder({
+          source: "local",
+          folderDir: dir,
+          workspaceRoot: dir,
+          asOfDate: "2026-07-01",
+          offline: false,
+          dosApiKey: "dos_sk_abolished_key_1234",
+          dosBaseUrl: `${mockAbolishedDos.origin}/v1/law`,
+          allowLoopback: true,
+          maxRetries: 0,
+        });
+        const exp = rep.allFindings.find((f) => f.ruleId === "tthc-procedure-expired");
+        assert.ok(exp, "ABOLISHED procedure must emit tthc-procedure-expired finding");
+        assert.equal(exp.severity, "critical");
+      });
+    } finally {
+      await mockAbolishedDos.close();
+    }
   });
 });

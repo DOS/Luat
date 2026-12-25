@@ -117,6 +117,12 @@ const GDRIVE_DOC_MIME = "application/vnd.google-apps.document";
 const GDRIVE_SHORTCUT_MIME = "application/vnd.google-apps.shortcut";
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
+function isDriveRateLimit403Buffer(res) {
+  if (res.status !== 403 || !Buffer.isBuffer(res.buffer)) return false;
+  const snippet = res.buffer.subarray(0, 4096).toString("utf8");
+  return /rateLimitExceeded|userRateLimitExceeded/i.test(snippet);
+}
+
 async function fetchBufferWithRetry(
   url,
   opts,
@@ -126,7 +132,10 @@ async function fetchBufferWithRetry(
   while (true) {
     try {
       const res = await fetchBufferStrict(url, opts);
-      if (RETRYABLE_PROVIDER_STATUSES.has(res.status) && attempt < maxRetries) {
+      if (
+        (RETRYABLE_PROVIDER_STATUSES.has(res.status) || isDriveRateLimit403Buffer(res)) &&
+        attempt < maxRetries
+      ) {
         attempt += 1;
         const backoff = Math.min(retryBaseDelayMs * 2 ** (attempt - 1), maxRetryDelayMs);
         const delayMs =

@@ -107,6 +107,11 @@ const RULE_METADATA = Object.freeze({
     full: "One or more statutory legal bases linked to this DVCQG TTHC procedure code expired or were superseded.",
     help: "Confirm updated filing checklist on https://dichvucong.gov.vn/ and align with superseding statutes.",
   },
+  "tthc-procedure-expired": {
+    short: "DVCQG TTHC administrative procedure is expired, repealed, or abolished",
+    full: "The cited DVCQG TTHC procedure has a terminal state (EXPIRED, REPEALED, or ABOLISHED).",
+    help: "Replace with the active procedure code verified on https://dichvucong.gov.vn/.",
+  },
   "tthc-not-found": {
     short: "DVCQG TTHC procedure code not found",
     full: "Extracted administrative procedure code could not be found in the DVCQG registry.",
