@@ -496,8 +496,12 @@ export function renderAuditReportInto(container, report, currentLang = "vi", doc
       }`;
     } else {
       const desc = currentLang === "vi" ? h.description_vi : h.description_en || h.description_vi;
-      const ftaNote = h.co_reminder ? h.co_reminder[currentLang] : `MFN: ${h.mfn_rate_pct ?? "N/A"}%`;
-      summaryText = `HS ${h.code_formatted || h.code}${desc ? ` (${desc})` : ""} — ${ftaNote}`;
+      const reminders = Array.isArray(h.co_reminders) && h.co_reminders.length > 0
+        ? h.co_reminders.map((r) => r[currentLang]).filter(Boolean).join(" | ")
+        : h.co_reminder
+          ? h.co_reminder[currentLang]
+          : `MFN: ${h.mfn_rate_pct ?? "N/A"}%`;
+      summaryText = `HS ${h.code_formatted || h.code}${desc ? ` (${desc})` : ""} — ${reminders}`;
     }
     return el(
       "li",

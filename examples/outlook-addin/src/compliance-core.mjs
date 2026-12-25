@@ -235,27 +235,29 @@ export function extractEmailEntities(email, options = {}) {
     const roleText = (m[1] || "").trim().toLowerCase();
     let isBuyer = /^(?:(?:bên|người)[ \t]+mua(?:[ \t]+hàng)?|khách[ \t]+hàng)$/.test(roleText);
     if (!roleText) {
-      // Infer buyer role ONLY from a real line-start party heading in the current paragraph block
-      // (split on any blank/whitespace-only line `\r?\n[ \t]*\r?\n`). Any subsequent party heading
-      // (e.g., `Bên bán (Bên A):`, `Bên B (Bên bán):`, `Đơn vị bán hàng:`, `Bên cung cấp dịch vụ:`, `NCC:`)
-      // ends the buyer block and screens the MST as supplier.
+      // Enter buyer role ONLY from a real line-start buyer heading (`Bên mua:`, `Người mua:`, `Khách hàng:`)
+      // in the current paragraph block. Exit buyer role on ANY subsequent seller marker anywhere between
+      // the buyer heading and the MST (even on the same line or without a colon) or any other party heading.
       const headingWindow = combined.slice(Math.max(0, m.index - 260), m.index);
       const blocks = headingWindow.split(/\r?\n[ \t]*\r?\n/);
       const blockText = blocks[blocks.length - 1] || "";
 
-      const partyHeadingRe =
-        /(?:^|\r?\n)[ \t]{0,4}((?:bên|người|đơn[ \t]+vị|nhà)[ \t]+[^\r\n:]{1,48}|khách[ \t]+hàng[^\r\n:]{0,24}|ncc[^\r\n:]{0,24}):/gi;
-      let lastHeading = "";
+      const buyerHeadingRe =
+        /(?:^|\r?\n)[ \t]{0,4}(?:(?:bên|người|đơn[ \t]+vị)[ \t]+mua(?:[ \t]+hàng)?|khách[ \t]+hàng)(?:[ \t]{0,4}\([^)\r\n]{1,32}\))?[ \t]{0,4}:/gi;
+      let lastBuyerEnd = -1;
       let hm;
-      while ((hm = partyHeadingRe.exec(blockText)) !== null) {
-        lastHeading = hm[1].toLowerCase();
+      while ((hm = buyerHeadingRe.exec(blockText)) !== null) {
+        lastBuyerEnd = hm.index + hm[0].length;
       }
-      if (
-        lastHeading &&
-        /(?:bên[ \t]+mua|người[ \t]+mua|đơn[ \t]+vị[ \t]+mua|khách[ \t]+hàng)/.test(lastHeading) &&
-        !/(?:bán|cung[ \t]+cấp|\bncc\b)/.test(lastHeading)
-      ) {
-        isBuyer = true;
+      if (lastBuyerEnd >= 0) {
+        const afterBuyer = blockText.slice(lastBuyerEnd);
+        const hasLaterSellerMarker =
+          /(?:(?:bên|người|đơn[ \t]+vị)[ \t]+bán|(?:bên|nhà)[ \t]+cung[ \t]+cấp|\bncc\b)/i.test(
+            afterBuyer
+          );
+        if (!hasLaterSellerMarker) {
+          isBuyer = true;
+        }
       }
     }
     pushTaxCode(m[2], { isBuyer });
@@ -405,22 +407,25 @@ export function extractEmailEntities(email, options = {}) {
     }
   }
 
-  // 5b. Labeled 4/6/8-digit HS codes (accepts `:`, `#`, `-`, `–`, `—` separators)
+  // 5b. Labeled 4/6/8-digit HS codes (accepts `:`, `#`, `-`, `–`, `—` separators and dot or space grouping)
   const labeledHsRe =
-    /(?:^|[\s([,;:|])(?:M[ãa][ \t]{1,4}HS|HS(?:[ \t]{1,4}(?:code|tariff))?)[ \t]{0,8}(?:[:#—–-][ \t]{0,8})?(\d{4}(?:\.?\d{2}){0,2})(?!\d)/gi;
+    /(?:^|[\s([,;:|])(?:M[ãa][ \t]{1,4}HS|HS(?:[ \t]{1,4}(?:code|tariff))?)[ \t]{0,8}(?:[:#—–-][ \t]{0,8})?(\d{4}(?:[. ]?\d{2}){0,2})(?!\d)/gi;
   while ((m = labeledHsRe.exec(combined)) !== null) {
     pushHs(m[1]);
   }
 
-  // 6. Mentioned FTA regimes (`EVFTA`, `ATIGA`, `CPTPP`, `AKFTA`, `VN-EAEU` -> `VN_EAEU`, ...)
-  const ftaRegimes = [];
+  // 6. Mentioned FTA regimes in email appearance order (`EVFTA`, `ATIGA`, `CPTPP`, `AKFTA`, `VN-EAEU` -> `VN_EAEU`, ...)
+  const ftaHits = [];
   const upperCombined = combined.toUpperCase();
   for (const regime of FTA_REGIME_TOKENS) {
     const pattern = regime === "VN_EAEU" ? "\\bVN[-_ ]EAEU\\b" : `\\b${regime}\\b`;
-    if (new RegExp(pattern).test(upperCombined)) {
-      ftaRegimes.push(regime);
+    const hit = new RegExp(pattern).exec(upperCombined);
+    if (hit) {
+      ftaHits.push({ regime, index: hit.index });
     }
   }
+  ftaHits.sort((a, b) => a.index - b.index);
+  const ftaRegimes = ftaHits.map((h) => h.regime);
 
   // 7. VND Invoice Amounts (`6.500.000 VNĐ`, `12 000 000 VNĐ`, `6.500.000đ`, `VND 6,500,000`, `6tr5`, `6,5tr`, `1,2 tỷ`)
   const invoiceAmountsVnd = [];
@@ -818,7 +823,7 @@ export function classifyProcedureDrift(payload) {
   };
 }
 
-export function normalizeHsTariffDetail(payload, requestedRegime = null) {
+export function normalizeHsTariffDetail(payload, requestedRegimeOrList = null) {
   if (
     !payload ||
     typeof payload !== "object" ||
@@ -837,6 +842,7 @@ export function normalizeHsTariffDetail(payload, requestedRegime = null) {
       vat_rate_pct: null,
       best_fta: null,
       co_reminder: null,
+      co_reminders: [],
       rates: [],
       source_url: null,
       luat_url: null,
@@ -859,11 +865,48 @@ export function normalizeHsTariffDetail(payload, requestedRegime = null) {
     )
     .sort((a, b) => a.rate_pct - b.rate_pct);
 
-  const exactRequestedFta = requestedRegime ? ftaRates.find((r) => r.regime === requestedRegime) || null : null;
+  const requestedList = Array.isArray(requestedRegimeOrList)
+    ? requestedRegimeOrList.filter((r) => typeof r === "string" && r.trim())
+    : typeof requestedRegimeOrList === "string" && requestedRegimeOrList.trim()
+      ? [requestedRegimeOrList.trim()]
+      : [];
+  const primaryRequested = requestedList[0] || null;
+  const exactRequestedFta = primaryRequested
+    ? ftaRates.find((r) => r.regime === primaryRequested) || null
+    : null;
   const selectedFta = exactRequestedFta || ftaRates[0] || null;
   const resolvedMfnRate = payload.mfn_rate_pct ?? mfnEntry?.rate_pct ?? null;
   const mfnText = resolvedMfnRate !== null ? `${resolvedMfnRate}%` : "N/A";
-  const requestedRegimeMissing = Boolean(requestedRegime && !exactRequestedFta);
+  const requestedRegimeMissing = Boolean(primaryRequested && !exactRequestedFta);
+
+  function buildReminderForRegime(regimeName) {
+    const match = ftaRates.find((r) => r.regime === regimeName) || null;
+    if (match) {
+      return {
+        regime: match.regime,
+        co_form: match.co_form ?? null,
+        en: `Preferential ${match.regime} rate (${match.rate_pct}%) requires a valid Certificate of Origin (${match.co_form || "applicable C/O"}) — otherwise MFN (${mfnText}) applies.`,
+        vi: `Thuế ưu đãi ${match.regime} (${match.rate_pct}%) KHÔNG tự động áp dụng — cần C/O hợp lệ (${match.co_form || "C/O theo hiệp định"}), nếu không áp dụng thuế MFN (${mfnText}).`,
+      };
+    }
+    if (ftaRates[0]) {
+      return {
+        regime: regimeName,
+        co_form: ftaRates[0].co_form ?? null,
+        missing: true,
+        en: `No ${regimeName} rate indexed for this HS line — lowest available is ${ftaRates[0].regime} (${ftaRates[0].rate_pct}% with ${ftaRates[0].co_form || "applicable C/O"}); MFN fallback is ${mfnText}.`,
+        vi: `Chưa có biểu thuế ${regimeName} cho mã HS này — mức thấp nhất là ${ftaRates[0].regime} (${ftaRates[0].rate_pct}%, cần ${ftaRates[0].co_form || "C/O hợp lệ"}); thuế MFN dự phòng là ${mfnText}.`,
+      };
+    }
+    return null;
+  }
+
+  const coReminders =
+    requestedList.length > 0
+      ? requestedList.map(buildReminderForRegime).filter(Boolean)
+      : selectedFta
+        ? [buildReminderForRegime(selectedFta.regime)].filter(Boolean)
+        : [];
 
   let luatUrl = null;
   if (typeof payload.source_doc_uri === "string" && payload.source_doc_uri) {
@@ -883,21 +926,12 @@ export function normalizeHsTariffDetail(payload, requestedRegime = null) {
     description_en: String(payload.description_en || ""),
     mfn_rate_pct: resolvedMfnRate,
     vat_rate_pct: vatEntry?.rate_pct ?? null,
-    requested_regime: requestedRegime || null,
+    requested_regime: primaryRequested,
+    requested_regimes: requestedList,
     requested_regime_missing: requestedRegimeMissing,
     best_fta: selectedFta,
-    co_reminder: selectedFta
-      ? {
-          regime: selectedFta.regime,
-          co_form: selectedFta.co_form ?? null,
-          en: requestedRegimeMissing
-            ? `No ${requestedRegime} rate indexed for this HS line — showing lowest available ${selectedFta.regime} rate (${selectedFta.rate_pct}% with ${selectedFta.co_form || "applicable C/O"}); MFN fallback is ${mfnText}.`
-            : `Preferential ${selectedFta.regime} rate (${selectedFta.rate_pct}%) requires a valid Certificate of Origin (${selectedFta.co_form || "applicable C/O"}) — otherwise MFN (${mfnText}) applies.`,
-          vi: requestedRegimeMissing
-            ? `Chưa có biểu thuế ${requestedRegime} cho mã HS này — hiển thị mức thấp nhất ${selectedFta.regime} (${selectedFta.rate_pct}%, cần ${selectedFta.co_form || "C/O hợp lệ"}); thuế MFN dự phòng là ${mfnText}.`
-            : `Thuế ưu đãi ${selectedFta.regime} (${selectedFta.rate_pct}%) KHÔNG tự động áp dụng — cần C/O hợp lệ (${selectedFta.co_form || "C/O theo hiệp định"}), nếu không áp dụng thuế MFN (${mfnText}).`,
-        }
-      : null,
+    co_reminder: coReminders[0] || null,
+    co_reminders: coReminders,
     rates,
     source_doc_uri: typeof payload.source_doc_uri === "string" ? payload.source_doc_uri : null,
     source_url: sanitizeOfficialLegalUrl(payload.source_url),
@@ -2200,7 +2234,6 @@ export async function auditEmailCompliance(emailInput, options = {}) {
   });
 
   // 4. Audit HS / FTA Tariff Codes (fetch full schedule without upstream regime filter so MFN/VAT remain intact)
-  const preferredFta = extracted.ftaRegimes[0] || null;
   const hsResults = await runBounded(extracted.hsCodes, concurrency, async (hs) => {
     try {
       const resp = offline
@@ -2213,7 +2246,7 @@ export async function auditEmailCompliance(emailInput, options = {}) {
           )
         : await withAuditDeadline(() => client.getHsTariff(hs.code, { asOfDate }));
       const normalized = resp?.ok
-        ? normalizeHsTariffDetail(resp.data, preferredFta)
+        ? normalizeHsTariffDetail(resp.data, extracted.ftaRegimes)
         : {
             ok: false,
             decision: "WARN",

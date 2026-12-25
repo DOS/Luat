@@ -440,6 +440,21 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
       ["19011020", "85171300"]
     );
 
+    // Regression (P1/P2): same-line & colonless seller marker exit, space-grouped HS, and multi-FTA order
+    const inlineSeller = extractEmailEntities({
+      body: "Bên mua: Công ty A - MST 0101234567; Bên bán: Công ty B - MST 0309998888. HS 8517 13 00 áp dụng EVFTA và ATIGA.",
+    });
+    assert.deepEqual(inlineSeller.buyerTaxCodes, ["0101234567"]);
+    assert.deepEqual(inlineSeller.taxCodes, ["0309998888"]);
+    assert.deepEqual(inlineSeller.hsCodes, [{ code: "85171300", formatted: "8517.13.00" }]);
+    assert.deepEqual(inlineSeller.ftaRegimes, ["EVFTA", "ATIGA"]);
+
+    const colonlessSeller = extractEmailEntities({
+      body: "Bên mua: Công ty A\nMST: 0101234567\nBên bán Công ty B\nMST: 0309998888",
+    });
+    assert.deepEqual(colonlessSeller.buyerTaxCodes, ["0101234567"]);
+    assert.deepEqual(colonlessSeller.taxCodes, ["0309998888"]);
+
     // Regression (P2): compound labeled totals with optional colon (`Tổng tiền thanh toán:`, `Tổng cộng 12.000.000`)
     const compoundTotals = extractEmailEntities({
       body: "Phí giao hàng 500.000 VNĐ. Tổng tiền thanh toán: 12.000.000. Tổng cộng 15.000.000.",
@@ -576,6 +591,21 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     );
     assert.equal(buyerOnlyLow.overall_verdict, "WARN");
     assert.equal(buyerOnlyLow.invoice_results[0].tax_code, null);
+
+    // Regression (P1/P2): inline/colonless seller triggers HOLD on adverse MST & multi-FTA builds both C/O reminders
+    const inlineSellerAudit = await auditEmailCompliance(
+      {
+        subject: "Hợp đồng",
+        body: "Bên mua: Công ty A - MST 0101234567; Bên bán: Công ty B - MST 0309998888. HS 8517 13 00 theo EVFTA và ATIGA.",
+      },
+      { offline: true, asOfDate: "2026-02-01" }
+    );
+    assert.equal(inlineSellerAudit.overall_verdict, "HOLD");
+    assert.equal(inlineSellerAudit.supplier_results[0].tax_code, "0309998888");
+    assert.deepEqual(
+      inlineSellerAudit.hs_results[0].co_reminders.map((r) => r.regime),
+      ["EVFTA", "ATIGA"]
+    );
 
     // Regression (P1): foreign-currency USD total must NOT be misread as VND
     const usdAudit = await auditEmailCompliance(
