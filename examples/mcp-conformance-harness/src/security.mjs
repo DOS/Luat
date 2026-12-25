@@ -234,11 +234,13 @@ export function redactObjectDeep(value, extraSecrets = [], seen = new WeakSet())
   }
 }
 
-function isPrivateIpv4Octets(a, b) {
+function isPrivateIpv4Octets(a, b, c = 0) {
   if (a === 0 || a === 10 || a === 127) return true;
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
+  if (a === 192 && b === 0 && c === 0) return true; // 192.0.0.0/24 (includes Oracle Cloud metadata 192.0.0.192)
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 benchmarking
   if (a === 100 && b >= 64 && b <= 127) return true;
   if (a >= 224) return true; // Multicast & reserved
   return false;
@@ -305,7 +307,7 @@ export function isSsrfBlockedHost(hostname) {
     if (normalized.split(".").some((part) => part.length > 1 && part.startsWith("0"))) {
       return true;
     }
-    return isPrivateIpv4Octets(ipv4[0], ipv4[1]);
+    return isPrivateIpv4Octets(ipv4[0], ipv4[1], ipv4[2]);
   }
 
   if (normalized.includes(":")) {
@@ -331,14 +333,16 @@ export function isSsrfBlockedHost(hostname) {
     const v4MappedDotted = /^(?:::|(?:0+:){5})ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(normalized);
     if (v4MappedDotted) {
       const mapped = parseDottedIpv4(v4MappedDotted[1]);
-      return mapped ? isPrivateIpv4Octets(mapped[0], mapped[1]) : true;
+      return mapped ? isPrivateIpv4Octets(mapped[0], mapped[1], mapped[2]) : true;
     }
     const v4MappedHex = /^(?:::|(?:0+:){5})ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(normalized);
     if (v4MappedHex) {
       const hi = parseInt(v4MappedHex[1], 16);
+      const lo = parseInt(v4MappedHex[2], 16);
       const a = (hi >> 8) & 0xff;
       const b = hi & 0xff;
-      return isPrivateIpv4Octets(a, b);
+      const c = (lo >> 8) & 0xff;
+      return isPrivateIpv4Octets(a, b, c);
     }
   }
 

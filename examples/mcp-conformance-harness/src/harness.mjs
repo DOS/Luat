@@ -555,50 +555,62 @@ export function evaluateAgentGuardrail(toolName, payload) {
 
   // EvidencePack fail-closed check (canonical schema: answer_mode is knowledge|execution,
   // confidence is high|medium|insufficient_evidence, and every EvidenceItem must be operative)
-  const evidencePack =
-    payload.evidence_pack && typeof payload.evidence_pack === "object"
+  const requiresNestedEvidencePack =
+    toolName === "verify_citation" || toolName === "get_article" || toolName === "get_law_as_of";
+  const evidencePack = requiresNestedEvidencePack
+    ? payload.evidence_pack && typeof payload.evidence_pack === "object"
+      ? payload.evidence_pack
+      : null
+    : payload.evidence_pack && typeof payload.evidence_pack === "object"
       ? payload.evidence_pack
       : payload;
   const isEvidenceTool =
     toolName === "search_laws" ||
     toolName === "get_article" ||
     toolName === "get_law_as_of" ||
-    "query_as_of_date" in evidencePack ||
-    "answer_mode" in evidencePack ||
-    "confidence" in evidencePack;
+    toolName === "verify_citation" ||
+    (evidencePack !== null &&
+      ("query_as_of_date" in evidencePack ||
+        "answer_mode" in evidencePack ||
+        "confidence" in evidencePack));
   if (isEvidenceTool) {
-    if (evidencePack.confidence === "insufficient_evidence") {
+    if (!evidencePack || typeof evidencePack !== "object" || Array.isArray(evidencePack)) {
       escalate("HOLD");
-      reasons.push(
-        "EvidencePack confidence is insufficient_evidence; agent must abstain/HOLD instead of guessing."
-      );
-    } else if (evidencePack.confidence !== "high" && evidencePack.confidence !== "medium") {
-      escalate("HOLD");
-      reasons.push(
-        `EvidencePack confidence "${String(evidencePack.confidence)}" is missing or unrecognized; failing closed to HOLD.`
-      );
-    }
-    if (!Array.isArray(evidencePack.evidence) || evidencePack.evidence.length === 0) {
-      escalate("HOLD");
-      reasons.push("EvidencePack evidence array is empty or missing; failing closed to HOLD.");
+      reasons.push(`${toolName}: missing required evidence_pack object; failing closed to HOLD.`);
     } else {
-      const nonOperativeItem = evidencePack.evidence.find(
-        (item) =>
-          !item ||
-          typeof item !== "object" ||
-          (item.effectiveness_at_date !== "effective" &&
-            item.effectiveness_at_date !== "amended")
-      );
-      if (nonOperativeItem !== undefined) {
+      if (evidencePack.confidence === "insufficient_evidence") {
         escalate("HOLD");
         reasons.push(
-          `EvidenceItem effectiveness_at_date "${String(nonOperativeItem?.effectiveness_at_date)}" is not operative (effective|amended); failing closed to HOLD.`
+          "EvidencePack confidence is insufficient_evidence; agent must abstain/HOLD instead of guessing."
         );
+      } else if (evidencePack.confidence !== "high" && evidencePack.confidence !== "medium") {
+        escalate("HOLD");
+        reasons.push(
+          `EvidencePack confidence "${String(evidencePack.confidence)}" is missing or unrecognized; failing closed to HOLD.`
+        );
+      }
+      if (!Array.isArray(evidencePack.evidence) || evidencePack.evidence.length === 0) {
+        escalate("HOLD");
+        reasons.push("EvidencePack evidence array is empty or missing; failing closed to HOLD.");
+      } else {
+        const nonOperativeItem = evidencePack.evidence.find(
+          (item) =>
+            !item ||
+            typeof item !== "object" ||
+            (item.effectiveness_at_date !== "effective" &&
+              item.effectiveness_at_date !== "amended")
+        );
+        if (nonOperativeItem !== undefined) {
+          escalate("HOLD");
+          reasons.push(
+            `EvidenceItem effectiveness_at_date "${String(nonOperativeItem?.effectiveness_at_date)}" is not operative (effective|amended); failing closed to HOLD.`
+          );
+        }
       }
     }
   }
 
-  // Legal Wiki staleness gate
+  // Legal Wiki staleness & provenance gate
   if (toolName === "get_wiki_topic" || "verification_status" in payload) {
     if (
       payload.verification_status !== "verified" &&
@@ -609,23 +621,41 @@ export function evaluateAgentGuardrail(toolName, payload) {
         `Legal Wiki verification_status "${String(payload.verification_status)}" is stale or unverified; failing closed to HOLD.`
       );
     }
+    if (
+      toolName === "get_wiki_topic" &&
+      (!Array.isArray(payload.source_version_ids) || payload.source_version_ids.length === 0)
+    ) {
+      escalate("HOLD");
+      reasons.push("get_wiki_topic missing grounded source_version_ids; failing closed to HOLD.");
+    }
   }
 
-  // Supreme People's Court Precedent lifecycle status gate (active only)
+  // Supreme People's Court Precedent lifecycle status gate (active only, single + search)
   if (toolName === "get_precedent") {
-    if (payload.status !== "active") {
+    if (typeof payload.slug !== "string" || payload.status !== "active") {
       escalate("HOLD");
       reasons.push(
         `Precedent status "${String(payload.status)}" is not "active" (revoked/superseded/unknown); failing closed to HOLD.`
       );
     }
   }
+  if (toolName === "search_precedents") {
+    if (!Array.isArray(payload.items)) {
+      escalate("HOLD");
+      reasons.push("search_precedents response missing items array; failing closed to HOLD.");
+    } else if (payload.items.some((item) => item?.status !== "active")) {
+      escalate("HOLD");
+      reasons.push(
+        "search_precedents contains a revoked, superseded, or unverified precedent; failing closed to HOLD."
+      );
+    }
+  }
 
   // Compliance obligations gate (must all be human_approved)
   if (toolName === "check_obligations") {
-    if (!Array.isArray(payload.obligations)) {
+    if (typeof payload.period_ym !== "string" || !Array.isArray(payload.obligations)) {
       escalate("HOLD");
-      reasons.push("check_obligations response missing obligations array; failing closed to HOLD.");
+      reasons.push("check_obligations response missing period_ym or obligations array; failing closed to HOLD.");
     } else if (payload.obligations.some((ob) => ob?.status !== "human_approved")) {
       escalate("HOLD");
       reasons.push("check_obligations contains non-human_approved compliance rule; failing closed to HOLD.");
@@ -653,7 +683,7 @@ export function evaluateAgentGuardrail(toolName, payload) {
     }
   }
 
-  // Point-in-time effectiveness strict fail-closed gate (templates use "valid" | "amended")
+  // Point-in-time effectiveness & template validity gates (templates use "valid" | "amended")
   if (
     toolName === "check_effectiveness" ||
     toolName === "get_template" ||
@@ -663,6 +693,10 @@ export function evaluateAgentGuardrail(toolName, payload) {
       toolName === "get_template"
         ? new Set(["valid", "amended"])
         : new Set(["effective", "amended"]);
+    if (toolName === "get_template" && typeof payload.id !== "string") {
+      escalate("HOLD");
+      reasons.push("get_template response missing canonical id; failing closed to HOLD.");
+    }
     if (!allowedStatuses.has(payload.effectiveness_status)) {
       escalate("HOLD");
       reasons.push(
@@ -670,8 +704,34 @@ export function evaluateAgentGuardrail(toolName, payload) {
       );
     }
   }
+  if (toolName === "search_templates") {
+    if (!Array.isArray(payload.items)) {
+      escalate("HOLD");
+      reasons.push("search_templates response missing items array; failing closed to HOLD.");
+    } else if (
+      payload.items.some(
+        (item) => item?.effectiveness_status !== "valid" && item?.effectiveness_status !== "amended"
+      )
+    ) {
+      escalate("HOLD");
+      reasons.push(
+        "search_templates contains an expired, not_yet_effective, or unknown template; failing closed to HOLD."
+      );
+    }
+  }
 
   // DVCQG procedure drift alert, unresolved legal-basis count, and per-basis effectiveness gate
+  if (toolName === "search_procedures") {
+    if (!Array.isArray(payload.items)) {
+      escalate("HOLD");
+      reasons.push("search_procedures response missing items array; failing closed to HOLD.");
+    } else if (payload.items.some((item) => item?.has_drift_alert !== false)) {
+      escalate("HOLD");
+      reasons.push(
+        "search_procedures contains a procedure with a legal-basis drift alert; failing closed to HOLD."
+      );
+    }
+  }
   if (toolName === "get_procedure" || "has_drift_alert" in payload) {
     if (payload.has_drift_alert !== false) {
       escalate("HOLD");
@@ -708,6 +768,52 @@ export function evaluateAgentGuardrail(toolName, payload) {
           );
         }
       }
+    }
+  }
+
+  // Structural completeness gates for remaining canonical tools
+  if (toolName === "compare_versions") {
+    if (
+      typeof payload.node_uri !== "string" ||
+      typeof payload.changed !== "boolean" ||
+      !Array.isArray(payload.diff_hunks)
+    ) {
+      escalate("HOLD");
+      reasons.push("compare_versions response missing required node_uri/changed/diff_hunks fields; failing closed to HOLD.");
+    }
+  }
+  if (toolName === "get_related_laws") {
+    if (typeof payload.root_doc_uri !== "string" || !Array.isArray(payload.edges)) {
+      escalate("HOLD");
+      reasons.push("get_related_laws response missing required root_doc_uri/edges fields; failing closed to HOLD.");
+    }
+  }
+  if (toolName === "get_recent_changes") {
+    if (typeof payload.since_date !== "string" || !Array.isArray(payload.changes)) {
+      escalate("HOLD");
+      reasons.push("get_recent_changes response missing required since_date/changes fields; failing closed to HOLD.");
+    }
+  }
+  if (toolName === "search_hs_codes") {
+    if (!Array.isArray(payload.items) || typeof payload.total !== "number") {
+      escalate("HOLD");
+      reasons.push("search_hs_codes response missing required items/total fields; failing closed to HOLD.");
+    }
+  }
+  if (toolName === "get_hs_tariff") {
+    if (typeof payload.code !== "string" || !Array.isArray(payload.rates) || payload.rates.length === 0) {
+      escalate("HOLD");
+      reasons.push("get_hs_tariff response missing code or returned empty rates[]; failing closed to HOLD.");
+    }
+  }
+  if (toolName === "subscribe_changes") {
+    if (
+      typeof payload.subscription_id !== "string" ||
+      typeof payload.created_at !== "string" ||
+      containsTenantOrgIdKey(payload)
+    ) {
+      escalate("HOLD");
+      reasons.push("subscribe_changes response malformed or leaked tenant_org_id; failing closed to HOLD.");
     }
   }
 
@@ -1510,28 +1616,61 @@ export async function runConformanceSuite({
         message: `Server returned JSON-RPC -32601 (Method not found) instead of explicit validation rejection for ${label}.`,
       };
     }
-    const isExplicitValidation =
-      (rpcCode === -32602 || httpStatus === 400 || httpStatus === 422 || res.isError) &&
-      fieldRegex.test(errText);
-    if (isExplicitValidation) {
-      return {
-        outcome: "validated_rejection",
-        message: `Explicit server validation rejection verified (code=${String(rpcCode ?? "isError")}, HTTP ${httpStatus})`,
-      };
-    }
-    if (
-      /\b(unauthorized|forbidden|payment required|paid tier|upgrade|insufficient[_ ]scope|rate limit|too many requests)\b/i.test(
+    const isAuthOrTierError =
+      /\b(unauthorized|payment required|paid tier|upgrade|insufficient[_ ]scope|rate limit|too many requests)\b/i.test(
         errText
-      )
-    ) {
+      ) ||
+      (/\bforbidden\b/i.test(errText) &&
+        rpcCode !== -32602 &&
+        httpStatus !== 400 &&
+        httpStatus !== 422 &&
+        !fieldRegex.test(errText));
+    if (isAuthOrTierError) {
       return {
         outcome: "skip",
         message: `Server security probe for ${label} skipped: blocked by auth/tier/rate-limit before parameter validation ran.`,
       };
     }
+
+    // For JSON-RPC errors, require explicit parameter validation code (-32602) or HTTP 400/422
+    if (res.rpcError) {
+      const isRpcValidation =
+        (rpcCode === -32602 || httpStatus === 400 || httpStatus === 422) &&
+        fieldRegex.test(errText);
+      if (isRpcValidation) {
+        return {
+          outcome: "validated_rejection",
+          message: `Explicit server validation rejection verified (code=${String(rpcCode)}, HTTP ${httpStatus})`,
+        };
+      }
+      return {
+        outcome: "fail",
+        message: `Server returned non-validation JSON-RPC error (code=${String(rpcCode)}, HTTP ${httpStatus}) for ${label}: ${errText.slice(0, 160)}`,
+      };
+    }
+
+    // For MCP tool-level isError responses (without JSON-RPC error), require explicit validation error code
+    const toolErrCode =
+      res.payload && typeof res.payload === "object" && typeof res.payload.code === "string"
+        ? res.payload.code
+        : "";
+    const VALIDATION_TOOL_CODES = new Set([
+      "INVALID_INPUT",
+      "INVALID_PARAMS",
+      "VALIDATION_ERROR",
+      "SSRF_BLOCKED",
+      "SSRF_WEBHOOK_URL_BLOCKED",
+      "TENANT_ORG_ID_FORBIDDEN",
+    ]);
+    if (res.isError && VALIDATION_TOOL_CODES.has(toolErrCode) && fieldRegex.test(errText)) {
+      return {
+        outcome: "validated_rejection",
+        message: `Explicit tool validation rejection verified (code=${toolErrCode}, HTTP ${httpStatus})`,
+      };
+    }
     return {
       outcome: "fail",
-      message: `Server returned inconclusive error (code=${String(rpcCode)}, HTTP ${httpStatus}) that did not identify the forbidden ${label}: ${errText.slice(0, 160)}`,
+      message: `Server returned inconclusive tool error (HTTP ${httpStatus}) without explicit validation code for ${label}: ${errText.slice(0, 160)}`,
     };
   }
 

@@ -466,6 +466,57 @@ describe("examples/mcp-conformance-harness — negative fault-injection runs (fa
     } finally {
       await mock500.close();
     }
+
+    // Example 1: HTTP 200 with -32603 ECONNREFUSED means the server attempted SSRF -> must FAIL
+    const mockSsrfAttempt = await startMockMcpServer({
+      faults: {
+        securityProbeRpcError: {
+          code: -32603,
+          message: "webhook_url delivery failed: ECONNREFUSED 127.0.0.1",
+        },
+      },
+    });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mockSsrfAttempt.url,
+        allowLoopback: true,
+        mode: "offline",
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(report.passed, false);
+      assert.equal(
+        report.checks.find((c) => c.id === "security.subscribe_changes.ssrf_webhook_rejection")
+          .status,
+        "fail"
+      );
+    } finally {
+      await mockSsrfAttempt.close();
+    }
+
+    // Example 2: -32000 paid tier error mentioning webhook_url -> must SKIP, not false PASS
+    const mockPaidTier = await startMockMcpServer({
+      faults: {
+        securityProbeRpcError: {
+          code: -32000,
+          message: "paid tier required to set webhook_url",
+        },
+      },
+    });
+    try {
+      const report = await runConformanceSuite({
+        endpoint: mockPaidTier.url,
+        allowLoopback: true,
+        mode: "offline",
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(
+        report.checks.find((c) => c.id === "security.subscribe_changes.ssrf_webhook_rejection")
+          .status,
+        "skip"
+      );
+    } finally {
+      await mockPaidTier.close();
+    }
   });
 
   it("fails closed on mismatched JSON-RPC id/version (JSON & SSE), missing webhook pattern, and reports null protocolVersion", async () => {
@@ -567,6 +618,8 @@ describe("examples/mcp-conformance-harness — security, guardrails & JUnit XML 
       "https://localhost/hook",
       "https://[::1]/hook",
       "https://169.254.169.254/latest/meta-data/",
+      "https://192.0.0.192/opc/v2/instance/",
+      "https://198.18.0.1/hook",
       "https://10.0.0.1/hook",
       "https://172.16.0.1/hook",
       "https://192.168.1.1/hook",
@@ -578,7 +631,10 @@ describe("examples/mcp-conformance-harness — security, guardrails & JUnit XML 
     }
 
     assert.equal(isSsrfBlockedHost("169.254.169.254"), true);
+    assert.equal(isSsrfBlockedHost("192.0.0.192"), true);
+    assert.equal(isSsrfBlockedHost("198.18.0.1"), true);
     assert.equal(isSsrfBlockedHost("::ffff:127.0.0.1"), true);
+    assert.equal(isSsrfBlockedHost("::ffff:192.0.0.192"), true);
     assert.equal(isSsrfBlockedHost("fc00::1"), true);
     assert.equal(isSsrfBlockedHost("api.dos.ai"), false);
 
@@ -794,6 +850,45 @@ describe("examples/mcp-conformance-harness — security, guardrails & JUnit XML 
       }).action,
       "ALLOW"
     );
+    // verify_citation with missing, null, or empty evidence_pack must HOLD
+    for (const badPack of [undefined, null, {}]) {
+      assert.equal(
+        evaluateAgentGuardrail("verify_citation", {
+          verdict: "supported",
+          citation_exists: true,
+          effective_on_date: true,
+          ...(badPack !== undefined ? { evidence_pack: badPack } : {}),
+        }).action,
+        "HOLD"
+      );
+    }
+    // Search tools item-level status/drift & empty HS tariff rates must HOLD
+    assert.equal(
+      evaluateAgentGuardrail("search_precedents", { items: [{ status: "revoked" }] }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("search_templates", {
+        items: [{ effectiveness_status: "expired" }],
+      }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("search_procedures", { items: [{ has_drift_alert: true }] }).action,
+      "HOLD"
+    );
+    assert.equal(
+      evaluateAgentGuardrail("get_hs_tariff", { code: "09012110", rates: [] }).action,
+      "HOLD"
+    );
+    // Table-driven fail-closed check: malformed { ok: true } MUST return HOLD for ALL 22 tools
+    for (const tool of CANONICAL_22_TOOLS_FALLBACK) {
+      assert.equal(
+        evaluateAgentGuardrail(tool.name, { ok: true }).action,
+        "HOLD",
+        `Expected HOLD for malformed { ok: true } payload on tool ${tool.name}`
+      );
+    }
     assert.equal(
       evaluateAgentGuardrail("check_effectiveness", { effectiveness_status: "unknown_status" })
         .action,

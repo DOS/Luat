@@ -837,6 +837,19 @@ export async function startMockMcpServer({
       const toolName = rpc.params?.name;
       const toolArgs = rpc.params?.arguments ?? {};
       requestLog.push({ method: req.method, rpcMethod: "tools/call", toolName });
+      if (toolName === "subscribe_changes" && faults.securityProbeRpcError) {
+        writeRpcResponse(
+          req,
+          res,
+          responseEnvelope({
+            jsonrpc: "2.0",
+            id: rpc.id,
+            error: faults.securityProbeRpcError,
+          }),
+          200
+        );
+        return;
+      }
       if (toolName === "subscribe_changes" && faults.securityProbeHttpStatus) {
         const status = Number(faults.securityProbeHttpStatus);
         const msgByStatus = {
