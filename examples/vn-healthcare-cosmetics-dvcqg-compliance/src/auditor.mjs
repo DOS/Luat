@@ -348,16 +348,16 @@ function unwrapMarkdownLinksLineLinear(line) {
       out += line.slice(pos);
       break;
     }
-    // Pair `](` with the nearest preceding `[` on this line (handles stray `[Mới] ... [bệnh](url)`)
-    const open = line.lastIndexOf("[", mid - 1);
-    if (open < pos) {
-      out += line.slice(pos, mid + 2);
-      pos = mid + 2;
-      continue;
+    // Bounded backward scan in [pos, mid) — every char visited at most once total (strict O(n))
+    let open = -1;
+    for (let j = mid - 1; j >= pos; j -= 1) {
+      if (line[j] === "]") break;
+      if (line[j] === "[") {
+        open = j;
+        break;
+      }
     }
-    // Ensure no intervening `]` between open and mid
-    const interveningClose = line.indexOf("]", open + 1);
-    if (interveningClose !== mid) {
+    if (open === -1) {
       out += line.slice(pos, mid + 2);
       pos = mid + 2;
       continue;
@@ -427,13 +427,13 @@ function stripMarkupPreservingLines(nfcText, { collapseInline = false } = {}) {
 }
 
 const PATIENT_CONSULT_CAUTION_RE =
-  /(?:người|bệnh\s+nhân)\s+đang\s+(?:được\s+)?(?:điều\s+trị|chữa\s+trị)(?:\s+(?:bệnh(?:\s+(?:tiểu\s+đường|đái\s+tháo\s+đường|ung\s+thư|(?:cao\s+|tăng\s+)?huyết\s+áp|gan|thận|tim\s+mạch))?|tiểu\s+đường|đái\s+tháo\s+đường|(?:cao\s+|tăng\s+)?huyết\s+áp))?\s*(?:,|nên|phải)?\s*(?:cần\s+)?(?:hỏi|tham\s+khảo)\s+ý\s+kiến\s+bác\s+s[ĩỹ]/giu;
+  /(?:người|bệnh\s+nhân)\s+đang\s+(?:được\s+)?(?:điều\s+trị|chữa\s+trị)(?:\s+(?:bệnh(?:\s+(?:tiểu\s+đường|đái\s+tháo\s+đường|ung\s+thư|(?:cao\s+|tăng\s+)?huyết\s+áp|gan|thận|tim\s+mạch))?|tiểu\s+đường|đái\s+tháo\s+đường|(?:cao\s+|tăng\s+)?huyết\s+áp))?\s*(?:(?:,|nên|phải)\s*)?(?:cần\s+)?(?:hỏi|tham\s+khảo)\s+ý\s+kiến\s+bác\s+s[ĩỹ]/giu;
 
 const PATIENT_SAFETY_CAUTION_RE =
   /(?:người|bệnh\s+nhân)\s+đang\s+(?:được\s+)?(?:điều\s+trị|chữa\s+trị)(?!\s+(?:bệnh\s+)?(?:dứt\s+điểm|khỏi|tận\s+gốc|triệt\s+để|ung\s+thư|tiểu\s+đường|đái\s+tháo\s+đường|(?:cao\s+|tăng\s+)?huyết\s+áp))(?:\s+bệnh)?/giu;
 
 const EN_NEGATED_DISCLAIMER_RE =
-  /(?:does\s+not|do\s+not|is\s+not\s+intended\s+to|not\s+intended\s+to|cannot|can\s+not)\s+(?:replaces?\s+(?:medicines?|prescription\s+drugs?)|(?:diagnose|treat|cure|prevent)(?:\s*,\s*(?:diagnose|treat|cure|prevent))*(?:\s+(?:or|and)\s+(?:diagnose|treat|cure|prevent))?\s+(?:any\s+)?(?:diseases?|cancers?|diabetes|illness(?:es)?|hypertension))/giu;
+  /(?:does\s+not|do\s+not|is\s+not\s+intended\s+to|not\s+intended\s+to|cannot|can\s+not)\s+(?:replaces?\s+(?:medicines?|prescription\s+drugs?)|(?:diagnose|treat|cure|prevent)(?:,\s*(?:diagnose|treat|cure|prevent))*(?:(?:,\s*|\s+)(?:or|and)\s+(?:diagnose|treat|cure|prevent))?\s+(?:any\s+)?(?:diseases?|cancers?|diabetes|illness(?:es)?|hypertension))/giu;
 
 /**
  * Strip the exact negated mandatory disclaimer phrase, negated English disclaimers, and

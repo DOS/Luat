@@ -302,6 +302,10 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
       [],
     );
     assert.deepEqual(
+      scanProhibitedClaims("Not intended to diagnose, treat, or cure any disease."),
+      [],
+    );
+    assert.deepEqual(
       scanProhibitedClaims("Người đang điều trị bệnh tiểu đường cần hỏi ý kiến bác sĩ."),
       [],
     );
@@ -693,6 +697,15 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
     const nlTagStart = Date.now();
     scanProhibitedClaims(`${"<a\n".repeat(43_000)}>`);
     assert.ok(Date.now() - nlTagStart < 200, "Newline tag payload exceeded 200ms");
+
+    // ReDoS regression: PATIENT_CONSULT_CAUTION_RE with 120k spaces & single-line 60k "]("
+    const cautionRedosStart = Date.now();
+    scanProhibitedClaims(`người đang điều trị${" ".repeat(120_000)}x`);
+    assert.ok(Date.now() - cautionRedosStart < 200, "PATIENT_CONSULT_CAUTION_RE exceeded 200ms");
+
+    const singleLineLinkStart = Date.now();
+    scanProhibitedClaims("](".repeat(60_000));
+    assert.ok(Date.now() - singleLineLinkStart < 200, "Single-line ]( link payload exceeded 200ms");
 
     // Many-matches O(n log n) timing test (10k matching lines must complete well under 400ms)
     const manyMatchStart = Date.now();

@@ -277,7 +277,8 @@ export async function handleHealthcareHttpRequest(
   };
 
   const resolveRequestAsOfDate = (bodyDate = null) => {
-    const raw = parsedUrl.searchParams.get("as_of_date") ?? bodyDate ?? defaultAsOfDate;
+    const queryDate = (parsedUrl.searchParams.get("as_of_date") || "").trim();
+    const raw = queryDate || bodyDate || defaultAsOfDate;
     return raw ? validateIsoDate(raw, "as_of_date") : formatVietnamIsoDate(new Date(currentNowMs));
   };
 
