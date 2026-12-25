@@ -11,7 +11,7 @@
 
 ## 3. SBV Strong Biometric Authentication
 
-- In compliance with Decision 2345/QĐ-NHNN and Circular 17/2024/TT-NHNN, all electronic transfers exceeding 10,000,000 VND per transaction or 20,000,000 VND cumulative daily require chip-based CCCD or VNeID Level 2 biometric verification.
+- In compliance with Circular 50/2024/TT-NHNN (which superseded Decision 2345/QĐ-NHNN effective 2025-01-01) and Circular 17/2024/TT-NHNN, all electronic transfers exceeding 10,000,000 VND per transaction or 20,000,000 VND cumulative daily require chip-based CCCD or VNeID Level 2 biometric verification.
 
 ## 4. VAT Cashless Disbursement Controls
 

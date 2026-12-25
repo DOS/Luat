@@ -10,8 +10,8 @@ Vietnamese guide: [README.vi.md](./README.vi.md)
   - **AML Large-Value Reporting & Split-Structuring (`14/2022/QH15` Art. 25–26 & `11/2023/QĐ-TTg`):**
     - Flags single transactions `>= 400,000,000 VND` missing Large-Value Transaction Report (`str_filed=false`) as `critical` (`HOLD`).
     - Detects same-customer, same-day split-structuring (multiple transfers below `400,000,000 VND` summing `>= 400,000,000 VND`) as `critical` (`HOLD`) for EDD & STR/LVR review.
-  - **SBV Strong Biometric Authentication Gate (`2345/QĐ-NHNN` & `17/2024/TT-NHNN`, effective `2024-07-01`):**
-    - Requires chip-based CCCD / VNeID biometric authentication for electronic transfers `> 10,000,000 VND` per single transaction or `> 20,000,000 VND` cumulative daily per customer (`HOLD` on/after `2024-07-01`; `WARN` transition advisory before `2024-07-01`).
+  - **SBV Strong Biometric Authentication Gate (`2345/QĐ-NHNN` -> `50/2024/TT-NHNN` & `17/2024/TT-NHNN`, effective `2024-07-01`):**
+    - Requires chip-based CCCD / VNeID biometric authentication for electronic transfers `> 10,000,000 VND` per single transaction or `> 20,000,000 VND` cumulative daily per customer (`HOLD` on/after `2024-07-01`; `WARN` transition advisory before `2024-07-01`; automatically updates statutory basis from `2345/QĐ-NHNN` to Circular `50/2024/TT-NHNN` from `2025-01-01`).
   - **Superseded Payment, AML, Tax & Privacy Statute Detection + VBHN Separation:**
     - Decree `101/2012/NĐ-CP` -> **`52/2024/NĐ-CP`** (effective `2024-07-01`)
     - AML Law `07/2012/QH13` -> **`14/2022/QH15`** (effective `2023-03-01`) & Decision `20/2013/QĐ-TTg` -> **`11/2023/QĐ-TTg`** (`2023-12-01`)

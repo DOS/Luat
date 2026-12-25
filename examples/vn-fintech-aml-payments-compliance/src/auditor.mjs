@@ -35,6 +35,7 @@ import { extname } from "node:path";
 import {
   KNOWN_ELECTRONIC_CHANNELS,
   KNOWN_PAYMENT_CHANNELS,
+  normalizeAsciiSlug,
   normalizePaymentChannel,
   parsePaymentBatch,
 } from "./parser.mjs";
@@ -70,6 +71,9 @@ export const AML_LAW_14_2022_EFFECTIVE_DATE = "2023-03-01";
 export const DECISION_11_2023_EFFECTIVE_DATE = "2023-12-01";
 export const DECREE_52_2024_EFFECTIVE_DATE = "2024-07-01";
 export const SBV_BIOMETRIC_EFFECTIVE_DATE = "2024-07-01";
+// Circular 50/2024/TT-NHNN (online banking security & biometric rules) effective 2025-01-01,
+// superseding Decision 2345/QĐ-NHNN (repealed 2025-01-01 per Decision 2872/QĐ-NHNN).
+export const CIRCULAR_50_2024_EFFECTIVE_DATE = "2025-01-01";
 // Circular 17/2024/TT-NHNN Art. 23: general effective date 2024-07-01; eKYC/account-opening (Art. 12-16, 19) 2024-10-01;
 // personal biometric matching 2025-01-01; corporate representative biometric matching 2025-07-01.
 export const CIRCULAR_17_2024_EFFECTIVE_DATE = "2024-07-01";
@@ -183,8 +187,18 @@ export const OFFLINE_STATUTE_FIXTURES = Object.freeze({
   "2345/QĐ-NHNN": Object.freeze({
     doc_number: "2345/QĐ-NHNN",
     canonical_uri: "vn/qd/2023/2345-qd-nhnn",
-    title: "Quyết định về triển khai các giải pháp an toàn, bảo mật trong thanh toán trực tuyến và thanh toán thẻ ngân hàng (sinh trắc học >10tr/lần, >20tr/ngày từ 01/07/2024)",
+    title: "Quyết định về triển khai các giải pháp an toàn, bảo mật trong thanh toán trực tuyến và thanh toán thẻ ngân hàng (hiệu lực 01/07/2024; bãi bỏ từ 01/01/2025 theo QĐ 2872/QĐ-NHNN, thay thế bởi TT 50/2024/TT-NHNN)",
     valid_from: SBV_BIOMETRIC_EFFECTIVE_DATE,
+    expired_on: CIRCULAR_50_2024_EFFECTIVE_DATE,
+    replaced_by_doc_number: "50/2024/TT-NHNN",
+    replaced_by_uri: "vn/tt/2024/50-2024-tt-nhnn",
+    is_vbhn: false,
+  }),
+  "50/2024/TT-NHNN": Object.freeze({
+    doc_number: "50/2024/TT-NHNN",
+    canonical_uri: "vn/tt/2024/50-2024-tt-nhnn",
+    title: "Thông tư quy định về an toàn, bảo mật cho việc cung cấp dịch vụ trực tuyến trong ngành Ngân hàng (hiệu lực từ 01/01/2025, chuẩn hóa quy định sinh trắc học từ QĐ 2345/QĐ-NHNN)",
+    valid_from: CIRCULAR_50_2024_EFFECTIVE_DATE,
     expired_on: null,
     is_vbhn: false,
   }),
@@ -411,7 +425,9 @@ function normalizeCitationText(text) {
 
 function lookupOfflineFixture(citation) {
   if (citation.canonicalUri) {
-    const uri = citation.canonicalUri.toLowerCase();
+    const rawUri = citation.canonicalUri.trim().toLowerCase();
+    const hashIdx = rawUri.indexOf("#");
+    const uri = hashIdx >= 0 ? rawUri.slice(0, hashIdx) : rawUri;
     if (URI_TO_DOC_MAP.has(uri)) return URI_TO_DOC_MAP.get(uri);
     for (const [baseUri, fixture] of URI_TO_DOC_MAP.entries()) {
       if (baseUri.startsWith("vn/") && uri.startsWith(`${baseUri}/`)) {
@@ -667,6 +683,41 @@ export function verifyCitationOffline(citation, asOfDate) {
       const replacementText = fixture.replaced_by_doc_number
         ? ` (replaced by ${fixture.replaced_by_doc_number} effective ${fixture.expired_on})`
         : ` (expired on ${fixture.expired_on})`;
+      const claimNorm = normalizeCitationText(citation.claimText || "");
+      const replacementContextRe =
+        /(?:replaces?|replaced\s+by|superseded\s+by|supersedes?|repealed\s+by|thay\s+thế|bãi\s+bỏ)/i;
+      const citesReplacementInContext =
+        Boolean(fixture.replaced_by_doc_number) &&
+        replacementContextRe.test(claimNorm) &&
+        claimNorm.toUpperCase().includes(fixture.replaced_by_doc_number.toUpperCase());
+
+      if (citesReplacementInContext) {
+        return {
+          ...citation,
+          mode: "offline",
+          asOfDate: validDate,
+          docNumber: fixture.doc_number,
+          canonicalUri: citation.canonicalUri || fixture.canonical_uri,
+          title: fixture.title,
+          verdict: "historical_replacement_reference",
+          status: "HISTORICAL_SUPERSEDED_REFERENCE",
+          severity: null,
+          verified: true,
+          superseded: true,
+          replacedByDocNumber: fixture.replaced_by_doc_number,
+          replacedByUri: fixture.replaced_by_uri || null,
+          replacementUrl,
+          isVbhn: false,
+          operativeEvidence: [fixture],
+          vbhnEvidence: [],
+          resolvedUrl,
+          warnings: [
+            `Historical replacement reference: ${fixture.doc_number} is acknowledged as replaced by ${fixture.replaced_by_doc_number}.`,
+          ],
+          finding: null,
+        };
+      }
+
       return {
         ...citation,
         mode: "offline",
@@ -1460,7 +1511,22 @@ function isCashVatEligible(tx) {
 }
 
 function hasBiometricAuthentication(tx) {
-  return tx.biometric_verified === true;
+  return tx.biometric_verified === true && !tx.biometric_auth_contradiction;
+}
+
+function getBiometricStatutoryBasis(isoDate) {
+  if (isoDate >= CIRCULAR_50_2024_EFFECTIVE_DATE) {
+    return {
+      primaryLabel: "Circular 50/2024/TT-NHNN & Circular 17/2024/TT-NHNN",
+      primaryLabelVi: "Thông tư 50/2024/TT-NHNN và Thông tư 17/2024/TT-NHNN",
+      refs: ["50/2024/TT-NHNN", "17/2024/TT-NHNN"],
+    };
+  }
+  return {
+    primaryLabel: "Decision 2345/QĐ-NHNN & Circular 17/2024/TT-NHNN",
+    primaryLabelVi: "Quyết định 2345/QĐ-NHNN và Thông tư 17/2024/TT-NHNN",
+    refs: ["2345/QĐ-NHNN", "17/2024/TT-NHNN"],
+  };
 }
 
 function getAmlLargeValueThreshold(isoDate) {
@@ -1558,6 +1624,7 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
 
     // 2. Missing / waived SBV biometric authentication gate after 2024-07-01 (evaluated per clause)
     if (asOfDate >= SBV_BIOMETRIC_EFFECTIVE_DATE) {
+      const bioBasis = getBiometricStatutoryBasis(asOfDate);
       const clauses = sample.split(/(?:[;\n]+|\.(?=\s|$))+/).filter((c) => c.trim().length > 0);
       for (const clause of clauses) {
         if (!waivedBioRe.test(clause) || bioProhibitionRe.test(clause)) {
@@ -1578,14 +1645,14 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
                 vi: "Điều khoản miễn sinh trắc học cho giao dịch <= 10 triệu chưa nêu rõ ngưỡng cộng dồn > 20.000.000 VND/ngày",
               },
               riskSummary: {
-                en: "Under SBV Decision 2345/QĐ-NHNN, transfers <= 10,000,000 VND may use OTP only while cumulative daily electronic transfers remain <= 20,000,000 VND.",
-                vi: "Theo Quyết định 2345/QĐ-NHNN, giao dịch <= 10.000.000 đồng chỉ được miễn sinh trắc học khi tổng giá trị giao dịch điện tử trong ngày chưa vượt 20.000.000 đồng.",
+                en: `Under ${bioBasis.primaryLabel}, transfers <= 10,000,000 VND may use OTP only while cumulative daily electronic transfers remain <= 20,000,000 VND.`,
+                vi: `Theo ${bioBasis.primaryLabelVi}, giao dịch <= 10.000.000 đồng chỉ được miễn sinh trắc học khi tổng giá trị giao dịch điện tử trong ngày chưa vượt 20.000.000 đồng.`,
               },
               remediation: {
                 en: "Clarify that biometric authentication is still triggered once cumulative daily transfers exceed 20,000,000 VND.",
                 vi: "Bổ sung điều kiện bắt buộc xác thực sinh trắc học khi tổng giao dịch điện tử cộng dồn trong ngày vượt 20.000.000 đồng.",
               },
-              statutoryRefs: ["2345/QĐ-NHNN", "17/2024/TT-NHNN"],
+              statutoryRefs: bioBasis.refs,
             });
           }
         } else if (!flaggedWaivedBio) {
@@ -1602,14 +1669,14 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
               vi: "Chính sách cho phép chỉ dùng OTP / bỏ qua xác thực sinh trắc học bắt buộc của NHNN (>10 triệu/lần hoặc >20 triệu/ngày)",
             },
             riskSummary: {
-              en: "Effective 2024-07-01, SBV Decision 2345/QĐ-NHNN & Circular 17/2024/TT-NHNN mandate strong biometric authentication (chip CCCD / VNeID) for electronic transfers > 10,000,000 VND per transaction or > 20,000,000 VND cumulative daily.",
-              vi: "Từ 01/07/2024, Quyết định 2345/QĐ-NHNN và Thông tư 17/2024/TT-NHNN bắt buộc xác thực sinh trắc học đối với giao dịch chuyển tiền điện tử > 10.000.000 đồng/lần hoặc tổng > 20.000.000 đồng/ngày.",
+              en: `Under ${bioBasis.primaryLabel}, strong biometric authentication (chip CCCD / VNeID) is mandatory for electronic transfers > 10,000,000 VND per transaction or > 20,000,000 VND cumulative daily.`,
+              vi: `Theo ${bioBasis.primaryLabelVi}, bắt buộc xác thực sinh trắc học đối với giao dịch chuyển tiền điện tử > 10.000.000 đồng/lần hoặc tổng > 20.000.000 đồng/ngày.`,
             },
             remediation: {
-              en: "Mandate biometric verification (chip-based CCCD / VNeID L2) for transfers > 10,000,000 VND or cumulative daily transfers > 20,000,000 VND per Decision 2345/QĐ-NHNN & Circular 17/2024/TT-NHNN.",
-              vi: "Bổ sung yêu cầu bắt buộc xác thực sinh trắc học (CCCD gắn chip / VNeID mức 2) cho giao dịch > 10 triệu đồng/lần hoặc tổng > 20 triệu đồng/ngày theo QĐ 2345/QĐ-NHNN & TT 17/2024/TT-NHNN.",
+              en: `Mandate biometric verification (chip-based CCCD / VNeID L2) for transfers > 10,000,000 VND or cumulative daily transfers > 20,000,000 VND per ${bioBasis.primaryLabel}.`,
+              vi: `Bổ sung yêu cầu bắt buộc xác thực sinh trắc học (CCCD gắn chip / VNeID mức 2) cho giao dịch > 10 triệu đồng/lần hoặc tổng > 20 triệu đồng/ngày theo ${bioBasis.primaryLabelVi}.`,
             },
-            statutoryRefs: ["2345/QĐ-NHNN", "17/2024/TT-NHNN", "52/2024/NĐ-CP"],
+            statutoryRefs: [...bioBasis.refs, "52/2024/NĐ-CP"],
           });
         }
       }
@@ -2037,6 +2104,31 @@ export async function auditPaymentBatch({
       });
     }
 
+    if (tx.biometric_auth_contradiction) {
+      txFindings.push({
+        source: "payment_rule",
+        ruleId: "tx-biometric-auth-contradiction",
+        category: "data_integrity",
+        severity: "high",
+        line: findingLine,
+        txId: tx.tx_id,
+        customerId: tx.customer_id || null,
+        excerpt: `biometric_verified=true contradicts auth_method="${tx.auth_method}"`,
+        title: {
+          en: `Contradictory biometric telemetry on ${tx.tx_id}: biometric_verified=true with non-biometric auth_method "${tx.auth_method}"`,
+          vi: `Dữ liệu sinh trắc học mâu thuẫn ở ${tx.tx_id}: biometric_verified=true nhưng auth_method là "${tx.auth_method}"`,
+        },
+        riskSummary: {
+          en: "Non-biometric authentication methods (OTP/PIN/none) cannot satisfy SBV biometric verification even if biometric_verified=true is asserted.",
+          vi: "Phương thức không sinh trắc học (OTP/PIN/none) không thể hợp lệ cho xác thực sinh trắc học NHNN dù cờ biometric_verified=true.",
+        },
+        remediation: {
+          en: "Record the true biometric authentication method (biometric_chip_cccd / biometric_vneid) or set biometric_verified=false.",
+          vi: "Ghi nhận đúng phương thức xác thực sinh trắc học (biometric_chip_cccd / biometric_vneid) hoặc đặt biometric_verified=false.",
+        },
+      });
+    }
+
     if (!KNOWN_PAYMENT_CHANNELS.has(tx.payment_channel)) {
       txFindings.push({
         source: "payment_rule",
@@ -2077,6 +2169,15 @@ export async function auditPaymentBatch({
   const customerDayGroups = new Map();
   const cashCounterpartyDayTotals = new Map();
 
+  const getCashCounterpartyKey = (tx) => {
+    if (tx.counterparty_tax_code) return `mst:${tx.counterparty_tax_code}`;
+    if (tx.counterparty_name) {
+      const normName = normalizeAsciiSlug(tx.counterparty_name);
+      if (normName) return `name:${normName}`;
+    }
+    return null;
+  };
+
   for (const tx of normalizedTxs) {
     if (!tx.valid_amount) continue;
     if (tx.customer_id) {
@@ -2086,12 +2187,15 @@ export async function auditPaymentBatch({
       }
       customerDayGroups.get(custKey).push(tx);
     }
-    if (isCashChannel(tx.payment_channel) && isCashVatEligible(tx) && tx.counterparty_tax_code) {
-      const cashKey = `${tx.counterparty_tax_code}::${tx.effective_date}`;
-      cashCounterpartyDayTotals.set(
-        cashKey,
-        (cashCounterpartyDayTotals.get(cashKey) || 0) + tx.amount_vnd
-      );
+    if (isCashChannel(tx.payment_channel) && isCashVatEligible(tx)) {
+      const cpKey = getCashCounterpartyKey(tx);
+      if (cpKey) {
+        const cashKey = `${cpKey}::${tx.effective_date}`;
+        cashCounterpartyDayTotals.set(
+          cashKey,
+          (cashCounterpartyDayTotals.get(cashKey) || 0) + tx.amount_vnd
+        );
+      }
     }
   }
 
@@ -2172,6 +2276,7 @@ export async function auditPaymentBatch({
         tx.amount_vnd <= SBV_BIOMETRIC_SINGLE_THRESHOLD_VND
       ) {
         const postCutover = tx.effective_date >= SBV_BIOMETRIC_EFFECTIVE_DATE;
+        const bioBasis = getBiometricStatutoryBasis(tx.effective_date);
         const bioCumFinding = {
           source: "payment_rule",
           ruleId: "sbv-biometric-daily-cumulative-required",
@@ -2190,14 +2295,14 @@ export async function auditPaymentBatch({
               : `Cảnh báo chuyển tiếp sinh trắc học NHNN cho ${tx.tx_id}: tổng trong ngày ${formatVnd(runningElectronicVnd)} > 20.000.000 VND (áp dụng từ 01/07/2024)`,
           },
           riskSummary: {
-            en: `Decision 2345/QĐ-NHNN & Circular 17/2024/TT-NHNN require biometric verification once a customer's cumulative daily electronic transfers exceed 20,000,000 VND (auth_method="${tx.auth_method}").`,
-            vi: `Quyết định 2345/QĐ-NHNN và Thông tư 17/2024/TT-NHNN yêu cầu xác thực sinh trắc học khi tổng giá trị giao dịch điện tử trong ngày vượt 20.000.000 đồng (hiện chỉ dùng "${tx.auth_method}").`,
+            en: `${bioBasis.primaryLabel} require biometric verification once a customer's cumulative daily electronic transfers exceed 20,000,000 VND (auth_method="${tx.auth_method}").`,
+            vi: `${bioBasis.primaryLabelVi} yêu cầu xác thực sinh trắc học khi tổng giá trị giao dịch điện tử trong ngày vượt 20.000.000 đồng (hiện chỉ dùng "${tx.auth_method}").`,
           },
           remediation: {
             en: "Require chip-based CCCD or VNeID biometric verification before authorizing transactions exceeding the 20,000,000 VND daily cumulative cap.",
             vi: "Bắt buộc xác thực sinh trắc học khớp CCCD gắn chip/VNeID trước khi duyệt giao dịch vượt tổng hạn mức 20.000.000 đồng/ngày.",
           },
-          statutoryRefs: ["2345/QĐ-NHNN", "17/2024/TT-NHNN"],
+          statutoryRefs: bioBasis.refs,
         };
         tx.findings.push(bioCumFinding);
       }
@@ -2244,6 +2349,7 @@ export async function auditPaymentBatch({
         !hasBiometricAuthentication(tx)
       ) {
         const postCutover = tx.effective_date >= SBV_BIOMETRIC_EFFECTIVE_DATE;
+        const bioBasis = getBiometricStatutoryBasis(tx.effective_date);
         tx.findings.push({
           source: "payment_rule",
           ruleId: "sbv-biometric-single-tx-required",
@@ -2262,14 +2368,14 @@ export async function auditPaymentBatch({
               : `Cảnh báo chuyển tiếp sinh trắc học NHNN cho ${tx.tx_id} (${formatVnd(tx.amount_vnd)} > 10.000.000 VND, hiệu lực từ 01/07/2024)`,
           },
           riskSummary: {
-            en: `Decision 2345/QĐ-NHNN & Circular 17/2024/TT-NHNN require biometric authentication matched against chip-based CCCD/VNeID for any single electronic transfer > 10,000,000 VND (current auth_method="${tx.auth_method}", biometric_verified=${tx.biometric_verified}).`,
-            vi: `Quyết định 2345/QĐ-NHNN và Thông tư 17/2024/TT-NHNN yêu cầu xác thực sinh trắc học khớp dữ liệu CCCD gắn chip/VNeID cho mỗi giao dịch chuyển tiền điện tử > 10.000.000 đồng (hiện tại auth_method="${tx.auth_method}", biometric_verified=${tx.biometric_verified}).`,
+            en: `${bioBasis.primaryLabel} require biometric authentication matched against chip-based CCCD/VNeID for any single electronic transfer > 10,000,000 VND (current auth_method="${tx.auth_method}", biometric_verified=${tx.biometric_verified}).`,
+            vi: `${bioBasis.primaryLabelVi} yêu cầu xác thực sinh trắc học khớp dữ liệu CCCD gắn chip/VNeID cho mỗi giao dịch chuyển tiền điện tử > 10.000.000 đồng (hiện tại auth_method="${tx.auth_method}", biometric_verified=${tx.biometric_verified}).`,
           },
           remediation: {
             en: "Reject OTP-only or unverified execution and step up the transaction to chip CCCD / VNeID L2 biometric authentication.",
             vi: "Từ chối thực thi nếu chỉ xác thực OTP hoặc sinh trắc học chưa khớp và yêu cầu xác thực sinh trắc học CCCD gắn chip / VNeID mức 2.",
           },
-          statutoryRefs: ["2345/QĐ-NHNN", "17/2024/TT-NHNN", "52/2024/NĐ-CP"],
+          statutoryRefs: [...bioBasis.refs, "52/2024/NĐ-CP"],
         });
       }
 
@@ -2277,10 +2383,36 @@ export async function auditPaymentBatch({
       if (isCashChannel(tx.payment_channel)) {
         const vatThreshold = getVatCashlessThreshold(tx.effective_date);
         const cashEligibleCheck = isCashVatEligible(tx);
-        const sameDayCashTotal = tx.counterparty_tax_code
-          ? cashCounterpartyDayTotals.get(`${tx.counterparty_tax_code}::${tx.effective_date}`) ||
-            tx.amount_vnd
+        const cpKey = getCashCounterpartyKey(tx);
+        const sameDayCashTotal = cpKey
+          ? cashCounterpartyDayTotals.get(`${cpKey}::${tx.effective_date}`) || tx.amount_vnd
           : tx.amount_vnd;
+
+        if (cashEligibleCheck && !cpKey && tx.amount_vnd < vatThreshold) {
+          tx.findings.push({
+            source: "payment_rule",
+            ruleId: "vat-cash-counterparty-missing",
+            category: "vat_cashless_proof",
+            severity: "medium",
+            line: findingLine,
+            txId: tx.tx_id,
+            customerId: tx.customer_id || null,
+            excerpt: `tx=${tx.tx_id}, channel=cash, amount=${formatVnd(tx.amount_vnd)}, counterparty=missing`,
+            title: {
+              en: `VAT-deductible cash payment ${tx.tx_id} lacks counterparty MST/name for same-day aggregation`,
+              vi: `Khoản chi tiền mặt có hóa đơn GTGT ${tx.tx_id} thiếu MST/tên đối tác để cộng dồn trong ngày`,
+            },
+            riskSummary: {
+              en: `Same-day cash purchases from the same vendor summing >= ${formatVnd(vatThreshold)} require cashless proof; omitting counterparty identity prevents aggregation checks.`,
+              vi: `Nhiều lần mua hàng trả tiền mặt cùng nhà cung cấp trong ngày cộng dồn >= ${formatVnd(vatThreshold)} bắt buộc có chứng từ không dùng tiền mặt; thiếu MST/tên đối tác không thể kiểm tra cộng dồn.`,
+            },
+            remediation: {
+              en: "Populate counterparty_tax_code (or counterparty_name) on VAT-deductible cash disbursements.",
+              vi: "Bổ sung counterparty_tax_code (hoặc counterparty_name) cho các khoản chi tiền mặt có hóa đơn GTGT.",
+            },
+            statutoryRefs: tx.effective_date >= VAT_LAW_48_2024_EFFECTIVE_DATE ? ["48/2024/QH15", "181/2025/NĐ-CP"] : [],
+          });
+        }
 
         if (cashEligibleCheck && (tx.amount_vnd >= vatThreshold || sameDayCashTotal >= vatThreshold)) {
           const postVatLaw = tx.effective_date >= VAT_LAW_48_2024_EFFECTIVE_DATE;
@@ -2397,7 +2529,30 @@ export async function auditPaymentBatch({
     }
 
     // 5. Counterparty tax code & business risk screening (POST /v1/law/risk/lookup or offline fixture)
-    if (checkCounterpartyRisk && tx.counterparty_tax_code) {
+    if (!checkCounterpartyRisk && tx.counterparty_tax_code) {
+      tx.findings.push({
+        source: "counterparty_risk",
+        ruleId: "counterparty-risk-skipped",
+        category: "counterparty_screening",
+        severity: "low",
+        line: findingLine,
+        txId: tx.tx_id,
+        customerId: tx.customer_id || null,
+        excerpt: `mst=${tx.counterparty_tax_code}, risk_lookup=skipped`,
+        title: {
+          en: `Counterparty risk screening skipped for MST ${tx.counterparty_tax_code} on ${tx.tx_id}`,
+          vi: `Đã bỏ qua tra cứu rủi ro đối tác cho MST ${tx.counterparty_tax_code} ở giao dịch ${tx.tx_id}`,
+        },
+        riskSummary: {
+          en: "checkCounterpartyRisk=false (--skip-risk-lookup) bypassed taxpayer & adverse tax bulletin verification.",
+          vi: "Tùy chọn --skip-risk-lookup đã bỏ qua bước kiểm tra tình trạng thuế và thông báo rủi ro của đối tác.",
+        },
+        remediation: {
+          en: "Re-run without --skip-risk-lookup before final settlement approval.",
+          vi: "Chạy lại không bật --skip-risk-lookup trước khi phê duyệt giải ngân cuối cùng.",
+        },
+      });
+    } else if (checkCounterpartyRisk && tx.counterparty_tax_code) {
       if (!isValidTaxCode(tx.counterparty_tax_code)) {
         tx.findings.push({
           source: "counterparty_risk",
@@ -2666,6 +2821,7 @@ export async function auditPaymentBatch({
         vatCashlessVnd: getVatCashlessThreshold(batchAsOfDate),
       },
       summary: summarizeFindings(allFindings),
+      counterpartyRiskChecked: Boolean(checkCounterpartyRisk),
       structuringClusters,
       counterpartyRisks: Array.from(riskLookups.values()),
       citations: {

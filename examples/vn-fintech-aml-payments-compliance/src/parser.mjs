@@ -153,6 +153,16 @@ const BIOMETRIC_AUTH_INFER_METHODS = new Set([
   "vneid_l2",
 ]);
 
+const EXPLICIT_NON_BIOMETRIC_AUTH_METHODS = new Set([
+  "otp_sms",
+  "sms_otp",
+  "soft_otp",
+  "otp",
+  "pin",
+  "password",
+  "none",
+]);
+
 export function normalizeAsciiSlug(raw) {
   return String(raw ?? "")
     .replace(/^\uFEFF/, "")
@@ -397,6 +407,9 @@ function normalizeRawTransactionRecord(rawObj, index, { defaultTxDate = null, so
     invalidBooleanFields.push({ field: "is_vat_deductible_expense", raw: parsedVat.rawValue });
   }
 
+  const biometricAuthContradiction =
+    parsedBio.value === true && EXPLICIT_NON_BIOMETRIC_AUTH_METHODS.has(authMethod);
+
   // Only infer biometric_verified from auth_method when the explicit flag was omitted (not false or invalid)
   const biometricVerified =
     parsedBio.value !== null
@@ -418,6 +431,7 @@ function normalizeRawTransactionRecord(rawObj, index, { defaultTxDate = null, so
     payment_channel: normalizePaymentChannel(mapped.payment_channel),
     auth_method: authMethod,
     biometric_verified: biometricVerified,
+    biometric_auth_contradiction: biometricAuthContradiction,
     ekyc_status: normalizeEkycStatus(mapped.ekyc_status),
     str_filed: parsedStr.value ?? false,
     is_vat_deductible_expense: parsedVat.value,
@@ -508,17 +522,33 @@ export function parseJsonTransactions(
 
   let rawItems = null;
   let batchId = null;
-  let batchDate = defaultTxDate;
+  let envelopeAsOfDate = defaultTxDate;
+  let rowDefaultDate = defaultTxDate;
 
   if (Array.isArray(parsed)) {
     rawItems = parsed;
   } else if (parsed && typeof parsed === "object") {
     batchId = cleanOptionalString(parsed.batch_id ?? parsed.disbursement_id ?? parsed.settlement_id);
-    const envelopeDate = cleanOptionalString(parsed.as_of_date ?? parsed.tx_date ?? parsed.batch_date);
-    if (envelopeDate) {
-      batchDate = envelopeDate;
+    const parsedAsOf = cleanOptionalString(parsed.as_of_date);
+    const parsedBatchTxDate = cleanOptionalString(parsed.tx_date ?? parsed.batch_date);
+    if (parsedAsOf) {
+      envelopeAsOfDate = parsedAsOf;
+    } else if (parsedBatchTxDate) {
+      envelopeAsOfDate = parsedBatchTxDate;
     }
-    rawItems = parsed.transactions ?? parsed.payments ?? parsed.items ?? parsed.records ?? null;
+    if (parsedBatchTxDate) {
+      rowDefaultDate = parsedBatchTxDate;
+    }
+
+    const arrayKeys = ["transactions", "payments", "items", "records"].filter(
+      (k) => Object.hasOwn(parsed, k) && parsed[k] !== undefined && parsed[k] !== null
+    );
+    if (arrayKeys.length > 1) {
+      throw new Error(
+        `Ambiguous payment batch JSON envelope: found multiple transaction array keys (${arrayKeys.join(", ")}); specify only one.`
+      );
+    }
+    rawItems = arrayKeys.length === 1 ? parsed[arrayKeys[0]] : null;
     if (!Array.isArray(rawItems) && (Object.hasOwn(parsed, "amount_vnd") || Object.hasOwn(parsed, "amount"))) {
       rawItems = [parsed];
     }
@@ -538,7 +568,7 @@ export function parseJsonTransactions(
       throw new Error(`Transaction item at index ${idx} must be a JSON object.`);
     }
     return normalizeRawTransactionRecord(item, idx, {
-      defaultTxDate: batchDate,
+      defaultTxDate: rowDefaultDate,
       sourceLine: null,
     });
   });
@@ -546,7 +576,7 @@ export function parseJsonTransactions(
   return {
     source_format: "json",
     batch_id: batchId,
-    as_of_date: batchDate,
+    as_of_date: envelopeAsOfDate,
     transactions,
   };
 }

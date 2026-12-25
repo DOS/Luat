@@ -552,7 +552,7 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
     const negPolicy = await auditComplianceDocument({
       content: [
         "# Compliant Policy",
-        "- SMS OTP alone is prohibited for transfers above 10,000,000 VND; chip CCCD biometric is mandatory per 2345/QĐ-NHNN.",
+        "- SMS OTP alone is prohibited for transfers above 10,000,000 VND; chip CCCD biometric is mandatory per 50/2024/TT-NHNN (which superseded 2345/QĐ-NHNN).",
         "- Cashless transfers over 20,000,000 VND/day require biometrics.",
         "- Under Law 48/2024/QH15, VAT cashless threshold was lowered from 20,000,000 VND to 5,000,000 VND.",
         "- VAT invoices of 120,000,000 VND must be paid via corporate bank transfer.",
@@ -623,6 +623,84 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
     });
     const pre52VatFinding = pre52Cash.allFindings.find((f) => f.ruleId === "vat-cashless-threshold-breach");
     assert.deepEqual(pre52VatFinding.statutoryRefs, ["101/2012/NĐ-CP"]);
+
+    // 11. JSON envelope as_of_date must NOT override explicit --as-of / asOfDate when rows omit tx_date
+    const envelopeAsOfOverride = await auditPaymentBatch({
+      batch: {
+        as_of_date: "2025-06-30",
+        transactions: [
+          { tx_id: "ENV-1", customer_id: "C-ENV", amount_vnd: 8_500_000, payment_channel: "cash", is_vat_deductible_expense: true, counterparty_tax_code: "0101234567", ekyc_status: "verified" },
+        ],
+      },
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(envelopeAsOfOverride.decision, "HOLD");
+    assert.equal(envelopeAsOfOverride.transactions[0].tx_date, "2026-07-01");
+    assert.ok(envelopeAsOfOverride.allFindings.some((f) => f.ruleId === "vat-cashless-threshold-breach"));
+
+    // 12. Multiple transaction array keys rejected; contradictory biometric_verified=true with otp_sms rejected; cash aggregation by counterparty_name; --skip-risk-lookup transparency; #fragment URI lookup; 2345->50/2024 transition
+    assert.throws(
+      () => parseJsonTransactions({ transactions: [{ amount_vnd: 1000 }], payments: [{ amount_vnd: 2000 }] }),
+      /multiple transaction array keys/
+    );
+
+    const contraBio = await auditPaymentBatch({
+      batch: [
+        { tx_id: "CONTRA-1", customer_id: "C-C1", amount_vnd: 15_000_000, payment_channel: "bank_transfer", auth_method: "otp_sms", biometric_verified: true, ekyc_status: "verified" },
+      ],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(contraBio.decision, "HOLD");
+    assert.ok(contraBio.allFindings.some((f) => f.ruleId === "tx-biometric-auth-contradiction"));
+    assert.ok(contraBio.allFindings.some((f) => f.ruleId === "sbv-biometric-single-tx-required"));
+
+    const nameAggCash = await auditPaymentBatch({
+      batch: [
+        { tx_id: "NA-1", customer_id: "C-N", tx_date: "2026-07-01", amount_vnd: 3_000_000, payment_channel: "cash", is_vat_deductible_expense: true, counterparty_name: "Cửa Hàng A", ekyc_status: "verified" },
+        { tx_id: "NA-2", customer_id: "C-N", tx_date: "2026-07-01", amount_vnd: 3_000_000, payment_channel: "cash", is_vat_deductible_expense: true, counterparty_name: "Cửa Hàng A", ekyc_status: "verified" },
+      ],
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(nameAggCash.decision, "HOLD");
+    assert.ok(nameAggCash.allFindings.some((f) => f.ruleId === "vat-cashless-threshold-breach"));
+
+    const skippedRisk = await auditPaymentBatch({
+      batch: [
+        { tx_id: "SR-1", customer_id: "C-SR", amount_vnd: 2_000_000, payment_channel: "bank_transfer", counterparty_tax_code: "0319999999", ekyc_status: "verified" },
+      ],
+      asOfDate: "2026-07-01",
+      checkCounterpartyRisk: false,
+      offline: true,
+    });
+    assert.equal(skippedRisk.counterpartyRiskChecked, false);
+    assert.equal(skippedRisk.decision, "WARN");
+    assert.ok(skippedRisk.allFindings.some((f) => f.ruleId === "counterparty-risk-skipped"));
+
+    const fragUri = verifyCitationOffline(
+      { kind: "canonical_uri", raw: "vn/nd/2012/101-nd-cp#art-1", canonicalUri: "vn/nd/2012/101-nd-cp#art-1", line: 1 },
+      "2026-07-01"
+    );
+    assert.equal(fragUri.status, "EXPIRED_SUPERSEDED");
+
+    const dec2345After2025 = verifyCitationOffline(
+      { kind: "doc_number", raw: "2345/QĐ-NHNN", citedDocNumber: "2345/QĐ-NHNN", line: 1 },
+      "2025-01-01"
+    );
+    assert.equal(dec2345After2025.status, "EXPIRED_SUPERSEDED");
+    assert.equal(dec2345After2025.replacedByDocNumber, "50/2024/TT-NHNN");
+
+    const replacementDoc = await auditComplianceDocument({
+      content: "Decree 52/2024/NĐ-CP replaces Decree 101/2012/NĐ-CP from 2024-07-01.",
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(replacementDoc.decision, "ALLOW");
+
+    // Non-loopback --serve host is rejected fail-closed
+    assert.throws(() => parseCliArgs(["--serve", "--host", "0.0.0.0"]), /non-loopback host/);
 
     const cashPaymentAlias = await auditPaymentBatch({
       batch: [

@@ -445,9 +445,30 @@ export async function handleFintechHttpRequest(config, req, res) {
     const strippedText = rawText.replace(/^\uFEFF/, "");
     const inputFormat = mediaType === "text/csv" ? "csv" : "json";
     if (inputFormat === "json") {
+      let decoded;
+      let parsedOk = false;
       try {
-        const decoded = JSON.parse(strippedText);
-        if (containsDosApiKey(decoded)) {
+        decoded = JSON.parse(strippedText);
+        parsedOk = true;
+      } catch {
+        // Defer invalid JSON error to parsePaymentBatch below
+      }
+      if (parsedOk) {
+        let hasLeakedKey = false;
+        try {
+          hasLeakedKey = containsDosApiKey(decoded);
+        } catch {
+          sendJson(400, {
+            ok: false,
+            error: {
+              code: "INVALID_PAYLOAD",
+              message: "Request JSON nesting depth exceeded safe inspection limits.",
+            },
+            disclaimer: BILINGUAL_DISCLAIMER,
+          });
+          return;
+        }
+        if (hasLeakedKey) {
           sendJson(400, {
             ok: false,
             error: {
@@ -459,8 +480,6 @@ export async function handleFintechHttpRequest(config, req, res) {
           });
           return;
         }
-      } catch {
-        // Defer invalid JSON error to parsePaymentBatch below
       }
     }
 

@@ -10,8 +10,8 @@ English guide: [README.md](./README.md)
   - **Báo cáo giao dịch giá trị lớn & phát hiện chia nhỏ giao dịch (AML `14/2022/QH15` Điều 25–26 & `11/2023/QĐ-TTg`):**
     - Cảnh báo `critical` (`HOLD`) đối với giao dịch `>= 400.000.000 VND` chưa đánh dấu báo cáo giao dịch lớn (`str_filed=false`).
     - Phát hiện hành vi chia nhỏ giao dịch (split-structuring) cùng khách hàng trong cùng ngày (nhiều giao dịch dưới `400.000.000 VND` cộng dồn `>= 400.000.000 VND`) ở mức `critical` (`HOLD`).
-  - **Cổng xác thực sinh trắc học bắt buộc của NHNN (`2345/QĐ-NHNN` & `17/2024/TT-NHNN`, hiệu lực `2024-07-01`):**
-    - Bắt buộc xác thực sinh trắc học (CCCD gắn chip / VNeID mức 2) cho giao dịch chuyển tiền điện tử `> 10.000.000 VND`/lần hoặc tổng cộng dồn trong ngày `> 20.000.000 VND`/khách hàng (`HOLD` từ `2024-07-01`; `WARN` tư vấn chuyển tiếp trước `2024-07-01`).
+  - **Cổng xác thực sinh trắc học bắt buộc của NHNN (`2345/QĐ-NHNN` -> `50/2024/TT-NHNN` & `17/2024/TT-NHNN`, hiệu lực `2024-07-01`):**
+    - Bắt buộc xác thực sinh trắc học (CCCD gắn chip / VNeID mức 2) cho giao dịch chuyển tiền điện tử `> 10.000.000 VND`/lần hoặc tổng cộng dồn trong ngày `> 20.000.000 VND`/khách hàng (`HOLD` từ `2024-07-01`; `WARN` tư vấn chuyển tiếp trước `2024-07-01`; tự động chuyển căn cứ từ `2345/QĐ-NHNN` sang Thông tư `50/2024/TT-NHNN` từ `2025-01-01`).
   - **Phát hiện văn bản hết hiệu lực/bị thay thế & tách biệt VBHN:**
     - Nghị định `101/2012/NĐ-CP` -> **`52/2024/NĐ-CP`** (hiệu lực `2024-07-01`)
     - Luật PCRT `07/2012/QH13` -> **`14/2022/QH15`** (hiệu lực `2023-03-01`) & Quyết định `20/2013/QĐ-TTg` -> **`11/2023/QĐ-TTg`** (`2023-12-01`)

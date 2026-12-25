@@ -38,6 +38,7 @@ import {
 import {
   BILINGUAL_DISCLAIMER,
   DEFAULT_DOS_LAW_BASE_URL,
+  isLoopbackHost,
   PACKAGE_VERSION,
   redactSecrets,
   resolveSafeWorkspacePath,
@@ -180,6 +181,11 @@ export function parseCliArgs(argv, env = process.env) {
   }
   if (!Number.isInteger(opts.port) || opts.port < 0 || opts.port > 65535) {
     throw new Error(`Invalid --port "${opts.port}" (expected 0..65535)`);
+  }
+  if (opts.serve && !isLoopbackHost(opts.host)) {
+    throw new Error(
+      `Refusing to bind unauthenticated compliance server to non-loopback host "${opts.host}" (use 127.0.0.1, localhost, or ::1)`
+    );
   }
   return opts;
 }
