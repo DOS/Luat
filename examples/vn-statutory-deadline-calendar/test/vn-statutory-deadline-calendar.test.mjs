@@ -401,15 +401,35 @@ describe("Live DOS Legal Core Enrichment (12 Months, Live DTSTAMP, BHXH Backward
                     source_version_ids: ["01950000-0000-7000-8000-000000000097"],
                     details_jsonb: {},
                   },
+                  {
+                    rule_id: "01950000-0000-7000-8000-000000000006",
+                    rule_code: "VAT_NONCASH_THRESHOLD",
+                    domain: "tax",
+                    title: "Non-Cash VAT Payment Documentation Check",
+                    due_date: "2026-04-20", // same date as monthly VAT filing — must NOT be swallowed!
+                    status: "human_approved",
+                    source_version_ids: ["01950000-0000-7000-8000-000000000094"],
+                    details_jsonb: {},
+                  },
+                  {
+                    rule_id: "01950000-0000-7000-8000-000000000007",
+                    rule_code: "FDI_CAPITAL_QUARTERLY_REPORT",
+                    domain: "enterprise",
+                    title: "FDI Capital Account Quarterly Report",
+                    due_date: "2026-04-15", // contains "PIT" inside "CAPITAL" — must NOT be dropped for monthly filers!
+                    status: "human_approved",
+                    source_version_ids: ["01950000-0000-7000-8000-000000000093"],
+                    details_jsonb: {},
+                  },
                 ]
               : parsed.period_ym === "2026-08"
                 ? [
                     {
                       rule_id: "01950000-0000-7000-8000-000000000004",
-                      rule_code: "VN_BHXH_EXTRA_AUG",
-                      domain: "social-insurance",
+                      rule_code: "VN_BHXH_MONTHLY_CONTRIBUTION",
+                      domain: "social_insurance",
                       title: "Live BHXH Social Insurance Remittance",
-                      due_date: "2026-08-31", // swapped holiday -> must roll BACKWARD to 2026-08-28!
+                      due_date: "2026-08-31", // swapped holiday -> rolls BACKWARD to 2026-08-28 & merges into built-in!
                       status: "human_approved",
                       source_version_ids: ["01950000-0000-7000-8000-000000000096"],
                       details_jsonb: {},
@@ -507,21 +527,24 @@ describe("Live DOS Legal Core Enrichment (12 Months, Live DTSTAMP, BHXH Backward
       assert.equal(obligationsCallCount, 13);
       assert.equal(full.generated_at_utc, "2026-06-15T09:30:00.000Z");
       assert.equal(full.enrichment.status, "ok");
-      assert.equal(full.enrichment.obligations_added, 1, "Built-in BHXH Aug rule merges in-place instead of duplicating");
+      assert.equal(full.enrichment.obligations_added, 3, "Non-filing VAT_NONCASH_THRESHOLD & FDI_CAPITAL_QUARTERLY_REPORT must stay distinct while BHXH contribution merges");
+      assert.ok(full.events.some((e) => e.rule_code === "VAT_NONCASH_THRESHOLD"));
+      assert.ok(full.events.some((e) => e.rule_code === "FDI_CAPITAL_QUARTERLY_REPORT"));
       assert.equal(full.enrichment.changes_added, 1, "Duplicate built-in Decree 254/2026 cutover must be deduplicated");
       assert.equal(full.enrichment.unapproved_rules_rejected, 1);
       assert.equal(full.enrichment.null_due_date_skipped, 1);
 
-      // Verify in-place merge of live BHXH rule onto built-in Aug 2026 BHXH event (zero duplicate VEVENT!)
+      // Verify in-place merge of live BHXH contribution rule onto built-in Aug 2026 BHXH event (zero duplicate VEVENT!)
       const mergedBhxh = full.events.find(
         (e) => e.id === "vn-bhxh-monthly-contribution-2026-07-due-2026-08",
       );
-      assert.equal(mergedBhxh.rule_code, "VN_BHXH_EXTRA_AUG");
+      assert.equal(mergedBhxh.rule_code, "VN_BHXH_MONTHLY_CONTRIBUTION");
       assert.equal(mergedBhxh.effective_due_date, "2026-08-28");
       assert.equal(
-        full.events.filter((e) => e.rule_code === "VN_BHXH_EXTRA_AUG").length,
+        full.events.filter((e) => e.rule_code === "VN_BHXH_MONTHLY_CONTRIBUTION").length,
         1,
       );
+      assert.ok(full.enrichment.warnings.some((w) => w.includes("Merged approved live obligation")));
 
       // Honoring include_bhxh: false & include_transitions: false in live mode skips live BHXH & recent-changes
       const filteredLive = await generateEnrichedStatutorySchedule(
@@ -534,7 +557,7 @@ describe("Live DOS Legal Core Enrichment (12 Months, Live DTSTAMP, BHXH Backward
           nowMs: () => liveClockMs,
         },
       );
-      assert.equal(filteredLive.events.find((e) => e.rule_code === "VN_BHXH_EXTRA_AUG"), undefined);
+      assert.equal(filteredLive.events.find((e) => e.rule_code === "VN_BHXH_MONTHLY_CONTRIBUTION"), undefined);
       assert.equal(filteredLive.enrichment.changes_added, 0);
       // Out-of-year 2027-01-20 due_date during 2026 enrichment must emit an explicit warning
       assert.ok(full.enrichment.warnings.some((w) => w.includes("falls outside target calendar year 2026")));
@@ -573,7 +596,7 @@ describe("Live DOS Legal Core Enrichment (12 Months, Live DTSTAMP, BHXH Backward
       );
 
       // Live BHXH obligation rolled backward from 2026-08-31 to 2026-08-28!
-      const liveBhxh = full.events.find((e) => e.rule_code === "VN_BHXH_EXTRA_AUG");
+      const liveBhxh = full.events.find((e) => e.rule_code === "VN_BHXH_MONTHLY_CONTRIBUTION");
       assert.equal(liveBhxh.nominal_date, "2026-08-31");
       assert.equal(liveBhxh.effective_due_date, "2026-08-28");
       assert.equal(liveBhxh.rollover_direction, "backward_in_month");

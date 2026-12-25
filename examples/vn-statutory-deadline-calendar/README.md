@@ -52,7 +52,8 @@ node src/cli.mjs generate --year 2026 --cadence quarterly --format ics --offline
 node src/cli.mjs generate --year 2025 --cadence monthly --format json --offline
 node src/cli.mjs generate --year 2026 --cadence quarterly --format markdown --offline
 
-# 3. Start local RFC 5545 .ics subscription server (subscribe in Apple Calendar / Outlook / Google Calendar)
+# 3. Start local RFC 5545 .ics subscription server (subscribe from local desktop Apple Calendar / Outlook;
+#    for Google Calendar, import the generated .ics file or expose behind an authenticated public HTTPS gateway)
 node src/cli.mjs serve --offline --host 127.0.0.1 --port 8789
 #   GET http://127.0.0.1:8789/calendar.ics?year=2026&cadence=quarterly
 #   GET http://127.0.0.1:8789/calendar.json?year=2026&cadence=monthly

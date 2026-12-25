@@ -167,7 +167,11 @@ function buildProfileFromQuery(searchParams, defaults = {}) {
 /**
  * Bounded TTL + in-flight deduplication cache for live-enriched schedules.
  */
-export function createScheduleCache({ ttlMs = DEFAULT_CACHE_TTL_MS, maxEntries = MAX_CACHE_ENTRIES } = {}) {
+export function createScheduleCache({
+  ttlMs = DEFAULT_CACHE_TTL_MS,
+  degradedTtlMs = 30_000,
+  maxEntries = MAX_CACHE_ENTRIES,
+} = {}) {
   const entries = new Map();
   const inFlight = new Map();
 
@@ -189,12 +193,13 @@ export function createScheduleCache({ ttlMs = DEFAULT_CACHE_TTL_MS, maxEntries =
           inFlight.delete(key);
           const enrichStatus = value?.enrichment?.status;
           const isHealthy = !value?.enrichment?.enabled || enrichStatus === "ok";
-          if (ttlMs > 0 && isHealthy) {
+          const effectiveTtl = isHealthy ? ttlMs : Math.min(ttlMs, degradedTtlMs);
+          if (effectiveTtl > 0) {
             if (entries.size >= maxEntries) {
               const oldestKey = entries.keys().next().value;
               if (oldestKey !== undefined) entries.delete(oldestKey);
             }
-            entries.set(key, { value, expiresAt: nowMsVal + ttlMs });
+            entries.set(key, { value, expiresAt: nowMsVal + effectiveTtl });
           }
           return value;
         })
@@ -227,6 +232,7 @@ export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
     dtstamp = undefined,
     nowMs = () => Date.now(),
     enrichmentDeadlineMs = undefined,
+    enrichPeriods = null,
     scheduleCache = null,
   } = serverConfig;
 
@@ -361,6 +367,7 @@ export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
         apiKey,
         baseUrl,
         allowLoopbackHttp,
+        enrichPeriods,
         fetchImpl,
         nowMs: currentNowMs,
         ...(enrichmentDeadlineMs !== undefined ? { enrichmentDeadlineMs } : {}),
@@ -369,7 +376,10 @@ export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
     let schedule;
     try {
       if (!offline && scheduleCache) {
-        const cacheKey = JSON.stringify(normalizeEnterpriseProfile(profile, { nowMs: currentNowMs() }));
+        const cacheKey = JSON.stringify({
+          profile: normalizeEnterpriseProfile(profile, { nowMs: currentNowMs() }),
+          enrichPeriods: enrichPeriods ?? null,
+        });
         schedule = await scheduleCache.getOrCompute(cacheKey, currentNowMs(), computeSchedule);
       } else {
         schedule = await computeSchedule();
@@ -516,6 +526,7 @@ export async function handleCalendarHttpRequest(req, res, serverConfig = {}) {
         apiKey,
         baseUrl,
         allowLoopbackHttp,
+        enrichPeriods,
         enrichmentDeadlineMs,
         scheduleCache,
         fetchImpl,

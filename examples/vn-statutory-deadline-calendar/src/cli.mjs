@@ -44,7 +44,7 @@ Commands:
   remind     Build or push upcoming-deadline reminder digest to a Slack/Teams/generic webhook
 
 Options:
-  --year <2025|2026|2027>          Target calendar year (default: 2026)
+  --year <2025|2026|2027>          Target calendar year (default: current Vietnam year clamped to 2025–2027)
   --cadence <quarterly|monthly>    VAT/PIT filing cadence (default: quarterly)
   --format <ics|json|markdown>     Output format for generate (default: ics)
   --entity-type <type>             sme|hkd|llc|jsc|fdi|individual|other (default: sme)
@@ -349,6 +349,7 @@ export async function runCli(
       baseUrl,
       defaultProfile: profile,
       allowedHosts,
+      enrichPeriods: opts.enrichPeriods,
       nowMs,
     });
 

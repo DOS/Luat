@@ -1340,20 +1340,44 @@ export async function generateEnrichedStatutorySchedule(
         continue;
       }
 
-      // Skip live obligations targeting the opposite filing cadence (e.g. monthly VAT rule for quarterly filer)
-      const ruleCodeUpper = String(rule.rule_code ?? "").toUpperCase();
+      // Match strictly on underscore/hyphen-delimited tokens (never loose substrings so e.g.
+      // "FDI_CAPITAL_QUARTERLY_REPORT" never falsely matches "PIT", and "VAT_NONCASH_THRESHOLD"
+      // is never absorbed into a filing VEVENT).
+      const codeTokens = new Set(
+        String(rule.rule_code ?? "")
+          .toUpperCase()
+          .split(/[^A-Z0-9]+/)
+          .filter(Boolean),
+      );
+      const isFilingRule =
+        codeTokens.has("FILING") ||
+        codeTokens.has("DECLARATION") ||
+        codeTokens.has("RETURN") ||
+        codeTokens.has("FINALIZATION") ||
+        codeTokens.has("CONTRIBUTION") ||
+        codeTokens.has("REMITTANCE");
+      const isVatOrPitToken = codeTokens.has("VAT") || codeTokens.has("PIT");
+
       if (
+        isFilingRule &&
+        isVatOrPitToken &&
         schedule.profile.filing_cadence === "quarterly" &&
-        ruleCodeUpper.includes("MONTHLY") &&
-        (ruleCodeUpper.includes("VAT") || ruleCodeUpper.includes("PIT"))
+        codeTokens.has("MONTHLY")
       ) {
+        warnings.push(
+          `Skipped live obligation "${rule.rule_code}" (${periodYm}): monthly VAT/PIT filing rule does not match profile filing_cadence "quarterly".`,
+        );
         continue;
       }
       if (
+        isFilingRule &&
+        isVatOrPitToken &&
         schedule.profile.filing_cadence === "monthly" &&
-        ruleCodeUpper.includes("QUARTERLY") &&
-        (ruleCodeUpper.includes("VAT") || ruleCodeUpper.includes("PIT"))
+        codeTokens.has("QUARTERLY")
       ) {
+        warnings.push(
+          `Skipped live obligation "${rule.rule_code}" (${periodYm}): quarterly VAT/PIT filing rule does not match profile filing_cadence "monthly".`,
+        );
         continue;
       }
 
@@ -1361,17 +1385,32 @@ export async function generateEnrichedStatutorySchedule(
         ? rolloverBackwardToBusinessDay(rule.due_date, holidayMap)
         : rolloverForwardToBusinessDay(rule.due_date, holidayMap);
 
-      // Deduplicate known built-in filing rules (e.g. VAT_MONTHLY_FILING) against existing built-in event on same due date
-      const duplicateBuiltin = schedule.events.find(
-        (e) =>
-          e.effective_due_date === rollover.effective_due_date &&
-          ((ruleCodeUpper.includes("VAT") && (e.category === "tax_monthly" || e.category === "tax_quarterly")) ||
-            (ruleCodeUpper.includes("BHXH") && e.category === "bhxh_monthly")),
-      );
+      // Deduplicate only exact filing/contribution rules against unmerged built-in events on the same due date
+      let targetBuiltinCategory = null;
+      if (isFilingRule) {
+        if (isVatOrPitToken && codeTokens.has("MONTHLY")) targetBuiltinCategory = "tax_monthly";
+        else if (isVatOrPitToken && codeTokens.has("QUARTERLY")) targetBuiltinCategory = "tax_quarterly";
+        else if (codeTokens.has("CIT") && codeTokens.has("PROVISIONAL")) targetBuiltinCategory = "tax_provisional_cit";
+        else if (codeTokens.has("PIT") && codeTokens.has("ANNUAL")) targetBuiltinCategory = "tax_annual_pit";
+        else if (codeTokens.has("CIT") && codeTokens.has("ANNUAL")) targetBuiltinCategory = "tax_annual_cit";
+        else if (isSocialInsuranceDomain(rule.domain) || codeTokens.has("BHXH")) targetBuiltinCategory = "bhxh_monthly";
+      }
+
+      const duplicateBuiltin = targetBuiltinCategory
+        ? schedule.events.find(
+            (e) =>
+              e.effective_due_date === rollover.effective_due_date &&
+              e.category === targetBuiltinCategory &&
+              !e.rule_code,
+          )
+        : null;
       if (duplicateBuiltin) {
         duplicateBuiltin.rule_code = rule.rule_code;
         duplicateBuiltin.rule_status = rule.status;
         duplicateBuiltin.source_version_ids = [...rule.source_version_ids];
+        warnings.push(
+          `Merged approved live obligation "${rule.rule_code}" (${periodYm}) into built-in event "${duplicateBuiltin.id}".`,
+        );
         continue;
       }
 
@@ -1593,8 +1632,11 @@ export async function generateScheduleForReminderWindow(
       });
 
     let sched;
-    if (!offline && scheduleCache && !effectivePeriods) {
-      const cacheKey = JSON.stringify(normalizeEnterpriseProfile(yearProfile, { nowMs: currentNowMs }));
+    if (!offline && scheduleCache) {
+      const cacheKey = JSON.stringify({
+        profile: normalizeEnterpriseProfile(yearProfile, { nowMs: currentNowMs }),
+        enrichPeriods: effectivePeriods ?? null,
+      });
       sched = await scheduleCache.getOrCompute(cacheKey, currentNowMs, computeYearSchedule);
     } else {
       sched = await computeYearSchedule();

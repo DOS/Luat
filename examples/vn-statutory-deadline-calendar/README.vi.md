@@ -52,7 +52,8 @@ node src/cli.mjs generate --year 2026 --cadence quarterly --format ics --offline
 node src/cli.mjs generate --year 2025 --cadence monthly --format json --offline
 node src/cli.mjs generate --year 2026 --cadence quarterly --format markdown --offline
 
-# 3. Khởi động máy chủ HTTP đăng ký lịch .ics cục bộ (thêm URL vào Apple Calendar / Outlook / Google Calendar)
+# 3. Khởi động máy chủ HTTP đăng ký lịch .ics cục bộ (đăng ký từ Apple Calendar / Outlook trên máy cục bộ;
+#    với Google Calendar, nhập trực tiếp tệp .ics hoặc đặt sau cổng HTTPS công khai có xác thực)
 node src/cli.mjs serve --offline --host 127.0.0.1 --port 8789
 #   GET http://127.0.0.1:8789/calendar.ics?year=2026&cadence=quarterly
 #   GET http://127.0.0.1:8789/calendar.json?year=2026&cadence=monthly
