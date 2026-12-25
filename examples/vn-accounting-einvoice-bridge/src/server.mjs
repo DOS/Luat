@@ -257,15 +257,18 @@ export async function handleBridgeHttpRequest(
       const responsePayload = await bridge.handlePlatformEvent(platform, verification.payload, {
         nowMs: currentNowMs,
       });
+      const isUpstreamErr = (entry) =>
+        entry?.ok === false && String(entry?.error?.code ?? "").startsWith("UPSTREAM_");
+      const recordHasTransientFailure = (rec) =>
+        isUpstreamErr(rec?.vendor_risk) ||
+        (Array.isArray(rec?.citation_checks) && rec.citation_checks.some(isUpstreamErr)) ||
+        (Array.isArray(rec?.citations) && rec.citations.some(isUpstreamErr)) ||
+        (Array.isArray(rec?.tthc_checks) && rec.tthc_checks.some(isUpstreamErr)) ||
+        (Array.isArray(rec?.tthc_alerts) && rec.tthc_alerts.some(isUpstreamErr));
       const hasTransientUpstreamFailure =
-        (responsePayload?.vendor_risk?.ok === false &&
-          String(responsePayload?.vendor_risk?.error?.code ?? "").startsWith("UPSTREAM_")) ||
+        recordHasTransientFailure(responsePayload) ||
         (Array.isArray(responsePayload?.results) &&
-          responsePayload.results.some(
-            (r) =>
-              r?.vendor_risk?.ok === false &&
-              String(r?.vendor_risk?.error?.code ?? "").startsWith("UPSTREAM_"),
-          ));
+          responsePayload.results.some(recordHasTransientFailure));
       if (verification.deliveryId) {
         if (hasTransientUpstreamFailure) {
           bridge.replayCache.delete(verification.deliveryId);

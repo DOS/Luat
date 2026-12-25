@@ -362,6 +362,19 @@ export function normalizeMisaAmisPayload(payload) {
       ? payload.invoice
       : payload;
 
+  const rawForeignAmount = firstPresent(
+    inv.TotalAmountOC,
+    inv.total_amount_oc,
+    payload.TotalAmountOC,
+    payload.total_amount_oc,
+  );
+  const rawMisaAmount = firstPresent(
+    inv.total_amount,
+    inv.TotalAmount,
+    payload.total_amount,
+    payload.TotalAmount,
+  );
+
   return buildCanonicalVoucher({
     platform: "misa_amis",
     forceInvoiceKind: true,
@@ -385,19 +398,10 @@ export function normalizeMisaAmisPayload(payload) {
       inv.invoice_amount_vnd,
       payload.total_amount_vnd,
       payload.invoice_amount_vnd,
+      isPresent(rawForeignAmount) ? rawMisaAmount : undefined,
     ),
-    rawGenericAmount: firstPresent(
-      inv.total_amount,
-      inv.TotalAmount,
-      payload.total_amount,
-      payload.TotalAmount,
-    ),
-    rawForeignAmount: firstPresent(
-      inv.TotalAmountOC,
-      inv.total_amount_oc,
-      payload.TotalAmountOC,
-      payload.total_amount_oc,
-    ),
+    rawGenericAmount: rawMisaAmount,
+    rawForeignAmount,
     rawCurrency: firstPresent(inv.currency, inv.CurrencyCode, payload.currency, payload.CurrencyCode),
     rawSameDayTotalVnd: firstPresent(
       inv.same_day_total_vnd,
@@ -548,7 +552,22 @@ export function normalizeFastAccountingPayload(payload) {
   }
 
   const parentOrgRefId = firstPresent(payload.org_ref_id, payload.ma_dvcs) ?? null;
+  const hasBatchKey =
+    payload.vouchers !== undefined ||
+    payload.items !== undefined ||
+    payload.records !== undefined;
   const rawBatch = firstPresent(payload.vouchers, payload.items, payload.records);
+
+  if (hasBatchKey && !Array.isArray(rawBatch)) {
+    return {
+      platform: "fast_accounting",
+      is_batch: true,
+      batch_id: firstPresent(payload.batch_id, payload.ma_lo) ?? null,
+      org_ref_id: parentOrgRefId,
+      items: [],
+      validation_errors: ["INVALID_BATCH_FORMAT"],
+    };
+  }
 
   if (Array.isArray(rawBatch)) {
     if (rawBatch.length === 0) {

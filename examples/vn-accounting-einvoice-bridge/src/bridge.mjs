@@ -229,6 +229,7 @@ export function evaluateCashlessPaymentGate({
   invoiceDate,
   totalAmountVnd,
   sameDayTotalVnd,
+  knownSameDayMinVnd = undefined,
   paymentMethod = "unknown",
   cashlessVerified = false,
   upstreamRegime = null,
@@ -271,10 +272,14 @@ export function evaluateCashlessPaymentGate({
     ? "Law 48/2024/QH15 & Decree 181/2025/NĐ-CP (effective 2025-07-01)"
     : "Prior VAT Law (< 2025-07-01)";
 
-  const amounts = [totalAmountVnd, sameDayTotalVnd].filter(
+  const amounts = [totalAmountVnd, sameDayTotalVnd, knownSameDayMinVnd].filter(
     (n) => typeof n === "number" && Number.isFinite(n) && n >= 0,
   );
   const effectiveAmount = amounts.length > 0 ? Math.max(...amounts) : null;
+  const hasAuthoritativeSameDayTotal =
+    typeof sameDayTotalVnd === "number" &&
+    Number.isFinite(sameDayTotalVnd) &&
+    (typeof totalAmountVnd !== "number" || sameDayTotalVnd >= totalAmountVnd);
 
   if (effectiveAmount === null) {
     return {
@@ -340,7 +345,7 @@ export function evaluateCashlessPaymentGate({
     };
   }
 
-  if (!cashlessVerified && sameDayTotalVnd === undefined) {
+  if (!cashlessVerified && !hasAuthoritativeSameDayTotal) {
     return {
       applicable: true,
       statutory_basis: statutoryBasis,
@@ -410,6 +415,31 @@ function sanitizeRiskSignals(signals) {
         ? { source_url: sanitizeOfficialLegalUrl(s.source_url) }
         : {}),
     }));
+}
+
+function sanitizeOfficialDeepLinks(deepLinks) {
+  if (!deepLinks || typeof deepLinks !== "object" || Array.isArray(deepLinks)) {
+    return {};
+  }
+  const safe = {};
+  for (const [key, value] of Object.entries(deepLinks)) {
+    safe[key] = typeof value === "string" ? sanitizeOfficialLegalUrl(value) : null;
+  }
+  return safe;
+}
+
+function sanitizeBusinessRiskSummary(summary) {
+  if (!summary || typeof summary !== "object" || Array.isArray(summary)) {
+    return summary;
+  }
+  return {
+    ...summary,
+    confirmed_signals: sanitizeRiskSignals(summary.confirmed_signals),
+    upcoming_notices: sanitizeRiskSignals(summary.upcoming_notices),
+    ...(Object.hasOwn(summary, "official_deep_links")
+      ? { official_deep_links: sanitizeOfficialDeepLinks(summary.official_deep_links) }
+      : {}),
+  };
 }
 
 function hasActiveAdverseSignal(signals) {
@@ -697,7 +727,7 @@ function buildOfflineCitationFixture(request) {
     };
   }
 
-  if (upper.includes("01/2021")) {
+  if (/(?<!\d)01\/2021(?!\d)/.test(upper)) {
     const expired = asOfDate >= DECREE_168_2025_EFFECTIVE_DATE;
     return {
       verdict: expired ? "expired" : "supported",
@@ -725,7 +755,9 @@ function buildOfflineCitationFixture(request) {
     };
   }
 
-  if (upper.includes("123/2020") || upper.includes("70/2025")) {
+  const isDecree70 = /(?<!\d)70\/2025(?!\d)/.test(upper);
+  const isDecree123 = /(?<!\d)123\/2020(?!\d)/.test(upper);
+  if (isDecree123 || isDecree70) {
     const expired = asOfDate >= DECREE_254_2026_EFFECTIVE_DATE;
     return {
       verdict: expired ? "expired" : "supported",
@@ -737,8 +769,8 @@ function buildOfflineCitationFixture(request) {
         confidence: 0.95,
         evidence: [
           {
-            node_uri: upper.includes("70/2025") ? "vn/nd/2025/70-nd-cp" : "vn/nd/2020/123-nd-cp",
-            doc_number: upper.includes("70/2025") ? "70/2025/NĐ-CP" : "123/2020/NĐ-CP",
+            node_uri: isDecree70 ? "vn/nd/2025/70-nd-cp" : "vn/nd/2020/123-nd-cp",
+            doc_number: isDecree70 ? "70/2025/NĐ-CP" : "123/2020/NĐ-CP",
             doc_type: "nd",
             excerpt: expired
               ? "Đã được thay thế bởi Nghị định 254/2026/NĐ-CP có hiệu lực từ 01/07/2026."
@@ -753,13 +785,12 @@ function buildOfflineCitationFixture(request) {
     };
   }
 
-  if (
-    upper.includes("254/2026") ||
-    upper.includes("48/2024") ||
-    upper.includes("181/2025") ||
-    upper.includes("168/2025")
-  ) {
-    const effectiveDate = upper.includes("254/2026")
+  const isDecree254 = /(?<!\d)254\/2026(?!\d)/.test(upper);
+  const isLaw48 = /(?<!\d)48\/2024(?!\d)/.test(upper);
+  const isDecree181 = /(?<!\d)181\/2025(?!\d)/.test(upper);
+  const isDecree168 = /(?<!\d)168\/2025(?!\d)/.test(upper);
+  if (isDecree254 || isLaw48 || isDecree181 || isDecree168) {
+    const effectiveDate = isDecree254
       ? DECREE_254_2026_EFFECTIVE_DATE
       : LAW_48_2024_EFFECTIVE_DATE;
     const isEffective = asOfDate >= effectiveDate;
@@ -773,15 +804,15 @@ function buildOfflineCitationFixture(request) {
         confidence: 0.98,
         evidence: [
           {
-            node_uri: upper.includes("254/2026")
+            node_uri: isDecree254
               ? "vn/nd/2026/254-nd-cp"
-              : upper.includes("48/2024")
+              : isLaw48
                 ? "vn/luat/2024/48-2024-qh15"
-                : upper.includes("181/2025")
+                : isDecree181
                   ? "vn/nd/2025/181-nd-cp"
                   : "vn/nd/2025/168-nd-cp",
             doc_number: doc,
-            doc_type: upper.includes("QH") ? "luat" : "nd",
+            doc_type: isLaw48 ? "luat" : "nd",
             excerpt: "Văn bản quy phạm pháp luật hiện hành.",
           },
         ],
@@ -1037,6 +1068,9 @@ export class VnAccountingComplianceBridge {
       res.data = {
         ...res.data,
         triggering_notices: sanitizeRiskSignals(res.data.triggering_notices),
+        ...(Object.hasOwn(res.data, "business_risk_summary")
+          ? { business_risk_summary: sanitizeBusinessRiskSummary(res.data.business_risk_summary) }
+          : {}),
       };
     }
     return res;
@@ -1080,11 +1114,7 @@ export class VnAccountingComplianceBridge {
     });
 
     if (res.ok && res.data) {
-      res.data = {
-        ...res.data,
-        confirmed_signals: sanitizeRiskSignals(res.data.confirmed_signals),
-        upcoming_notices: sanitizeRiskSignals(res.data.upcoming_notices),
-      };
+      res.data = sanitizeBusinessRiskSummary(res.data);
     }
     return res;
   }
@@ -1463,6 +1493,7 @@ export class VnAccountingComplianceBridge {
         invoiceDate: voucher.invoice_date,
         totalAmountVnd: voucher.total_amount_vnd,
         sameDayTotalVnd: voucher.same_day_total_vnd,
+        knownSameDayMinVnd: voucher.known_same_day_min_vnd,
         paymentMethod: voucher.payment_method,
         cashlessVerified: voucher.cashless_verified,
         upstreamRegime: riskRes.ok ? riskRes.data?.applicable_regime : null,
@@ -1675,13 +1706,11 @@ export class VnAccountingComplianceBridge {
         ) {
           const key = `${item.tax_code}|${item.invoice_date}`;
           if ((sameDayCounts.get(key) ?? 0) >= 2) {
-            const batchSum = sameDayTotals.get(key);
+            // Pass partial batch sum as a lower bound (known_same_day_min_vnd) so it triggers HOLD
+            // when >= threshold without falsely treating the batch subset as an authoritative same_day_total_vnd.
             effectiveItem = {
               ...item,
-              same_day_total_vnd:
-                typeof item.same_day_total_vnd === "number"
-                  ? Math.max(item.same_day_total_vnd, batchSum)
-                  : batchSum,
+              known_same_day_min_vnd: sameDayTotals.get(key),
             };
           }
         }

@@ -186,14 +186,12 @@ function matchesDosKeyRawOrDecoded(raw) {
   let current = raw;
   for (let i = 0; i < 3; i += 1) {
     if (!current.includes("%")) break;
-    try {
-      const decoded = decodeURIComponent(current);
-      if (decoded === current) break;
-      if (DOS_API_KEY_DETECT_RE.test(decoded)) return true;
-      current = decoded;
-    } catch {
-      break;
-    }
+    const decoded = current.replace(/%([0-7][0-9a-f])/gi, (_, hex) =>
+      String.fromCharCode(parseInt(hex, 16)),
+    );
+    if (decoded === current) break;
+    if (DOS_API_KEY_DETECT_RE.test(decoded)) return true;
+    current = decoded;
   }
   return false;
 }

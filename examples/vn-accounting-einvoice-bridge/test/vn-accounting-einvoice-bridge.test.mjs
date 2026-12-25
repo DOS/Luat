@@ -159,6 +159,17 @@ describe("Statutory E-Invoice Timeline & Law 48/2024/QH15 Cashless Gate", () => 
     });
     assert.equal(cashBelowAllow.gate_decision, "ALLOW");
 
+    // Impossible same_day_total_vnd < total_amount_vnd (e.g. ERP default 0) MUST NOT suppress WARN
+    const impossibleSameDay = evaluateCashlessPaymentGate({
+      invoiceDate: "2026-07-15",
+      totalAmountVnd: 4_900_000,
+      sameDayTotalVnd: 0,
+      paymentMethod: "cash",
+      cashlessVerified: false,
+    });
+    assert.equal(impossibleSameDay.gate_decision, "WARN");
+    assert.equal(impossibleSameDay.code, "CHECK_SAME_DAY_AGGREGATE");
+
     // Unverified TM/CK and unknown payment methods < 5M without same_day_total_vnd ALSO emit WARN
     for (const unverifiedMethod of ["cash_or_transfer_unverified", "unknown"]) {
       const unverifiedWarn = evaluateCashlessPaymentGate({
@@ -276,6 +287,22 @@ describe("Platform Adapters & Offline Compliance Engine (MISA AMIS, Fast Account
     assert.equal(misaConverted.decision, "ALLOW");
     assert.equal(misaConverted.invoice_ref.total_amount_vnd, 25_400_000);
 
+    // Positive FX test: explicit TotalAmount (VND) paired with USD TotalAmountOC succeeds with bank transfer
+    const misaPair = await bridge.handlePlatformEvent(
+      "misa_amis",
+      {
+        tax_code: "0101234567",
+        invoice_date: "2026-07-15",
+        CurrencyCode: "USD",
+        TotalAmountOC: 1000,
+        TotalAmount: 25_400_000,
+        payment_method: "Chuyển khoản",
+      },
+      { nowMs: FIXED_NOW_MS },
+    );
+    assert.equal(misaPair.decision, "ALLOW");
+    assert.equal(misaPair.invoice_ref.total_amount_vnd, 25_400_000);
+
     // Nested invoice object still picks up top-level total_amount_vnd
     const misaNested = await bridge.handlePlatformEvent(
       "misa_amis",
@@ -371,6 +398,31 @@ describe("Platform Adapters & Offline Compliance Engine (MISA AMIS, Fast Account
     assert.equal(splitCashBatch.decision, "HOLD");
     assert.equal(splitCashBatch.results[0].cashless_gate.code, "CASHLESS_THRESHOLD_VIOLATION");
     assert.equal(splitCashBatch.results[1].cashless_gate.code, "CASHLESS_THRESHOLD_VIOLATION");
+
+    // P1 regression: partial batch sum (2M + 2M = 4M < 5M) MUST stay WARN (not ALLOW) when caller omits same_day_total_vnd
+    const partialCashBatch = await bridge.handlePlatformEvent(
+      "fast_accounting",
+      {
+        batch_id: "FAST-SPLIT-2M-2M",
+        vouchers: [
+          { stt_rec: "P1", ma_so_thue: "0101234567", ngay_hd: "2026-07-15", tong_tien: 2_000_000, ht_tt: "TM" },
+          { stt_rec: "P2", ma_so_thue: "0101234567", ngay_hd: "2026-07-15", tong_tien: 2_000_000, ht_tt: "TM" },
+        ],
+      },
+      { nowMs: FIXED_NOW_MS },
+    );
+    assert.equal(partialCashBatch.decision, "WARN");
+    assert.equal(partialCashBatch.results[0].cashless_gate.code, "CHECK_SAME_DAY_AGGREGATE");
+    assert.equal(partialCashBatch.results[1].cashless_gate.code, "CHECK_SAME_DAY_AGGREGATE");
+
+    // P2 regression: malformed non-array vouchers object MUST fail closed to HOLD (not fall through to supplier_mst)
+    const badBatchObj = await bridge.handlePlatformEvent(
+      "fast_accounting",
+      { ma_so_thue: "0101234567", vouchers: { broken: true } },
+      { nowMs: FIXED_NOW_MS },
+    );
+    assert.equal(badBatchObj.decision, "HOLD");
+    assert.equal(badBatchObj.block_posting, true);
 
     const hugeBatch = normalizeFastAccountingPayload({
       vouchers: Array.from({ length: 55 }, () => ({ ma_so_thue: "0101234567" })),
@@ -470,6 +522,7 @@ describe("Security Guards: SSRF, Redirects, Secret Redaction, Pre-HTTP dos_sk_ &
   it("blocks raw and percent-encoded dos_sk_ keys pre-HTTP and deeply redacts secrets", async () => {
     assert.equal(containsDosApiKey("dos_sk_mock_123456"), true);
     assert.equal(containsDosApiKey("https://example.com/?q=dos%5Fsk%5Fleak"), true);
+    assert.equal(containsDosApiKey("10% VAT invoice note dos%5Fsk%5Fleak"), true);
     assert.equal(containsDosApiKey({ nested: [{ a: "dos%255Fsk%255Fdouble" }] }), true);
     assert.equal(containsDosApiKey({ safe: "0101234567" }), false);
 
