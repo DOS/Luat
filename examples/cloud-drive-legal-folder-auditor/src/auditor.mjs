@@ -815,9 +815,9 @@ function stripLeadingBulletLinear(str) {
     // 4b. HS codes inside Markdown/DOCX table columns (under `| Mã HS | ... |`) or carried 8-digit non-date cells
     if (isMdTableRow && activeHsTableCol >= 0 && mdCells !== null) {
       const cellVal = mdCells[activeHsTableCol] || "";
-      const cellMatch = HS_WHOLE_CELL_CODE_RE.exec(cellVal);
-      if (cellMatch) {
-        const rawTok = cellMatch[1];
+      const cellTokens = cellVal.split(/[\s,;/]+/).filter(Boolean);
+      for (const rawTok of cellTokens) {
+        if (!HS_WHOLE_CELL_CODE_RE.test(rawTok)) continue;
         const digits = normalizeHsCodeInput(rawTok);
         if (digits && digits.length >= 6) {
           const key = `${digits}@${lineNum}`;
@@ -829,7 +829,11 @@ function stripLeadingBulletLinear(str) {
               hsCode: digits,
               hsCodeFormatted: formatHsCodeDigits(digits),
               line: lineNum,
-              claimText: buildMatchClaimWindow(rawLine, Math.max(0, rawLine.indexOf(rawTok)), rawTok.length),
+              claimText: buildMatchClaimWindow(
+                rawLine,
+                Math.max(0, rawLine.indexOf(rawTok)),
+                rawTok.length
+              ),
               isVbhn: false,
             });
           }

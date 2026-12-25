@@ -254,6 +254,7 @@ export function extractParagraphsFromDocumentXml(xml) {
   let tableDepth = 0;
   let currentRowCells = null;
   let currentCellBuf = null;
+  let currentCellSpan = 1;
 
   const pushParagraphText = (rawText) => {
     const cleaned = rawText.replace(/\r/g, "");
@@ -272,7 +273,7 @@ export function extractParagraphsFromDocumentXml(xml) {
   };
 
   const tagRe = new RegExp(
-    `<(\\/?)${tagPrefix}(p|t|tab|br|cr|noBreakHyphen|tbl|tr|tc)(?=[\\s/>])([^<>]*)>`,
+    `<(\\/?)${tagPrefix}(p|t|tab|br|cr|noBreakHyphen|tbl|tr|tc|gridSpan)(?=[\\s/>])([^<>]*)>`,
     "g"
   );
   let m;
@@ -314,13 +315,30 @@ export function extractParagraphsFromDocumentXml(xml) {
     } else if (tagName === "tc") {
       if (!isClosing && !isSelfClosing && tableDepth === 1 && currentRowCells !== null) {
         currentCellBuf = [];
+        currentCellSpan = 1;
       } else if (isClosing && tableDepth === 1 && currentRowCells !== null && currentCellBuf !== null) {
         currentRowCells.push(currentCellBuf.join(" ").trim());
+        for (let s = 1; s < currentCellSpan; s += 1) {
+          currentRowCells.push("");
+        }
         currentCellBuf = null;
+        currentCellSpan = 1;
+      }
+    } else if (tagName === "gridSpan") {
+      if (!isClosing && tableDepth === 1 && currentCellBuf !== null) {
+        const valMatch = /val\s*=\s*["'](\d{1,2})["']/i.exec(rawAttrs);
+        if (valMatch) {
+          const parsedSpan = Number(valMatch[1]);
+          if (Number.isInteger(parsedSpan) && parsedSpan >= 1 && parsedSpan <= 32) {
+            currentCellSpan = parsedSpan;
+          }
+        }
       }
     } else if (tagName === "p") {
       if (isSelfClosing) {
-        paragraphs.push("");
+        if (currentCellBuf === null) {
+          paragraphs.push("");
+        }
       } else if (!isClosing) {
         pStack.push([]);
       } else if (pStack.length > 0) {

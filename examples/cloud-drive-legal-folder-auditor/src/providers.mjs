@@ -361,6 +361,10 @@ export class LocalFolderProvider {
         if (targetStat.isDirectory()) {
           walkDir(childAbs, childRel, nextAncestors, depth + 1);
         } else if (targetStat.isFile() && (lstat.isFile() || lstat.isSymbolicLink())) {
+          if (entry.name.startsWith("~$")) {
+            skippedUnsupported.push({ relPath: childRel, ext: "word_lock_file" });
+            continue;
+          }
           const ext = extname(entry.name).toLowerCase();
           if (!SUPPORTED_EXTENSIONS.has(ext)) {
             skippedUnsupported.push({ relPath: childRel, ext: ext || "(none)" });

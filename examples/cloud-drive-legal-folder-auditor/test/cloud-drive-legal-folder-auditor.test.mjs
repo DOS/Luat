@@ -1768,7 +1768,7 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
       `</w:tbl>` +
       `<w:tbl>` +
       `<w:tr><w:tc><w:p><w:r><w:t>Mã HS</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Mô tả hàng hóa</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Ngày khai</w:t></w:r></w:p></w:tc></w:tr>` +
-      `<w:tr><w:tc><w:p><w:r><w:t>84713020</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Máy tính xách tay (laptop), trọng lượng không quá 10 kg</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>20250701</w:t></w:r></w:p></w:tc></w:tr>` +
+      `<w:tr><w:tc><w:p><w:r><w:t>84713020</w:t></w:r></w:p><w:p><w:r><w:t>85171300</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Máy tính xách tay (laptop), trọng lượng không quá 10 kg</w:t></w:r></w:p></w:tc><w:tc><w:p/></w:tc></w:tr>` +
       `<w:tr><w:tc><w:p><w:r><w:t>09012110</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Cà phê đã rang, chưa khử chất cafein, chưa xay</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>20250702</w:t></w:r></w:p></w:tc></w:tr>` +
       `</w:tbl>`;
     const tblDocx = buildDocxBuffer([], { extraXml: multiRowTableXml });
@@ -1779,8 +1779,8 @@ describe("8. Review hardening: fail-closed skips, pagination cap, HS negative ca
     );
     assert.deepEqual(
       tblEntities.hsCodes.map((h) => h.hsCode),
-      ["84713020", "09012110"],
-      "DOCX table must extract all HS column codes across long descriptions and ignore date column 20250701/20250702"
+      ["84713020", "85171300", "09012110"],
+      "DOCX table must preserve column context across <w:p/> empty cells, multi-paragraph HS cells, and long descriptions"
     );
 
     const tDot = performance.now();
