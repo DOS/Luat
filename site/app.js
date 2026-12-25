@@ -1120,13 +1120,13 @@
         "Lưu ý: Trình khám phá độ trễ căn cứ TTHC offline này chỉ phục vụ mô phỏng kỹ thuật và tích hợp tự động hóa — không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn kiểm chứng thành phần hồ sơ, lệ phí và hiệu lực văn bản căn cứ trực tiếp qua api.dos.ai (GET /v1/law/procedures/{code}, MCP get_procedure) và Cổng Dịch vụ công Quốc gia (https://dichvucong.gov.vn/) trước khi nộp hồ sơ hành chính hoặc kê khai thuế.",
       tthcDriftPresetsLabel: "4 kịch bản kiểm toán độ trễ căn cứ TTHC DVCQG mẫu:",
       tthcDriftPresetsAria: "Chọn kịch bản khám phá độ trễ TTHC",
-      tthcDriftPresetEnterprise: "1. 1.001193 · Thành lập doanh nghiệp (#545 HOLD)",
-      tthcDriftPresetBranch: "2. 1.004602 · Chi nhánh / VPĐD (#545 + VBHN)",
-      tthcDriftPresetTax: "3. 2.002043 · Đăng ký thuế / HĐĐT (NĐ 254)",
-      tthcDriftPresetCustom: "4. Kiểm toán mã DVCQG & căn cứ tùy chỉnh",
-      tthcDriftCodeLabel: "Mã Thủ tục hành chính DVCQG (định dạng N.NNNNNN)",
-      tthcDriftCodePlaceholder: "1.001193",
-      tthcDriftCodeHint: "Khớp mẫu chính thức ^\\d+\\.\\d{6}$ (ví dụ 1.001193, 1.004602, 2.002043, 1.000123).",
+      tthcDriftPresetEnterprise: "1. 2.002043 · Thành lập doanh nghiệp (#545 HOLD)",
+      tthcDriftPresetBirth: "2. 1.001193 · Đăng ký khai sinh (MOJ ALLOW)",
+      tthcDriftPresetTravel: "3. 1.004602 · Lữ hành quốc tế (WARN)",
+      tthcDriftPresetCustom: "4. Mã DVCQG & căn cứ tùy chỉnh (HĐĐT / VBHN)",
+      tthcDriftCodeLabel: "Mã Thủ tục hành chính DVCQG (N.NNNNNN hoặc N.NNNNNN.H26)",
+      tthcDriftCodePlaceholder: "2.002043 hoặc 2.002043.H26",
+      tthcDriftCodeHint: "Khớp mẫu chính thức ^\\d+\\.\\d{6}(?:\\.[A-Z0-9]{2,12})?$ (ví dụ 2.002043, 2.002043.H26, 1.001193, 1.004602).",
       tthcDriftAsOfLabel: "Ngày đối chiếu hiệu lực (as_of_date, YYYY-MM-DD)",
       tthcDriftAsOfHint: "Mốc thử nhanh: 2025-06-30 vs 2025-07-01 (#545 NĐ 168), 2026-06-30 vs 2026-07-01 (NĐ 254).",
       tthcDriftLevelLabel: "Cấp thực hiện (bộ lọc level cho tìm kiếm TTHC)",
@@ -1159,15 +1159,17 @@
       tthcDriftGateWarnTitle: "DRIFT / WARN · Có căn cứ sửa đổi, bãi bỏ một phần, chưa hiệu lực, VBHN hoặc cần kiểm chứng trực tiếp",
       tthcDriftGateHoldTitle: "DRIFT / HOLD · CHẶN TỰ ĐỘNG (Fail-Closed) — Phát hiện căn cứ pháp lý đã HẾT HIỆU LỰC / BỊ THAY THẾ",
       tthcDriftErrTitle: "Tham số mã TTHC hoặc ngày đối chiếu không hợp lệ — đã chặn sinh liên kết & payload (HOLD)",
-      tthcDriftErrCodeMissing: "MISSING_DVCQG_CODE: Bắt buộc nhập mã TTHC DVCQG dạng N.NNNNNN (ví dụ 1.001193).",
+      tthcDriftErrCodeMissing: "MISSING_DVCQG_CODE: Bắt buộc nhập mã TTHC DVCQG dạng N.NNNNNN hoặc N.NNNNNN.H26 (ví dụ 2.002043).",
       tthcDriftErrCodeSyntax:
-        "INVALID_DVCQG_CODE: Mã TTHC DVCQG phải khớp chặt định dạng ^\\d+\\.\\d{6}$ (ví dụ 1.001193, 1.004602, 2.002043) và không chứa ký tự điều khiển / path traversal.",
+        "INVALID_DVCQG_CODE: Mã TTHC DVCQG phải khớp chặt định dạng ^\\d+\\.\\d{6}(?:\\.[A-Z0-9]{2,12})?$ (ví dụ 2.002043, 2.002043.H26, 1.001193, 1.004602) và không chứa ký tự điều khiển / path traversal.",
       tthcDriftErrDate:
         "INVALID_AS_OF_DATE: Ngày đối chiếu as_of_date phải là ngày lịch ISO hợp lệ YYYY-MM-DD (ví dụ 2025-07-01).",
       tthcDriftErrLevel:
         "INVALID_LEVEL: Cấp thực hiện chỉ chấp nhận giá trị rỗng (tất cả), ministry, province hoặc ward.",
+      tthcDriftErrTooManyBases: (count, max) =>
+        `TOO_MANY_LEGAL_BASES: Danh sách căn cứ thủ công vượt ngưỡng an toàn (${count} > ${max} mục) — chặn tự động (fail-closed HOLD) để không bỏ sót căn cứ đã hết hiệu lực. Vui lòng chia nhỏ danh sách hoặc kiểm toán trực tiếp qua api.dos.ai.`,
       tthcDriftSnippetsBlocked:
-        "Nhập mã TTHC DVCQG hợp lệ (^\\d+\\.\\d{6}$) và ngày as_of_date YYYY-MM-DD để mở liên kết dichvucong.gov.vn và sinh đoạn mã REST / MCP / CLI / Webhook.",
+        "Nhập mã TTHC DVCQG hợp lệ (^\\d+\\.\\d{6}(?:\\.[A-Z0-9]{2,12})?$), ngày as_of_date YYYY-MM-DD và tối đa 25 căn cứ phân biệt để mở liên kết dichvucong.gov.vn và sinh đoạn mã REST / MCP / CLI / Webhook.",
       tthcDriftSevExpired: "expired · Hết hiệu lực",
       tthcDriftSevPartiallyRepealed: "partially_repealed · Bãi bỏ 1 phần",
       tthcDriftSevAmended: "amended · Đã sửa đổi",
@@ -2288,13 +2290,13 @@
         "Note: This offline TTHC legal-basis drift explorer is strictly for technical simulation and workflow automation testing — not legal advice, not tax advice, and not professional advice. Always verify live dossier checklists, statutory fees, and operative legal bases via api.dos.ai (GET /v1/law/procedures/{code}, MCP get_procedure) and Vietnam's National Public Service Portal (https://dichvucong.gov.vn/) before administrative or tax filing.",
       tthcDriftPresetsLabel: "4 realistic DVCQG TTHC legal-basis drift presets:",
       tthcDriftPresetsAria: "Select a DVCQG TTHC legal-basis drift preset",
-      tthcDriftPresetEnterprise: "1. 1.001193 · Enterprise Establishment (#545 HOLD)",
-      tthcDriftPresetBranch: "2. 1.004602 · Branch / Rep Office (#545 + VBHN)",
-      tthcDriftPresetTax: "3. 2.002043 · Tax Registration / E-Invoice (Decree 254)",
-      tthcDriftPresetCustom: "4. Custom DVCQG Code & Manual Legal-Basis Audit",
-      tthcDriftCodeLabel: "DVCQG Procedure Code (format N.NNNNNN)",
-      tthcDriftCodePlaceholder: "1.001193",
-      tthcDriftCodeHint: "Matches strict DVCQG code pattern ^\\d+\\.\\d{6}$ (e.g., 1.001193, 1.004602, 2.002043, 1.000123).",
+      tthcDriftPresetEnterprise: "1. 2.002043 · Enterprise Establishment (#545 HOLD)",
+      tthcDriftPresetBirth: "2. 1.001193 · Birth Registration (MOJ ALLOW)",
+      tthcDriftPresetTravel: "3. 1.004602 · International Travel License (WARN)",
+      tthcDriftPresetCustom: "4. Custom DVCQG Code & Manual Audit (E-Invoice / VBHN)",
+      tthcDriftCodeLabel: "DVCQG Procedure Code (N.NNNNNN or N.NNNNNN.H26)",
+      tthcDriftCodePlaceholder: "2.002043 or 2.002043.H26",
+      tthcDriftCodeHint: "Matches strict DVCQG code pattern ^\\d+\\.\\d{6}(?:\\.[A-Z0-9]{2,12})?$ (e.g., 2.002043, 2.002043.H26, 1.001193, 1.004602).",
       tthcDriftAsOfLabel: "Point-in-Time Evaluation Date (as_of_date, YYYY-MM-DD)",
       tthcDriftAsOfHint: "Quick cutovers: 2025-06-30 vs 2025-07-01 (#545 Decree 168), 2026-06-30 vs 2026-07-01 (Decree 254).",
       tthcDriftLevelLabel: "Implementation Level (level filter for TTHC search)",
@@ -2327,15 +2329,17 @@
       tthcDriftGateWarnTitle: "DRIFT / WARN · Amended, partially repealed, not-yet-effective, VBHN, or unverified basis requires review",
       tthcDriftGateHoldTitle: "DRIFT / HOLD · BLOCK AUTOMATION (Fail-Closed) — Expired / Superseded Legal Basis Detected",
       tthcDriftErrTitle: "Invalid DVCQG procedure code or as_of_date — deep-link & snippets blocked (fail-closed HOLD)",
-      tthcDriftErrCodeMissing: "MISSING_DVCQG_CODE: Enter a DVCQG procedure code in N.NNNNNN format (e.g., 1.001193).",
+      tthcDriftErrCodeMissing: "MISSING_DVCQG_CODE: Enter a DVCQG procedure code in N.NNNNNN or N.NNNNNN.H26 format (e.g., 2.002043).",
       tthcDriftErrCodeSyntax:
-        "INVALID_DVCQG_CODE: DVCQG procedure code must strictly match ^\\d+\\.\\d{6}$ (e.g., 1.001193, 1.004602, 2.002043) with zero control characters or path traversal.",
+        "INVALID_DVCQG_CODE: DVCQG procedure code must strictly match ^\\d+\\.\\d{6}(?:\\.[A-Z0-9]{2,12})?$ (e.g., 2.002043, 2.002043.H26, 1.001193, 1.004602) with zero control characters or path traversal.",
       tthcDriftErrDate:
         "INVALID_AS_OF_DATE: as_of_date must be a valid ISO calendar date (YYYY-MM-DD, e.g., 2025-07-01).",
       tthcDriftErrLevel:
         "INVALID_LEVEL: Implementation level must be empty (all), ministry, province, or ward.",
+      tthcDriftErrTooManyBases: (count, max) =>
+        `TOO_MANY_LEGAL_BASES: Manual legal-basis list exceeds safe offline bound (${count} > ${max} items) — fail-closed HOLD enforced so expired citations cannot be silently truncated behind ALLOW. Split the list or audit live via api.dos.ai.`,
       tthcDriftSnippetsBlocked:
-        "Provide a valid DVCQG procedure code (^\\d+\\.\\d{6}$) and ISO as_of_date (YYYY-MM-DD) to generate the dichvucong.gov.vn deep-link and REST / MCP / CLI / Webhook snippets.",
+        "Provide a valid DVCQG procedure code (^\\d+\\.\\d{6}(?:\\.[A-Z0-9]{2,12})?$), ISO as_of_date (YYYY-MM-DD), and at most 25 distinct legal bases to generate the dichvucong.gov.vn deep-link and REST / MCP / CLI / Webhook snippets.",
       tthcDriftSevExpired: "expired · Expired",
       tthcDriftSevPartiallyRepealed: "partially_repealed · Partial Repeal",
       tthcDriftSevAmended: "amended · Amended",
@@ -2414,7 +2418,7 @@
     einvEnv: "prod",
     einvSnippetTab: "rest",
     einvDirty: false,
-    tthcDriftPreset: "enterprise_1001193",
+    tthcDriftPreset: "enterprise_2002043",
     tthcDriftEnv: "prod",
     tthcDriftSnippetTab: "rest",
     tthcDriftDirty: false,
@@ -12837,7 +12841,9 @@
   }
 
   // --- Interactive Playground 1l: Interactive DVCQG TTHC & #545 Legal Basis Drift Explorer (#tthc-drift-explorer) ---
-  const TTHC_DRIFT_CODE_RE = /^\d+\.\d{6}$/;
+  const TTHC_DRIFT_CODE_RE = /^\d+\.\d{6}(?:\.[A-Z0-9]{2,12})?$/;
+  const TTHC_DRIFT_MAX_MANUAL_BASES = 25;
+  const TTHC_DRIFT_MAX_RAW_TOKENS = 200;
   const TTHC_DRIFT_SNIPPET_TABS = Object.freeze(["rest", "mcp", "cli", "webhook"]);
   const TTHC_DRIFT_SEVERITIES = Object.freeze([
     "expired",
@@ -13088,6 +13094,96 @@
       noteEn: "Effective 2026-01-01.",
     }),
     Object.freeze({
+      id: "60-2014-qh13",
+      docNumber: "60/2014/QH13",
+      uri: "vn/luat/2014/60-2014-qh13",
+      effectiveFrom: "2016-01-01",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Luật Hộ tịch 60/2014/QH13",
+      titleEn: "Law on Civil Status 60/2014/QH13",
+      noteVi: "Hiệu lực từ 01/01/2016 — văn bản gốc điều chỉnh đăng ký khai sinh và hộ tịch.",
+      noteEn: "Effective 2016-01-01 — primary statute governing birth registration and civil status.",
+    }),
+    Object.freeze({
+      id: "123-2015-nd-cp",
+      docNumber: "123/2015/NĐ-CP",
+      uri: "vn/nd/2015/123-2015-nd-cp",
+      effectiveFrom: "2016-01-01",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Nghị định 123/2015/NĐ-CP quy định chi tiết Luật Hộ tịch",
+      titleEn: "Decree 123/2015/ND-CP detailing the Law on Civil Status",
+      noteVi: "Hiệu lực từ 01/01/2016 — hướng dẫn thi hành thủ tục đăng ký khai sinh tại UBND cấp xã.",
+      noteEn: "Effective 2016-01-01 — implementing decree for civil-status and birth registration filings.",
+    }),
+    Object.freeze({
+      id: "09-2017-qh14",
+      docNumber: "09/2017/QH14",
+      uri: "vn/luat/2017/09-2017-qh14",
+      effectiveFrom: "2018-01-01",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Luật Du lịch 09/2017/QH14",
+      titleEn: "Law on Tourism 09/2017/QH14",
+      noteVi: "Hiệu lực từ 01/01/2018 — khung pháp lý cấp giấy phép kinh doanh dịch vụ lữ hành quốc tế.",
+      noteEn: "Effective 2018-01-01 — primary statute for international travel business licensing.",
+    }),
+    Object.freeze({
+      id: "168-2017-nd-cp",
+      docNumber: "168/2017/NĐ-CP",
+      uri: "vn/nd/2017/168-2017-nd-cp",
+      effectiveFrom: "2018-01-01",
+      amendedFrom: "2021-10-28",
+      amendedBy: "94/2021/NĐ-CP",
+      amendedByUri: "vn/nd/2021/94-2021-nd-cp",
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Nghị định 168/2017/NĐ-CP quy định chi tiết Luật Du lịch",
+      titleEn: "Decree 168/2017/ND-CP detailing the Law on Tourism",
+      noteVi: "Hiệu lực từ 01/01/2018; được sửa đổi mức ký quỹ lữ hành bởi Nghị định 94/2021/NĐ-CP (từ 28/10/2021).",
+      noteEn: "Effective 2018-01-01; amended regarding travel escrow deposits by Decree 94/2021/ND-CP (from 2021-10-28).",
+    }),
+    Object.freeze({
+      id: "94-2021-nd-cp",
+      docNumber: "94/2021/NĐ-CP",
+      uri: "vn/nd/2021/94-2021-nd-cp",
+      effectiveFrom: "2021-10-28",
+      amendedFrom: null,
+      amendedBy: null,
+      amendedByUri: null,
+      partiallyRepealedFrom: null,
+      expiredFrom: null,
+      supersededBy: null,
+      supersededByUri: null,
+      isVbhn: false,
+      titleVi: "Nghị định 94/2021/NĐ-CP sửa đổi Nghị định 168/2017/NĐ-CP",
+      titleEn: "Decree 94/2021/ND-CP amending Decree 168/2017/ND-CP",
+      noteVi: "Hiệu lực từ 28/10/2021 — điều chỉnh mức ký quỹ kinh doanh dịch vụ lữ hành.",
+      noteEn: "Effective 2021-10-28 — amends escrow deposit requirements for travel business licenses.",
+    }),
+    Object.freeze({
       id: "356-2025-nd-cp",
       docNumber: "356/2025/NĐ-CP",
       uri: "vn/nd/2025/356-2025-nd-cp",
@@ -13122,80 +13218,88 @@
   }
 
   const TTHC_DRIFT_PRESETS = Object.freeze({
-    enterprise_1001193: Object.freeze({
-      id: "enterprise_1001193",
-      procedureCode: "1.001193",
+    enterprise_2002043: Object.freeze({
+      id: "enterprise_2002043",
+      procedureCode: "2.002043",
+      procedureCodeAliases: Object.freeze(["2.002043.H26"]),
       asOfDate: "2026-03-15",
       level: "province",
       agencyCode: "G12",
       fullProcess: true,
-      searchQuery: "thành lập doanh nghiệp",
-      nameVi: "Đăng ký thành lập doanh nghiệp (Công ty TNHH / Cổ phần)",
-      nameEn: "Enterprise Establishment Registration (LLC / JSC)",
-      agencyVi: "Bộ Tài chính (trước đây Bộ KH&ĐT) · Phòng Đăng ký kinh doanh",
-      agencyEn: "Ministry of Finance (formerly MPI) · Business Registration Office",
+      searchQuery: "đăng ký thành lập doanh nghiệp",
+      nameVi: "Đăng ký thành lập doanh nghiệp (Công ty cổ phần / TNHH)",
+      nameEn: "Enterprise Establishment Registration (JSC / LLC)",
+      agencyVi: "Bộ Tài chính (trước đây Bộ KH&ĐT) · Sở Tài chính / Phòng Đăng ký kinh doanh",
+      agencyEn: "Ministry of Finance (formerly MPI) · Provincial Business Registration Office",
       basisSpecs: Object.freeze([
         Object.freeze({ basisId: "59-2020-qh14", citedFrom: null }),
         Object.freeze({ basisId: "76-2025-qh15", citedFrom: "2025-07-01" }),
         Object.freeze({ basisId: "01-2021-nd-cp", citedFrom: null }),
-      ]),
-      manualBasesText: "",
-    }),
-    branch_1004602: Object.freeze({
-      id: "branch_1004602",
-      procedureCode: "1.004602",
-      asOfDate: "2026-03-15",
-      level: "province",
-      agencyCode: "G12",
-      fullProcess: true,
-      searchQuery: "đăng ký hoạt động chi nhánh văn phòng đại diện",
-      nameVi: "Đăng ký hoạt động chi nhánh, văn phòng đại diện",
-      nameEn: "Branch & Representative Office Registration",
-      agencyVi: "Bộ Tài chính · Phòng Đăng ký kinh doanh cấp Tỉnh",
-      agencyEn: "Ministry of Finance · Provincial Business Registration Office",
-      basisSpecs: Object.freeze([
-        Object.freeze({ basisId: "59-2020-qh14", citedFrom: null }),
-        Object.freeze({ basisId: "01-2021-nd-cp", citedFrom: null }),
         Object.freeze({ basisId: "01-2021-tt-bkhdt", citedFrom: null }),
-        Object.freeze({ basisId: "05-vbhn-bkhdt", citedFrom: null }),
       ]),
       manualBasesText: "",
     }),
-    tax_einvoice_2002043: Object.freeze({
-      id: "tax_einvoice_2002043",
-      procedureCode: "2.002043",
-      asOfDate: "2026-07-01",
-      level: "ministry",
-      agencyCode: "G12",
-      fullProcess: true,
-      searchQuery: "đăng ký thuế hóa đơn điện tử",
-      nameVi: "Đăng ký thuế / Sử dụng Hóa đơn điện tử",
-      nameEn: "Tax Registration & E-Invoice Registration",
-      agencyVi: "Bộ Tài chính · Cục Thuế (Tổng cục Thuế)",
-      agencyEn: "Ministry of Finance · General Department of Taxation",
+    birth_1001193: Object.freeze({
+      id: "birth_1001193",
+      procedureCode: "1.001193",
+      procedureCodeAliases: Object.freeze([]),
+      asOfDate: "2026-03-15",
+      level: "ward",
+      agencyCode: "G18",
+      fullProcess: false,
+      searchQuery: "đăng ký khai sinh",
+      nameVi: "Đăng ký khai sinh",
+      nameEn: "Birth Registration (Civil Status)",
+      agencyVi: "Bộ Tư pháp (MOJ) · Ủy ban nhân dân cấp xã",
+      agencyEn: "Ministry of Justice (MOJ) · Ward / Commune People's Committee",
       basisSpecs: Object.freeze([
-        Object.freeze({ basisId: "48-2024-qh15", citedFrom: null }),
-        Object.freeze({ basisId: "123-2020-nd-cp", citedFrom: null }),
-        Object.freeze({ basisId: "70-2025-nd-cp", citedFrom: null }),
+        Object.freeze({ basisId: "60-2014-qh13", citedFrom: null }),
+        Object.freeze({ basisId: "123-2015-nd-cp", citedFrom: null }),
+      ]),
+      manualBasesText: "",
+    }),
+    travel_1004602: Object.freeze({
+      id: "travel_1004602",
+      procedureCode: "1.004602",
+      procedureCodeAliases: Object.freeze([]),
+      asOfDate: "2026-03-15",
+      level: "ministry",
+      agencyCode: "G16",
+      fullProcess: true,
+      searchQuery: "kinh doanh dịch vụ lữ hành quốc tế",
+      nameVi: "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế",
+      nameEn: "International Travel Business License Issuance",
+      agencyVi: "Bộ Văn hóa, Thể thao và Du lịch · Cục Du lịch Quốc gia Việt Nam",
+      agencyEn: "Ministry of Culture, Sports and Tourism · Vietnam National Authority of Tourism",
+      basisSpecs: Object.freeze([
+        Object.freeze({ basisId: "09-2017-qh14", citedFrom: null }),
+        Object.freeze({ basisId: "168-2017-nd-cp", citedFrom: null }),
       ]),
       manualBasesText: "",
     }),
     custom_audit: Object.freeze({
       id: "custom_audit",
       procedureCode: "1.000123",
+      procedureCodeAliases: Object.freeze([]),
       asOfDate: "2026-03-15",
       level: "",
       agencyCode: "",
       fullProcess: false,
       searchQuery: "1.000123",
-      nameVi: "Kiểm toán Mã TTHC DVCQG & Căn cứ Pháp lý Tùy chỉnh",
-      nameEn: "Custom DVCQG Procedure Code & Manual Legal-Basis Audit",
+      nameVi: "Kiểm toán Mã TTHC DVCQG & Căn cứ Pháp lý Tùy chỉnh (HĐĐT / VBHN)",
+      nameEn: "Custom DVCQG Procedure Code & Manual Legal-Basis Audit (E-Invoice / VBHN)",
       agencyVi: "Tra cứu thủ công theo mã DVCQG chính thức",
       agencyEn: "Manual audit by canonical DVCQG code",
       basisSpecs: Object.freeze([]),
-      manualBasesText: "01/2021/NĐ-CP\n59/2020/QH14\n254/2026/NĐ-CP",
+      manualBasesText: "48/2024/QH15\n123/2020/NĐ-CP\n70/2025/NĐ-CP\n254/2026/NĐ-CP\n05/VBHN-BKHĐT",
     }),
   });
+
+  function tthcPresetMatchesCode(preset, normalizedCode) {
+    if (!preset || !normalizedCode) return false;
+    if (normalizedCode === preset.procedureCode) return true;
+    return Array.isArray(preset.procedureCodeAliases) && preset.procedureCodeAliases.includes(normalizedCode);
+  }
 
   function validateDvcqgProcedureCode(raw) {
     if (typeof raw !== "string") {
@@ -13277,12 +13381,31 @@
 
   function parseManualTthcLegalBases(rawText) {
     const trimmed = String(rawText ?? "").trim();
-    if (!trimmed) return [];
+    if (!trimmed) {
+      return {
+        entries: [],
+        truncated: false,
+        errorCode: null,
+        rawTokenCount: 0,
+        distinctCount: 0,
+        maxAllowed: TTHC_DRIFT_MAX_MANUAL_BASES,
+      };
+    }
     const tokens = trimmed
       .split(/[\r\n,;]+/)
       .map((item) => item.trim())
-      .filter(Boolean)
-      .slice(0, 25);
+      .filter(Boolean);
+    const rawTokenCount = tokens.length;
+    if (rawTokenCount > TTHC_DRIFT_MAX_RAW_TOKENS) {
+      return {
+        entries: [],
+        truncated: true,
+        errorCode: "TOO_MANY_LEGAL_BASES",
+        rawTokenCount,
+        distinctCount: rawTokenCount,
+        maxAllowed: TTHC_DRIFT_MAX_RAW_TOKENS,
+      };
+    }
     const seen = new Set();
     const parsed = [];
     for (const rawItem of tokens) {
@@ -13306,7 +13429,15 @@
         });
       }
     }
-    return parsed;
+    const truncated = parsed.length > TTHC_DRIFT_MAX_MANUAL_BASES;
+    return {
+      entries: truncated ? parsed.slice(0, TTHC_DRIFT_MAX_MANUAL_BASES) : parsed,
+      truncated,
+      errorCode: truncated ? "TOO_MANY_LEGAL_BASES" : null,
+      rawTokenCount,
+      distinctCount: parsed.length,
+      maxAllowed: TTHC_DRIFT_MAX_MANUAL_BASES,
+    };
   }
 
   function evaluateTthcDrift(input) {
@@ -13319,11 +13450,13 @@
     const levelRaw = input?.level === undefined || input?.level === null ? "" : String(input.level).trim();
     const levelValid = TTHC_DRIFT_LEVELS.includes(levelRaw);
     const manualBasesRaw = typeof input?.manualBasesText === "string" ? input.manualBasesText : "";
+    const manualParse = parseManualTthcLegalBases(manualBasesRaw);
 
     const errors = [];
     if (!codeCheck.valid) errors.push(codeCheck.errorCode);
     if (!dateCheck.valid) errors.push("INVALID_AS_OF_DATE");
     if (!levelValid) errors.push("INVALID_LEVEL");
+    if (manualParse.truncated) errors.push("TOO_MANY_LEGAL_BASES");
 
     const emptyCounts = {
       expired: 0,
@@ -13337,6 +13470,9 @@
       return {
         valid: false,
         errors,
+        truncated: manualParse.truncated,
+        manualDistinctCount: manualParse.distinctCount,
+        manualMaxAllowed: manualParse.maxAllowed,
         gate: "HOLD",
         hasDriftAlert: true,
         hasVbhnWarning: false,
@@ -13345,13 +13481,13 @@
         procedureCode: codeCheck.normalized,
         asOfDate: asOfRaw,
         level: levelValid ? levelRaw : "",
-        agencyCode: preset ? preset.agencyCode : "",
-        fullProcess: preset ? preset.fullProcess : false,
+        agencyCode: preset && tthcPresetMatchesCode(preset, codeCheck.normalized) ? preset.agencyCode : "",
+        fullProcess: preset && tthcPresetMatchesCode(preset, codeCheck.normalized) ? preset.fullProcess : false,
         searchQuery: codeCheck.normalized || "",
-        procedureNameVi: preset ? preset.nameVi : "",
-        procedureNameEn: preset ? preset.nameEn : "",
-        agencyVi: preset ? preset.agencyVi : "",
-        agencyEn: preset ? preset.agencyEn : "",
+        procedureNameVi: preset && tthcPresetMatchesCode(preset, codeCheck.normalized) ? preset.nameVi : "",
+        procedureNameEn: preset && tthcPresetMatchesCode(preset, codeCheck.normalized) ? preset.nameEn : "",
+        agencyVi: preset && tthcPresetMatchesCode(preset, codeCheck.normalized) ? preset.agencyVi : "",
+        agencyEn: preset && tthcPresetMatchesCode(preset, codeCheck.normalized) ? preset.agencyEn : "",
         dvcqgUrl: null,
         severityCounts: emptyCounts,
         unverifiedCount: 0,
@@ -13362,8 +13498,9 @@
     }
 
     const dvcqgUrl = buildSanitizedDvcqgDeepLink(codeCheck.normalized);
-    const manualEntries = parseManualTthcLegalBases(manualBasesRaw);
+    const manualEntries = manualParse.entries;
     const useManual = manualEntries.length > 0 || presetKey === "custom_audit";
+    const matchesPreset = tthcPresetMatchesCode(preset, codeCheck.normalized);
 
     const evaluatedBases = [];
     if (useManual) {
@@ -13417,7 +13554,7 @@
           });
         }
       }
-    } else if (preset && codeCheck.normalized === preset.procedureCode) {
+    } else if (matchesPreset) {
       for (const spec of preset.basisSpecs) {
         if (spec.citedFrom && asOfRaw < spec.citedFrom) {
           continue;
@@ -13487,14 +13624,14 @@
       gate = "WARN";
     }
 
-    const searchQuery =
-      preset && codeCheck.normalized === preset.procedureCode
-        ? preset.searchQuery
-        : codeCheck.normalized;
+    const searchQuery = matchesPreset ? preset.searchQuery : codeCheck.normalized;
 
     return {
       valid: true,
       errors: [],
+      truncated: false,
+      manualDistinctCount: manualParse.distinctCount,
+      manualMaxAllowed: manualParse.maxAllowed,
       gate,
       hasDriftAlert,
       hasVbhnWarning,
@@ -13503,25 +13640,21 @@
       procedureCode: codeCheck.normalized,
       asOfDate: asOfRaw,
       level: levelRaw,
-      agencyCode: preset && codeCheck.normalized === preset.procedureCode ? preset.agencyCode : "",
-      fullProcess: preset && codeCheck.normalized === preset.procedureCode ? preset.fullProcess : false,
+      agencyCode: matchesPreset ? preset.agencyCode : "",
+      fullProcess: matchesPreset ? preset.fullProcess : false,
       searchQuery,
-      procedureNameVi:
-        preset && codeCheck.normalized === preset.procedureCode
-          ? preset.nameVi
-          : `Thủ tục hành chính DVCQG ${codeCheck.normalized}`,
-      procedureNameEn:
-        preset && codeCheck.normalized === preset.procedureCode
-          ? preset.nameEn
-          : `DVCQG Administrative Procedure ${codeCheck.normalized}`,
-      agencyVi:
-        preset && codeCheck.normalized === preset.procedureCode
-          ? preset.agencyVi
-          : "Cổng Dịch vụ công Quốc gia (dichvucong.gov.vn)",
-      agencyEn:
-        preset && codeCheck.normalized === preset.procedureCode
-          ? preset.agencyEn
-          : "Vietnam National Public Service Portal (dichvucong.gov.vn)",
+      procedureNameVi: matchesPreset
+        ? preset.nameVi
+        : `Thủ tục hành chính DVCQG ${codeCheck.normalized}`,
+      procedureNameEn: matchesPreset
+        ? preset.nameEn
+        : `DVCQG Administrative Procedure ${codeCheck.normalized}`,
+      agencyVi: matchesPreset
+        ? preset.agencyVi
+        : "Cổng Dịch vụ công Quốc gia (dichvucong.gov.vn)",
+      agencyEn: matchesPreset
+        ? preset.agencyEn
+        : "Vietnam National Public Service Portal (dichvucong.gov.vn)",
       dvcqgUrl,
       severityCounts,
       unverifiedCount,
@@ -13717,7 +13850,7 @@
   }
 
   function applyTthcDriftPreset(presetKey, shouldRender = true) {
-    const preset = TTHC_DRIFT_PRESETS[presetKey] || TTHC_DRIFT_PRESETS.enterprise_1001193;
+    const preset = TTHC_DRIFT_PRESETS[presetKey] || TTHC_DRIFT_PRESETS.enterprise_2002043;
     state.tthcDriftPreset = preset.id;
     state.tthcDriftDirty = false;
     const codeEl = document.getElementById("tthc-drift-code-input");
@@ -13792,6 +13925,12 @@
         evalRes.errors.includes("INVALID_LEVEL") ? "true" : "false"
       );
     }
+    if (basesEl) {
+      basesEl.setAttribute(
+        "aria-invalid",
+        evalRes.errors.includes("TOO_MANY_LEGAL_BASES") ? "true" : "false"
+      );
+    }
 
     summaryOut.replaceChildren();
     basesOut.replaceChildren();
@@ -13811,6 +13950,12 @@
           msg = t("tthcDriftErrDate");
         } else if (errCode === "INVALID_LEVEL") {
           msg = t("tthcDriftErrLevel");
+        } else if (errCode === "TOO_MANY_LEGAL_BASES") {
+          msg = t(
+            "tthcDriftErrTooManyBases",
+            String(evalRes.manualDistinctCount ?? ""),
+            String(evalRes.manualMaxAllowed ?? TTHC_DRIFT_MAX_MANUAL_BASES)
+          );
         }
         errorList.append(el("li", {}, msg));
       }

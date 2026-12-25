@@ -2093,34 +2093,34 @@
               <div class="playground-presets">
                 <span class="preset-label" data-i18n="tthcDriftPresetsLabel">4 kịch bản kiểm toán độ trễ căn cứ TTHC DVCQG mẫu:</span>
                 <div class="filter-pills" role="group" aria-label="Chọn kịch bản khám phá độ trễ TTHC" data-i18n-aria="tthcDriftPresetsAria">
-                  <button type="button" class="pill-btn tthc-drift-preset-btn" data-tthc-drift-preset="enterprise_1001193" aria-pressed="true" data-i18n="tthcDriftPresetEnterprise">1. 1.001193 · Thành lập doanh nghiệp (#545 HOLD)</button>
-                  <button type="button" class="pill-btn tthc-drift-preset-btn" data-tthc-drift-preset="branch_1004602" aria-pressed="false" data-i18n="tthcDriftPresetBranch">2. 1.004602 · Chi nhánh / VPĐD (#545 + VBHN)</button>
-                  <button type="button" class="pill-btn tthc-drift-preset-btn" data-tthc-drift-preset="tax_einvoice_2002043" aria-pressed="false" data-i18n="tthcDriftPresetTax">3. 2.002043 · Đăng ký thuế / HĐĐT (NĐ 254)</button>
-                  <button type="button" class="pill-btn tthc-drift-preset-btn" data-tthc-drift-preset="custom_audit" aria-pressed="false" data-i18n="tthcDriftPresetCustom">4. Kiểm toán mã DVCQG &amp; căn cứ tùy chỉnh</button>
+                  <button type="button" class="pill-btn tthc-drift-preset-btn" data-tthc-drift-preset="enterprise_2002043" aria-pressed="true" data-i18n="tthcDriftPresetEnterprise">1. 2.002043 · Thành lập doanh nghiệp (#545 HOLD)</button>
+                  <button type="button" class="pill-btn tthc-drift-preset-btn" data-tthc-drift-preset="birth_1001193" aria-pressed="false" data-i18n="tthcDriftPresetBirth">2. 1.001193 · Đăng ký khai sinh (MOJ ALLOW)</button>
+                  <button type="button" class="pill-btn tthc-drift-preset-btn" data-tthc-drift-preset="travel_1004602" aria-pressed="false" data-i18n="tthcDriftPresetTravel">3. 1.004602 · Lữ hành quốc tế (WARN)</button>
+                  <button type="button" class="pill-btn tthc-drift-preset-btn" data-tthc-drift-preset="custom_audit" aria-pressed="false" data-i18n="tthcDriftPresetCustom">4. Mã DVCQG &amp; căn cứ tùy chỉnh (HĐĐT / VBHN)</button>
                 </div>
               </div>
 
               <form id="tthc-drift-form" aria-labelledby="tthc-drift-heading" novalidate>
                 <div class="composer-grid tthc-drift-controls-grid">
                   <div class="playground-field">
-                    <label for="tthc-drift-code-input" data-i18n="tthcDriftCodeLabel">Mã Thủ tục hành chính DVCQG (định dạng N.NNNNNN)</label>
+                    <label for="tthc-drift-code-input" data-i18n="tthcDriftCodeLabel">Mã Thủ tục hành chính DVCQG (N.NNNNNN hoặc N.NNNNNN.H26)</label>
                     <input
                       id="tthc-drift-code-input"
                       name="procedure_code"
                       class="search-input mono-input"
                       type="text"
-                      inputmode="decimal"
+                      inputmode="text"
                       autocorrect="off"
                       autocapitalize="none"
                       spellcheck="false"
                       autocomplete="off"
                       aria-invalid="false"
                       aria-describedby="tthc-drift-code-hint"
-                      value="1.001193"
-                      placeholder="1.001193"
+                      value="2.002043"
+                      placeholder="2.002043 hoặc 2.002043.H26"
                       data-i18n-placeholder="tthcDriftCodePlaceholder"
                     />
-                    <span id="tthc-drift-code-hint" class="field-hint" data-i18n="tthcDriftCodeHint">Khớp mẫu chính thức ^\d+\.\d{6}$ (ví dụ 1.001193, 1.004602, 2.002043, 1.000123).</span>
+                    <span id="tthc-drift-code-hint" class="field-hint" data-i18n="tthcDriftCodeHint">Khớp mẫu chính thức ^\d+\.\d{6}(?:\.[A-Z0-9]{2,12})?$ (ví dụ 2.002043, 2.002043.H26, 1.001193, 1.004602).</span>
                   </div>
 
                   <div class="playground-field">
