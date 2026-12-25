@@ -72,7 +72,7 @@ describe("Microsoft Word Office Add-in manifest.xml Validation", () => {
     const verMatch = xml.match(/<Version>\s*([^<]+?)\s*<\/Version>/);
     assert.ok(verMatch, "Missing <Version>");
     assert.match(verMatch[1], OFFICE_VERSION_RE, `<Version> must be N.N.N.N, got ${verMatch[1]}`);
-    assert.equal(verMatch[1], "0.46.0.0");
+    assert.equal(verMatch[1], "0.47.0.0");
 
     assert.match(xml, /<ProviderName>DOS\.AI \(Luat\.app\)<\/ProviderName>/);
     assert.match(xml, /<DefaultLocale>vi-VN<\/DefaultLocale>/);
@@ -106,10 +106,10 @@ describe("Microsoft Word Office Add-in manifest.xml Validation", () => {
 });
 
 describe("package.json Alignment & Zero-Dependency Policy", () => {
-  it("matches active repo version 0.46.0, Apache-2.0 license, and zero runtime dependencies", () => {
+  it("matches active repo version 0.47.0, Apache-2.0 license, and zero runtime dependencies", () => {
     const pkg = JSON.parse(readFileSync(PKG_PATH, "utf8"));
     assert.equal(pkg.name, "dos-law-word-addin");
-    assert.equal(pkg.version, "0.46.0");
+    assert.equal(pkg.version, "0.47.0");
     assert.equal(pkg.private, true);
     assert.equal(pkg.license, "Apache-2.0");
     assert.equal(pkg.type, "module");

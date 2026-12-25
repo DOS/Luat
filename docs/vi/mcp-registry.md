@@ -125,18 +125,18 @@ Nếu muốn **không cần cấu hình DNS và không cần lưu secret dài h�
 
 Vì `server.json` tham chiếu gói npm `@dos.ai/law`, Official MCP Registry sẽ kiểm tra trực tiếp trên `https://registry.npmjs.org` khi chạy `mcp-publisher publish`:
 
-1. **Gói `@dos.ai/law` đã được publish trên npm** ở đúng phiên bản ghi trong `server.json` (`0.46.0`).
+1. **Gói `@dos.ai/law` đã được publish trên npm** ở đúng phiên bản ghi trong `server.json` (`0.47.0`).
 2. **Tệp `package.json` của gói npm có trường `"mcpName"`** khớp chính xác với `"name"` trong `server.json`:
 
    ```json
    {
      "name": "@dos.ai/law",
-     "version": "0.46.0",
+     "version": "0.47.0",
      "mcpName": "ai.dos/law"
    }
    ```
 
-> **Lưu ý:** [`sdks/typescript/package.json`](../../sdks/typescript/package.json) đã khai báo `"mcpName": "ai.dos/law"` (được kiểm tra bắt buộc trong CI qua `--require-mcp-name`). Hãy đảm bảo phiên bản `@dos.ai/law@0.46.0` (có `"mcpName"`) đã được publish lên npm trước khi chạy live publish để `.github/workflows/mcp-registry-publish.yml` không chặn sớm trước khi dùng token OIDC/registry.
+> **Lưu ý:** [`sdks/typescript/package.json`](../../sdks/typescript/package.json) đã khai báo `"mcpName": "ai.dos/law"` (được kiểm tra bắt buộc trong CI qua `--require-mcp-name`). Hãy đảm bảo phiên bản `@dos.ai/law@0.47.0` (có `"mcpName"`) đã được publish lên npm trước khi chạy live publish để `.github/workflows/mcp-registry-publish.yml` không chặn sớm trước khi dùng token OIDC/registry.
 
 ---
 

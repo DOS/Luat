@@ -15,7 +15,7 @@ export const DEFAULT_API_BASE_URL = "https://api.dos.ai/v1/law";
 export const ALLOWED_DOS_HOSTS = Object.freeze(new Set(["api.dos.ai", "beta-api.dos.ai"]));
 export const CANONICAL_DVCQG_ORIGIN = "https://dichvucong.gov.vn/";
 export const CANONICAL_CASE_LAW_ORIGIN = "https://anle.toaan.gov.vn/";
-export const USER_AGENT = "dos-law-erp-sap-netsuite-adapter/0.46.0";
+export const USER_AGENT = "dos-law-erp-sap-netsuite-adapter/0.47.0";
 
 export const DEFAULT_REPLAY_TOLERANCE_SECONDS = 300;
 export const DEFAULT_TIMEOUT_MS = 10_000;

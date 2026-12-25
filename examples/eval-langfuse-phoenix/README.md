@@ -37,7 +37,7 @@ Zero-dependency **Node.js 20+ ESM** evaluation adapter that deterministically sc
 
 | File | Purpose |
 | --- | --- |
-| [`package.json`](./package.json) | Zero-dependency Node.js >= 20 ESM package manifest (`0.46.0`, `Apache-2.0`) |
+| [`package.json`](./package.json) | Zero-dependency Node.js >= 20 ESM package manifest (`0.47.0`, `Apache-2.0`) |
 | [`.env.example`](./.env.example) | Environment variable template (placeholder keys only) |
 | [`samples/eval-dataset.json`](./samples/eval-dataset.json) | 6-case benchmark dataset covering compliant answers, `#545` Decree `01/2021/NĐ-CP` trap, VBHN violation, TTHC `2.002043` drift, and hallucination |
 | [`src/security.mjs`](./src/security.mjs) | Strict HTTPS/loopback URL allowlists, `redirect: "manual"` fail-closed SSRF guard, bounded response reader, deep secret redaction, `Asia/Ho_Chi_Minh` date helpers |
