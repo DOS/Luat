@@ -569,16 +569,41 @@ export function extractEmailEntities(email, options = {}) {
     const unitNote = (m[1] || "").trim();
     if (unitNote && fxUnitTestRe.test(unitNote)) continue;
     let multiplier = 1;
-    if (/(?:tỷ|tỉ|\bbillion\b)/i.test(unitNote)) multiplier = 1_000_000_000;
-    else if (/(?:triệu|\bmillion\b)/i.test(unitNote)) multiplier = 1_000_000;
-    else if (/(?:nghìn|ngàn|\bthousand\b)/i.test(unitNote)) multiplier = 1_000;
+    if (/(?:tỷ|tỉ|\bbillion\b)/i.test(unitNote)) {
+      multiplier = 1_000_000_000;
+    } else if (
+      /(?:triệu|\bmillion\b|(?:^|[^\d])1[.,]?000[.,]?000[ \t]{0,4}(?:đồng|vnđ|vnd|₫|đ)(?![A-Za-zÀ-ỹĐđ]))/i.test(
+        unitNote
+      )
+    ) {
+      multiplier = 1_000_000;
+    } else if (
+      /(?:nghìn|ngàn|\bthousand\b|(?:^|[^\d])1[.,]?000[ \t]{0,4}(?:đồng|vnđ|vnd|₫|đ)(?![A-Za-zÀ-ỹĐđ]))/i.test(
+        unitNote
+      )
+    ) {
+      multiplier = 1_000;
+    }
 
     // Strip optional trailing 2-digit cents on grouped-thousand strings (`6.500.000,00` -> `6.500.000`)
     const groupedWithCents = /^(\d{1,3}(?:[., ]\d{3}){1,5})[.,]\d{2}$/.exec(m[2]);
     const cleanNumStr = groupedWithCents ? groupedWithCents[1] : m[2];
 
-    if (multiplier > 1) {
-      const scaled = parseScaledVietnameseNumber(cleanNumStr);
+    if (multiplier === 1_000) {
+      if (/^\d{1,3}(?:[.,]\d{3}){1,5}$/.test(cleanNumStr)) {
+        const intThousand = Number(cleanNumStr.replace(/[.,]/g, ""));
+        if (Number.isFinite(intThousand) && intThousand > 0) {
+          pushAmount(Math.round(intThousand * 1_000));
+        }
+      } else {
+        const scaled = parseScaledVietnameseNumber(cleanNumStr);
+        if (scaled !== null) pushAmount(Math.round(scaled * 1_000));
+      }
+    } else if (multiplier > 1) {
+      const isEnglishUnit = /\b(?:million|billion)\b/i.test(unitNote);
+      const scaled = isEnglishUnit
+        ? parseScaledEnglishNumber(cleanNumStr)
+        : parseScaledVietnameseNumber(cleanNumStr);
       if (scaled !== null) pushAmount(Math.round(scaled * multiplier));
     } else {
       const intPart = cleanNumStr.replace(/[.,]\d{2}$/, (tail, _offset, whole) =>
@@ -849,6 +874,30 @@ export function classifyCitationVerification(payload, options = {}) {
     label = "PARTIALLY SUPPORTED";
   }
 
+  const relatedMods = Array.isArray(primaryEvidence?.related_modifications)
+    ? primaryEvidence.related_modifications
+    : [];
+  const replacementMods = relatedMods
+    .filter((rm) => {
+      const rel = String(rm?.relation_type || "").trim().toLowerCase();
+      return /^(?:replaced_by|replaces|repealed_by|repeals|superseded_by|supersedes|abolished_by)$/.test(rel);
+    })
+    .map((rm) => {
+      const target = String(rm?.target_doc || rm?.target_uri || "").trim();
+      const effFrom =
+        typeof rm?.effective_from === "string" && rm.effective_from.trim()
+          ? ` (${rm.effective_from.trim()})`
+          : "";
+      return target ? `${target}${effFrom}` : "";
+    })
+    .filter(Boolean);
+  const replacedBy =
+    replacementMods.length > 0
+      ? replacementMods.join(", ")
+      : typeof primaryEvidence?.replaced_by === "string" && primaryEvidence.replaced_by.trim()
+        ? primaryEvidence.replaced_by.trim()
+        : null;
+
   return {
     decision,
     label,
@@ -858,7 +907,7 @@ export function classifyCitationVerification(payload, options = {}) {
     effectiveness_at_date: primaryEffAtDate || null,
     is_vbhn: isVbhn,
     vbhn_warning: isVbhn ? VBHN_WARNING_TEXT[locale] : "",
-    replaced_by: typeof primaryEvidence?.replaced_by === "string" ? primaryEvidence.replaced_by : null,
+    replaced_by: replacedBy,
     node_uri: typeof primaryEvidence?.node_uri === "string" ? primaryEvidence.node_uri : null,
     luat_url: luatUrl,
     operative_evidence: partitioned.operative,
@@ -1058,6 +1107,7 @@ export function normalizeHsTariffDetail(payload, requestedRegimeOrList = null) {
     };
   }
 
+  const nonFtaRegimes = new Set(["MFN", "NORMAL", "EXPORT", "VAT", "SCT"]);
   const rates = payload.rates.map((r) => ({
     ...r,
     source_url: sanitizeOfficialLegalUrl(r?.source_url),
@@ -1065,12 +1115,7 @@ export function normalizeHsTariffDetail(payload, requestedRegimeOrList = null) {
   const mfnEntry = rates.find((r) => r?.regime === "MFN") || null;
   const vatEntry = rates.find((r) => r?.regime === "VAT") || null;
   const ftaRates = rates
-    .filter(
-      (r) =>
-        r &&
-        typeof r.rate_pct === "number" &&
-        !["MFN", "NORMAL", "EXPORT", "VAT", "SCT"].includes(r.regime)
-    )
+    .filter((r) => r && typeof r.rate_pct === "number" && !nonFtaRegimes.has(r.regime))
     .sort((a, b) => a.rate_pct - b.rate_pct);
 
   const requestedList = Array.isArray(requestedRegimeOrList)
@@ -1079,15 +1124,20 @@ export function normalizeHsTariffDetail(payload, requestedRegimeOrList = null) {
       ? [requestedRegimeOrList.trim()]
       : [];
   const primaryRequested = requestedList[0] || null;
-  const exactRequestedFta = primaryRequested
-    ? ftaRates.find((r) => r.regime === primaryRequested) || null
+  const exactRequestedRate = primaryRequested
+    ? rates.find((r) => r?.regime === primaryRequested && typeof r.rate_pct === "number") || null
     : null;
+  const exactRequestedFta =
+    primaryRequested && !nonFtaRegimes.has(primaryRequested)
+      ? ftaRates.find((r) => r.regime === primaryRequested) || null
+      : null;
   const selectedFta = exactRequestedFta || ftaRates[0] || null;
   const resolvedMfnRate = payload.mfn_rate_pct ?? mfnEntry?.rate_pct ?? null;
   const mfnText = resolvedMfnRate !== null ? `${resolvedMfnRate}%` : "N/A";
-  const requestedRegimeMissing = Boolean(primaryRequested && !exactRequestedFta);
+  const requestedRegimeMissing = Boolean(primaryRequested && !exactRequestedRate);
 
   function buildReminderForRegime(regimeName) {
+    if (nonFtaRegimes.has(regimeName)) return null;
     const match = ftaRates.find((r) => r.regime === regimeName) || null;
     if (match) {
       return {
@@ -1109,9 +1159,10 @@ export function normalizeHsTariffDetail(payload, requestedRegimeOrList = null) {
     return null;
   }
 
+  const ftaRequestedList = requestedList.filter((r) => !nonFtaRegimes.has(r));
   const coReminders =
     requestedList.length > 0
-      ? requestedList.map(buildReminderForRegime).filter(Boolean)
+      ? ftaRequestedList.map(buildReminderForRegime).filter(Boolean)
       : selectedFta
         ? [buildReminderForRegime(selectedFta.regime)].filter(Boolean)
         : [];
@@ -1136,6 +1187,7 @@ export function normalizeHsTariffDetail(payload, requestedRegimeOrList = null) {
     vat_rate_pct: vatEntry?.rate_pct ?? null,
     requested_regime: primaryRequested,
     requested_regimes: requestedList,
+    requested_rate: exactRequestedRate,
     requested_regime_missing: requestedRegimeMissing,
     best_fta: selectedFta,
     co_reminder: coReminders[0] || null,

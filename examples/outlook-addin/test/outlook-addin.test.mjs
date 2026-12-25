@@ -23,6 +23,7 @@ import {
   classifyVendorRisk,
   evaluateInvoiceCashlessGate,
   extractEmailEntities,
+  normalizeHsTariffDetail,
 } from "../src/compliance-core.mjs";
 import {
   API_CSP_HEADER,
@@ -1337,5 +1338,78 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     assert.equal(amendedCitation.decision, "WARN");
     assert.equal(amendedCitation.label, "AMENDED");
     assert.equal(amendedCitation.effectiveness_at_date, "amended");
+
+    // 6. Thousand-unit totals (comma-grouped & numeric `1.000 đồng` / `1.000đ` unit notes) trigger mandatory cashless WARN
+    const thousandCases = [
+      { body: "MST: 0101234567. Số tiền (nghìn đồng): 6,500", expected: 6_500_000 },
+      { body: "MST: 0101234567. Total amount (thousand VND): 12,500", expected: 12_500_000 },
+      { body: "MST: 0101234567. Số tiền (1.000 đồng): 6.500", expected: 6_500_000 },
+      { body: "MST: 0101234567. Số tiền (1.000đ): 6.500", expected: 6_500_000 },
+      { body: "MST: 0101234567. Total (1,000 VND): 12,500", expected: 12_500_000 },
+    ];
+    for (const { body, expected } of thousandCases) {
+      const ext = extractEmailEntities({ subject: "Invoice", body });
+      assert.equal(ext.maxInvoiceAmountVnd, expected, `Expected ${expected} from: ${body}`);
+      const audit = await auditEmailCompliance(
+        { subject: "Invoice", body },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate: "2026-07-01" }
+      );
+      assert.equal(audit.overall_verdict, "WARN", `Expected mandatory cashless WARN for: ${body}`);
+      assert.equal(audit.invoice_results[0]?.cashless_gate?.cashless_proof_required, "mandatory");
+    }
+
+    // 7. normalizeHsTariffDetail resolves non-FTA regimes (MFN, VAT) from rates without false requested_regime_missing
+    const hsSummaryMfn = normalizeHsTariffDetail(
+      {
+        code: "85171300",
+        code_formatted: "8517.13.00",
+        description_vi: "Điện thoại thông minh",
+        description_en: "Smartphones",
+        mfn_rate_pct: 0,
+        rates: [
+          { regime: "MFN", rate_pct: 0 },
+          { regime: "VAT", rate_pct: 10 },
+          { regime: "EVFTA", rate_pct: 0, co_form: "REX" },
+        ],
+      },
+      "MFN"
+    );
+    assert.equal(hsSummaryMfn.requested_regime, "MFN");
+    assert.equal(hsSummaryMfn.requested_regime_missing, false);
+    assert.equal(hsSummaryMfn.requested_rate?.rate_pct, 0);
+    assert.deepEqual(hsSummaryMfn.co_reminders, []);
+    assert.equal(hsSummaryMfn.co_reminder, null);
+
+    // 8. classifyCitationVerification derives replaced_by from OpenAPI v1 related_modifications[]
+    const liveShapeReplaced = classifyCitationVerification(
+      {
+        verdict: "expired",
+        citation_exists: true,
+        effective_on_date: false,
+        evidence_pack: {
+          confidence: "high",
+          evidence: [
+            {
+              doc_number: "01/2021/NĐ-CP",
+              effectiveness_at_date: "expired",
+              node_uri: "/vn/decree/2021/01-2021-nd-cp",
+              official_url: "https://luat.dos.ai/uri/vn/decree/2021/01-2021-nd-cp",
+              related_modifications: [
+                {
+                  relation_type: "replaced_by",
+                  target_doc: "168/2025/NĐ-CP",
+                  target_uri: "/vn/decree/2025/168-2025-nd-cp",
+                  effective_from: "2025-07-01",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      { citedDocNumber: "01/2021/NĐ-CP" }
+    );
+    assert.equal(liveShapeReplaced.decision, "HOLD");
+    assert.equal(liveShapeReplaced.label, "EXPIRED");
+    assert.equal(liveShapeReplaced.replaced_by, "168/2025/NĐ-CP (2025-07-01)");
   });
 });
