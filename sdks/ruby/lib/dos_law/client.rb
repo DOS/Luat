@@ -193,8 +193,8 @@ module DosLaw
     # 10. GET /wiki/topics/{slug} — Fetch derived Legal Wiki synthesis by exact slug.
     def get_wiki_topic_by_slug(slug, options = nil, include_stale: nil)
       clean_slug = slug.to_s.strip
-      if clean_slug.empty?
-        raise ArgumentError, "DosLaw::Client#get_wiki_topic_by_slug requires a non-empty slug"
+      if clean_slug.empty? || clean_slug == "." || clean_slug == ".."
+        raise ArgumentError, "DosLaw::Client#get_wiki_topic_by_slug requires a valid non-empty slug"
       end
 
       flag = include_stale
@@ -233,7 +233,10 @@ module DosLaw
       p = self.class.stringify_hash(params, "check_obligations")
       self.class.reject_tenant_org_id!(p, "check_obligations")
       has_profile = p.key?("entity_profile") && !p["entity_profile"].nil?
-      profile_id = self.class.optional_trimmed_string(p["entity_profile_id"])
+      profile_id =
+        if p.key?("entity_profile_id") && !p["entity_profile_id"].nil?
+          self.class.require_uuid(p["entity_profile_id"], "entity_profile_id", "check_obligations")
+        end
       if !has_profile && profile_id.nil?
         raise ArgumentError, "DosLaw::Client#check_obligations requires either entity_profile or entity_profile_id"
       end

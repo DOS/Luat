@@ -128,7 +128,7 @@ module DosLaw
       trimmed
     end
 
-    # Report whether `host` is a loopback address (`localhost`, `127.0.0.0/8`, `::1`).
+    # Report whether `host` is a loopback address (`localhost`, `127.0.0.0/8`, `::1`, or IPv4-mapped loopback).
     def loopback_host?(host)
       return false unless host.is_a?(String)
 
@@ -136,6 +136,7 @@ module DosLaw
       return true if unwrapped.casecmp?("localhost")
 
       ip = IPAddr.new(unwrapped)
+      ip = ip.native if ip.ipv4_mapped?
       ip.loopback?
     rescue IPAddr::InvalidAddressError
       false
@@ -147,6 +148,7 @@ module DosLaw
 
       unwrapped = host.delete_prefix("[").delete_suffix("]").sub(/\.+\z/, "")
       ip = IPAddr.new(unwrapped)
+      ip = ip.native if ip.ipv4_mapped?
       return true if ip.loopback? || ip.private? || ip.link_local?
       return true if ip == IPAddr.new("0.0.0.0") || ip == IPAddr.new("::")
 

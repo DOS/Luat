@@ -756,12 +756,23 @@ r.test("BigDecimal/Rational numeric values serialize as JSON numbers (not string
     client.check_obligations(entity_profile: "bad", entity_profile_id: "01950000-0000-7000-8000-000000000010", period_ym: "2026-07")
   end
 
-  # UUID validation on delete_watch_subscription and delete_annotation (blocks ".." path traversal)
+  # UUID validation on delete_watch_subscription, delete_annotation, check_obligations entity_profile_id, and wiki slug traversal
   r.assert_raises(ArgumentError) { client.delete_watch_subscription("..") }
   r.assert_raises(ArgumentError) { client.delete_annotation("..") }
+  r.assert_raises(ArgumentError) { client.get_wiki_topic_by_slug("..") }
+  r.assert_raises(ArgumentError) { client.get_wiki_topic_by_slug(".") }
+  r.assert_raises(ArgumentError) { client.check_obligations(entity_profile_id: "not-a-uuid", period_ym: "2026-07") }
 
-  # Obfuscated loopback/private IP spellings rejected in webhook_url
-  ["https://127.1/hook", "https://2130706433/hook", "https://localhost./hook", "https://0x7f000001/hook"].each do |bad_hook|
+  # Obfuscated & IPv4-mapped loopback/private/unspecified IP spellings rejected in webhook_url
+  [
+    "https://127.1/hook",
+    "https://2130706433/hook",
+    "https://localhost./hook",
+    "https://0x7f000001/hook",
+    "https://[::ffff:0.0.0.0]/hook",
+    "https://[::ffff:127.0.0.1]/hook",
+    "https://[::ffff:169.254.169.254]/hook",
+  ].each do |bad_hook|
     r.assert_raises(ArgumentError, "Expected webhook_url rejection for #{bad_hook}") do
       client.subscribe_changes(domains: ["tax"], webhook_url: bad_hook)
     end
