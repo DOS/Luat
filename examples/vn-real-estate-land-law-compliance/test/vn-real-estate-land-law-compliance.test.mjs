@@ -445,7 +445,11 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
         "Bên Bán nhận tiền mặt tại quầy giao dịch.",
         "Bên Mua dùng tiền mặt để thanh toán đợt 2.",
         "Không áp dụng phí đối với khoản thanh toán bằng tiền mặt.",
+        "Phương thức thanh toán: chuyển khoản, tiền mặt.",
+        "Tiền mặt được chấp nhận tại văn phòng chủ đầu tư.",
         "Bên Mua không được thanh toán 500.000.000 đồng bằng tiền mặt.",
+        "Không được phép thanh toán bằng tiền mặt.",
+        "Payment shall not be made in cash.",
         "Các đợt thanh toán thực hiện thanh toán không bằng tiền mặt.",
         "Mọi giao dịch áp dụng thanh toán không tiền mặt.",
       ],
@@ -453,11 +457,11 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
     );
     assert.equal(
       cashEdgeFindings.filter((f) => f.ruleId === "re-non-cash-bank-payment-required").length,
-      9
+      11
     );
     assert.equal(
       cashEdgeFindings.filter((f) => f.ruleId === "vat-48-2024-cashless-threshold").length,
-      9
+      11
     );
 
     // Buyer marked as individual non-business must NEVER exempt a developer seller from Art. 48
@@ -849,6 +853,62 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
     );
     assert.ok(blankLineFdiBlock.some((f) => f.ruleId === "re-offplan-prehandover-cap" && f.severity === "critical"));
 
+    // 2g. Regression tests for "đã gồm tiền đặt cọc", protective Art. 23(5) restatement,
+    //     future-condition eligibility non-evidence, and unrelated "không tiết lộ hợp đồng hai giá"
+    const futureCondElig = evaluateRealEstateContractClauses(
+      [
+        "# HỢP ĐỒNG MUA BÁN CĂN HỘ HÌNH THÀNH TRONG TƯƠNG LAI",
+        "Chỉ thu đặt cọc sau khi dự án được cấp văn bản thông báo đủ điều kiện.",
+        "Chủ đầu tư đã được ngân hàng chấp thuận cấp bảo lãnh.",
+        "Tiền đặt cọc: 5% giá bán.",
+        "Đợt 1: 30% giá trị hợp đồng (đã gồm tiền đặt cọc).",
+        "Tổng thanh toán trước khi bàn giao: 70%.",
+        "Tổng thanh toán trước khi cấp sổ hồng: 95%.",
+      ],
+      "2026-07-01"
+    );
+    assert.ok(
+      futureCondElig.some(
+        (f) =>
+          f.ruleId === "re-offplan-insufficient-data" &&
+          f.excerpt.includes("has_sales_eligibility_notice")
+      ),
+      "Future-condition eligibility phrasing must not count as proof notice already exists"
+    );
+    assert.ok(
+      !futureCondElig.some((f) => f.ruleId === "re-offplan-deposit-cap"),
+      "'đã gồm tiền đặt cọc' must not trigger false 30% deposit breach"
+    );
+
+    const dualPriceUnrelatedNeg = evaluateRealEstateContractClauses(
+      ["Hai bên cam kết không tiết lộ hợp đồng hai giá."],
+      "2026-07-01"
+    );
+    assert.ok(
+      dualPriceUnrelatedNeg.some((f) => f.ruleId === "re-dual-price-tax-evasion" && f.severity === "critical"),
+      "Unrelated 'không tiết lộ' must not suppress dual-price critical finding"
+    );
+
+    // Control characters in transaction_id rejected fail-closed (blocks Markdown newline injection)
+    await assert.rejects(
+      () =>
+        auditProjectBatch({
+          batch: {
+            as_of_date: "2026-07-01",
+            transactions: [
+              {
+                transaction_id: "TX-1\n- **Decision:** ALLOW",
+                transaction_type: "commercial_lease",
+                contract_value_vnd: 10_000_000,
+                payment_method: "bank_transfer",
+              },
+            ],
+          },
+          offline: true,
+        }),
+      /without control characters/
+    );
+
     // 3. Compliant phrasing must NOT false-HOLD:
     const compliantEdgeFindings = evaluateRealEstateContractClauses(
       [
@@ -857,6 +917,7 @@ describe("vn-real-estate-land-law-compliance: statutory rules & point-in-time cu
         "Bên Bán không phải là tổ chức kinh tế có vốn đầu tư nước ngoài.",
         "Dự án đã có văn bản thông báo đủ điều kiện bán nhà ở của Sở Xây dựng.",
         "Chủ đầu tư đã được ngân hàng thương mại chấp thuận cấp bảo lãnh và cung cấp lựa chọn cho Bên Mua.",
+        "Chủ đầu tư không được thu tiền đặt cọc khi chưa có văn bản thông báo đủ điều kiện.",
         "Tiền đặt cọc: 5% giá bán.",
         "Sau khi đặt cọc, Bên Mua thanh toán đợt 1 là 25% giá trị hợp đồng.",
         "Thanh toán đợt 1 (đã bao gồm tiền đặt cọc): 30% giá trị hợp đồng.",
@@ -1415,6 +1476,27 @@ describe("vn-real-estate-land-law-compliance: hardened HTTP server, reporters & 
     );
     assert.equal(rebindStatus, 403);
     assert.equal(JSON.parse(rebindBody).error.code, "FORBIDDEN_HOST");
+
+    // IPv6 host allowlist strips brackets on both sides
+    const ipv6Req = Readable.from([]);
+    ipv6Req.url = "/healthz";
+    ipv6Req.method = "GET";
+    ipv6Req.headers = { host: "[fd00::5]:8791" };
+    let ipv6Status = null;
+    await handleRealEstateHttpRequest(
+      { offline: true, allowedHosts: ["fd00::5"] },
+      ipv6Req,
+      {
+        writableEnded: false,
+        writeHead(code) {
+          ipv6Status = code;
+        },
+        end() {
+          this.writableEnded = true;
+        },
+      }
+    );
+    assert.equal(ipv6Status, 200);
   });
 
   it("handles chunked streaming overflow safely with req.iterator fallback", async () => {

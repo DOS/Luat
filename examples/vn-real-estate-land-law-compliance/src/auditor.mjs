@@ -32,6 +32,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { extname } from "node:path";
 import {
+  ASCII_CONTROL_RE,
   assertSafeWorkspaceRoot,
   BILINGUAL_DISCLAIMER,
   buildLuatAppUriUrl,
@@ -1707,11 +1708,11 @@ function maskGroupedAmounts(lineNorm) {
 function maskDepositModifierSpans(lineNorm) {
   return String(lineNorm ?? "")
     .replace(
-      /\(?\s*(?:(?:đã|chưa|không)\s+)?bao\s+gồm\s+(?:cả\s+)?(?:(?:số|khoản)\s+)?(?:tiền\s+)?đặt\s+cọc\s*\)?/giu,
+      /\(?\s*(?:(?:đã|chưa|không)\s+)?(?:bao\s+gồm|gồm|trừ|khấu\s+trừ)\s+(?:cả\s+)?(?:(?:số|khoản)\s+)?(?:tiền\s+)?đặt\s+cọc\s*\)?/giu,
       " "
     )
     .replace(
-      /\(?\s*(?:includ(?:ing|es)|exclud(?:ing|es)|in\s+addition\s+to)\s+(?:the\s+)?(?:deposit\s+amount|deposit)\s*\)?/giu,
+      /\(?\s*(?:includ(?:ing|es)|exclud(?:ing|es)|deduct(?:ing|ed)?|in\s+addition\s+to)\s+(?:the\s+)?(?:deposit\s+amount|deposit)\s*\)?/giu,
       " "
     );
 }
@@ -1926,10 +1927,10 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
     /(?:(?<!(?:chưa|không)\s+)(?:(?:đã\s+)?được\s+ngân\s+hàng[^.\n]{0,45}?bảo\s+lãnh|chấp\s+thuận\s+cấp\s+bảo\s+lãnh|thư\s+bảo\s+lãnh\s+ngân\s+hàng|cung\s+cấp\s+(?:quyền\s+)?lựa\s+chọn[^.\n]{0,45}?bảo\s+lãnh)|bank\s+guarantee\s+(?:approval|letter|offered|option))/iu;
 
   const CASH_PAYMENT_RE =
-    /(?:(?:thanh\s+toán|nộp|thu|trả|chi\s+trả|đặt\s+cọc|nhận|giao)[^.,;\n]{0,80}?(?:bằng\s+)?tiền\s+mặt|(?:dùng|sử\s+dụng)\s+tiền\s+mặt[^.,;\n]{0,60}?(?:để\s+)?(?:thanh\s+toán|đặt\s+cọc|chi\s+trả|trả)|pay(?:ment|able|s)?[^.,;\n]{0,60}?(?:in|by)\s+cash|\bcash\s+payment\b)/iu;
+    /(?:(?:thanh\s+toán|nộp|thu|trả|chi\s+trả|đặt\s+cọc|nhận|giao)[^.,;\n]{0,80}?(?:bằng\s+)?tiền\s+mặt|(?:phương\s+thức|hình\s+thức)\s+thanh\s+toán[^.;\n]{0,80}?tiền\s+mặt|tiền\s+mặt\s+(?:được\s+chấp\s+nhận|là\s+phương\s+thức|có\s+thể\s+được\s+(?:dùng|sử\s+dụng))|(?:dùng|sử\s+dụng)\s+tiền\s+mặt[^.,;\n]{0,60}?(?:để\s+)?(?:thanh\s+toán|đặt\s+cọc|chi\s+trả|trả)|pay(?:ment|able|s)?[^.,;\n]{0,60}?(?:in|by)\s+cash|\bpayment\s+methods?[^.;\n]{0,60}?\bcash\b|\bcash\s+is\s+accepted\b|\bcash\s+payment\b)/iu;
   // Stop negated span at Unicode-bounded contrastive words ("mà", "nhưng", "phí", "đối với", "chuyển khoản")
   const CASH_NEGATED_SPAN_RE =
-    /(?:(?:thanh\s+toán\s+)?không\s+(?:bằng\s+)?tiền\s+mặt|(?:không\s+(?:được\s+)?(?:chấp\s+nhận|áp\s+dụng|cho\s+phép|thanh\s+toán|nộp|thu|trả|chi\s+trả|đặt\s+cọc|nhận|giao|dùng|sử\s+dụng)|nghiêm\s+cấm|cấm)(?:(?!(?<![\p{L}\p{N}])(?:mà|nhưng|song|hoặc|phí|but|however|instead|fee)(?![\p{L}\p{N}])|chuyển\s+khoản|đối\s+với)[^.,;\n]){0,75}?(?:bằng\s+)?tiền\s+mặt|non[\s-]?cash(?:\s+payment)?|cashless(?:\s+payment)?|no\s+cash\s+payment|(?:must|shall|will)\s+not\s+pay(?:(?!(?<![\p{L}\p{N}])(?:but|however|instead|fee)(?![\p{L}\p{N}]))[^.,;\n]){0,50}?(?:in|by)\s+cash)/giu;
+    /(?:(?:thanh\s+toán\s+)?không\s+(?:bằng\s+)?tiền\s+mặt|tiền\s+mặt\s+không\s+(?:được\s+)?chấp\s+nhận|(?:không\s+(?:được\s+(?:phép\s+)?)?(?:chấp\s+nhận|áp\s+dụng|cho\s+phép|thanh\s+toán|nộp|thu|trả|chi\s+trả|đặt\s+cọc|nhận|giao|dùng|sử\s+dụng)|nghiêm\s+cấm|cấm)(?:(?!(?<![\p{L}\p{N}])(?:mà|nhưng|song|hoặc|phí|but|however|instead|fee)(?![\p{L}\p{N}])|chuyển\s+khoản|đối\s+với)[^.,;\n]){0,75}?(?:bằng\s+)?tiền\s+mặt|non[\s-]?cash(?:\s+payment)?|cashless(?:\s+payment)?|no\s+cash\s+payment|\bcash\s+is\s+not\s+accepted\b|(?:must|shall|will|may)\s+not\s+(?:pay|be\s+(?:made|paid|settled|accepted))(?:(?!(?<![\p{L}\p{N}])(?:but|however|instead|fee)(?![\p{L}\p{N}]))[^.,;\n]){0,50}?(?:in|by)\s+cash)/giu;
 
   const NO_BANK_GUARANTEE_RE =
     /(?:miễn\s+nghĩa\s+vụ\s+bảo\s+lãnh\s+ngân\s+hàng\s+của\s+chủ\s+đầu\s+tư|không\s+có\s+bảo\s+lãnh\s+ngân\s+hàng|(?:chưa|không)\s+được\s+ngân\s+hàng[^.,;\n]{0,45}?bảo\s+lãnh|(?:chưa|không)\s+có\s+(?:văn\s+bản\s+)?chấp\s+thuận\s+cấp\s+bảo\s+lãnh|chủ\s+đầu\s+tư\s+(?:không|chưa)\s+(?:cấp|cung\s+cấp|thực\s+hiện)\s+bảo\s+lãnh\s+ngân\s+hàng|no\s+bank\s+guarantee\s+(?:is\s+)?(?:provided|offered)|developer\s+waives\s+bank\s+guarantee)/giu;
@@ -1941,7 +1942,11 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
   const PRECEDING_STRICT_PROHIBITION_RE =
     /(?:nghiêm\s+cấm|cấm\s+(?:hành\s+vi\s+)?|strictly\s+prohibited|prohibited\s+from)[^.,;\n]{0,30}$/iu;
   const PRECEDING_CLAUSE_NEGATION_RE =
-    /(?:nghiêm\s+cấm|cấm\s+(?:hành\s+vi\s+)?|không\s+(?:được(?:\s+phép)?|chấp\s+nhận|thu|nhận|ghi|kê\s+khai|lập|ký|áp\s+dụng|thỏa\s+thuận|miễn)|không|must\s+not|shall\s+not|may\s+not|prohibited\s+from|strictly\s+prohibited)[^.,;\n]{0,45}$/iu;
+    /(?:nghiêm\s+cấm|cấm\s+(?:hành\s+vi\s+)?|không\s+(?:được(?:\s+phép)?|chấp\s+nhận|thu|nhận|yêu\s+cầu|ghi|kê\s+khai|lập|ký|áp\s+dụng|thỏa\s+thuận|miễn)|must\s+not|shall\s+not|may\s+not|prohibited\s+from|strictly\s+prohibited)[^.,;\n]{0,45}$/iu;
+  const CONDITIONAL_OR_PROTECTIVE_PREFIX_RE =
+    /(?:không\s+được|nghiêm\s+cấm|cấm|chỉ\s+(?:được\s+)?(?:thu|ký)[^.,;\n]{0,45}?(?:sau\s+khi|khi)|(?<![\p{L}\p{N}])(?:khi|nếu|trong\s+trường\s+hợp)(?![\p{L}\p{N}]))[^.,;\n]{0,55}$/iu;
+  const FUTURE_CONDITION_PREFIX_RE =
+    /(?:sau\s+khi|trước\s+khi|(?<![\p{L}\p{N}])(?:khi|nếu)(?![\p{L}\p{N}]))[^.,;\n]{0,35}$/iu;
   const INTERNAL_PRE_ELIG_NEGATION_RE =
     /(?:không\s+(?:được\s+)?(?:thu|nhận|yêu\s+cầu|chấp\s+nhận|phép)|nghiêm\s+cấm|cấm|must\s+not|shall\s+not|not\s+be\s+collected|prohibited)/iu;
 
@@ -1991,6 +1996,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
           if (hasPrecedingNegation(depCandidate, depMatch.index, true)) continue;
           if (isPenaltyOrInterestMatch(depCandidate, depMatch.index, depMatch.index + depMatch[0].length)) continue;
           if (OTHER_STAGE_IN_GAP_RE.test(depMatch[0])) continue;
+          if (depMatch[2] && OTHER_STAGE_IN_GAP_RE.test(depCandidate.slice(0, depMatch.index))) continue;
           const pctStr = depMatch[1] || depMatch[2];
           const pct = Number(pctStr.replace(",", "."));
           if (Number.isFinite(pct) && pct <= 100) {
@@ -2037,35 +2043,46 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
     if (!norm) continue;
     const pctNorm = normalizeCompoundLurcPhrase(maskGroupedAmounts(norm));
 
-    // Track positive/negative Art. 24 sales eligibility notice & Art. 26 bank guarantee evidence
+    // Track positive/negative Art. 24 sales eligibility notice & Art. 26 bank guarantee evidence (clause-scoped)
     if (isOffPlanContext) {
-      if (ELIGIBILITY_MISSING_EXPLICIT_RE.test(norm)) {
-        hasExplicitMissingEligibility = true;
-        findings.push({
-          source: "clause",
-          ruleId: "re-offplan-eligibility-notice-missing",
-          category: "offplan_eligibility",
-          severity: "critical",
-          line: lineNum,
-          excerpt,
-          statutoryRefs: postTripleLaw
-            ? ["29/2023/QH15 (Điều 24 Khoản 4)"]
-            : ["66/2014/QH13 (Điều 55 Khoản 2)"],
-          title: {
-            en: "Contract states project lacks provincial housing authority sales eligibility notice",
-            vi: "Hợp đồng ghi nhận dự án chưa có văn bản thông báo đủ điều kiện mở bán của Sở Xây dựng",
-          },
-          riskSummary: {
-            en: "Art. 24(4) Law 29/2023/QH15 requires a written sales eligibility notice from the provincial housing authority before selling or lease-purchasing off-plan housing.",
-            vi: "Khoản 4 Điều 24 Luật 29/2023/QH15 bắt buộc phải có văn bản thông báo đủ điều kiện bán, cho thuê mua của Sở Xây dựng trước khi ký hợp đồng.",
-          },
-          remediation: {
-            en: "Obtain the provincial housing authority's written sales eligibility notice prior to signing.",
-            vi: "Hoàn tất thủ tục xin văn bản thông báo đủ điều kiện của Sở Xây dựng trước khi ký kết hợp đồng.",
-          },
-        });
-      } else if (ELIGIBILITY_POSITIVE_RE.test(norm)) {
-        hasSalesEligibilityEvidence = true;
+      const eligMissingMatch = ELIGIBILITY_MISSING_EXPLICIT_RE.exec(norm);
+      if (eligMissingMatch) {
+        const prefixBeforeMissing = norm.slice(Math.max(0, eligMissingMatch.index - 65), eligMissingMatch.index);
+        if (!CONDITIONAL_OR_PROTECTIVE_PREFIX_RE.test(prefixBeforeMissing)) {
+          hasExplicitMissingEligibility = true;
+          findings.push({
+            source: "clause",
+            ruleId: "re-offplan-eligibility-notice-missing",
+            category: "offplan_eligibility",
+            severity: "critical",
+            line: lineNum,
+            excerpt,
+            statutoryRefs: postTripleLaw
+              ? ["29/2023/QH15 (Điều 24 Khoản 4)"]
+              : ["66/2014/QH13 (Điều 55 Khoản 2)"],
+            title: {
+              en: "Contract states project lacks provincial housing authority sales eligibility notice",
+              vi: "Hợp đồng ghi nhận dự án chưa có văn bản thông báo đủ điều kiện mở bán của Sở Xây dựng",
+            },
+            riskSummary: {
+              en: "Art. 24(4) Law 29/2023/QH15 requires a written sales eligibility notice from the provincial housing authority before selling or lease-purchasing off-plan housing.",
+              vi: "Khoản 4 Điều 24 Luật 29/2023/QH15 bắt buộc phải có văn bản thông báo đủ điều kiện bán, cho thuê mua của Sở Xây dựng trước khi ký hợp đồng.",
+            },
+            remediation: {
+              en: "Obtain the provincial housing authority's written sales eligibility notice prior to signing.",
+              vi: "Hoàn tất thủ tục xin văn bản thông báo đủ điều kiện của Sở Xây dựng trước khi ký kết hợp đồng.",
+            },
+          });
+        }
+      } else {
+        const eligPosMatch = ELIGIBILITY_POSITIVE_RE.exec(norm);
+        if (eligPosMatch) {
+          const prefixBeforePos = norm.slice(Math.max(0, eligPosMatch.index - 40), eligPosMatch.index);
+          const explicitlyAlreadyIssued = /đã\s+(?:có|được\s+cấp|đủ\s+điều\s+kiện)/iu.test(eligPosMatch[0]);
+          if (explicitlyAlreadyIssued || !FUTURE_CONDITION_PREFIX_RE.test(prefixBeforePos)) {
+            hasSalesEligibilityEvidence = true;
+          }
+        }
       }
 
       if (BANK_GUARANTEE_POSITIVE_RE.test(norm) && !NO_BANK_GUARANTEE_RE.test(norm)) {
@@ -2125,6 +2142,7 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
           if (hasPrecedingNegation(depositClause, depMatch.index, true)) continue;
           if (isPenaltyOrInterestMatch(depositClause, depMatch.index, depMatch.index + depMatch[0].length)) continue;
           if (OTHER_STAGE_IN_GAP_RE.test(depMatch[0])) continue;
+          if (depMatch[2] && OTHER_STAGE_IN_GAP_RE.test(depositClause.slice(0, depMatch.index))) continue;
           const pctStr = depMatch[1] || depMatch[2];
           const pct = Number(pctStr.replace(",", "."));
           if (Number.isFinite(pct) && pct <= 100) {
@@ -2376,6 +2394,13 @@ export function evaluateRealEstateContractClauses(lines, asOfDate) {
       let dpMatch;
       while ((dpMatch = DUAL_PRICE_RE.exec(clause)) !== null) {
         if (hasPrecedingNegation(clause, dpMatch.index, false)) continue;
+        // Recognize "không ghi giá..." / "không kê khai giá..." when "không" directly governs the matched verb
+        if (
+          /^(?:ghi|kê\s+khai)/iu.test(dpMatch[0]) &&
+          /(?<![\p{L}\p{N}])không\s+$/iu.test(clause.slice(0, dpMatch.index))
+        ) {
+          continue;
+        }
         findings.push({
           source: "clause",
           ruleId: "re-dual-price-tax-evasion",
@@ -2627,16 +2652,16 @@ function validateTransactionRecord(raw, idx, batchAsOf, { overrideAsOfDate = nul
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error(`transactions[${idx}] must be a JSON object`);
   }
-  const transaction_id =
-    typeof raw.transaction_id === "string" && raw.transaction_id.trim()
-      ? raw.transaction_id.trim().slice(0, 128)
-      : null;
-  if (!transaction_id) {
-    throw new Error(`transactions[${idx}].transaction_id must be a non-empty string`);
+  const rawTxId = typeof raw.transaction_id === "string" ? raw.transaction_id.trim() : "";
+  if (!rawTxId || ASCII_CONTROL_RE.test(rawTxId)) {
+    throw new Error(
+      `transactions[${idx}].transaction_id must be a non-empty string without control characters`
+    );
   }
+  const transaction_id = rawTxId.slice(0, 128);
   const project_name =
     typeof raw.project_name === "string" && raw.project_name.trim()
-      ? raw.project_name.trim().slice(0, 200)
+      ? raw.project_name.replace(/[\u0000-\u001F\u007F]+/g, " ").trim().slice(0, 200)
       : transaction_id;
 
   const transaction_type =

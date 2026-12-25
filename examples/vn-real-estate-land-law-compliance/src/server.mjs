@@ -127,12 +127,14 @@ function isAllowedRequestHost(rawHostHeader, allowedHosts = null) {
   const trimmed = rawHostHeader.trim().toLowerCase();
   let hostname;
   try {
-    hostname = new URL(`http://${trimmed}`).hostname.toLowerCase();
+    hostname = new URL(`http://${trimmed}`).hostname.toLowerCase().replace(/^\[|\]$/g, "");
   } catch {
     return false;
   }
   if (Array.isArray(allowedHosts) && allowedHosts.length > 0) {
-    return allowedHosts.some((h) => String(h).toLowerCase() === hostname);
+    return allowedHosts.some(
+      (h) => String(h).trim().toLowerCase().replace(/^\[|\]$/g, "") === hostname
+    );
   }
   return isLoopbackHost(hostname);
 }
