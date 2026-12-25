@@ -2314,5 +2314,32 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
     assert.deepEqual(spacedBuyerAudit.extracted.buyer_tax_codes, ["0309998888"]);
     assert.deepEqual(spacedBuyerAudit.extracted.tax_codes, ["0101234567"]);
     assert.equal(spacedBuyerAudit.overall_verdict, "ALLOW");
+
+    // 49. Unaccented currency-less `Hoa don 1,2 ty` in invoice context fails closed to WARN
+    const unaccentedTyAudit = await auditEmailCompliance(
+      { subject: "Hoa don", body: "MST: 0101234567. Hoa don 1,2 ty, phi ship 200.000 VND" },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(unaccentedTyAudit.overall_verdict, "WARN");
+    assert.equal(unaccentedTyAudit.unclassified_amount_warning?.amount_vnd, 1_200_000_000);
+
+    // 50. Lowercase `m` after money-specific label (`Invoice total: 12m`) fails closed to WARN while `Tổng: 25 m` stays ALLOW
+    const lowerMoneyLabelAudit = await auditEmailCompliance(
+      { subject: "Invoice", body: "MST: 0101234567. Invoice total: 12m. Shipping fee: 500,000 VND" },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(lowerMoneyLabelAudit.overall_verdict, "WARN");
+    assert.equal(lowerMoneyLabelAudit.unclassified_amount_warning?.amount_vnd, 12_000_000);
+
+    // 51. Signatory personal CCCD (`Người đại diện: Nguyễn Văn A, CCCD: 012345678901`) is NOT screened as supplier MST
+    const signatoryCccdAudit = await auditEmailCompliance(
+      {
+        subject: "Hợp đồng",
+        body: "MST: 0101234567. Người đại diện: Nguyễn Văn A, CCCD: 012345678901.",
+      },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.deepEqual(signatoryCccdAudit.extracted.tax_codes, ["0101234567"]);
+    assert.equal(signatoryCccdAudit.overall_verdict, "ALLOW");
   });
 });

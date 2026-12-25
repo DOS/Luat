@@ -433,6 +433,28 @@ export function extractEmailEntities(email, options = {}) {
       /^(?:buyer|customer)$/.test(preRole) ||
       /^(?:(?:bên|người)[ \t]+mua(?:[ \t]+hàng)?|khách[ \t]+hàng)$/.test(postRole);
 
+    // Screen a bare `CCCD` label ONLY when it has household-business (`HKD`/`hộ kinh doanh`) context or an explicit seller role,
+    // and NEVER when preceded by a signatory/personal-ID label (`Người đại diện`, `Giám đốc`, `representative`, etc.).
+    const isBareCccdLabel =
+      /^[\s([,;:|]*(?:(?:buyer|customer|seller|supplier|vendor)[ \t]+)?cccd(?![ \t]*\/[ \t]*(?:mst|msdn|m[ãa][ \t]+s[ốo]))/i.test(
+        m[0]
+      );
+    if (isBareCccdLabel) {
+      const lineStart = combined.lastIndexOf("\n", m.index) + 1;
+      const sameLineBefore = combined.slice(Math.max(lineStart, m.index - 80), m.index);
+      const personalLabelRe =
+        /(?:người[ \t]+đại[ \t]+diện|đại[ \t]+diện|giám[ \t]+đốc|chủ[ \t]+tịch|kế[ \t]+toán|liên[ \t]+hệ|người[ \t]+ký|\bsignatory\b|\brepresentative\b|\bdirector\b)/i;
+      const hkdContextSlice = combined.slice(Math.max(0, m.index - 80), Math.min(combined.length, m.index + m[0].length + 40));
+      const hasHkdContext =
+        postRole === "hkd" ||
+        /(?:\bhkd\b|hộ[ \t]+kinh[ \t]+doanh|ho[ \t]+kinh[ \t]+doanh|chủ[ \t]+hộ|cá[ \t]+nhân[ \t]+kinh[ \t]+doanh)/i.test(
+          hkdContextSlice
+        );
+      if (personalLabelRe.test(sameLineBefore) || (!hasHkdContext && !isExplicitSeller)) {
+        continue;
+      }
+    }
+
     if (!preRole && !postRole && isUnderUnclaimedBuyerHeading(m.index, m[0])) {
       isBuyer = true;
     }
@@ -477,6 +499,25 @@ export function extractEmailEntities(email, options = {}) {
     let isBuyer =
       /^(?:buyer|customer)$/.test(preRole) ||
       /^(?:(?:bên|người)[ \t]+mua(?:[ \t]+hàng)?|khách[ \t]+hàng)$/.test(postRole);
+    const isBareCccdSpaced =
+      /^[\s([,;:|]*(?:(?:buyer|customer|seller|supplier|vendor)[ \t]+)?cccd(?![ \t]*\/[ \t]*(?:mst|msdn|m[ãa][ \t]+s[ốo]))/i.test(
+        m[0]
+      );
+    if (isBareCccdSpaced) {
+      const lineStart = combined.lastIndexOf("\n", startIdx) + 1;
+      const sameLineBefore = combined.slice(Math.max(lineStart, startIdx - 80), startIdx);
+      const personalLabelRe =
+        /(?:người[ \t]+đại[ \t]+diện|đại[ \t]+diện|giám[ \t]+đốc|chủ[ \t]+tịch|kế[ \t]+toán|liên[ \t]+hệ|người[ \t]+ký|\bsignatory\b|\brepresentative\b|\bdirector\b)/i;
+      const hkdContextSlice = combined.slice(Math.max(0, startIdx - 80), Math.min(combined.length, endIdx + 40));
+      const hasHkdContext =
+        postRole === "hkd" ||
+        /(?:\bhkd\b|hộ[ \t]+kinh[ \t]+doanh|ho[ \t]+kinh[ \t]+doanh|chủ[ \t]+hộ|cá[ \t]+nhân[ \t]+kinh[ \t]+doanh)/i.test(
+          hkdContextSlice
+        );
+      if (personalLabelRe.test(sameLineBefore) || (!hasHkdContext && !isExplicitSeller)) {
+        continue;
+      }
+    }
     if (!preRole && !postRole && isUnderUnclaimedBuyerHeading(startIdx, m[0])) {
       isBuyer = true;
     }
@@ -955,8 +996,6 @@ export function extractEmailEntities(email, options = {}) {
   );
   while ((m = labeledEnglishScaledRe.exec(textForAmountScan)) !== null) {
     const scaleTok = m[3] || "";
-    // Lowercase single-letter `m`/`b` without an explicit VND marker is a unit of length (`25 m`), not millions/billions
-    if (scaleTok === "m" || scaleTok === "b") continue;
     const noteInfo = parseUnitScaleMultiplier(m[1] || "");
     if (noteInfo.recognized && noteInfo.fx) {
       hasLabeledForeignCurrency = true;
@@ -964,6 +1003,26 @@ export function extractEmailEntities(email, options = {}) {
     }
     const rawNum = m[2];
     const mult = scaleToMultiplier(scaleTok);
+    // Lowercase single-letter `m`/`b` without an explicit VND marker:
+    // - After money-specific labels (`Invoice total: 12m`, `Amount due: 12m`, `Payment amount: 12m`, `Số tiền: 12m`, `Thành tiền: 12m`)
+    //   record as an ambiguous scaled figure so the audit fails closed to WARN.
+    // - After generic labels like bare `Tổng: 25 m` skip as a length in metres.
+    if (scaleTok === "m" || scaleTok === "b") {
+      const isMoneySpecificLabel =
+        /^[\s([,;:|]*(?:invoice[ \t]+(?:total|amount|value)|amount[ \t]+due|payment[ \t]+amount|số[ \t]+tiền|thành[ \t]+tiền|tổng[ \t]+(?:cộng[ \t]+(?:số[ \t]+)?tiền|(?:số[ \t]+)?tiền|thanh[ \t]+toán))/i.test(
+          m[0]
+        );
+      if (isMoneySpecificLabel) {
+        const val = parseScaledEnglishNumber(rawNum);
+        if (val !== null) {
+          const upperVnd = Math.round(val * mult);
+          if (maxAmbiguousScaledAmountVnd === null || upperVnd > maxAmbiguousScaledAmountVnd) {
+            maxAmbiguousScaledAmountVnd = upperVnd;
+          }
+        }
+      }
+      continue;
+    }
     const isVietnameseLabel = /^[\s([,;:|]*(?:tổng|giá|số|thành)/i.test(m[0]);
     const isDotThousandsShape = /^\d{1,3}(?:\.\d{3}){1,5}(?:,\d{1,2})?$/.test(rawNum);
     if (isDotThousandsShape && isVietnameseLabel) {
@@ -1117,6 +1176,27 @@ export function extractEmailEntities(email, options = {}) {
           maxUnclassifiedGroupedAmountVnd = scaledVal;
         }
         recordAmbiguousDotThousands(m[1], mult);
+      }
+    }
+
+    // Fail-closed fallback for unaccented currency-less `<number> ty|ti` in invoice context (`Hoa don 1,2 ty`),
+    // excluding ordinary compounds like `2 ti vi` ("2 TVs") and non-money count nouns.
+    const unclassifiedUnaccentedBillionRe = new RegExp(
+      `(?:^|[^\\d.,])(\\d{1,3}(?:\\.\\d{3}){1,5}(?:,\\d{1,4})?|\\d{1,4}(?:[.,]\\d{1,4})?)[ \\t]{0,4}(?:ty|ti)(?![A-Za-z0-9À-ỹĐđ])(?![ \\t]{1,4}vi(?![A-Za-zÀ-ỹĐđ]))${fxLookahead}${nonMoneyCountLookahead}`,
+      "gi"
+    );
+    while ((m = unclassifiedUnaccentedBillionRe.exec(textWithoutMatchedTaxSpans)) !== null) {
+      const leadingNonDigitLen = /^[^\d]/.test(m[0]) ? 1 : 0;
+      const numStart = m.index + leadingNonDigitLen;
+      const lineStart = textWithoutMatchedTaxSpans.lastIndexOf("\n", numStart) + 1;
+      const beforeSlice = textWithoutMatchedTaxSpans.slice(Math.max(lineStart, numStart - 24), numStart);
+      if (fxBeforeRe.test(beforeSlice)) continue;
+      const val = parseScaledVietnameseNumber(m[1]);
+      if (val !== null) {
+        const scaledVal = Math.round(val * 1_000_000_000);
+        if (maxUnclassifiedGroupedAmountVnd === null || scaledVal > maxUnclassifiedGroupedAmountVnd) {
+          maxUnclassifiedGroupedAmountVnd = scaledVal;
+        }
       }
     }
   }
