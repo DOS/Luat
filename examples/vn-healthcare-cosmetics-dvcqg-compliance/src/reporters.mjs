@@ -330,6 +330,27 @@ export function formatCsvReport(report, { secretsToRedact = [] } = {}) {
       Array.isArray(p.findings) ? p.findings.length : 0,
       Array.isArray(p.findings) ? p.findings.map((f) => f.ruleId).join(";") : "",
     ]);
+    const batchLevelFindings = (safe.allFindings || []).filter((f) => !f.productId);
+    if (batchLevelFindings.length > 0) {
+      rows.push([
+        "__BATCH__",
+        safe.batch?.batchId ?? "DOSSIER-BATCH",
+        "",
+        "",
+        safe.decision ?? "WARN",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        safe.asOfDate ?? "",
+        batchLevelFindings.length,
+        batchLevelFindings.map((f) => f.ruleId).join(";"),
+      ]);
+    }
     return serializeCsv(headers, rows);
   }
 

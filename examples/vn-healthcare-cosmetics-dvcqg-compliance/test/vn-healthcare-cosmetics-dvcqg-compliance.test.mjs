@@ -253,6 +253,9 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
       ["Viên uống <b>chữa</b> bệnh và chữa&nbsp;bệnh cùng chữa\u200B bệnh.", "vn-chua-benh"],
       ["Viên uống ch<b>ữa</b> bệnh và ch**ữa** bệnh và chữa<!-- comment --> bệnh.", "vn-chua-benh"],
       ["Viên uống chữa<br>bệnh dạ dày.", "vn-chua-benh"],
+      ["Chỉ < 7 ngày chữa <b>bệnh</b> dạ dày.", "vn-chua-benh"],
+      ['Viên uống chữa <span\nclass="x">bệnh</span> dạ dày.', "vn-chua-benh"],
+      ["[Mới] Sản phẩm chữa [bệnh](https://example.com) dạ dày.", "vn-chua-benh"],
       ["Sản phẩm <chữa bệnh> dạ dày an toàn.", "vn-chua-benh"],
       ["Viên uống chữa [bệnh](https://example.com) dạ dày.", "vn-chua-benh"],
       ["Viên uống ch&#7919;a bệnh dạ dày.", "vn-chua-benh"],
@@ -279,10 +282,16 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
       "Thực phẩm này không phải là thuốc và không có tác dụng <b>thay thế thuốc chữa bệnh</b>.",
       "Thực phẩm này không phải là thuốc và không có tác dụng<br>thay thế thuốc chữa bệnh.",
       "Thực phẩm này không phải là thuốc và không có tác dụng&nbsp;thay thế thuốc chữa bệnh.",
+      "Trẻ em < 3 tuổi hỏi ý kiến bác sĩ. Thực phẩm này <b>không phải</b> là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
     ]) {
       assert.equal(checkMandatorySupplementDisclaimer(htmlDisclaimer), true);
       assert.deepEqual(scanProhibitedClaims(htmlDisclaimer), []);
     }
+
+    assert.deepEqual(
+      scanProhibitedClaims("Sản phẩm không dùng để thay thế thuốc chữa bệnh và không phải là thuốc chữa bệnh."),
+      [],
+    );
 
     assert.deepEqual(
       scanProhibitedClaims("This food is not a medicine and does not replace medicine."),
@@ -917,6 +926,25 @@ describe("Statutory Rules, Prohibited Claim Scanner, Canonical #545 DVCQG Codes 
     );
     const mdBs = formatMarkdownReport(bsInjected);
     assert.ok(mdBs.includes("\\\\\\[Approved\\\\\\](https://evil.example)"));
+
+    // Markdown-bold XNQC with "số:" ("**Giấy xác nhận nội dung quảng cáo số:** 1234/2025/ĐKQC-ATTP") must pass
+    const boldXnqcCopy = await auditor.auditCopyText(
+      `**Giấy xác nhận nội dung quảng cáo số:** 1234/2025/ĐKQC-ATTP.\n${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
+      { category: "health_supplement", hasAdvertising: true, asOfDate: "2026-07-01" },
+    );
+    assert.equal(boldXnqcCopy.decision, "ALLOW");
+
+    // Multiple list keys in JSON envelope must throw
+    assert.throws(() =>
+      parseJsonProductDossiers({
+        products: [{ product_id: "1", category: "cosmetics" }],
+        items: [{ product_id: "2", category: "cosmetics" }],
+      }),
+    );
+
+    // CSV export includes __BATCH__ row for unknown-envelope-field
+    const envCsv = formatCsvReport(envTypoReport);
+    assert.ok(envCsv.includes("__BATCH__") && envCsv.includes("unknown-envelope-field"));
 
     // Invalid explicit --category must throw instead of silently falling back
     await assert.rejects(
@@ -1559,6 +1587,16 @@ describe("Hardened Loopback HTTP Server & CLI Integration", () => {
       assert.equal(badFmtRes.status, 400);
       const badFmtJson = await badFmtRes.json();
       assert.equal(badFmtJson.error.code, "INVALID_QUERY_PARAM");
+
+      // Unknown JSON key on /v1/healthcare/audit/copy (e.g. mistyped hasAdvertising) returns 400 UNKNOWN_PAYLOAD_FIELD
+      const badKeyRes = await fetch(`${baseDef}/v1/healthcare/audit/copy`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "Nội dung.", hasAdvertising: true }),
+      });
+      assert.equal(badKeyRes.status, 400);
+      const badKeyJson = await badKeyRes.json();
+      assert.equal(badKeyJson.error.code, "UNKNOWN_PAYLOAD_FIELD");
     } finally {
       await new Promise((r) => serverWithDefault.close(r));
     }

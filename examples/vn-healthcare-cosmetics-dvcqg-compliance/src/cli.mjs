@@ -241,6 +241,9 @@ function formatSummaryText(report) {
         `- ${p.product_id} (${p.category || "invalid"}${p.device_class ? `/Class-${p.device_class}` : ""}): decision=${p.decision} | reg=${p.registration_number || "NONE"} | findings=${codes}`,
       );
     }
+    for (const bf of (report.allFindings || []).filter((f) => !f.productId)) {
+      out.push(`- [BATCH/${bf.severity.toUpperCase()}] ${bf.ruleId} — ${bf.title.en}`);
+    }
   } else {
     out.push(
       `[${report.mode}_audit] ${TOOL_NAME} v${PACKAGE_VERSION} (decision=${report.decision} | as_of=${report.asOfDate} | document=${report.document?.relPath} | findings=${report.summary.totalFindings})`,

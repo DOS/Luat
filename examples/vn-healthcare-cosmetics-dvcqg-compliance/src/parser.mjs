@@ -648,7 +648,15 @@ export function parseJsonProductDossiers(
     if (!explicitAsOfDate && envelopeDate) {
       batchAsOfDate = envelopeDate;
     }
-    rawProducts = parsed.products ?? parsed.dossiers ?? parsed.items ?? null;
+    const presentListKeys = ["products", "dossiers", "items"].filter(
+      (k) => Object.hasOwn(parsed, k) && parsed[k] !== undefined && parsed[k] !== null,
+    );
+    if (presentListKeys.length > 1) {
+      throw new Error(
+        `Ambiguous JSON envelope: multiple product list keys present (${presentListKeys.join(", ")}); specify only one.`,
+      );
+    }
+    rawProducts = presentListKeys.length === 1 ? parsed[presentListKeys[0]] : null;
     if (!Array.isArray(rawProducts) && Object.hasOwn(parsed, "category")) {
       rawProducts = [parsed];
     } else if (Array.isArray(rawProducts)) {

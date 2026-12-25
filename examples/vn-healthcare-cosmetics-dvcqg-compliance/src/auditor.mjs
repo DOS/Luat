@@ -121,7 +121,7 @@ function daysBetweenIsoDates(fromIso, toIso) {
 // ---------------------------------------------------------------------------
 
 const NEGATED_DISCLAIMER_RE =
-  /(?:thực\s+phẩm\s+(?:này|bảo\s+vệ\s+sức\s+khỏe\s+này)\s+)?(?:không\s+phải\s+là\s+thuốc\s+và\s+)?không\s+có\s+tác\s+dụng\s+thay\s+thế\s+thuốc\s+chữa\s+bệnh/giu;
+  /(?:thực\s+phẩm\s+(?:này|bảo\s+vệ\s+sức\s+khỏe\s+này)\s+)?(?:không\s+phải\s+(?:là\s+)?thuốc(?:\s+chữa\s+bệnh)?(?:\s+và\s+không\s+(?:có\s+tác\s+dụng|dùng\s+để|được)\s+thay\s+thế\s+thuốc(?:\s+chữa\s+bệnh)?)?|không\s+(?:có\s+tác\s+dụng|dùng\s+để|được)\s+thay\s+thế\s+thuốc(?:\s+chữa\s+bệnh)?)/giu;
 
 const UNICODE_BOUNDARY_START = "(?<![\\p{L}\\p{M}\\p{N}_])";
 const UNICODE_BOUNDARY_END = "(?![\\p{L}\\p{M}\\p{N}_])";
@@ -235,67 +235,84 @@ const BLOCK_HTML_TAGS = new Set([
   "h6",
 ]);
 
-function parseRealHtmlTagName(line, start, end) {
+function parseRealHtmlTagName(text, start, end) {
   let i = start + 1;
-  if (line[i] === "/") i += 1;
+  if (text[i] === "/") i += 1;
   const nameStart = i;
-  if (i >= end || !/[a-zA-Z]/.test(line[i])) return null;
+  if (i >= end || !/[a-zA-Z]/.test(text[i])) return null;
   i += 1;
-  while (i < end && /[a-zA-Z0-9:-]/.test(line[i])) {
+  while (i < end && /[a-zA-Z0-9:-]/.test(text[i])) {
     i += 1;
   }
-  if (i === end) return line.slice(nameStart, i).toLowerCase();
-  const delim = line[i];
-  if (delim === " " || delim === "\t" || delim === "/" || delim === ">") {
-    return line.slice(nameStart, i).toLowerCase();
+  if (i === end) return text.slice(nameStart, i).toLowerCase();
+  const delim = text[i];
+  if (
+    delim === " " ||
+    delim === "\t" ||
+    delim === "\n" ||
+    delim === "\r" ||
+    delim === "/" ||
+    delim === ">"
+  ) {
+    return text.slice(nameStart, i).toLowerCase();
   }
   return null;
 }
 
-function stripHtmlTagsLineLinear(line, collapseInline) {
+/**
+ * Single-pass O(n) HTML tag stripper supporting multi-line tags (`<span\nclass="x">`),
+ * stray `<` characters (`Chỉ < 7 ngày chữa <b>bệnh</b>`), and non-HTML angle brackets
+ * (`<chữa bệnh>`), while preserving every newline.
+ */
+function stripHtmlTagsLinear(text, collapseInline) {
+  if (!text.includes("<")) return text;
   let out = "";
   let pos = 0;
   let nextGt = -1;
-  while (pos < line.length) {
-    const start = line.indexOf("<", pos);
+  let nextLt = -1;
+  while (pos < text.length) {
+    const start = text.indexOf("<", pos);
     if (start === -1) {
-      out += line.slice(pos);
+      out += text.slice(pos);
       break;
     }
     if (nextGt <= start) {
-      nextGt = line.indexOf(">", start + 1);
+      nextGt = text.indexOf(">", start + 1);
     }
     if (nextGt === -1) {
-      out += line.slice(pos);
+      out += text.slice(pos);
       break;
     }
-    const tagName = parseRealHtmlTagName(line, start, nextGt);
+    if (nextLt <= start) {
+      nextLt = text.indexOf("<", start + 1);
+    }
+    // Stray '<' before another '<' (e.g. "Chỉ < 7 ngày chữa <b>bệnh</b>") -> replace only this '<' with space
+    if (nextLt !== -1 && nextLt < nextGt) {
+      out += text.slice(pos, start);
+      out += " ";
+      pos = start + 1;
+      continue;
+    }
+    const tagName = parseRealHtmlTagName(text, start, nextGt);
     if (tagName !== null) {
-      out += line.slice(pos, start);
+      out += text.slice(pos, start);
+      const rawTag = text.slice(start, nextGt + 1);
       if (collapseInline && !BLOCK_HTML_TAGS.has(tagName)) {
-        out += "";
+        out += rawTag.replace(/[^\r\n]/g, "");
       } else {
-        out += " ".repeat(nextGt - start + 1);
+        out += rawTag.replace(/[^\r\n]/g, " ");
       }
       pos = nextGt + 1;
     } else {
-      // Non-HTML angle brackets (e.g. "<chữa bệnh>") — unwrap brackets to spaces, keeping inner text!
-      out += line.slice(pos, start);
+      // Non-HTML angle brackets (e.g. "<chữa bệnh>") — unwrap only '<' and '>' to spaces, keeping inner text
+      out += text.slice(pos, start);
       out += " ";
-      out += line.slice(start + 1, nextGt);
+      out += text.slice(start + 1, nextGt);
       out += " ";
       pos = nextGt + 1;
     }
   }
   return out;
-}
-
-function stripHtmlTagsLinear(text, collapseInline) {
-  if (!text.includes("<")) return text;
-  return text
-    .split("\n")
-    .map((line) => (line.includes("<") ? stripHtmlTagsLineLinear(line, collapseInline) : line))
-    .join("\n");
 }
 
 function decodeHtmlEntitiesLinear(text) {
@@ -325,31 +342,34 @@ function decodeHtmlEntitiesLinear(text) {
 function unwrapMarkdownLinksLineLinear(line) {
   let out = "";
   let pos = 0;
-  let nextCloseBracket = -1;
-  let nextCloseParen = -1;
   while (pos < line.length) {
-    const openBracket = line.indexOf("[", pos);
-    if (openBracket === -1) {
+    const mid = line.indexOf("](", pos);
+    if (mid === -1) {
       out += line.slice(pos);
       break;
     }
-    if (nextCloseBracket <= openBracket) {
-      nextCloseBracket = line.indexOf("](", openBracket + 1);
+    // Pair `](` with the nearest preceding `[` on this line (handles stray `[Mới] ... [bệnh](url)`)
+    const open = line.lastIndexOf("[", mid - 1);
+    if (open < pos) {
+      out += line.slice(pos, mid + 2);
+      pos = mid + 2;
+      continue;
     }
-    if (nextCloseBracket === -1) {
+    // Ensure no intervening `]` between open and mid
+    const interveningClose = line.indexOf("]", open + 1);
+    if (interveningClose !== mid) {
+      out += line.slice(pos, mid + 2);
+      pos = mid + 2;
+      continue;
+    }
+    const closeParen = line.indexOf(")", mid + 2);
+    if (closeParen === -1) {
       out += line.slice(pos);
       break;
     }
-    if (nextCloseParen <= nextCloseBracket + 1) {
-      nextCloseParen = line.indexOf(")", nextCloseBracket + 2);
-    }
-    if (nextCloseParen === -1) {
-      out += line.slice(pos);
-      break;
-    }
-    out += line.slice(pos, openBracket);
-    out += line.slice(openBracket + 1, nextCloseBracket);
-    pos = nextCloseParen + 1;
+    out += line.slice(pos, open);
+    out += line.slice(open + 1, mid);
+    pos = closeParen + 1;
   }
   return out;
 }
@@ -3302,14 +3322,15 @@ export class VnHealthcareDvcqgAuditor {
     // 2b. When explicitly audited as advertising copy, enforce category-specific advertising gates
     if (hasAdvertising) {
       const nfcCopy = String(rawText ?? "").normalize("NFC");
+      const plainCopy = stripMarkupPreservingLines(nfcCopy, { collapseInline: true });
       const hasXnqcRef =
-        /(?:\b\d{1,6}\/\d{4}\/(?:[A-ZĐ]{2,12}-)?XNQC(?:-[A-ZĐ]{2,12})?\b|\bXNQC[-:\s#]+\d{1,6}\/\d{4}(?:\/[A-Z0-9Đ-]+)?\b|giấy\s+xác\s+nhận\s+nội\s+dung\s+quảng\s+cáo\s*(?:[:#-]\s*)?`?\d{1,6}\/\d{4}\/[A-Z0-9Đ-]{2,})/iu.test(
-          nfcCopy,
+        /(?:\b\d{1,6}\/\d{4}\/(?:[A-ZĐ]{2,12}-)?XNQC(?:-[A-ZĐ]{2,12})?\b|\bXNQC[-:\s#]+\d{1,6}\/\d{4}(?:\/[A-Z0-9Đ-]+)?\b|giấy\s+xác\s+nhận\s+nội\s+dung\s+quảng\s+cáo(?:\s+số)?\s*(?:[:#-]\s*)?\d{1,6}\/\d{4}\/[A-Z0-9Đ-]{2,})/iu.test(
+          plainCopy,
         );
       const hasDeviceDisclosureRef =
         hasXnqcRef ||
-        /(?:dmec\.moh\.gov\.vn\/[^\s`"'<>]{2,120}|công\s+khai\s+nội\s+dung\s+quảng\s+cáo\s*(?:[:#-]\s*)?`?[A-Z0-9/_-]{0,32}\d{2,}[A-Z0-9/_-]{0,32})/iu.test(
-          nfcCopy,
+        /(?:dmec\.moh\.gov\.vn\/[^\s`"'<>]{2,120}|công\s+khai\s+nội\s+dung\s+quảng\s+cáo(?:\s+số)?\s*(?:[:#-]\s*)?[A-Z0-9/_-]{0,32}\d{2,}[A-Z0-9/_-]{0,32})/iu.test(
+          plainCopy,
         );
 
       if (

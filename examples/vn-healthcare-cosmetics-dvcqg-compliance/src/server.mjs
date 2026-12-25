@@ -513,6 +513,25 @@ export async function handleHealthcareHttpRequest(
         });
         return;
       }
+      const ALLOWED_COPY_BODY_KEYS = new Set([
+        "text",
+        "filename",
+        "category",
+        "has_advertising",
+        "as_of_date",
+      ]);
+      const unknownCopyKeys = Object.keys(body).filter((k) => !ALLOWED_COPY_BODY_KEYS.has(k));
+      if (unknownCopyKeys.length > 0) {
+        sendJson(400, {
+          ok: false,
+          error: {
+            code: "UNKNOWN_PAYLOAD_FIELD",
+            message: `Unrecognized JSON field(s): ${unknownCopyKeys.join(", ")} (allowed: text, filename, category, has_advertising, as_of_date).`,
+          },
+          disclaimer: BILINGUAL_DISCLAIMER,
+        });
+        return;
+      }
       if (typeof body.text !== "string" || !body.text.trim()) {
         sendJson(400, {
           ok: false,
