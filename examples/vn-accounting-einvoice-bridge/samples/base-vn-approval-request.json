@@ -1,0 +1,32 @@
+{
+  "request_id": "BASE-REQ-2026-8841",
+  "workflow_id": "WF-AP-PAYMENT-APPROVAL",
+  "stage_name": "Kế toán trưởng phê duyệt chi",
+  "requester_email": "ap.clerk@example.vn",
+  "org_ref_id": "BASE-ORG-VN-01",
+  "form_data": {
+    "tax_code": "0101234567",
+    "supplier_name": "CÔNG TY CỔ PHẦN GIẢI PHÁP DOANH NGHIỆP MẪU",
+    "invoice_series": "1C26TAA",
+    "invoice_number": "00005520",
+    "invoice_date": "2026-07-15",
+    "total_amount_vnd": 18500000,
+    "payment_method": "Chuyển khoản",
+    "invoice_type": "vat_einvoice"
+  },
+  "custom_fields": [
+    {
+      "key": "tthc_codes",
+      "value": ["1.001193", "2.002043"]
+    },
+    {
+      "key": "legal_citations",
+      "value": [
+        {
+          "cited_doc_number": "123/2020/NĐ-CP",
+          "claim_text": "Căn cứ Nghị định 123/2020/NĐ-CP về hóa đơn điện tử"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "org_ref_id": "MISA-ORG-HN-001",
+  "ref_id": "MISA-PU-2026-0715-001",
+  "voucher_no": "MH00412",
+  "tax_code": "0101234567",
+  "supplier_name": "CÔNG TY CỔ PHẦN GIẢI PHÁP DOANH NGHIỆP MẪU",
+  "invoice_series": "1C26TAA",
+  "invoice_number": "00001842",
+  "invoice_date": "2026-07-15",
+  "invoice_type": "vat_einvoice",
+  "total_amount_vnd": 8500000,
+  "payment_method": "Tiền mặt",
+  "cited_documents": [
+    {
+      "cited_doc_number": "254/2026/NĐ-CP",
+      "claim_text": "Hóa đơn điện tử áp dụng theo Nghị định 254/2026/NĐ-CP từ 01/07/2026"
+    }
+  ]
+}
