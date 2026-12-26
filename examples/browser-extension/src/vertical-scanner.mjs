@@ -801,6 +801,11 @@ function isSentencePeriodBreak(text, dotIdx) {
   if (/\d/.test(text[dotIdx - 1] ?? "") && /\d/.test(text[dotIdx + 1] ?? "")) {
     return false;
   }
+  const next = text[dotIdx + 1];
+  // Never split inside URLs, filenames, or domain dots (e.g. https://vbpl.vn/52-2013 or luat.app)
+  if (next !== undefined && !/[\s)\]"'”’]/.test(next)) {
+    return false;
+  }
   const before = text.slice(Math.max(0, dotIdx - 5), dotIdx);
   if (ABBREV_BEFORE_DOT_RE.test(before)) {
     return false;
@@ -899,10 +904,10 @@ const EQUIVALENCE_CONTINUATION_RE =
   /(?:t[uư][oơ]ng\s+[đd][uư][oơ]ng|quy\s+[đd][oổ]i|\bequivalent\b|\bapprox(?:\.|imately)?\b)/iu;
 
 const BARE_AMOUNT_SEGMENT_RE =
-  /^\s*(?:v[aà]|and|ho[aặ]c|or)?\s*(?:s[oố]\s+ti[eề]n\s*[:=]?\s*)?(?:(?:vnd|vn[đd]|usd|\$|₫)\s*)?[\d.,]+(?:\s*(?:t[ỷỉ]|tri[eệ]u|tr|billion|bn|million|mn|m|vnd|vn[đd]|[đd][oồ]ng|[đd]|usd|\$|₫))*\s*$/iu;
+  /^\s*(?:v[aà]|and|ho[aặ]c|or)?\s*(?:s[oố]\s+ti[eề]n\s*[:=]?\s*)?(?:(?:vn[đd]|usd|\$|₫)\s*)?[\d.,]+(?:\s*(?:t[ỷỉ]|tri[eệ]u|tr|billion|bn|million|mn|m|vn[đd]|[đd][oồ]ng|[đd]|usd|\$|₫)){0,2}\s*$/iu;
 
 const RECIPIENT_CONTINUATION_RE =
-  /(?:^\s*(?:v[aà]|and|ho[aặ]c|or)?\s*(?:s[oố]\s+ti[eề]n\s*[:=]?\s*)?(?:(?:vnd|vn[đd]|usd|\$|₫)\s*)?[\d.,]+(?:\s*(?:t[ỷỉ]|tri[eệ]u|tr|billion|bn|million|mn|m|vnd|vn[đd]|[đd][oồ]ng|[đd]|usd|\$|₫))+\s+(?:cho|t[oớ]i|[đd][eế]n|sang|v[aà]o|t[aạ]i|to|for|into)\s+\S|(?<![\p{L}\p{M}\p{N}])(?:nh[aậ]n|receiv(?:es?|ed|ing)|gets?|got)(?![\p{L}\p{M}\p{N}])|^\s*(?:v[aà]\s+|and\s+)?[^:\n]{1,40}:\s*(?:(?:vnd|vn[đd]|usd|\$|₫)\s*)?\d)/iu;
+  /(?:^\s*(?:v[aà]|and|ho[aặ]c|or)?\s*(?:s[oố]\s+ti[eề]n\s*[:=]?\s*)?(?:(?:vn[đd]|usd|\$|₫)\s*)?[\d.,]+(?:\s*(?:t[ỷỉ]|tri[eệ]u|tr|billion|bn|million|mn|m|vn[đd]|[đd][oồ]ng|[đd]|usd|\$|₫)){1,2}\s+(?:cho|t[oớ]i|[đd][eế]n|sang|v[aà]o|t[aạ]i|to|for|into)\s+\S|(?<![\p{L}\p{M}\p{N}])(?:nh[aậ]n|receiv(?:es?|ed|ing)|gets?|got)(?![\p{L}\p{M}\p{N}])|^\s*(?:v[aà]\s+|and\s+)?[^:\n]{1,40}:\s*(?:(?:vn[đd]|usd|\$|₫)\s*)?\d)/iu;
 
 function buildScanLineIndex(text) {
   const lines = [];
@@ -1181,7 +1186,13 @@ function normalizeInlineDelimiters(snippet) {
     .replace(/[`*_"'“”‘’\[\]]+/g, "");
 }
 
-function isHistoricalStatuteReference(text, matchIndex, matchLength, replacementTokens) {
+function isHistoricalStatuteReference(
+  text,
+  matchIndex,
+  matchLength,
+  replacementTokens,
+  { supportsArt53Transition = false, asOfDate = null } = {}
+) {
   const { clause, start: clauseStart } = extractClauseBoundsAt(text, matchIndex);
   const relStart = Math.max(0, matchIndex - clauseStart);
   const relEnd = Math.min(clause.length, relStart + matchLength);
@@ -1189,6 +1200,16 @@ function isHistoricalStatuteReference(text, matchIndex, matchLength, replacement
   const after = normalizeInlineDelimiters(clause.slice(relEnd));
   if (REPEAL_BEFORE_DIRECT_OBJ_RE.test(before) || REPEAL_AFTER_SUBJECT_RE.test(after)) {
     return true;
+  }
+  // Post-2027-06-30 expired Art. 53 transition clauses without an explicit repeal verb must
+  // escalate to HOLD (matching VS Code), even if "cũ" + "248/2026" appear in the clause.
+  if (
+    supportsArt53Transition &&
+    typeof asOfDate === "string" &&
+    asOfDate > CUTOVER_DATES.DECREE_248_2026_TRANSITION_END &&
+    isArt53TransitionContext(clause)
+  ) {
+    return false;
   }
   const lower = clause.toLowerCase();
   const mentionsReplacement = replacementTokens.some((tok) =>
@@ -2308,7 +2329,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       // so an unrelated earlier/later comma segment never masks an active 20M threshold rule.
       const beforeParts = clause20m.slice(0, amountRelStart).split(/,(?!\d)/);
       const beforeAmountInClause = beforeParts[beforeParts.length - 1] ?? "";
-      const beforeInClause = beforeAmountInClause + clause20m.slice(amountRelStart, relEnd);
+      const beforeInClause = beforeAmountInClause + (inner20m ? inner20m[0] : "");
       const afterInClause = clause20m.slice(amountRelStart).split(/,(?!\d)/)[0];
       const hasActiveOldUse =
         activeUseOld20mRe.test(clause20m) || reject5mCueRe.test(sentence);
@@ -2643,7 +2664,12 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       for (const item of supersededTaxAndEcomStatutes) {
         for (const m of text.matchAll(item.re)) {
           const mIdx = m.index ?? 0;
-          if (isHistoricalStatuteReference(text, mIdx, m[0].length, item.replacements)) {
+          if (
+            isHistoricalStatuteReference(text, mIdx, m[0].length, item.replacements, {
+              supportsArt53Transition: Boolean(item.supportsArt53Transition),
+              asOfDate,
+            })
+          ) {
             continue;
           }
           if (

@@ -1613,6 +1613,9 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Nghị định 52/2013/NĐ-CP (sửa đổi bởi Nghị định 85/2021/NĐ-CP) đã hết hiệu lực từ 01/07/2026.",
       "Decree 248/2026/NĐ-CP replaces Decree 52/2013/NĐ-CP (as amended by Decree 85/2021/NĐ-CP).",
       "Decree `117/2025/NĐ-CP` was replaced by Decree `252/2026/NĐ-CP`.",
+      "[52/2013/NĐ-CP](https://vbpl.vn/52-2013) đã hết hiệu lực từ 01/07/2026.",
+      "Decree 252/2026/NĐ-CP replaces [126/2020/NĐ-CP](https://luat.app/law/vn/nd/2020/126-nd-cp) and [117/2025/NĐ-CP](https://luat.app/law/vn/nd/2025/117-nd-cp).",
+      "Theo Điều 53 [Nghị định 248/2026/NĐ-CP](https://luat.app/law/vn/nd/2026/248-nd-cp), sàn tiếp tục áp dụng Nghị định 52/2013/NĐ-CP.",
       "Sàn đã đăng ký trước ngày 01/7/2026 tiếp tục áp dụng Nghị định 52/2013/NĐ-CP.",
       "Sàn đã được xác nhận trước ngày 01 tháng 7 năm 2026 tiếp tục chuyển tiếp Nghị định 52/2013/NĐ-CP đến ngày 30 tháng 6 năm 2027.",
       "Decree 117/2025/NĐ-CP (replaced by Decree 252/2026/NĐ-CP) previously applied to platforms.",
@@ -1638,6 +1641,14 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     assert.equal(postTransition.decision, "HOLD", "Post-2027-06-30 must flag 52/2013 & 85/2021 even with 'trước 01/07/2026'");
     assert.ok(postTransition.findings.some((f) => f.code === "ECOM_DECREE_52_2013_SUPERSEDED"));
     assert.ok(postTransition.findings.some((f) => f.code === "ECOM_DECREE_85_2021_SUPERSEDED"));
+
+    // Post-2027-06-30 expired Art. 53 transition mentioning "cũ" + "248/2026" must STILL escalate to HOLD (parity with VS Code)
+    const expiredArt53WithCu = scanVietnamVerticalCompliance(
+      "Theo Điều 53 Nghị định 248/2026/NĐ-CP, sàn cũ đã đăng ký trước 01/07/2026 áp dụng Nghị định 52/2013/NĐ-CP đến 30/06/2027.",
+      { asOfDate: "2027-07-01" }
+    );
+    assert.equal(expiredArt53WithCu.decision, "HOLD");
+    assert.ok(expiredArt53WithCu.findings.some((f) => f.code === "ECOM_DECREE_52_2013_SUPERSEDED"));
 
     // Active post-cutover 117/2025 citation mentioning "trước 01/07/2026" or "cung cấp" must STILL be flagged (HOLD)
     const activePreDate117 = scanVietnamVerticalCompliance(
@@ -1679,13 +1690,19 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       assert.ok(res.findings.some((f) => f.code === expectedCode), `Expected ${expectedCode} for: ${sampleText}`);
     }
 
-    // ReDoS safety: adversarial slash-heavy URI-like string must finish in well under 50ms
+    // ReDoS safety: adversarial slash-heavy URI-like & repeated-currency strings must finish in well under 250ms
     const redosStart = performance.now();
     const redosPayload = `thay thế ${"vn/".repeat(80)}vn 117/2025/NĐ-CP${"/vn".repeat(80)} !`;
     const redosRes = scanVietnamVerticalCompliance(redosPayload, { asOfDate: "2026-07-01" });
     const redosElapsedMs = performance.now() - redosStart;
     assert.ok(redosElapsedMs < 250, `Expected linear-time scan (<250ms), took ${redosElapsedMs.toFixed(1)}ms`);
     assert.equal(redosRes.decision, "HOLD");
+
+    const vndRedosStart = performance.now();
+    const vndRedosPayload = `Chuyển khoản 1 triệu đồng, 1000000${"vnd".repeat(30)} !`;
+    scanVietnamVerticalCompliance(vndRedosPayload, { asOfDate: "2026-07-01" });
+    const vndRedosMs = performance.now() - vndRedosStart;
+    assert.ok(vndRedosMs < 250, `Expected linear-time currency continuation scan (<250ms), took ${vndRedosMs.toFixed(1)}ms`);
 
     // B. P2 Fix 1 — Initial-payment check preserved when immediately qualified by "before handover"
     const initBeforeHandoverEn = scanVietnamVerticalCompliance(
@@ -1910,6 +1927,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Thuế GTGT giảm từ 10% xuống 8%, hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",
       "Công ty không còn áp dụng hóa đơn giấy, hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",
       "Công ty không còn áp dụng ngưỡng 5 triệu đồng mà áp dụng ngưỡng 20 triệu đồng để khấu trừ thuế GTGT.",
+      "Từ 20 triệu đồng, không còn áp dụng bản giấy, khấu trừ thuế GTGT.",
       "Nghị định 252/2026/NĐ-CP thay thế Nghị định 117/2025/NĐ-CP; doanh nghiệp vẫn áp dụng ngưỡng 20 triệu đồng không dùng tiền mặt để khấu trừ thuế GTGT.",
     ]) {
       const res = scanVietnamVerticalCompliance(activeOld20mCase, { asOfDate: "2026-07-01" });
