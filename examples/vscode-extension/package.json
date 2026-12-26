@@ -84,6 +84,7 @@
         },
         "dosLaw.enableVerticalDiagnostics": {
           "type": "boolean",
+          "scope": "resource",
           "default": true,
           "description": "Enable offline Vietnam compliance diagnostics & quick fixes (superseded statutes, VBHN warnings, Real Estate, FinTech/AML, Healthcare/Cosmetics, and E-Commerce Tax rules) in Markdown, plaintext, and code/config files."
         }

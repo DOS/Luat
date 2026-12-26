@@ -104,6 +104,7 @@ describe("examples/vscode-extension repo-level parity & compliance contract (Iss
     assert.equal(pkg.contributes.configuration.properties["dosLaw.baseUrl"].scope, "application");
     assert.equal(pkg.contributes.configuration.properties["dosLaw.mcpUrl"].default, "https://api.dos.ai/mcp/law");
     assert.equal(pkg.contributes.configuration.properties["dosLaw.mcpUrl"].scope, "application");
+    assert.equal(pkg.contributes.configuration.properties["dosLaw.enableVerticalDiagnostics"].scope, "resource");
     assert.equal(pkg.contributes.configuration.properties["dosLaw.apiKey"], undefined);
   });
 
@@ -307,6 +308,20 @@ describe("examples/vscode-extension repo-level parity & compliance contract (Iss
         "Trang thiết bị y tế theo Nghị định 98/2021/NĐ-CP và Luật Khám bệnh, chữa bệnh 15/2023/QH15.",
         { asOfDate: "2026-07-01" }
       ).filter((f) => f.code === "HEALTH_PROHIBITED_CURATIVE_CLAIM").length,
+      0
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "Hợp đồng căn hộ hình thành trong tương lai: Không thanh toán bằng tiền mặt. Do not accept cash payment.",
+        { asOfDate: "2026-07-01" }
+      ).length,
+      0
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "Chính sách thanh toán không dùng tiền mặt (52/2024/NĐ-CP): xác thực sinh trắc học cho giao dịch từ 20 triệu đồng/ngày.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY").length,
       0
     );
   });

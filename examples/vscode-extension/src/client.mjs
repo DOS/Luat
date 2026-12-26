@@ -1716,9 +1716,14 @@ export function createDosLawClient({
     /**
      * GET /v1/law/templates/{id}
      */
-    async getTemplateById(id) {
+    async getTemplateById(id, params = {}) {
       const safeId = assertSafePathSegment(id, "template id");
-      return requestJson("GET", `/templates/${encodeURIComponent(safeId)}`);
+      const asOfDate = params?.asOfDate ?? params?.as_of_date;
+      if (asOfDate !== undefined && asOfDate !== null && asOfDate !== "" && !isValidIsoDate(asOfDate)) {
+        throw new Error(`Invalid as_of_date "${asOfDate}" (expected YYYY-MM-DD).`);
+      }
+      const query = asOfDate ? { as_of_date: asOfDate } : undefined;
+      return requestJson("GET", `/templates/${encodeURIComponent(safeId)}`, { query });
     },
 
     /**

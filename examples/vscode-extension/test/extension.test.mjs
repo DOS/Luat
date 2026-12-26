@@ -1027,6 +1027,15 @@ describe("End-to-end offline extension integration against loopback mock server"
         return;
       }
 
+      // GET /v1/law/templates/tpl-001
+      if (req.method === "GET" && url.pathname === "/v1/law/templates/tpl-001") {
+        sendJson(200, {
+          id: "tpl-001",
+          as_of_date: url.searchParams.get("as_of_date"),
+        });
+        return;
+      }
+
       // GET /v1/law/templates/tpl-001/docx
       if (req.method === "GET" && url.pathname === "/v1/law/templates/tpl-001/docx") {
         res.writeHead(200, {
@@ -1076,6 +1085,17 @@ describe("End-to-end offline extension integration against loopback mock server"
           return;
         }
         if (body.method === "tools/call") {
+          if (body.params?.arguments?.forceError === true) {
+            sendJson(200, {
+              jsonrpc: "2.0",
+              id: body.id,
+              result: {
+                isError: true,
+                content: [{ type: "text", text: `Tool failed with ${req.headers.authorization ?? ""}` }],
+              },
+            });
+            return;
+          }
           const toolResult = {
             content: [
               {
@@ -1606,6 +1626,10 @@ describe("End-to-end offline extension integration against loopback mock server"
     assert.equal(tplRes.source_type, "curated_contract");
     assert.equal(tplRes.as_of_date, "2026-07-01");
 
+    const tplDetail = await restClient.getTemplateById("tpl-001", { asOfDate: "2026-07-01" });
+    assert.equal(tplDetail.as_of_date, "2026-07-01");
+    await assert.rejects(() => restClient.getTemplateById("tpl-001", { asOfDate: "invalid" }), /as_of_date/);
+
     const docxRes = await restClient.downloadTemplateDocx("tpl-001");
     assert.ok(docxRes.data instanceof Uint8Array && docxRes.data.length > 0);
     await assert.rejects(() => restClient.getTemplateById("../secret"), /path traversal/i);
@@ -1683,10 +1707,22 @@ describe("End-to-end offline extension integration against loopback mock server"
       toolName: "search_laws",
       arguments: { query: "Luật Đất đai 31/2024/QH15" },
     });
+    assert.equal(invokeOut.ok, true);
+    assert.equal(invokeOut.isError, false);
     assert.equal(invokeOut.toolName, "search_laws");
     const invokePayload = JSON.parse(invokeOut.result.content[0].text);
     assert.equal(invokePayload.tool, "search_laws");
     assert.equal(invokePayload.session, "sess_mock_001", "invokeMcpTool must run initialize -> notifications/initialized handshake");
+
+    // MCP tool returning isError: true must report failure & redact secrets
+    const toolErrOut = await host.vscodeApi.commands.executeCommand("dosLaw.invokeMcpTool", {
+      toolName: "search_laws",
+      arguments: { forceError: true },
+    });
+    assert.equal(toolErrOut.ok, false);
+    assert.equal(toolErrOut.isError, true);
+    assert.ok(!toolErrOut.error.includes(FAKE_TEST_KEY));
+    assert.ok(host.notifications.error.some((m) => m.includes("search_laws") && m.includes("failed")));
 
     // 401 on MCP endpoint clears stored key and never leaks secret
     const leakMcpUrl = baseUrl.replace(/\/v1\/law$/, "/mcp/error-leak");
@@ -1826,6 +1862,82 @@ describe("End-to-end offline extension integration against loopback mock server"
       0,
       'Statutory title "Luật Khám bệnh, chữa bệnh" must be exempted'
     );
+
+    // Compliant negated prohibitions must NOT trigger cash-payment or curative-claim errors
+    const negatedDoc = createMockDocument(
+      "file:///compliant-negations.md",
+      [
+        "Hợp đồng căn hộ hình thành trong tương lai: Không thanh toán bằng tiền mặt. Do not accept cash payment.",
+        `Thực phẩm bảo vệ sức khỏe này does not cure disease. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
+      ].join("\n")
+    );
+    const negatedDiags = await ext.auditDocument(negatedDoc, { asOfDate: "2026-07-01" });
+    assert.equal(negatedDiags.length, 0, "Compliant negated prohibitions must have zero false positives");
+
+    // Text superseded citation with attached Điều/Article withholds automatic replacement Quick Fix
+    const articleTextFindings = analyzeComplianceDocument(
+      "Theo Điều 10 Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "SUPERSEDED_STATUTE");
+    assert.equal(articleTextFindings.length, 1);
+    assert.equal(articleTextFindings[0].quickFix, null, "Text citation with Điều must withhold auto-replacement quick fix");
+
+    // Quoted JSON deposit key & Vietnamese comma decimal (7,5%)
+    const jsonDepositFindings = analyzeComplianceDocument(
+      '{ "project": "off-plan", "offPlanDepositPct": 10 }',
+      { asOfDate: "2026-07-01", languageId: "json" }
+    ).filter((f) => f.code === "RE_OFFPLAN_DEPOSIT_CAP_EXCEEDED");
+    assert.equal(jsonDepositFindings.length, 1);
+    assert.equal(jsonDepositFindings[0].quickFix.replacement, "5");
+
+    const commaDepositFindings = analyzeComplianceDocument(
+      "Căn hộ hình thành trong tương lai: Đặt cọc 7,5% giá bán.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "RE_OFFPLAN_DEPOSIT_CAP_EXCEEDED");
+    assert.equal(commaDepositFindings.length, 1);
+    assert.equal(commaDepositFindings[0].quickFix.replacement, "5");
+
+    // Code/JSON files must NOT emit prose-append quick fixes that corrupt TS identifiers or JSON enum strings
+    const healthJsonFindings = analyzeComplianceDocument(
+      '{ "category": "health_supplement" }',
+      { asOfDate: "2026-07-01", languageId: "json" }
+    ).filter((f) => f.code === "HEALTH_MISSING_ART27_DISCLAIMER");
+    assert.equal(healthJsonFindings.length, 1);
+    assert.equal(healthJsonFindings[0].quickFix, null, "JSON health_supplement must not receive prose-append quick fix");
+
+    const healthTsFindings = analyzeComplianceDocument(
+      "export const healthSupplement = { name: 'Nano' };",
+      { asOfDate: "2026-07-01", languageId: "typescript" }
+    ).filter((f) => f.code === "HEALTH_MISSING_ART27_DISCLAIMER");
+    assert.equal(healthTsFindings.length, 1);
+    assert.equal(healthTsFindings[0].quickFix, null, "TS identifier healthSupplement must not receive prose-append quick fix");
+
+    // Mixed Decree 52/2024 cashless + 20M/day biometric policy must NOT trigger VAT 5M threshold false positive
+    const mixedBiometricPolicy = analyzeComplianceDocument(
+      "Chính sách thanh toán không dùng tiền mặt theo Nghị định 52/2024/NĐ-CP: bắt buộc xác thực sinh trắc học cho giao dịch từ 20 triệu đồng/ngày.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      mixedBiometricPolicy.filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY").length,
+      0,
+      "20M VND/day SBV biometric threshold must NOT be flagged as legacy VAT cashless threshold"
+    );
+
+    // auditVerticalCompliance rejects invalid asOfDate and unsupported languageId
+    const badDateRes = await host.vscodeApi.commands.executeCommand("dosLaw.auditVerticalCompliance", {
+      document: reDoc,
+      asOfDate: "2026-99-99",
+    });
+    assert.equal(badDateRes, null);
+    assert.ok(host.notifications.error.some((m) => m.includes("Invalid asOfDate")));
+
+    const unsupportedDoc = createMockDocument("file:///app.tsx", "export const x = 1;", "typescriptreact");
+    const unsupportedRes = await host.vscodeApi.commands.executeCommand("dosLaw.auditVerticalCompliance", {
+      document: unsupportedDoc,
+      asOfDate: "2026-07-01",
+    });
+    assert.equal(unsupportedRes, null);
+    assert.ok(host.notifications.warn.some((m) => m.includes("Unsupported language")));
 
     // Offline superseded statute hover check
     const statuteHover = await ext.hoverProvider.provideHover(reDoc, new host.vscodeApi.Position(0, 22));

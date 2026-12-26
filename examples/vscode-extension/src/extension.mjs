@@ -20,13 +20,13 @@ import {
   isConsolidatedLegalDocRef,
   isProcedureSlug,
   isValidDvcqgSourceUrl,
+  isValidIsoDate,
   isValidPrecedentSourceUrl,
   isValidProcedureCodeOrSlug,
   normalizeHsCodeInput,
   partitionEvidencePack,
   redactSecrets,
   sanitizeDvcqgSourceUrl,
-  todayIsoDate,
   validateBaseUrl,
   validateCanonicalUri,
 } from "./client.mjs";
@@ -149,10 +149,10 @@ export function getConfiguredMcpUrl(vscodeApi) {
 }
 
 /**
- * Reads `dosLaw.enableVerticalDiagnostics` (defaults to true).
+ * Reads resource-scoped `dosLaw.enableVerticalDiagnostics` (defaults to true).
  */
-export function getVerticalDiagnosticsEnabled(vscodeApi) {
-  const config = vscodeApi?.workspace?.getConfiguration?.("dosLaw");
+export function getVerticalDiagnosticsEnabled(vscodeApi, resourceUri = undefined) {
+  const config = vscodeApi?.workspace?.getConfiguration?.("dosLaw", resourceUri);
   const val = config?.get?.("enableVerticalDiagnostics", true);
   return val !== false;
 }
@@ -636,6 +636,7 @@ export async function auditDocumentCitations(
   if (enableVerticalDiagnostics) {
     const complianceFindings = analyzeComplianceDocument(text, {
       asOfDate,
+      languageId: document.languageId,
       canonicalUriRanges: occurrences.map((o) => ({
         start: o.start,
         end: o.end,
@@ -1112,7 +1113,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
           return null;
         }
 
-        const asOfDate = arg?.asOfDate || todayIsoDate();
+        const asOfDate = arg?.asOfDate || formatVietnamIsoDate();
         const client = buildClient(apiKey);
         const result = await client.checkEffectiveness({
           docUriOrNodeUri: uriCheck.uri,
@@ -1544,9 +1545,32 @@ export async function activate(context, vscodeApi = null, options = {}) {
 
         await mcpClient.initialize();
         const result = await mcpClient.callTool(toolName, arg?.arguments ?? {});
+        if (result?.isError === true) {
+          const rawErrText = Array.isArray(result?.content)
+            ? result.content
+                .map((c) => (typeof c?.text === "string" ? c.text : ""))
+                .filter(Boolean)
+                .join(" ")
+            : "MCP tool execution returned isError=true";
+          const safeErr = redactSecrets(rawErrText || "MCP tool execution failed", [apiKey]);
+          logSafe(`[invokeMcpTool] tool=${toolName} url=${mcpUrl} ok=false: ${safeErr}`, apiKey);
+          api.window.showErrorMessage(`DOS Law MCP (${toolName}) failed: ${safeErr}`);
+          return {
+            ok: false,
+            isError: true,
+            toolName,
+            mcpUrl,
+            protocolVersion: MCP_PROTOCOL_VERSION,
+            error: safeErr,
+            result,
+            disclaimers: BILINGUAL_DISCLAIMER,
+          };
+        }
         logSafe(`[invokeMcpTool] tool=${toolName} url=${mcpUrl} ok=true`, apiKey);
         api.window.showInformationMessage(`DOS Law MCP (${toolName}): completed.`);
         return {
+          ok: true,
+          isError: false,
           toolName,
           mcpUrl,
           protocolVersion: MCP_PROTOCOL_VERSION,
@@ -1566,9 +1590,25 @@ export async function activate(context, vscodeApi = null, options = {}) {
     async (arg = {}) => {
       try {
         const doc = arg?.document ?? api.window.activeTextEditor?.document ?? null;
-        const asOfDate = arg?.asOfDate ?? arg?.as_of_date ?? formatVietnamIsoDate();
         if (!doc) {
           api.window.showWarningMessage("DOS Law: Open a Markdown, plaintext, or code/policy file to audit.");
+          return null;
+        }
+        if (!SUPPORTED_LANGUAGES.includes(doc.languageId)) {
+          api.window.showWarningMessage(
+            `DOS Law: Unsupported language "${String(doc.languageId ?? "")}" for compliance audit (supported: ${SUPPORTED_LANGUAGES.join(", ")}).`
+          );
+          return null;
+        }
+        const rawAsOf = arg?.asOfDate ?? arg?.as_of_date;
+        const asOfDate =
+          rawAsOf !== undefined && rawAsOf !== null && rawAsOf !== ""
+            ? String(rawAsOf).trim()
+            : formatVietnamIsoDate();
+        if (!isValidIsoDate(asOfDate)) {
+          api.window.showErrorMessage(
+            `DOS Law: Invalid asOfDate "${asOfDate}" (expected YYYY-MM-DD).`
+          );
           return null;
         }
         const diagnostics = await auditDocument(doc, { asOfDate });
@@ -1677,7 +1717,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
             );
             return new api.Hover(md, procRange);
           }
-          const asOfDate = todayIsoDate();
+          const asOfDate = formatVietnamIsoDate();
           const cacheKey = `proc|${client.baseUrl}|${procHit.code}@${asOfDate}`;
           let detail = hoverCache.get(cacheKey);
           if (!detail) {
@@ -1725,7 +1765,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
           );
           return new api.Hover(md, hsRange);
         }
-        const asOf = todayIsoDate();
+        const asOf = formatVietnamIsoDate();
         const cacheKey = `hs|${client.baseUrl}|${hsHit.code}@${asOf}`;
         let detail = hoverCache.get(cacheKey);
         if (!detail) {
@@ -1764,7 +1804,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
         return new api.Hover(md, range);
       }
 
-      const asOfDate = todayIsoDate();
+      const asOfDate = formatVietnamIsoDate();
       let client;
       try {
         client = buildClient(apiKey);
@@ -1850,7 +1890,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
       asOfDate,
       apiKeyForRedaction: apiKey,
       isStale,
-      enableVerticalDiagnostics: getVerticalDiagnosticsEnabled(api),
+      enableVerticalDiagnostics: getVerticalDiagnosticsEnabled(api, document.uri),
       onUnauthorized: async () => {
         hoverCache.clear();
         await clearStoredApiKey(context);
