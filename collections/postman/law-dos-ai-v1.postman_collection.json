@@ -2853,7 +2853,7 @@
         },
         {
           "name": "Scenario 8 — Vietnam Real Estate & FinTech/AML Compliance (Bất động sản & Thanh toán AML)",
-          "description": "End-to-end Vietnam Real Estate (Land Law 31/2024/QH15 & Real Estate Business Law 29/2023/QH15) and FinTech/AML (AML Law 14/2022/QH15 & Cashless Payments Decree 52/2024/NĐ-CP) compliance workflow: verify the off-plan housing deposit cap citation (29/2023/QH15 Art. 23), check Land Law 31/2024/QH15 effectiveness (vn/luat/2024/31-2024-qh15), assess before-vs-after regulatory impact across the 2024-07-01 Decree 52/2024/NĐ-CP & AML Law 14/2022/QH15 cutover (date_a <= date_b), and run counterparty MST risk due diligence via POST JSON only. Not legal advice, not tax advice, and not professional advice.",
+          "description": "End-to-end Vietnam Real Estate (Land Law 31/2024/QH15 & Real Estate Business Law 29/2023/QH15) and FinTech/AML (AML Law 14/2022/QH15, effective 2023-03-01, & Cashless Payments Decree 52/2024/NĐ-CP, effective 2024-07-01) compliance workflow: verify the off-plan housing deposit cap citation (29/2023/QH15 Art. 23), check Land Law 31/2024/QH15 effectiveness (vn/luat/2024/31-2024-qh15), assess before-vs-after regulatory impact across the 2024-07-01 Decree 52/2024/NĐ-CP cutover (date_a <= date_b), and run AML Law 14/2022/QH15 counterparty MST risk due diligence via POST JSON only. Not legal advice, not tax advice, and not professional advice.",
           "item": [
             {
               "name": "01. Verify Real Estate Deposit Cap Citation (29/2023/QH15 Art. 23)",
@@ -2933,7 +2933,7 @@
               "response": []
             },
             {
-              "name": "03. Assess FinTech & AML Regulatory Impact (52/2024/ND-CP & 14/2022/QH15)",
+              "name": "03. Assess Cashless Payments Regulatory Impact (52/2024/ND-CP)",
               "request": {
                 "method": "POST",
                 "header": [
@@ -2958,7 +2958,7 @@
                     "impact"
                   ]
                 },
-                "description": "Step 3/4 (Bất động sản & Thanh toán AML): Assess before-vs-after regulatory impact across the 2024-07-01 Cashless Payments Decree 52/2024/NĐ-CP (vn/nd/2024/52-nd-cp) and AML Law 14/2022/QH15 (vn/luat/2022/14-2022-qh15) cutover from 2024-01-01 to 2026-07-01 (date_a <= date_b; Paid tier; tenant organization ID is server-bound). Not legal advice, not tax advice, and not professional advice.\n\nDeterministic before-vs-after regulatory impact assessment correlating legal diffs with human-approved compliance obligations\n\nPaid tenant endpoint that correlates clause-level legal diffs between date_a and date_b (date_a <= date_b) with human_approved compliance obligation deltas for an inline entity_profile, saved entity_profile_id, or project_id. Always returns human_review_required: true.\n\nOperation ID: assessRegulatoryImpact\nAccess: Paid tier",
+                "description": "Step 3/4 (Bất động sản & Thanh toán AML): Assess before-vs-after regulatory impact across the 2024-07-01 Cashless Payments Decree 52/2024/NĐ-CP (vn/nd/2024/52-nd-cp, replacing 101/2012/NĐ-CP) cutover from 2024-01-01 to 2026-07-01 alongside AML Law 14/2022/QH15 (in force since 2023-03-01; date_a <= date_b; Paid tier; tenant organization ID is server-bound). Not legal advice, not tax advice, and not professional advice.\n\nDeterministic before-vs-after regulatory impact assessment correlating legal diffs with human-approved compliance obligations\n\nPaid tenant endpoint that correlates clause-level legal diffs between date_a and date_b (date_a <= date_b) with human_approved compliance obligation deltas for an inline entity_profile, saved entity_profile_id, or project_id. Always returns human_review_required: true.\n\nOperation ID: assessRegulatoryImpact\nAccess: Paid tier",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"doc_uri\": \"vn/nd/2024/52-nd-cp\",\n  \"date_a\": \"2024-01-01\",\n  \"date_b\": \"2026-07-01\",\n  \"entity_profile\": {\n    \"entity_type\": \"jsc\",\n    \"industry_code\": \"6810\",\n    \"annual_revenue_vnd\": 120000000000,\n    \"employee_count\": 85,\n    \"tax_method\": \"deduction\"\n  },\n  \"domains\": [\n    \"real_estate\",\n    \"banking\",\n    \"aml\"\n  ]\n}",

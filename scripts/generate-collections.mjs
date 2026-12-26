@@ -975,7 +975,7 @@ export const SCENARIO_PACKS = [
     seq: 8,
     name: "Scenario 8 — Vietnam Real Estate & FinTech/AML Compliance (Bất động sản & Thanh toán AML)",
     description:
-      "End-to-end Vietnam Real Estate (Land Law 31/2024/QH15 & Real Estate Business Law 29/2023/QH15) and FinTech/AML (AML Law 14/2022/QH15 & Cashless Payments Decree 52/2024/NĐ-CP) compliance workflow: verify the off-plan housing deposit cap citation (29/2023/QH15 Art. 23), check Land Law 31/2024/QH15 effectiveness (vn/luat/2024/31-2024-qh15), assess before-vs-after regulatory impact across the 2024-07-01 Decree 52/2024/NĐ-CP & AML Law 14/2022/QH15 cutover (date_a <= date_b), and run counterparty MST risk due diligence via POST JSON only. Not legal advice, not tax advice, and not professional advice.",
+      "End-to-end Vietnam Real Estate (Land Law 31/2024/QH15 & Real Estate Business Law 29/2023/QH15) and FinTech/AML (AML Law 14/2022/QH15, effective 2023-03-01, & Cashless Payments Decree 52/2024/NĐ-CP, effective 2024-07-01) compliance workflow: verify the off-plan housing deposit cap citation (29/2023/QH15 Art. 23), check Land Law 31/2024/QH15 effectiveness (vn/luat/2024/31-2024-qh15), assess before-vs-after regulatory impact across the 2024-07-01 Decree 52/2024/NĐ-CP cutover (date_a <= date_b), and run AML Law 14/2022/QH15 counterparty MST risk due diligence via POST JSON only. Not legal advice, not tax advice, and not professional advice.",
     steps: [
       {
         operationId: "verifyCitation",
@@ -1003,8 +1003,8 @@ export const SCENARIO_PACKS = [
       {
         operationId: "assessRegulatoryImpact",
         slug: "03-assess-fintech-aml-impact",
-        displayName: "03. Assess FinTech & AML Regulatory Impact (52/2024/ND-CP & 14/2022/QH15)",
-        note: "Step 3/4 (Bất động sản & Thanh toán AML): Assess before-vs-after regulatory impact across the 2024-07-01 Cashless Payments Decree 52/2024/NĐ-CP (vn/nd/2024/52-nd-cp) and AML Law 14/2022/QH15 (vn/luat/2022/14-2022-qh15) cutover from 2024-01-01 to 2026-07-01 (date_a <= date_b; Paid tier; tenant organization ID is server-bound). Not legal advice, not tax advice, and not professional advice.",
+        displayName: "03. Assess Cashless Payments Regulatory Impact (52/2024/ND-CP)",
+        note: "Step 3/4 (Bất động sản & Thanh toán AML): Assess before-vs-after regulatory impact across the 2024-07-01 Cashless Payments Decree 52/2024/NĐ-CP (vn/nd/2024/52-nd-cp, replacing 101/2012/NĐ-CP) cutover from 2024-01-01 to 2026-07-01 alongside AML Law 14/2022/QH15 (in force since 2023-03-01; date_a <= date_b; Paid tier; tenant organization ID is server-bound). Not legal advice, not tax advice, and not professional advice.",
         bodyOverride: {
           doc_uri: "vn/nd/2024/52-nd-cp",
           date_a: "2024-01-01",
