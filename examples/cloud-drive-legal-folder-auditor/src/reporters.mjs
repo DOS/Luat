@@ -21,7 +21,7 @@ import {
 
 export const SARIF_SCHEMA_URL = "https://json.schemastore.org/sarif-2.1.0.json";
 export const TOOL_NAME = "dos-law-cloud-drive-legal-folder-auditor";
-export const TOOL_VERSION = "0.53.0";
+export const TOOL_VERSION = "0.54.0";
 export const TOOL_INFO_URI = "https://luat.app/";
 
 function severityToSarifLevel(severity) {

@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: dos-law-mcp-gateway:0.53.0
+    image: dos-law-mcp-gateway:0.54.0
     container_name: dos-law-mcp-gateway
     restart: unless-stopped
     stop_grace_period: 45s

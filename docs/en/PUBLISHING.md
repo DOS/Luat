@@ -109,16 +109,16 @@ Recommended protection rules for every publish environment:
 Go modules living in a monorepo subdirectory require a path-prefixed SemVer tag `sdks/go/v<ver>` alongside the root release tag `v<ver>`:
 
 ```bash
-git tag -a sdks/go/v0.53.0 -m "Release Go SDK v0.53.0"
-git push origin sdks/go/v0.53.0
+git tag -a sdks/go/v0.54.0 -m "Release Go SDK v0.54.0"
+git push origin sdks/go/v0.54.0
 ```
 
 Warm the official Go Module Proxy (`proxy.golang.org`) and `pkg.go.dev` immediately after pushing the tag:
 
 ```bash
-GOPROXY=https://proxy.golang.org go list -m github.com/DOS/Luat/sdks/go@v0.53.0
+GOPROXY=https://proxy.golang.org go list -m github.com/DOS/Luat/sdks/go@v0.54.0
 # Or via HTTP (note Go module path case-encoding: uppercase letters become !<lower>):
-curl -fsSL "https://proxy.golang.org/github.com/!d!o!s/!luat/sdks/go/@v/v0.53.0.info"
+curl -fsSL "https://proxy.golang.org/github.com/!d!o!s/!luat/sdks/go/@v/v0.54.0.info"
 ```
 
 ---
@@ -242,7 +242,7 @@ dotnet nuget push "release-artifacts/nuget/*.nupkg" \
 **Safe subtree-split push procedure (keeps tokens off URLs and avoids force-overwriting existing tags):**
 
 ```bash
-TAG="${GITHUB_REF_NAME}" # e.g. v0.53.0
+TAG="${GITHUB_REF_NAME}" # e.g. v0.54.0
 SPLIT_SHA="$(git subtree split --prefix=sdks/php HEAD)"
 
 # Option A: SSH Deploy Key (PACKAGIST_DEPLOY_KEY written to a 0600 temp file)
@@ -288,8 +288,8 @@ fi
 **Build and push command (used for manual publishing and the `publish-rubygems` job):**
 
 ```bash
-(cd sdks/ruby && gem build dos-law.gemspec -o "../../release-artifacts/ruby/dos-law-0.53.0.gem")
-gem push release-artifacts/ruby/dos-law-0.53.0.gem
+(cd sdks/ruby && gem build dos-law.gemspec -o "../../release-artifacts/ruby/dos-law-0.54.0.gem")
+gem push release-artifacts/ruby/dos-law-0.54.0.gem
 ```
 
 ---
@@ -331,16 +331,16 @@ gem push release-artifacts/ruby/dos-law-0.53.0.gem
   - Repository variable or secret `DOSCLAW_LUAT_AGENT_ID` (target DOS Claw agent UUID).
   - Repository secret `DOSCLAW_LUAT_API_KEY` (per-agent `dos_ag_*` Bearer key — `dos_sk_*` keys are rejected — used for the 2-step Direct Agent Chat API: `POST https://api.dos.ai/v1/agent/{agentId}/sessions`, then `POST https://api.dos.ai/v1/agent/{agentId}/sessions/{sessionId}/messages`).
   - Optional repository variable `DOSCLAW_ANNOUNCE_MODE` (`auto` default or `draft` for 1-tap owner approval).
-- **Safety Guarantees:** Extracts only the exact `## [<ver>]` section from `CHANGELOG.md`, attaches a deterministic mode-scoped `Idempotency-Key` (`dos-luat-release-v<ver>` for `auto`, `dos-luat-release-draft-v<ver>` for `draft`, overridable via `--idempotency-key` / `DOSCLAW_IDEMPOTENCY_KEY`) so `draft` runs never block subsequent `auto` runs while preventing duplicate posts on retries, redacts all secrets/tokens before logging, and never blocks a GitHub release if DOS Claw is unreachable (`continue-on-error: true`).
+- **Safety Guarantees:** Extracts only the exact `## [<ver>]` section from `CHANGELOG.md`, attaches a deterministic mode-scoped `Idempotency-Key` (`dos-luat-release-v<ver>` for `auto`, `dos-luat-release-draft-v<ver>` for `draft`, overridable via `--idempotency-key` / `DOSCLAW_IDEMPOTENCY_KEY`) so `draft` runs never block subsequent `auto` runs while preventing duplicate posts on retries, enforces a `300s` default per-request timeout (`MAX_TIMEOUT_MS = 600s`, workflow `timeout-minutes: 12`), redacts all secrets/tokens before logging, and never blocks a GitHub release if DOS Claw is unreachable (`continue-on-error: true`).
 
 **Safe dry-run and manual dispatch:**
 
 ```bash
 # Local zero-network dry-run
-node scripts/announce-dosclaw-release.mjs --tag v0.53.0 --dry-run
+node scripts/announce-dosclaw-release.mjs --tag v0.54.0 --dry-run
 
 # Manual GitHub Actions dispatch (dry_run defaults to true)
-gh workflow run announce-dosclaw-release.yml --repo DOS/Luat --ref main -f tag=v0.53.0 -f mode=draft -f dry_run=true
+gh workflow run announce-dosclaw-release.yml --repo DOS/Luat --ref main -f tag=v0.54.0 -f mode=draft -f dry_run=true
 ```
 
 ---
@@ -360,10 +360,10 @@ gh workflow run announce-dosclaw-release.yml --repo DOS/Luat --ref main -f tag=v
 3. **Tag and push:**
    ```bash
    git checkout main && git pull --ff-only origin main
-   git tag -a v0.53.0 -m "Release v0.53.0"
-   git tag -a sdks/go/v0.53.0 -m "Release Go SDK v0.53.0"
-   git push origin v0.53.0
-   git push origin sdks/go/v0.53.0
+   git tag -a v0.54.0 -m "Release v0.54.0"
+   git tag -a sdks/go/v0.54.0 -m "Release Go SDK v0.54.0"
+   git push origin v0.54.0
+   git push origin sdks/go/v0.54.0
    ```
 4. **Monitor `release.yml`:** Verify `verify-and-build`, `github-release`, all wired opt-in publish jobs, and (when `ENABLE_DOSCLAW_RELEASE_ANNOUNCE=true`) `announce-dosclaw` succeed (approve any protected environment gates). For any channel not yet wired in `release.yml`, run its manual publish command from §3.4–3.8.
 5. **Dispatch Official MCP Registry publish:** After `@dos.ai/law@<ver>` is live on npm, dispatch `mcp-registry-publish.yml` on `main` with `dry_run=false`.

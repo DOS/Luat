@@ -299,10 +299,10 @@ describe("Gmail Add-on appsscript.json & package.json Validation", () => {
     );
   });
 
-  it("declares package.json @ 0.53.0 with empty dependencies and Apache-2.0 license", () => {
+  it("declares package.json @ 0.54.0 with empty dependencies and Apache-2.0 license", () => {
     const pkg = JSON.parse(readFileSync(PKG_PATH, "utf8"));
     assert.equal(pkg.name, "dos-law-gmail-addon");
-    assert.equal(pkg.version, "0.53.0");
+    assert.equal(pkg.version, "0.54.0");
     assert.equal(pkg.private, true);
     assert.equal(pkg.license, "Apache-2.0");
     assert.equal(pkg.type, "module");

@@ -5,7 +5,7 @@ description: Run Vietnamese enterprise compliance obligation checks, Legal Wiki 
 
 # Vietnamese Enterprise Compliance Check & Regulatory Watch
 
-Execute deterministic compliance checks and monitor Vietnamese regulatory changes via `https://api.dos.ai/mcp/law` (or `@dos.ai/law@0.53.0` `dos-law-check mcp-proxy` with `DOS_API_KEY`).
+Execute deterministic compliance checks and monitor Vietnamese regulatory changes via `https://api.dos.ai/mcp/law` (or `@dos.ai/law@0.54.0` `dos-law-check mcp-proxy` with `DOS_API_KEY`).
 
 ## Execution Safety Split (`knowledge` vs `execution`)
 

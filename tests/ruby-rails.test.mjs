@@ -79,7 +79,7 @@ function findRuby32Plus() {
 }
 
 describe("examples/ruby-rails repo-level contract & hygiene (Issue #651)", () => {
-  it("ships all required files, Apache-2.0, VERSION 0.53.0 anchor, and zero external gem manifests", () => {
+  it("ships all required files, Apache-2.0, VERSION 0.54.0 anchor, and zero external gem manifests", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(
         existsSync(join(STARTER_DIR, rel)),
@@ -88,7 +88,7 @@ describe("examples/ruby-rails repo-level contract & hygiene (Issue #651)", () =>
     }
 
     const versionFile = readFileSync(join(STARTER_DIR, "lib/dos_law_rails/version.rb"), "utf8");
-    assert.match(versionFile, /VERSION\s*=\s*"0\.53\.0"/, "version.rb must anchor VERSION = '0.53.0'");
+    assert.match(versionFile, /VERSION\s*=\s*"0\.54\.0"/, "version.rb must anchor VERSION = '0.54.0'");
     assert.match(versionFile, /LICENSE\s*=\s*"Apache-2\.0"/, "version.rb must declare Apache-2.0");
 
     assert.ok(!existsSync(join(STARTER_DIR, "Gemfile")), "Zero-dependency starter must not ship Gemfile");

@@ -12,7 +12,7 @@
 import crypto from "node:crypto";
 import net from "node:net";
 
-export const PACKAGE_VERSION = "0.53.0";
+export const PACKAGE_VERSION = "0.54.0";
 export const DEFAULT_API_BASE_URL = "https://api.dos.ai/v1/law";
 export const ALLOWED_DOS_HOSTS = Object.freeze(new Set(["api.dos.ai", "beta-api.dos.ai"]));
 export const CANONICAL_DVCQG_ORIGIN = "https://dichvucong.gov.vn/";

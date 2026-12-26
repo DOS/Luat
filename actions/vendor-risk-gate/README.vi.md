@@ -51,7 +51,7 @@ jobs:
 
       - name: Kiểm tra rủi ro MST Nhà cung cấp & Hóa đơn
         id: vendor_gate
-        uses: DOS/Luat/actions/vendor-risk-gate@v0.53.0
+        uses: DOS/Luat/actions/vendor-risk-gate@v0.54.0
         with:
           manifest-path: "vendors/approved-vendors.csv"
           fail-on-level: "high"
@@ -74,7 +74,7 @@ jobs:
 ### 2. Kiểm tra danh sách MST nội tuyến (an toàn cho Fork PR)
 
 ```yaml
-      - uses: DOS/Luat/actions/vendor-risk-gate@v0.53.0
+      - uses: DOS/Luat/actions/vendor-risk-gate@v0.54.0
         with:
           tax-ids: |
             0100109106
