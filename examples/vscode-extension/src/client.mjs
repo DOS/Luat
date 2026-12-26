@@ -1,17 +1,8 @@
 /**
  * Zero-dependency ESM client for DOS Legal Public API v1 (`https://api.dos.ai/v1/law`).
  *
- * Canonical REST endpoints synced with `docs/openapi-v1.yaml`:
- * - POST /v1/law/search
- * - GET  /v1/law/case-law
- * - GET  /v1/law/case-law/{slug}
- * - POST /v1/law/citations/verify
- * - POST /v1/law/effectiveness
- * - GET  /v1/law/hs-codes
- * - GET  /v1/law/hs-codes/{code}
- * - POST /v1/law/hs-codes/calculate
- * - GET  /v1/law/procedures
- * - GET  /v1/law/procedures/{codeOrSlug}
+ * Full 37-operation REST v1 parity synced with `docs/openapi-v1.yaml` and 22-tool
+ * MCP 2025-03-26 parity (`https://api.dos.ai/mcp/law`).
  */
 
 export const DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
@@ -114,6 +105,41 @@ const HS_8_INLINE_RE =
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CASE_LAW_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SAFE_RESOURCE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
+const FORBIDDEN_TENANT_FIELD = ["tenant", "org", "id"].join("_");
+
+function assertSafePathSegment(value, label) {
+  if (typeof value !== "string" || /[\u0000-\u001F\u007F]/.test(value)) {
+    throw new Error(`Invalid ${label}: must be a safe non-empty ASCII identifier.`);
+  }
+  const trimmed = value.trim();
+  if (
+    !trimmed ||
+    trimmed.includes("..") ||
+    trimmed.includes("/") ||
+    trimmed.includes("\\") ||
+    !SAFE_RESOURCE_ID_RE.test(trimmed)
+  ) {
+    throw new Error(`Invalid ${label} "${trimmed}": path traversal or disallowed characters rejected.`);
+  }
+  return trimmed;
+}
+
+function assertNoForbiddenTenantKey(payload, depth = 0) {
+  if (depth > 8 || !payload || typeof payload !== "object") return;
+  if (Array.isArray(payload)) {
+    for (const item of payload) assertNoForbiddenTenantKey(item, depth + 1);
+    return;
+  }
+  for (const [k, v] of Object.entries(payload)) {
+    if (k === FORBIDDEN_TENANT_FIELD || k === "tenantOrgId") {
+      throw new Error(
+        "Forbidden field: server-bound tenant identity is derived from Bearer token and must not be sent."
+      );
+    }
+    assertNoForbiddenTenantKey(v, depth + 1);
+  }
+}
 
 // Canonical ELI/AKN URI grammar synced with specs/canonical-uri.md and actions/audit-citations/run-action.mjs.
 export const LEGAL_DOC_TYPES = new Set([
@@ -862,6 +888,9 @@ export function createDosLawClient({
         code: "SSRF_BLOCKED",
       });
     }
+    if (body !== undefined) {
+      assertNoForbiddenTenantKey(body);
+    }
 
     const headers = {
       Accept: "application/json",
@@ -1301,6 +1330,376 @@ export function createDosLawClient({
         ...data,
         sanitized_source_url: sanitized,
         source_url_valid: sanitized !== null,
+      };
+    },
+
+    /**
+     * Alias matching OpenAPI v1 operationId `getProcedure` (`GET /v1/law/procedures/{codeOrSlug}`).
+     */
+    async getProcedure(codeOrSlug, params = {}) {
+      return this.getProcedureDetail(codeOrSlug, params);
+    },
+
+    /**
+     * POST /v1/law/article
+     */
+    async getArticle(params) {
+      const uri = typeof params?.nodeUri === "string"
+        ? params.nodeUri.trim()
+        : typeof params?.node_uri === "string"
+          ? params.node_uri.trim()
+          : "";
+      const validation = validateCanonicalUri(uri);
+      if (!validation.valid) {
+        throw new Error(`Invalid Canonical URI "${uri}": ${validation.error}`);
+      }
+      const payload = { node_uri: validation.uri };
+      const asOfDate = params?.asOfDate ?? params?.as_of_date;
+      if (asOfDate) {
+        if (!isValidIsoDate(asOfDate)) {
+          throw new Error(`Invalid as_of_date "${asOfDate}" (expected YYYY-MM-DD).`);
+        }
+        payload.as_of_date = asOfDate;
+      }
+      return requestJson("POST", "/article", { body: payload });
+    },
+
+    /**
+     * POST /v1/law/as-of
+     */
+    async getLawAsOf(params) {
+      const docUri = typeof params?.docUri === "string"
+        ? params.docUri.trim()
+        : typeof params?.doc_uri === "string"
+          ? params.doc_uri.trim()
+          : "";
+      const validation = validateCanonicalUri(docUri);
+      if (!validation.valid) {
+        throw new Error(`Invalid Canonical URI "${docUri}": ${validation.error}`);
+      }
+      const asOfDate = String(params?.asOfDate ?? params?.as_of_date ?? todayIsoDate()).trim();
+      if (!isValidIsoDate(asOfDate)) {
+        throw new Error(`Invalid as_of_date "${asOfDate}" (expected YYYY-MM-DD).`);
+      }
+      const payload = { doc_uri: validation.uri, as_of_date: asOfDate };
+      if (params?.locale === "vi" || params?.locale === "en") {
+        payload.locale = params.locale;
+      }
+      return requestJson("POST", "/as-of", { body: payload });
+    },
+
+    /**
+     * POST /v1/law/compare
+     */
+    async compareVersions(params) {
+      const uri = String(params?.docUri ?? params?.doc_uri ?? params?.nodeUri ?? params?.node_uri ?? "").trim();
+      const validation = validateCanonicalUri(uri);
+      if (!validation.valid) {
+        throw new Error(`Invalid Canonical URI "${uri}": ${validation.error}`);
+      }
+      const dateA = String(params?.dateA ?? params?.date_a ?? "").trim();
+      const dateB = String(params?.dateB ?? params?.date_b ?? "").trim();
+      if (!isValidIsoDate(dateA) || !isValidIsoDate(dateB)) {
+        throw new Error("compareVersions requires valid YYYY-MM-DD date_a and date_b.");
+      }
+      return requestJson("POST", "/compare", {
+        body: { doc_uri: validation.uri, date_a: dateA, date_b: dateB },
+      });
+    },
+
+    /**
+     * POST /v1/law/related
+     */
+    async getRelatedLaws(params) {
+      const uri = String(params?.docUri ?? params?.doc_uri ?? params?.nodeUri ?? params?.node_uri ?? "").trim();
+      const validation = validateCanonicalUri(uri);
+      if (!validation.valid) {
+        throw new Error(`Invalid Canonical URI "${uri}": ${validation.error}`);
+      }
+      const payload = { doc_uri: validation.uri };
+      const asOfDate = params?.asOfDate ?? params?.as_of_date;
+      if (asOfDate) {
+        if (!isValidIsoDate(asOfDate)) {
+          throw new Error(`Invalid as_of_date "${asOfDate}" (expected YYYY-MM-DD).`);
+        }
+        payload.as_of_date = asOfDate;
+      }
+      return requestJson("POST", "/related", { body: payload });
+    },
+
+    /**
+     * GET /v1/law/recent-changes
+     */
+    async getRecentChanges(params = {}) {
+      const query = {
+        since: params.since && isValidIsoDate(params.since) ? params.since : undefined,
+        domain: params.domain || undefined,
+        limit: Number.isInteger(params.limit) ? params.limit : undefined,
+      };
+      return requestJson("GET", "/recent-changes", { query });
+    },
+
+    /**
+     * GET /v1/law/catalog
+     */
+    async browseCatalog(params = {}) {
+      const query = {
+        q: params.q?.trim() || undefined,
+        doc_type: params.docType ?? params.doc_type ?? undefined,
+        status: params.status || undefined,
+        issuer: params.issuer || undefined,
+        year: Number.isInteger(params.year) ? params.year : undefined,
+        scope: params.scope || undefined,
+        province: params.province || undefined,
+        page: Number.isInteger(params.page) ? params.page : undefined,
+        limit: Number.isInteger(params.limit) ? params.limit : undefined,
+      };
+      return requestJson("GET", "/catalog", { query });
+    },
+
+    /**
+     * POST /v1/law/wiki/topics
+     */
+    async getWikiTopic(params) {
+      const topic = String(params?.topic ?? params?.query ?? "").trim();
+      if (!topic) {
+        throw new Error("getWikiTopic requires a non-empty topic or query.");
+      }
+      return requestJson("POST", "/wiki/topics", { body: { topic } });
+    },
+
+    /**
+     * GET /v1/law/wiki/topics/{slug}
+     */
+    async getWikiTopicBySlug(slug) {
+      const safeSlug = assertSafePathSegment(slug, "wiki topic slug");
+      return requestJson("GET", `/wiki/topics/${encodeURIComponent(safeSlug)}`);
+    },
+
+    /**
+     * POST /v1/law/compliance/obligations
+     */
+    async checkObligations(params = {}) {
+      assertNoForbiddenTenantKey(params);
+      return requestJson("POST", "/compliance/obligations", { body: params });
+    },
+
+    /**
+     * POST /v1/law/compliance/impact
+     */
+    async assessRegulatoryImpact(params = {}) {
+      assertNoForbiddenTenantKey(params);
+      return requestJson("POST", "/compliance/impact", { body: params });
+    },
+
+    /**
+     * POST /v1/law/watch/subscriptions
+     */
+    async subscribeChanges(params = {}) {
+      assertNoForbiddenTenantKey(params);
+      return requestJson("POST", "/watch/subscriptions", { body: params });
+    },
+
+    /**
+     * GET /v1/law/watch/subscriptions
+     */
+    async listWatchSubscriptions(params = {}) {
+      const query = {
+        page: Number.isInteger(params.page) ? params.page : undefined,
+        limit: Number.isInteger(params.limit) ? params.limit : undefined,
+      };
+      return requestJson("GET", "/watch/subscriptions", { query });
+    },
+
+    /**
+     * DELETE /v1/law/watch/subscriptions/{id}
+     */
+    async deleteWatchSubscription(id) {
+      const safeId = assertSafePathSegment(id, "subscription id");
+      return requestJson("DELETE", `/watch/subscriptions/${encodeURIComponent(safeId)}`);
+    },
+
+    /**
+     * POST /v1/law/feedback
+     */
+    async submitFeedback(params = {}) {
+      assertNoForbiddenTenantKey(params);
+      return requestJson("POST", "/feedback", { body: params });
+    },
+
+    /**
+     * GET /v1/law/annotations
+     */
+    async listAnnotations(params = {}) {
+      const query = {
+        node_uri: params.nodeUri ?? params.node_uri ?? undefined,
+        page: Number.isInteger(params.page) ? params.page : undefined,
+        limit: Number.isInteger(params.limit) ? params.limit : undefined,
+      };
+      return requestJson("GET", "/annotations", { query });
+    },
+
+    /**
+     * POST /v1/law/annotations
+     */
+    async createAnnotation(params = {}) {
+      assertNoForbiddenTenantKey(params);
+      return requestJson("POST", "/annotations", { body: params });
+    },
+
+    /**
+     * DELETE /v1/law/annotations/{id}
+     */
+    async deleteAnnotation(id) {
+      const safeId = assertSafePathSegment(id, "annotation id");
+      return requestJson("DELETE", `/annotations/${encodeURIComponent(safeId)}`);
+    },
+
+    /**
+     * GET /v1/law/entitlements
+     */
+    async getEntitlements() {
+      return requestJson("GET", "/entitlements");
+    },
+
+    /**
+     * POST /v1/law/risk/lookup (POST JSON only — never puts MST in URL query/logs)
+     */
+    async checkBusinessRisk(params) {
+      const taxCode = String(params?.taxCode ?? params?.tax_code ?? "").trim();
+      if (!TAX_CODE_RE.test(taxCode)) {
+        throw new Error("checkBusinessRisk requires a valid 10-digit, 10-3 branch, or 12-digit tax_code.");
+      }
+      const payload = { tax_code: taxCode };
+      if (params?.includeNotices !== undefined || params?.include_notices !== undefined) {
+        payload.include_notices = Boolean(params.includeNotices ?? params.include_notices);
+      }
+      return requestJson("POST", "/risk/lookup", { body: payload });
+    },
+
+    /**
+     * POST /v1/law/risk/invoice-check (POST JSON only)
+     */
+    async checkInvoiceVendorRisk(params) {
+      const sellerTaxCode = String(
+        params?.sellerTaxCode ?? params?.seller_tax_code ?? params?.tax_code ?? ""
+      ).trim();
+      if (!TAX_CODE_RE.test(sellerTaxCode)) {
+        throw new Error("checkInvoiceVendorRisk requires a valid seller_tax_code.");
+      }
+      const payload = {
+        seller_tax_code: sellerTaxCode,
+        ...(params?.invoiceDate || params?.invoice_date
+          ? { invoice_date: params.invoiceDate ?? params.invoice_date }
+          : {}),
+        ...(params?.invoiceNumber || params?.invoice_number
+          ? { invoice_number: params.invoiceNumber ?? params.invoice_number }
+          : {}),
+      };
+      return requestJson("POST", "/risk/invoice-check", { body: payload });
+    },
+
+    /**
+     * GET /v1/law/risk/watchlist
+     */
+    async listMstWatchlist(params = {}) {
+      const query = {
+        page: Number.isInteger(params.page) ? params.page : undefined,
+        limit: Number.isInteger(params.limit) ? params.limit : undefined,
+      };
+      return requestJson("GET", "/risk/watchlist", { query });
+    },
+
+    /**
+     * POST /v1/law/risk/watchlist
+     */
+    async addMstWatchlistItems(params = {}) {
+      assertNoForbiddenTenantKey(params);
+      return requestJson("POST", "/risk/watchlist", { body: params });
+    },
+
+    /**
+     * DELETE /v1/law/risk/watchlist/{id}
+     */
+    async deleteMstWatchlistItem(id) {
+      const safeId = assertSafePathSegment(id, "watchlist item id");
+      return requestJson("DELETE", `/risk/watchlist/${encodeURIComponent(safeId)}`);
+    },
+
+    /**
+     * POST /v1/law/risk/corrections
+     */
+    async createBusinessRiskCorrection(params = {}) {
+      assertNoForbiddenTenantKey(params);
+      return requestJson("POST", "/risk/corrections", { body: params });
+    },
+
+    /**
+     * GET /v1/law/templates
+     */
+    async listTemplates(params = {}) {
+      const query = {
+        q: params.q?.trim() || undefined,
+        category: params.category || undefined,
+        page: Number.isInteger(params.page) ? params.page : undefined,
+        limit: Number.isInteger(params.limit) ? params.limit : undefined,
+      };
+      return requestJson("GET", "/templates", { query });
+    },
+
+    /**
+     * GET /v1/law/templates/{id}
+     */
+    async getTemplateById(id) {
+      const safeId = assertSafePathSegment(id, "template id");
+      return requestJson("GET", `/templates/${encodeURIComponent(safeId)}`);
+    },
+
+    /**
+     * GET /v1/law/templates/{id}/docx
+     */
+    async downloadTemplateDocx(id) {
+      const safeId = assertSafePathSegment(id, "template id");
+      const fullUrl = `${normalizedBaseUrl}/templates/${encodeURIComponent(safeId)}/docx`;
+      if (!isAllowedEndpointUrl(fullUrl)) {
+        throw new DosLawApiError("Blocked request to disallowed endpoint URL.", {
+          code: "SSRF_BLOCKED",
+        });
+      }
+      const headers = {
+        Accept: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      };
+      if (trimmedKey) {
+        headers.Authorization = `Bearer ${trimmedKey}`;
+      }
+      let response;
+      try {
+        response = await fetchImpl(fullUrl, {
+          method: "GET",
+          headers,
+          redirect: "error",
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch (err) {
+        const safeMsg = redactSecrets(err?.message || String(err), [trimmedKey]);
+        throw new DosLawApiError(`DOS Law network error: ${safeMsg}`, {
+          code: "NETWORK_ERROR",
+        });
+      }
+      if (!response.ok) {
+        const rawErr = await response.text().catch(() => "");
+        const safeMsg = redactSecrets(rawErr.slice(0, 300) || `HTTP ${response.status}`, [trimmedKey]);
+        throw new DosLawApiError(`DOS Law API error (${response.status}): ${safeMsg}`, {
+          status: response.status,
+          code: `HTTP_${response.status}`,
+          requestId: response.headers?.get?.("x-request-id") ?? null,
+        });
+      }
+      return {
+        contentType:
+          response.headers?.get?.("content-type") ??
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        data: new Uint8Array(await response.arrayBuffer()),
       };
     },
   };

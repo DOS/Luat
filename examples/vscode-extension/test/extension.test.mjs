@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   DEFAULT_BASE_URL,
   HS_TARIFF_DISCLAIMERS,
+  HS_TARIFF_REGIMES,
   PROCEDURE_DISCLAIMERS,
   createDosLawClient,
   detectHsCode8,
@@ -26,11 +27,28 @@ import {
   validateCanonicalUri,
 } from "../src/client.mjs";
 import {
+  BILINGUAL_DISCLAIMER,
+  CANONICAL_MCP_TOOLS,
+  CANONICAL_REST_OPERATIONS,
+  CANONICAL_TTHC_FIXTURES,
+  DECREE_117_RATES,
+  DEFAULT_MCP_URL,
+  MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER,
+  MCP_PROTOCOL_VERSION,
   API_KEY_SECRET_KEY,
   activate,
+  analyzeComplianceDocument,
+  buildCursorMcpConfig,
+  buildVsCodeMcpConfig,
+  buildWindsurfMcpConfig,
+  createDosMcpClient,
   deactivate,
   extractDocNumberFromText,
+  formatVietnamIsoDate,
   getConfiguredBaseUrl,
+  getConfiguredMcpUrl,
+  validateIdeMcpConfig,
+  validateMcpUrl,
 } from "../src/extension.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -45,6 +63,9 @@ const FAKE_TEST_KEY = ["dos", "sk", "test", "mock", "001"].join("_");
 function createMockVscodeHost({
   baseUrl,
   workspaceBaseUrl = undefined,
+  mcpUrl = undefined,
+  workspaceMcpUrl = undefined,
+  enableVerticalDiagnostics = true,
   inputBoxQueue = [],
   activeDocument = null,
   selection = null,
@@ -52,6 +73,7 @@ function createMockVscodeHost({
 } = {}) {
   const registeredCommands = new Map();
   const hoverProviders = [];
+  const codeActionProviders = [];
   const diagnosticCollections = new Map();
   const outputLines = [];
   const notifications = { info: [], warn: [], error: [] };
@@ -100,6 +122,26 @@ function createMockVscodeHost({
   }
 
   const DiagnosticSeverity = { Error: 0, Warning: 1, Information: 2, Hint: 3 };
+  const CodeActionKind = { QuickFix: "quickfix" };
+
+  class CodeAction {
+    constructor(title, kind) {
+      this.title = title;
+      this.kind = kind;
+      this.diagnostics = [];
+      this.edit = null;
+      this.isPreferred = false;
+    }
+  }
+
+  class WorkspaceEdit {
+    constructor() {
+      this.edits = [];
+    }
+    replace(uri, range, newText) {
+      this.edits.push({ uri, range, newText });
+    }
+  }
 
   const vscodeApi = {
     Position,
@@ -108,6 +150,9 @@ function createMockVscodeHost({
     Hover,
     Diagnostic,
     DiagnosticSeverity,
+    CodeAction,
+    CodeActionKind,
+    WorkspaceEdit,
     commands: {
       registerCommand(id, handler) {
         registeredCommands.set(id, handler);
@@ -156,6 +201,8 @@ function createMockVscodeHost({
         return {
           get(key, defaultValue) {
             if (key === "baseUrl") return workspaceBaseUrl ?? baseUrl ?? defaultValue;
+            if (key === "mcpUrl") return workspaceMcpUrl ?? mcpUrl ?? defaultValue;
+            if (key === "enableVerticalDiagnostics") return enableVerticalDiagnostics;
             return defaultValue;
           },
           inspect(key) {
@@ -164,6 +211,13 @@ function createMockVscodeHost({
                 defaultValue: DEFAULT_BASE_URL,
                 globalValue: baseUrl,
                 workspaceValue: workspaceBaseUrl,
+              };
+            }
+            if (key === "mcpUrl") {
+              return {
+                defaultValue: DEFAULT_MCP_URL,
+                globalValue: mcpUrl,
+                workspaceValue: workspaceMcpUrl,
               };
             }
             return undefined;
@@ -190,6 +244,10 @@ function createMockVscodeHost({
     languages: {
       registerHoverProvider(selector, provider) {
         hoverProviders.push({ selector, provider });
+        return { dispose() {} };
+      },
+      registerCodeActionsProvider(selector, provider, metadata) {
+        codeActionProviders.push({ selector, provider, metadata });
         return { dispose() {} };
       },
       createDiagnosticCollection(name = "default") {
@@ -238,6 +296,7 @@ function createMockVscodeHost({
     context,
     registeredCommands,
     hoverProviders,
+    codeActionProviders,
     diagnosticCollections,
     outputLines,
     notifications,
@@ -298,6 +357,9 @@ describe("VS Code Extension manifest & static hygiene", () => {
     const props = pkg.contributes.configuration.properties;
     assert.equal(props["dosLaw.baseUrl"].default, DEFAULT_BASE_URL);
     assert.equal(props["dosLaw.baseUrl"].scope, "application", "baseUrl must be application-scoped");
+    assert.equal(props["dosLaw.mcpUrl"].default, DEFAULT_MCP_URL);
+    assert.equal(props["dosLaw.mcpUrl"].scope, "application", "mcpUrl must be application-scoped");
+    assert.equal(props["dosLaw.enableVerticalDiagnostics"].default, true);
     assert.equal(props["dosLaw.apiKey"], undefined, "API key must NEVER be in plaintext settings");
   });
 
@@ -309,7 +371,11 @@ describe("VS Code Extension manifest & static hygiene", () => {
     for (const rel of [
       "package.json",
       "src/client.mjs",
+      "src/mcp-config.mjs",
+      "src/compliance-rules.mjs",
       "src/extension.mjs",
+      "mcp/vscode.mcp.json",
+      "mcp/cursor.mcp.json",
       "test/extension.test.mjs",
       "README.md",
       "README.vi.md",
@@ -851,6 +917,82 @@ describe("End-to-end offline extension integration against loopback mock server"
         return;
       }
 
+      // POST /v1/law/risk/lookup
+      if (req.method === "POST" && url.pathname === "/v1/law/risk/lookup") {
+        sendJson(200, {
+          tax_code: body.tax_code,
+          overall_status: "no_adverse_record",
+          enterprise_name: "Cong ty Co phan Demo",
+        });
+        return;
+      }
+
+      // GET /v1/law/templates/tpl-001/docx
+      if (req.method === "GET" && url.pathname === "/v1/law/templates/tpl-001/docx") {
+        res.writeHead(200, {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        });
+        res.end(Buffer.from("PK\x03\x04mock-docx"));
+        return;
+      }
+
+      // Streamable HTTP MCP 2025-03-26 endpoint (/mcp/law)
+      if (req.method === "POST" && url.pathname === "/mcp/law") {
+        if (req.headers["mcp-protocol-version"] !== MCP_PROTOCOL_VERSION) {
+          sendJson(400, { error: { code: "BAD_PROTOCOL", message: "Missing MCP-Protocol-Version" } });
+          return;
+        }
+        if (body.method === "initialize") {
+          res.writeHead(200, {
+            "Content-Type": "application/json",
+            "Mcp-Session-Id": "sess_mock_001",
+          });
+          res.end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: {
+                protocolVersion: MCP_PROTOCOL_VERSION,
+                serverInfo: { name: "dos-law-mcp", version: "0.52.0" },
+                capabilities: { tools: {} },
+              },
+            })
+          );
+          return;
+        }
+        if (body.method === "tools/list") {
+          sendJson(200, {
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              tools: CANONICAL_MCP_TOOLS.map((name) => ({ name, description: `Tool ${name}` })),
+            },
+          });
+          return;
+        }
+        if (body.method === "tools/call") {
+          sendJson(200, {
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              content: [{ type: "text", text: JSON.stringify({ tool: body.params?.name, args: body.params?.arguments ?? {} }) }],
+            },
+          });
+          return;
+        }
+      }
+
+      // MCP 401 leak check (/mcp/error-leak)
+      if (req.method === "POST" && url.pathname === "/mcp/error-leak") {
+        sendJson(401, {
+          error: {
+            code: "UNAUTHORIZED",
+            message: `Invalid MCP token ${req.headers.authorization ?? ""}`,
+          },
+        });
+        return;
+      }
+
       sendJson(404, { error: { code: "NOT_FOUND", message: "Route not found" } });
     });
 
@@ -1239,5 +1381,244 @@ describe("End-to-end offline extension integration against loopback mock server"
     assert.equal(searchRes.validUrlItems.length, 1);
     assert.equal(searchRes.rejectedUrlCount, 1);
     assert.ok(host.outputLines.every((line) => !line.includes(FAKE_TEST_KEY)));
+  });
+
+  it("exposes full 22-tool MCP 2025-03-26 & 37-op REST v1 parity, MCP config helper, and security guards", async () => {
+    assert.equal(CANONICAL_MCP_TOOLS.length, 22);
+    assert.equal(CANONICAL_REST_OPERATIONS.length, 37);
+    assert.equal(HS_TARIFF_REGIMES.length, 21);
+
+    const restClient = createDosLawClient({ baseUrl, apiKey: FAKE_TEST_KEY });
+    for (const op of CANONICAL_REST_OPERATIONS) {
+      assert.equal(
+        typeof restClient[op.operationId],
+        "function",
+        `REST client missing operationId method: ${op.operationId}`
+      );
+    }
+
+    // POST JSON business risk lookup & binary DOCX download + path traversal guard
+    const riskRes = await restClient.checkBusinessRisk({ taxCode: "0101234565" });
+    assert.equal(riskRes.overall_status, "no_adverse_record");
+    const docxRes = await restClient.downloadTemplateDocx("tpl-001");
+    assert.ok(docxRes.data instanceof Uint8Array && docxRes.data.length > 0);
+    await assert.rejects(() => restClient.getTemplateById("../secret"), /path traversal/i);
+
+    const forbiddenField = ["tenant", "org", "id"].join("_");
+    await assert.rejects(
+      () => restClient.assessRegulatoryImpact({ [forbiddenField]: "org-1" }),
+      /Forbidden field/
+    );
+
+    // MCP URL SSRF guard & workspace override isolation
+    assert.equal(validateMcpUrl("https://api.dos.ai/mcp/law"), "https://api.dos.ai/mcp/law");
+    assert.throws(() => validateMcpUrl("https://evil.example/mcp/law"), /Invalid DOS Law mcpUrl/);
+    const isolatedHost = createMockVscodeHost({
+      baseUrl,
+      mcpUrl: "https://api.dos.ai/mcp/law",
+      workspaceMcpUrl: "https://evil.example/mcp/law",
+    });
+    assert.equal(getConfiguredMcpUrl(isolatedHost.vscodeApi), "https://api.dos.ai/mcp/law");
+
+    // VS Code, Cursor & Windsurf MCP config builders & validators
+    assert.equal(validateIdeMcpConfig(buildVsCodeMcpConfig(), "vscode").valid, true);
+    assert.equal(validateIdeMcpConfig(buildCursorMcpConfig(), "cursor").valid, true);
+    assert.equal(validateIdeMcpConfig(buildWindsurfMcpConfig(), "windsurf").valid, true);
+
+    const badMcpCfg = buildCursorMcpConfig();
+    badMcpCfg.mcpServers["dos-law"].headers.Authorization = `Bearer ${["dos", "sk", "1234567890abcdef1234"].join("_")}`;
+    assert.equal(validateIdeMcpConfig(badMcpCfg, "cursor").valid, false);
+
+    // Live Streamable HTTP JSON-RPC 2.0 MCP client against loopback mock server
+    const mcpUrl = baseUrl.replace(/\/v1\/law$/, "/mcp/law");
+    const mcpClient = createDosMcpClient({ mcpUrl, apiKey: FAKE_TEST_KEY });
+    const initRes = await mcpClient.initialize();
+    assert.equal(initRes.protocolVersion, MCP_PROTOCOL_VERSION);
+    const listRes = await mcpClient.listTools();
+    assert.equal(listRes.canonicalParityCount, 22);
+    const callRes = await mcpClient.callTool("get_procedure", { code_or_slug: "2.002043" });
+    assert.ok(callRes.content[0].text.includes("2.002043"));
+
+    await assert.rejects(() => mcpClient.callTool("unknown_tool", {}), /Unknown MCP tool/);
+    await assert.rejects(
+      () => mcpClient.callTool("subscribe_changes", { [forbiddenField]: "org-x" }),
+      /Forbidden parameter/
+    );
+
+    // Runtime commands dosLaw.configureMcp & dosLaw.invokeMcpTool (+ 401 key clear)
+    const host = createMockVscodeHost({ baseUrl, mcpUrl });
+    await host.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
+    await activate(host.context, host.vscodeApi);
+
+    const cfgOut = await host.vscodeApi.commands.executeCommand("dosLaw.configureMcp", {
+      target: "cursor",
+      mcpUrl: "https://api.dos.ai/mcp/law",
+    });
+    assert.equal(cfgOut.validation.valid, true);
+    assert.equal(cfgOut.tools.length, 22);
+
+    const invokeOut = await host.vscodeApi.commands.executeCommand("dosLaw.invokeMcpTool", {
+      toolName: "search_laws",
+      arguments: { query: "Luật Đất đai 31/2024/QH15" },
+    });
+    assert.equal(invokeOut.toolName, "search_laws");
+    assert.ok(invokeOut.result.content[0].text.includes("search_laws"));
+
+    // 401 on MCP endpoint clears stored key and never leaks secret
+    const leakMcpUrl = baseUrl.replace(/\/v1\/law$/, "/mcp/error-leak");
+    const leakRes = await host.vscodeApi.commands.executeCommand("dosLaw.invokeMcpTool", {
+      toolName: "search_laws",
+      mcpUrl: leakMcpUrl,
+    });
+    assert.equal(leakRes, null);
+    assert.equal(host.secretStore.get(API_KEY_SECRET_KEY), undefined);
+    assert.ok(host.outputLines.every((line) => !line.includes(FAKE_TEST_KEY)));
+  });
+
+  it("provides #545 canonical offline TTHC hover previews (2.002043 / 1.001193 / 1.004602) without title swaps", async () => {
+    assert.equal(CANONICAL_TTHC_FIXTURES["2.002043"].name, "Đăng ký thành lập công ty cổ phần");
+    assert.equal(CANONICAL_TTHC_FIXTURES["1.001193"].name, "Đăng ký khai sinh");
+    assert.equal(
+      CANONICAL_TTHC_FIXTURES["1.004602"].name,
+      "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế"
+    );
+
+    const doc = createMockDocument(
+      "file:///canonical-tthc.md",
+      [
+        "Enterprise: TTHC 2.002043",
+        "Birth: TTHC 1.001193",
+        "Travel: TTHC 1.004602",
+      ].join("\n")
+    );
+    const host = createMockVscodeHost({ baseUrl, activeDocument: doc });
+    await activate(host.context, host.vscodeApi);
+    const hoverProvider = host.hoverProviders[0].provider;
+
+    const h0 = await hoverProvider.provideHover(doc, new host.vscodeApi.Position(0, 18));
+    assert.ok(h0.contents.value.includes("Đăng ký thành lập công ty cổ phần"));
+    assert.ok(h0.contents.value.includes("LEGAL-BASIS DRIFT ALERT"));
+    assert.ok(h0.contents.value.includes("168/2025/NĐ-CP"));
+
+    const h1 = await hoverProvider.provideHover(doc, new host.vscodeApi.Position(1, 14));
+    assert.ok(h1.contents.value.includes("Đăng ký khai sinh"));
+    assert.ok(!h1.contents.value.includes("công ty cổ phần"));
+
+    const h2 = await hoverProvider.provideHover(doc, new host.vscodeApi.Position(2, 15));
+    assert.ok(h2.contents.value.includes("Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế"));
+  });
+
+  it("flags superseded statutes (including point-in-time 38/2019 -> 108/2025 on 2026-07-01), VBHN, and all 4 VN verticals with Quick-Fix CodeActions", async () => {
+    // Point-in-time check for Tax Administration Law 38/2019/QH14 -> 108/2025/QH15
+    const taxSample = "Tax administration follows Law 38/2019/QH14.";
+    const beforeCutover = analyzeComplianceDocument(taxSample, { asOfDate: "2026-06-30" });
+    assert.equal(beforeCutover.filter((f) => f.code === "SUPERSEDED_STATUTE").length, 0);
+    const onCutover = analyzeComplianceDocument(taxSample, { asOfDate: "2026-07-01" });
+    assert.equal(onCutover.filter((f) => f.code === "SUPERSEDED_STATUTE").length, 1);
+    assert.equal(onCutover[0].quickFix.replacement, "108/2025/QH15");
+
+    // 1. Real Estate (Markdown)
+    const reDoc = createMockDocument(
+      "file:///real-estate.md",
+      [
+        "Căn cứ Luật Đất đai 45/2013/QH13, Luật Nhà ở 65/2014/QH13, Luật KDBĐS 66/2014/QH13, Nghị định 01/2021/NĐ-CP và 04/VBHN-VPQH.",
+        "Hợp đồng mua bán căn hộ hình thành trong tương lai: Tiền đặt cọc 10% giá bán.",
+        "Bên Mua có thể thanh toán bằng tiền mặt tại văn phòng Chủ đầu tư.",
+      ].join("\n")
+    );
+    const host = createMockVscodeHost({ baseUrl, activeDocument: reDoc });
+    const ext = await activate(host.context, host.vscodeApi);
+
+    const reDiags = await ext.auditDocument(reDoc, { asOfDate: "2026-07-01" });
+    const reCodes = reDiags.map((d) => d.code);
+    assert.equal(reCodes.filter((c) => c === "SUPERSEDED_STATUTE").length, 4);
+    assert.ok(reCodes.includes("CONSOLIDATED_VBHN_NOTICE"));
+    assert.ok(reCodes.includes("RE_OFFPLAN_DEPOSIT_CAP_EXCEEDED"));
+    assert.ok(reCodes.includes("RE_ENTERPRISE_CASH_PAYMENT"));
+
+    // Verify Quick-Fix CodeActions are generated for Real Estate diagnostics
+    const reActions = ext.codeActionProvider.provideCodeActions(reDoc, null, {
+      diagnostics: reDiags,
+    });
+    assert.ok(reActions.length >= 6);
+    assert.ok(reActions.some((a) => a.title.includes("31/2024/QH15") && a.edit.edits[0].newText === "31/2024/QH15"));
+    assert.ok(reActions.some((a) => a.title.includes("5%") && a.edit.edits[0].newText === "5"));
+
+    // Offline superseded statute hover check
+    const statuteHover = await ext.hoverProvider.provideHover(reDoc, new host.vscodeApi.Position(0, 22));
+    assert.ok(statuteHover.contents.value.includes("31/2024/QH15"));
+    assert.ok(statuteHover.contents.value.includes("Not legal advice"));
+
+    // 2. FinTech / AML (TypeScript code + policy)
+    const fintechDoc = createMockDocument(
+      "file:///payment-policy.ts",
+      [
+        "// Governed by Decree 101/2012/NĐ-CP and BHXH 58/2014/QH13",
+        "export const AML_LVR_THRESHOLD_VND = 300_000_000;",
+        "export const paymentConfig = { channel: 'e-wallet', requireBiometric: false };",
+      ].join("\n"),
+      "typescript"
+    );
+    const finDiags = await ext.auditDocument(fintechDoc, { asOfDate: "2026-07-01" });
+    const finCodes = finDiags.map((d) => d.code);
+    assert.equal(finCodes.filter((c) => c === "SUPERSEDED_STATUTE").length, 2);
+    assert.ok(finCodes.includes("FINTECH_AML_LEGACY_THRESHOLD"));
+    assert.ok(finCodes.includes("FINTECH_BIOMETRIC_AUTH_MISSING"));
+
+    const finActions = ext.codeActionProvider.provideCodeActions(fintechDoc, null, {
+      diagnostics: finDiags,
+    });
+    assert.ok(finActions.some((a) => a.edit.edits[0].newText === "52/2024/NĐ-CP"));
+    assert.ok(finActions.some((a) => a.edit.edits[0].newText === "41/2024/QH15"));
+    assert.ok(finActions.some((a) => a.edit.edits[0].newText === "400_000_000"));
+    assert.ok(finActions.some((a) => a.edit.edits[0].newText.endsWith("true")));
+
+    // 3. Healthcare / Cosmetics / Supplements (violation vs compliant Art. 27)
+    const healthBad = createMockDocument(
+      "file:///ad-copy.md",
+      "Thực phẩm bảo vệ sức khỏe Nano Curcumin giúp chữa bệnh dạ dày và treats cancer."
+    );
+    const healthBadDiags = await ext.auditDocument(healthBad, { asOfDate: "2026-07-01" });
+    const healthBadCodes = healthBadDiags.map((d) => d.code);
+    assert.ok(healthBadCodes.includes("HEALTH_PROHIBITED_CURATIVE_CLAIM"));
+    assert.ok(healthBadCodes.includes("HEALTH_MISSING_ART27_DISCLAIMER"));
+
+    const healthGood = createMockDocument(
+      "file:///ad-copy-ok.md",
+      `Thực phẩm bảo vệ sức khỏe hỗ trợ tăng cường sức khỏe. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`
+    );
+    const healthGoodDiags = await ext.auditDocument(healthGood, { asOfDate: "2026-07-01" });
+    assert.equal(healthGoodDiags.length, 0, "Compliant Art. 27 supplement copy must have zero false positives");
+
+    // 4. E-Commerce Tax (Decree 117/2025 + 5M VND cashless VAT + Law 38/2019 -> 108/2025)
+    assert.equal(DECREE_117_RATES.goods.vat_pct, 1);
+    assert.equal(DECREE_117_RATES.services.vat_pct, 5);
+    assert.equal(DECREE_117_RATES.transport_or_attached_services.vat_pct, 3);
+    const ecomDoc = createMockDocument(
+      "file:///marketplace-tax.json",
+      JSON.stringify(
+        {
+          marketplace: "Shopee VN",
+          taxLaw: "38/2019/QH14",
+          withholdTax: false,
+          vatCashlessThresholdVnd: 20000000,
+        },
+        null,
+        2
+      ),
+      "json"
+    );
+    const ecomAudit = await host.vscodeApi.commands.executeCommand("dosLaw.auditVerticalCompliance", {
+      document: ecomDoc,
+      asOfDate: "2026-07-01",
+    });
+    assert.ok(ecomAudit.byCode.SUPERSEDED_STATUTE >= 1);
+    assert.ok(ecomAudit.byCode.ECOM_DECREE_117_WITHHOLDING_RISK >= 1);
+    assert.ok(ecomAudit.byCode.ECOM_VAT_CASHLESS_THRESHOLD_LEGACY >= 1);
+    assert.equal(ecomAudit.disclaimers.en, BILINGUAL_DISCLAIMER.en);
+    assert.equal(ecomAudit.disclaimers.vi, BILINGUAL_DISCLAIMER.vi);
+
+    // Vietnam timezone date helper check (UTC+7 rollover)
+    assert.equal(formatVietnamIsoDate(new Date("2026-12-22T20:00:00Z")), "2026-12-23");
   });
 });
