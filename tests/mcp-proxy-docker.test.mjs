@@ -53,7 +53,7 @@ function collectFiles(dir) {
 }
 
 describe("examples/mcp-proxy-docker repo-level contract, container hardening & Closed-Core hygiene", () => {
-  it("contains all required starter files and valid zero-dependency package.json at 0.53.0", () => {
+  it("contains all required starter files and valid zero-dependency package.json at 0.54.0", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(
         existsSync(join(STARTER_DIR, rel)),
@@ -63,13 +63,13 @@ describe("examples/mcp-proxy-docker repo-level contract, container hardening & C
 
     const pkg = JSON.parse(readFileSync(join(STARTER_DIR, "package.json"), "utf8"));
     assert.equal(pkg.name, "dos-law-mcp-proxy-docker");
-    assert.equal(pkg.version, "0.53.0");
+    assert.equal(pkg.version, "0.54.0");
     assert.equal(pkg.private, true);
     assert.equal(pkg.type, "module");
     assert.equal(pkg.license, "Apache-2.0");
     assert.equal(pkg.dependencies, undefined, "Starter must have zero runtime dependencies");
     assert.equal(pkg.devDependencies, undefined, "Starter must have zero devDependencies");
-    assert.equal(GATEWAY_VERSION, "0.53.0");
+    assert.equal(GATEWAY_VERSION, "0.54.0");
     assert.equal(DEFAULT_UPSTREAM_MCP_URL, "https://api.dos.ai/mcp/law");
     assert.equal(EXPECTED_MCP_TOOL_COUNT, 22);
   });

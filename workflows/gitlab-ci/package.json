@@ -1,6 +1,6 @@
 {
   "name": "dos-law-gitlab-ci",
-  "version": "0.53.0",
+  "version": "0.54.0",
   "private": true,
   "description": "Zero-dependency GitLab CI reusable templates & Node.js 20+ ESM compliance gate runner for Vietnamese Legal Citation Audits (Canonical ELI/AKN URIs), DVCQG TTHC legal-basis drift, HS/FTA tariff codes, Vendor/E-Invoice Risk Gates, and Legal Watch Digests via DOS Legal Core (https://api.dos.ai/v1/law).",
   "license": "Apache-2.0",

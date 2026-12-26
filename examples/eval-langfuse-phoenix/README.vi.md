@@ -37,7 +37,7 @@ Bộ công cụ **Node.js 20+ ESM không phụ thuộc thư viện ngoài** giú
 
 | Tệp | Mục đích |
 | --- | --- |
-| [`package.json`](./package.json) | Manifest ESM không phụ thuộc thư viện ngoài (`node >= 20`, `0.53.0`, `Apache-2.0`) |
+| [`package.json`](./package.json) | Manifest ESM không phụ thuộc thư viện ngoài (`node >= 20`, `0.54.0`, `Apache-2.0`) |
 | [`.env.example`](./.env.example) | Mẫu biến môi trường (chỉ chứa khóa mẫu thay thế) |
 | [`samples/eval-dataset.json`](./samples/eval-dataset.json) | Tập benchmark 6 ca: trả lời chuẩn, bẫy `#545` Nghị định `01/2021/NĐ-CP`, vi phạm VBHN, lệch căn cứ TTHC `2.002043`, và bịa đặt trích dẫn |
 | [`src/security.mjs`](./src/security.mjs) | Danh sách trắng HTTPS/loopback, chống SSRF & `redirect: "manual"`, giới hạn kích thước phản hồi, ẩn khóa bí mật đệ quy, ngày theo múi giờ `Asia/Ho_Chi_Minh` |

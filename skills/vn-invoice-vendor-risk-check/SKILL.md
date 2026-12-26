@@ -5,7 +5,7 @@ description: Perform point-in-time Vietnamese e-invoice and vendor MST legal ris
 
 # Vietnamese E-Invoice & Vendor MST Legal Risk Check (`api.dos.ai/mcp/law`)
 
-Verify Vietnamese taxpayer registration status (10-digit enterprise MST, 10-3 branch MST, or 12-digit CCCD HKD), public adverse tax/regulatory bulletins, and point-in-time e-invoice vendor risk via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.53.0` with `DOS_API_KEY`).
+Verify Vietnamese taxpayer registration status (10-digit enterprise MST, 10-3 branch MST, or 12-digit CCCD HKD), public adverse tax/regulatory bulletins, and point-in-time e-invoice vendor risk via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.54.0` with `DOS_API_KEY`).
 
 > **Disclaimer / Tuyên bố miễn trừ trách nhiệm:** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
 >

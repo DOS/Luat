@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.53.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.54.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -599,6 +599,17 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Bổ sung Bộ Kịch bản API Collection 8 & 9 (`collections/`, `7 -> 9` Bộ / `36` Yêu cầu)** | [`#677`](https://github.com/DOS/Luat/issues/677) (PR `#680`) | **Shipped:** Mở rộng Postman, Insomnia và Bruno (`scripts/generate-collections.mjs`) lên **9 bộ kịch bản / 36 yêu cầu** bổ sung `08-real-estate-fintech-aml` và `09-healthcare-ecommerce-tax` kèm README song ngữ và kiểm thử tương thích. |
 | **4 Agent Skills Chuyên ngành Việt Nam (`skills/`, `16 -> 20` Skills)** | [`#678`](https://github.com/DOS/Luat/issues/678) (PR `#681`) | **Shipped:** Mở rộng `skills/` lên **20 Agent Skills mở** bổ sung `vn-real-estate-land-31-2024`, `vn-fintech-aml-52-2024`, `vn-healthcare-cosmetics-dvcqg` và `vn-ecommerce-tax-117-2025` (20/20 vượt qua Ruby `YAML.safe_load`, chuẩn URI Nghị định, đồng bộ `llms*.txt`, gắn `tests/skills-20-parity.test.mjs` vào CI). |
 | **Đồng bộ Hệ sinh thái Wave `v0.53.0`, Gắn CI, Đồng bộ GitBook/Portal & Chuẩn bị `0.53.0`** | [`#679`](https://github.com/DOS/Luat/issues/679) | **Shipped:** Gắn `tests/vscode-extension-parity.test.mjs`, `tests/skills-20-parity.test.mjs` và `examples/browser-extension/test/*.test.mjs` + `tests/browser-extension.test.mjs` vào `.github/workflows/ci.yml` (`validate-specs` & `conformance`), đồng bộ tài liệu song ngữ README/Roadmap/Examples/GitBook/Portal/Store (`20` Skills, `9` Bộ Kịch bản / `36` yêu cầu, `11` Lệnh Slash, nâng cấp Chrome/Edge + VS Code/Cursor), đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ điểm neo phiên bản lên `0.53.0`. |
+
+### `v0.54.0` (2026-12-26) — Đợt Chuẩn hóa Độ chính xác Pháp lý mốc `2026-07-01` (Nghị định `252/2026/NĐ-CP`, Luật `122/2025/QH15`, Nghị định `248/2026/NĐ-CP` & Gia cố Timeout `300s` DOS Claw)
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Lịch Hạn Pháp định mốc `2026-07-01`: Nghị định `252/2026/NĐ-CP` & TNDN Tạm nộp Cuối tháng (`examples/vn-statutory-deadline-calendar/`)** | [`#673`](https://github.com/DOS/Luat/issues/673) (PR `#690`) | **Shipped:** Áp dụng Nghị định `252/2026/NĐ-CP` (`Điều 74(3)` thay thế `126/2020`, `91/2022` & `117/2025`), chuyển hạn TNDN tạm nộp quý từ `2026-07-01` theo `Điều 24(2)` sang ngày cuối tháng đầu quý sau (`30/04`, `31/07`, `31/10`, `31/01` + ngưỡng `80%` `Điều 24(3)(a)` & chuyển ngày nghỉ TT `80/2021` Điều 86), và bổ sung mốc TMĐT `122/2025/QH15` / `248/2026/NĐ-CP` (`Điều 53` tới `2027-06-30`). |
+| **Bộ Khởi tạo Thuế Sàn TMĐT mốc `2026-07-01` (`examples/vn-ecommerce-platform-tax-compliance/`)** | [`#672`](https://github.com/DOS/Luat/issues/672) (PR `#694`) | **Shipped:** Mô hình hóa trọn vẹn tách mốc `< 2026-07-01` (`117/2025`, `52/2013`/`85/2021`) vs `>= 2026-07-01` (`252/2026` Chương III `Điều 44(2)(b)` mức cao nhất khi không phân tách được hàng hóa/dịch vụ & `Điều 24(2)` TNDN, Luật `122/2025/QH15` & NĐ `248/2026/NĐ-CP` `Điều 53` tới `2027-06-30`) trên CLI, máy chủ HTTP, báo cáo SARIF/CSV/Markdown/JSON và bộ quét chính sách O(N). |
+| **Đồng bộ mốc `2026-07-01` trên Docs Portal & Nâng Timeout `300s` DOS Claw (`site/`, `scripts/announce-dosclaw-release.mjs`)** | [`#686`](https://github.com/DOS/Luat/issues/686) (PR `#691`) | **Shipped:** Đồng bộ `#statutory-deadline-explorer` & `#vn-industry-compliance-playground` theo Nghị định `252/2026`, `248/2026` và Luật `122/2025/QH15`, đồng thời nâng timeout trình phát hành DOS Claw lên mặc định `300s` (`MAX_TIMEOUT_MS = 600s`, workflow `timeout-minutes: 12`). |
+| **Đồng bộ mốc `2026-07-01` cho Agent Skills, Claude Code Plugin, IDE AI Rules & API Collections (`skills/`, `connectors/`, `collections/`)** | [`#688`](https://github.com/DOS/Luat/issues/688) (PR `#692`) | **Shipped:** Đồng bộ `vn-ecommerce-tax-117-2025`, `vn-statutory-calendar` (chuẩn Ruby `YAML.safe_load`, mô tả `<= 1024` ký tự), `/dos-law:luat-tmdt`, bộ quy tắc IDE AI và Bộ Kịch bản 9 (`09-healthcare-ecommerce-tax`) trên Postman, Insomnia & Bruno. |
+| **Đồng bộ mốc `2026-07-01` & Gia cố P2 Bộ quét trên Chrome/Edge MV3 & VS Code/Cursor (`examples/{browser,vscode}-extension/`)** | [`#687`](https://github.com/DOS/Luat/issues/687) (PR `#693`) | **Shipped:** Đồng bộ bộ quét tuân thủ & Quick Fix trên tiện ích trình duyệt và IDE theo `122/2025/QH15`, `248/2026/NĐ-CP` (`Điều 53`) và `252/2026/NĐ-CP` (`Điều 44(2)(b)` & `Điều 24(2)`) kèm rào chắn O(N) chống ReDoS cho bãi bỏ, AML chia nhỏ, sàn không thanh toán và ngưỡng GTGT `20 triệu` đã hết hiệu lực. |
+| **Wave `v0.54.0` Stage B: Đồng bộ Pháp lý, Tái tạo GitBook/Portal & Chuẩn bị `0.54.0`** | [`#689`](https://github.com/DOS/Luat/issues/689) | **Shipped:** Gỡ ghi chú tạm Stage A trên 2 Agent Skills, kiểm toán các bộ khởi tạo phụ & tài liệu song ngữ (`README*.md`, `examples/README.md`, `docs/{,vi/}**`, `PUBLISHING.md`, `CHROMEWEBSTORE.md`, `scripts/build-docs-site.mjs`), đồng bộ `docs/en/**` & `site/**` và nâng nguyên tử toàn bộ điểm neo phiên bản trên 8 SDK & hệ sinh thái lên `0.54.0`. |
 
 ---
 

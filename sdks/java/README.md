@@ -10,7 +10,7 @@ Zero-dependency Java 17+ and Kotlin SDK for the **DOS Legal Core REST v1 API** (
 <dependency>
   <groupId>ai.dos</groupId>
   <artifactId>dos-law</artifactId>
-  <version>0.53.0</version>
+  <version>0.54.0</version>
 </dependency>
 ```
 
@@ -18,7 +18,7 @@ Zero-dependency Java 17+ and Kotlin SDK for the **DOS Legal Core REST v1 API** (
 
 ```kotlin
 dependencies {
-    implementation("ai.dos:dos-law:0.53.0")
+    implementation("ai.dos:dos-law:0.54.0")
 }
 ```
 

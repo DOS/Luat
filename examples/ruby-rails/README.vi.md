@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** [English](./README.md) | Tiếng Việt
 
-Bộ khởi tạo doanh nghiệp **không phụ thuộc gem ngoài** viết bằng **Ruby 3.2–4.0+ thuần** (`VERSION = "0.53.0"`, giấy phép `Apache-2.0`) dành cho **Ruby on Rails**, **Rack**, **Sinatra** và **Hanami**, tích hợp **[DOS Legal Core API (`https://api.dos.ai/v1/law`)](https://luat.app/api-mcp)** và **[Luat.app](https://luat.app)** chỉ với thư viện chuẩn của Ruby (không cần Bundler, không cần `webrick`).
+Bộ khởi tạo doanh nghiệp **không phụ thuộc gem ngoài** viết bằng **Ruby 3.2–4.0+ thuần** (`VERSION = "0.54.0"`, giấy phép `Apache-2.0`) dành cho **Ruby on Rails**, **Rack**, **Sinatra** và **Hanami**, tích hợp **[DOS Legal Core API (`https://api.dos.ai/v1/law`)](https://luat.app/api-mcp)** và **[Luat.app](https://luat.app)** chỉ với thư viện chuẩn của Ruby (không cần Bundler, không cần `webrick`).
 
 > **Miễn trừ trách nhiệm (VI):** Không phải tư vấn pháp lý hoặc thuế. Thông tin chỉ mang tính tham khảo tuân thủ pháp luật Việt Nam — luôn đối chiếu trực tiếp tình trạng MST và hóa đơn điện tử trên `https://hoadondientu.gdt.gov.vn/` cùng Thủ tục hành chính (TTHC) trên `https://dichvucong.gov.vn/`, đồng thời tham khảo luật sư hoặc chuyên gia thuế trước khi ra quyết định có giá trị ràng buộc.
 >
@@ -17,7 +17,7 @@ Bộ khởi tạo doanh nghiệp **không phụ thuộc gem ngoài** viết bằ
 | Tệp | Vai trò |
 |---|---|
 | `lib/dos_law_rails.rb` | Tệp nạp thư viện thuần chuẩn (`require_relative`) không cần gem ngoài |
-| `lib/dos_law_rails/version.rb` | Phiên bản `0.53.0`, giấy phép `Apache-2.0` và tuyên bố miễn trừ song ngữ VI/EN |
+| `lib/dos_law_rails/version.rb` | Phiên bản `0.54.0`, giấy phép `Apache-2.0` và tuyên bố miễn trừ song ngữ VI/EN |
 | `lib/dos_law_rails/security.rb` | Phát hiện rò rỉ `dos_sk_` trước HTTP (thô & percent-encoded), che bí mật đệ quy sâu, danh sách cho phép HTTPS nghiêm ngặt (`https://api.dos.ai/v1/law`) & chặn IP nội bộ/SSRF, đọc luồng giới hạn byte (`413`), kiểm tra DVCQG/HS/MST, `Net::HTTP` chống chuyển hướng và header bảo mật |
 | `lib/dos_law_rails/webhook_replay_cache.rb` | Bộ đệm chống trùng `delivery_id` theo TTL an toàn đa luồng (`Mutex`), khóa `:in_flight` nguyên tử ngăn hai yêu cầu trùng chạy song song, thu hồi FIFO chỉ cho mục `:done` và hoàn tác (`release`/`forget`) khi lỗi |
 | `lib/dos_law_rails/webhook_verifier.rb` | `DosLawWebhookVerifier`: kiểm chứng `HMAC-SHA256` thời gian hằng trên `"<timestamp>.<raw_body>"` với `X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature: v1=<hex>`, cửa sổ ±300 giây, từ chối header trùng lặp, ràng buộc `delivery_id` header/body và hỗ trợ đủ 4 nhánh `WebhookEvent` chuẩn |

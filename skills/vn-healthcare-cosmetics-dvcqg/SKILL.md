@@ -5,7 +5,7 @@ description: "Audit Vietnamese cosmetics (`06/2011/TT-BYT`, `09/2015/TT-BYT`), o
 
 # Vietnam Healthcare, Cosmetics, Supplements & Medical Device DVCQG Audit (`api.dos.ai/mcp/law`)
 
-Audit Vietnamese Ministry of Health (MOH) and DVCQG product dossiers (`.csv`, `.json`) and marketing/labeling copy (`.md`, `.txt`) across **Cosmetics (`06/2011/TT-BYT`)**, **Foods & Health Supplements (`15/2018/NĐ-CP`)**, **Medical Devices Class A–D (`98/2021/NĐ-CP` & `07/2023/NĐ-CP`)**, **Pharmacy (`105/2016/QH13` amended by `44/2024/QH15`)**, and **Advertising Law `16/2012/QH13`** via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.53.0` with `$DOS_API_KEY`) and REST v1 (`https://api.dos.ai/v1/law`).
+Audit Vietnamese Ministry of Health (MOH) and DVCQG product dossiers (`.csv`, `.json`) and marketing/labeling copy (`.md`, `.txt`) across **Cosmetics (`06/2011/TT-BYT`)**, **Foods & Health Supplements (`15/2018/NĐ-CP`)**, **Medical Devices Class A–D (`98/2021/NĐ-CP` & `07/2023/NĐ-CP`)**, **Pharmacy (`105/2016/QH13` amended by `44/2024/QH15`)**, and **Advertising Law `16/2012/QH13`** via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.54.0` with `$DOS_API_KEY`) and REST v1 (`https://api.dos.ai/v1/law`).
 
 > **Disclaimer:** Not legal advice, not medical advice, not tax advice, and not professional advice. For general legal, regulatory, and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer, qualified medical/regulatory professional, or certified tax adviser before making legal, clinical, dossier-filing, advertising, or tax decisions.
 >

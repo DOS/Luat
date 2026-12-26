@@ -179,7 +179,7 @@ describe("DOS/Luat 20 Vietnam Enterprise & Vertical Agent Skills Parity (Issue #
     }
   });
 
-  it("enforces @dos.ai/law@0.53.0 anchor, bilingual EN+VI disclaimers, Closed-Core hygiene, date_a <= date_b, #545 non-swapped codes & valid MCP args on the 4 new vertical skills", () => {
+  it("enforces @dos.ai/law@0.54.0 anchor, bilingual EN+VI disclaimers, Closed-Core hygiene, date_a <= date_b, #545 non-swapped codes & valid MCP args on the 4 new vertical skills", () => {
     const toolSchemas = new Map(
       mcpToolsJson.tools.map((t) => [t.name, new Set(Object.keys(t.inputSchema?.properties || {}))])
     );
@@ -187,9 +187,10 @@ describe("DOS/Luat 20 Vietnam Enterprise & Vertical Agent Skills Parity (Issue #
       const rel = `skills/${dirName}/SKILL.md`;
       const content = readFileSync(join(REPO_ROOT, rel), "utf8");
 
-      assert.ok(content.includes("@dos.ai/law@0.53.0"), `${rel} must anchor @dos.ai/law@0.53.0`);
+      assert.ok(content.includes("@dos.ai/law@0.54.0"), `${rel} must anchor @dos.ai/law@0.54.0`);
       assert.equal(content.includes("0.50.0"), false, `${rel} must not contain stale 0.50.0 anchor`);
       assert.equal(content.includes("0.52.0"), false, `${rel} must not contain stale 0.52.0 anchor`);
+      assert.equal(content.includes("0.53.0"), false, `${rel} must not contain stale 0.53.0 anchor`);
       assert.ok(content.includes("https://api.dos.ai/v1/law"), `${rel} missing canonical REST v1 endpoint`);
       assert.ok(content.includes("HOLD"), `${rel} missing HOLD gate`);
       assert.ok(content.includes("WARN"), `${rel} missing WARN gate`);
@@ -406,10 +407,14 @@ describe("DOS/Luat 20 Vietnam Enterprise & Vertical Agent Skills Parity (Issue #
       "https://online.gov.vn/",
       "POST /risk/invoice-check",
       "examples/vn-ecommerce-platform-tax-compliance/src/cli.mjs",
-      "Note on starter scope (`>= 2026-07-01`)",
     ]) {
       assert.ok(content.includes(marker), `vn-ecommerce-tax-117-2025 missing required marker: ${marker}`);
     }
+    assert.equal(
+      content.includes("Older offline"),
+      false,
+      "vn-ecommerce-tax-117-2025 must not retain temporary Stage A starter-scope caveat after Stage A merge"
+    );
     assert.equal(
       content.includes("invoice-vendor-check"),
       false,
@@ -434,7 +439,6 @@ describe("DOS/Luat 20 Vietnam Enterprise & Vertical Agent Skills Parity (Issue #
       "248/2026/NĐ-CP",
       "Art. 53",
       "2027-06-30",
-      "Note on starter scope (`>= 2026-07-01` quarterly provisional CIT)",
       "2026-07-31",
       "2026-11-02",
     ]) {
@@ -443,6 +447,11 @@ describe("DOS/Luat 20 Vietnam Enterprise & Vertical Agent Skills Parity (Issue #
         `vn-statutory-calendar missing 2026-07-01 cutover marker: ${marker}`
       );
     }
+    assert.equal(
+      calendarContent.includes("Older offline"),
+      false,
+      "vn-statutory-calendar must not retain temporary Stage A starter-scope caveat after Stage A merge"
+    );
   });
 
   it("updates skills/README.md, skills/README.vi.md, site/llms.txt, and site/llms-full.txt to all 20 skills", () => {
@@ -458,7 +467,7 @@ describe("DOS/Luat 20 Vietnam Enterprise & Vertical Agent Skills Parity (Issue #
       ["skills/README.md", readmeEn],
       ["skills/README.vi.md", readmeVi],
     ]) {
-      assert.ok(md.includes("@dos.ai/law@0.53.0"), `${label} must preserve @dos.ai/law@0.53.0 anchor`);
+      assert.ok(md.includes("@dos.ai/law@0.54.0"), `${label} must preserve @dos.ai/law@0.54.0 anchor`);
       assert.equal(/\b16 (?:skills|kỹ năng)\b/i.test(md), false, `${label} still has stale 16-skill count`);
       assert.match(md, /\b20 (?:skills|kỹ năng)/i, `${label} must announce 20 skills`);
       const tableRows = md.split(/\r?\n/).filter((line) => line.startsWith("| **`vn-"));
