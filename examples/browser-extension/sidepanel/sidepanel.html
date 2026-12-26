@@ -96,6 +96,16 @@
         data-tab="procedure"
         data-i18n="tabProcedure"
       >Thủ tục TTHC</button>
+      <button
+        id="tab-compliance"
+        class="tab-btn tab-btn-wide"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-compliance"
+        data-tab="compliance"
+        data-i18n="tabCompliance"
+      >Quét 4 ngành VN</button>
     </nav>
 
     <main class="main-content">
@@ -242,8 +252,12 @@
             <div class="field-group">
               <label for="select-hs-regime" data-i18n="hsRegimeLabel">Biểu thuế / FTA</label>
               <select id="select-hs-regime" name="regime">
-                <option value="" data-i18n="hsRegimeAll">Tất cả (tính thuế mặc định MFN)</option>
+                <option value="" data-i18n="hsRegimeAll">Tất cả 21 biểu thuế (tính thuế mặc định MFN)</option>
                 <option value="MFN">MFN</option>
+                <option value="NORMAL">NORMAL</option>
+                <option value="EXPORT">EXPORT</option>
+                <option value="VAT">VAT</option>
+                <option value="SCT">SCT</option>
                 <option value="EVFTA">EVFTA</option>
                 <option value="CPTPP">CPTPP</option>
                 <option value="ATIGA">ATIGA</option>
@@ -322,8 +336,13 @@
               type="search"
               required
               data-i18n-placeholder="procedureQueryPlaceholder"
-              placeholder="Ví dụ: 2.002057, 1.004628 hoặc đăng ký doanh nghiệp"
+              placeholder="Ví dụ: 2.002043, 1.001193, 1.004602 hoặc đăng ký doanh nghiệp"
             >
+          </div>
+          <div class="preset-row" role="group" aria-label="Tra nhanh mã TTHC #545" data-i18n-aria="procedurePresetsAria">
+            <button type="button" class="preset-btn" data-procedure-preset="2.002043" data-i18n="procedurePresetEnterprise">2.002043 · Thành lập CTCP (#545)</button>
+            <button type="button" class="preset-btn" data-procedure-preset="1.001193" data-i18n="procedurePresetBirth">1.001193 · Khai sinh</button>
+            <button type="button" class="preset-btn" data-procedure-preset="1.004602" data-i18n="procedurePresetTravel">1.004602 · Lữ hành QT</button>
           </div>
           <div class="field-row">
             <div class="field-group">
@@ -341,6 +360,51 @@
             </div>
           </div>
           <button type="submit" class="primary-btn" data-i18n="submitProcedure">Tra cứu Thủ tục hành chính (TTHC)</button>
+        </form>
+      </section>
+
+      <!-- Tab 7: Vietnam 4-Vertical Compliance Scanner & #545 TTHC/HS Quick-Check -->
+      <section
+        id="panel-compliance"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-compliance"
+        data-panel="compliance"
+        hidden
+      >
+        <form id="form-compliance" class="lookup-form" novalidate>
+          <div class="field-group">
+            <label for="input-compliance-text" data-i18n="complianceTextLabel">Văn bản trang web, điều khoản hợp đồng hoặc quảng cáo</label>
+            <textarea
+              id="input-compliance-text"
+              name="text"
+              rows="4"
+              required
+              data-i18n-placeholder="complianceTextPlaceholder"
+              placeholder="Dán đoạn văn bản để quét BĐS (29/2023), FinTech/AML (14/2022, 52/2024), Y tế/Mỹ phẩm (15/2018), Thuế TMĐT (117/2025) &amp; TTHC #545 / HS..."
+            ></textarea>
+          </div>
+          <div class="field-row">
+            <div class="field-group">
+              <label for="select-compliance-vertical" data-i18n="complianceVerticalLabel">Lĩnh vực quét</label>
+              <select id="select-compliance-vertical" name="vertical">
+                <option value="all" data-i18n="complianceVerticalAll">Tất cả 4 ngành + #545</option>
+                <option value="real_estate" data-i18n="complianceVerticalRealEstate">Bất động sản (31/2024 &amp; 29/2023)</option>
+                <option value="fintech_aml" data-i18n="complianceVerticalFintech">FinTech &amp; AML (14/2022 &amp; 52/2024)</option>
+                <option value="healthcare_cosmetics" data-i18n="complianceVerticalHealthcare">Y tế, Mỹ phẩm &amp; TPBVSK (15/2018)</option>
+                <option value="ecommerce_tax" data-i18n="complianceVerticalEcommerce">Thuế sàn TMĐT (117/2025/NĐ-CP)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="input-compliance-date" data-i18n="asOfDateLabel">Ngày hiệu lực</label>
+              <input id="input-compliance-date" name="asOfDate" type="date">
+            </div>
+          </div>
+          <label class="checkbox-row" for="input-compliance-live">
+            <input id="input-compliance-live" name="liveVerify" type="checkbox">
+            <span data-i18n="complianceLiveVerifyLabel">Xác minh trực tuyến mã TTHC &amp; HS qua DOS.AI API (khi đã có API Key)</span>
+          </label>
+          <button type="submit" class="primary-btn" data-i18n="submitCompliance">Quét tuân thủ 4 ngành VN</button>
         </form>
       </section>
 

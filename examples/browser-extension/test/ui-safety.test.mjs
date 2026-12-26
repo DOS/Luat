@@ -49,6 +49,7 @@ const HTML_FILES = [
 const JS_FILES = [
   resolve(EXT_ROOT, "sidepanel/sidepanel.js"),
   resolve(EXT_ROOT, "options/options.js"),
+  resolve(EXT_ROOT, "src/vertical-scanner.mjs"),
 ];
 
 /**
@@ -280,11 +281,12 @@ describe("Domain Helpers: VBHN, Fail-Closed Risk Banner, Pending Lookup & Option
     assert.equal(classifyRiskBanner({ decision: "ALLOW", risk_level: "LOW", notices: [] }).decision, "ALLOW");
   });
 
-  it("mapPendingLookupToTab routes all 6 legal intents accurately", () => {
-    assert.equal(TABS.length, 6);
+  it("mapPendingLookupToTab routes all 7 legal intents accurately", () => {
+    assert.equal(TABS.length, 7);
     assert.equal(mapPendingLookupToTab({ intent: "mst", text: "0101234567" }).tab, "risk");
     assert.equal(mapPendingLookupToTab({ intent: "hs_code", text: "8471.30.20" }).tab, "hs");
-    assert.equal(mapPendingLookupToTab({ intent: "procedure", text: "2.002057" }).tab, "procedure");
+    assert.equal(mapPendingLookupToTab({ intent: "procedure", text: "2.002043" }).tab, "procedure");
+    assert.equal(mapPendingLookupToTab({ menuItemId: "dos-law-compliance", selectionText: "đặt cọc 10%" }).tab, "compliance");
     assert.equal(mapPendingLookupToTab({ intent: "template_id", text: "proc:01" }).tab, "template");
     assert.equal(mapPendingLookupToTab({ intent: "precedent", text: "08/2016/AL" }).tab, "precedent");
     assert.equal(mapPendingLookupToTab({ intent: "canonical_uri", text: "vn/luat/2020/59-2020-qh14" }).tab, "citation");
@@ -688,5 +690,161 @@ describe("Safe DOM Builder & XSS Immunity", () => {
     assert.equal(container.findAll((n) => n.tagName === "A").length, 0);
     assert.ok(container.textContent.includes(SIDEPANEL_I18N.vi.procedureBlockedLink));
     assert.ok(container.textContent.includes(SIDEPANEL_I18N.vi.procedureDisclaimerBody));
+  });
+
+  it("exposes all 21 HS/FTA regimes and canonical #545 TTHC presets in sidepanel.html and safely renders 4-vertical compliance scans", () => {
+    const html = readFileSync(resolve(EXT_ROOT, "sidepanel/sidepanel.html"), "utf8");
+    for (const regime of [
+      "MFN",
+      "NORMAL",
+      "EXPORT",
+      "VAT",
+      "SCT",
+      "ATIGA",
+      "ACFTA",
+      "AJCEP",
+      "VJEPA",
+      "AKFTA",
+      "AANZFTA",
+      "AIFTA",
+      "VKFTA",
+      "VCFTA",
+      "VN_EAEU",
+      "CPTPP",
+      "EVFTA",
+      "UKVFTA",
+      "RCEP",
+      "AHKFTA",
+      "VIFTA",
+    ]) {
+      assert.ok(
+        html.includes(`value="${regime}"`),
+        `sidepanel.html HS regime dropdown must include ${regime}`
+      );
+    }
+    assert.ok(html.includes('data-procedure-preset="2.002043"'));
+    assert.ok(html.includes('data-procedure-preset="1.001193"'));
+    assert.ok(html.includes('data-procedure-preset="1.004602"'));
+
+    const doc = createMockDocument();
+    const container = doc.createElement("section");
+    const xssPayload = '<img src=x onerror="alert(1)"><script>xss()</script>';
+
+    renderResultsToContainer(
+      doc,
+      container,
+      "compliance",
+      {
+        ok: true,
+        data: {
+          decision: "HOLD",
+          as_of_date: "2026-07-01",
+          vbhn_detected: true,
+          summary: { total_findings: 1, hold_count: 1, warn_count: 0 },
+          detected_tthc_codes: [
+            {
+              procedure_code: "2.002043",
+              name_vi: "Đăng ký thành lập công ty cổ phần",
+              name_en: "Enterprise Registration",
+              has_drift_alert: true,
+              source_url:
+                "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+            },
+            {
+              procedure_code: "1.001193",
+              name_vi: "Đăng ký khai sinh",
+              name_en: "Birth Registration",
+              has_drift_alert: false,
+              source_url: "https://evil.example.com/spoof-dvcqg",
+            },
+          ],
+          detected_hs_codes: [{ code: "84713020", code_formatted: "8471.30.20" }],
+          detected_fta_regimes: ["EVFTA", "CPTPP"],
+          ecommerce_rate_schedule: {
+            goods: { vat_pct: 1, pit_resident_pct: 0.5, pit_non_resident_pct: 1 },
+            services: { vat_pct: 5, pit_resident_pct: 2, pit_non_resident_pct: 5 },
+            transport_or_attached_services: { vat_pct: 3, pit_resident_pct: 1.5, pit_non_resident_pct: 2 },
+          },
+          findings: [
+            {
+              id: "re-deposit",
+              vertical: "real_estate",
+              decision: "HOLD",
+              statute: "29/2023/QH15 Art. 23(5)",
+              title_vi: `Đặt cọc vượt 5% ${xssPayload}`,
+              title_en: `Deposit exceeds 5% ${xssPayload}`,
+              detail_vi: `Chi tiết ${xssPayload}`,
+              detail_en: `Details ${xssPayload}`,
+              matched_text: `đặt cọc 10% ${xssPayload}`,
+              recommended_endpoint: "POST /v1/law/citations/verify",
+            },
+          ],
+        },
+      },
+      "en"
+    );
+
+    assert.equal(container.findAll((n) => n.tagName === "IMG" || n.tagName === "SCRIPT").length, 0);
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceDisclaimerBody));
+    assert.ok(container.textContent.includes("Not legal advice, not medical advice, and not tax advice"));
+    assert.ok(container.textContent.includes("Enterprise Registration"));
+    assert.ok(container.textContent.includes("8471.30.20"));
+    assert.ok(container.textContent.includes("EVFTA"));
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceRateGoods));
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.vbhnNoticeTitle));
+    const links = container.findAll((n) => n.tagName === "A");
+    assert.equal(links.length, 1, "Only valid https://dichvucong.gov.vn/ link may render");
+    assert.ok(links[0].getAttribute("href").startsWith("https://dichvucong.gov.vn/"));
+
+    // Verify Vietnamese disclaimer rendering too
+    renderResultsToContainer(
+      doc,
+      container,
+      "compliance",
+      {
+        ok: true,
+        data: { decision: "ALLOW", as_of_date: "2026-07-01", summary: { total_findings: 0 }, findings: [] },
+      },
+      "vi"
+    );
+    assert.ok(container.textContent.includes("Không phải tư vấn pháp lý, không phải tư vấn y tế và không phải tư vấn thuế"));
+
+    // Verify live verification errors, live drift escalation, and truncation warning render safely
+    renderResultsToContainer(
+      doc,
+      container,
+      "compliance",
+      {
+        ok: true,
+        data: {
+          decision: "ALLOW",
+          as_of_date: "2026-07-01",
+          truncated: true,
+          live_verified: false,
+          live_skipped_codes: ["TTHC 1.004699"],
+          live_verification_errors: ["HS 84713020: 401 Bearer secret_live_tok_999"],
+          live_procedures: [
+            {
+              procedure_code: "2.002057",
+              name: `Live Drift ${xssPayload}`,
+              has_drift_alert: true,
+              source_url:
+                "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002057",
+            },
+          ],
+          summary: { total_findings: 0 },
+          findings: [],
+        },
+      },
+      "en"
+    );
+    assert.equal(container.findAll((n) => n.tagName === "IMG" || n.tagName === "SCRIPT").length, 0);
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceDecisionHold));
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceTruncatedTitle));
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceLiveErrorsHeading));
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceLiveSkippedHeading));
+    assert.ok(container.textContent.includes("TTHC 1.004699"));
+    assert.ok(container.textContent.includes("2.002057"));
+    assert.equal(container.textContent.includes("secret_live_tok_999"), false);
   });
 });

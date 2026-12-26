@@ -252,7 +252,7 @@ describe("service-worker.mjs — static MV3 hygiene", () => {
 });
 
 describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
-  it("onInstalled sets openPanelOnActionClick: true and registers 7 selection context menus", async () => {
+  it("onInstalled sets openPanelOnActionClick: true and registers 8 selection context menus", async () => {
     const { chromeApi, listeners, calls } = createMockChrome();
     registerServiceWorker(chromeApi);
 
@@ -261,11 +261,12 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
 
     assert.deepEqual(calls.setPanelBehavior, [{ openPanelOnActionClick: true }]);
     assert.equal(calls.contextMenusRemoveAll, 1);
-    assert.equal(calls.contextMenusCreate.length, 7);
+    assert.equal(calls.contextMenusCreate.length, 8);
     assert.deepEqual(
       calls.contextMenusCreate.map((m) => m.id),
       CONTEXT_MENU_ITEMS.map((m) => m.id),
     );
+    assert.ok(calls.contextMenusCreate.some((m) => m.id === "dos-law-compliance"));
     for (const item of calls.contextMenusCreate) {
       assert.deepEqual(item.contexts, ["selection"]);
     }
@@ -803,5 +804,291 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     assert.equal(searchProc.response.data.items.length, 1);
     assert.ok(fetchCalls[1].url.startsWith("https://api.dos.ai/v1/law/procedures?"));
     assert.ok(fetchCalls[1].url.includes("level=ministry"));
+  });
+
+  it("handles DOS_LAW_SCAN_COMPLIANCE offline & live-verified (#545 TTHC + HS + 4 VN verticals) and 22-tool parity actions", async () => {
+    const { chromeApi, listeners } = createMockChrome();
+    const fetchCalls = [];
+    registerServiceWorker(chromeApi, {
+      async fetchImpl(url, init) {
+        fetchCalls.push({ url, init });
+        if (url.includes("/procedures/2.002043")) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "x-request-id": "req-sw-545-proc" }),
+            async text() {
+              return JSON.stringify({
+                procedure_code: "2.002043",
+                name: "Đăng ký thành lập công ty cổ phần",
+                has_drift_alert: true,
+                source_url:
+                  "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+              });
+            },
+          };
+        }
+        if (url.includes("/hs-codes/84713020")) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "x-request-id": "req-sw-545-hs" }),
+            async text() {
+              return JSON.stringify({
+                code: "84713020",
+                code_formatted: "8471.30.20",
+                rates: [{ regime: "EVFTA", rate_pct: 0 }],
+              });
+            },
+          };
+        }
+        if (url.includes("/entitlements")) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "x-request-id": "req-sw-ent" }),
+            async text() {
+              return JSON.stringify({ tier: "usage_based_cloud", can_write: true });
+            },
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "x-request-id": "req-sw-gen" }),
+          async text() {
+            return JSON.stringify({ ok: true });
+          },
+        };
+      },
+    });
+    const onMessage = listeners.onMessage[0];
+
+    await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SAVE_CONFIG,
+      baseUrl: "https://api.dos.ai",
+      apiKey: "dos_sk_sw_compliance_key",
+    });
+
+    // 1. Offline scan requires zero network calls
+    const offlineScan = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+      text: "Đặt cọc 10% căn hộ hình thành trong tương lai theo Luật 66/2014/QH13 và thủ tục 2.002043.",
+      vertical: "all",
+      asOfDate: "2026-07-01",
+      liveVerify: false,
+    });
+    assert.equal(offlineScan.response.ok, true);
+    assert.equal(offlineScan.response.data.decision, "HOLD");
+    assert.equal(fetchCalls.length, 0);
+
+    // 2. Live-verified scan calls GET /procedures/2.002043 and GET /hs-codes/84713020
+    const liveScan = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+      text: "Thủ tục 2.002043 căn cứ Nghị định 01/2021/NĐ-CP và mã HS 8471.30.20 (EVFTA).",
+      vertical: "all",
+      asOfDate: "2026-07-01",
+      liveVerify: true,
+    });
+    assert.equal(liveScan.response.ok, true);
+    assert.equal(liveScan.response.data.live_verified, true);
+    assert.equal(liveScan.response.data.live_procedures[0].procedure_code, "2.002043");
+    assert.equal(liveScan.response.data.live_hs_codes[0].code, "84713020");
+    assert.equal(fetchCalls.length, 2);
+    assert.match(fetchCalls[0].url, /\/v1\/law\/procedures\/2\.002043/);
+    assert.match(fetchCalls[1].url, /\/v1\/law\/hs-codes\/84713020/);
+
+    // 3. 22-tool parity lookup actions work WITHOUT dummy query (entitlements & obligations)
+    const entRes = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      action: "entitlements",
+    });
+    assert.equal(entRes.response.ok, true);
+    assert.equal(entRes.response.data.tier, "usage_based_cloud");
+
+    const obligRes = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      action: "obligations",
+      periodYm: "2026-07",
+      entityProfile: { entity_type: "sme" },
+    });
+    assert.equal(obligRes.response.ok, true);
+
+    const catalogRes = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      action: "catalog",
+    });
+    assert.equal(catalogRes.response.ok, true);
+
+    // 4. Live scan with zero detected TTHC/HS codes must set live_verified: false
+    const noCodesLive = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+      text: "Văn bản thông thường không có mã TTHC hoặc mã HS.",
+      vertical: "all",
+      asOfDate: "2026-07-01",
+      liveVerify: true,
+    });
+    assert.equal(noCodesLive.response.ok, true);
+    assert.equal(noCodesLive.response.data.live_verified, false);
+
+    // 5. SCAN_COMPLIANCE accepts snake_case as_of_date and rejects malformed dates fail-closed
+    const snakeHistorical = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+      text: "Theo Nghị định 01/2021/NĐ-CP đăng ký doanh nghiệp.",
+      vertical: "all",
+      as_of_date: "2024-06-01",
+      live_verify: false,
+    });
+    assert.equal(snakeHistorical.response.ok, true);
+    assert.equal(snakeHistorical.response.data.as_of_date, "2024-06-01");
+    assert.equal(
+      snakeHistorical.response.data.findings.some((f) => f.code === "DECREE_01_2021_SUPERSEDED"),
+      false
+    );
+    const badDate = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+      text: "Theo Nghị định 01/2021/NĐ-CP.",
+      as_of_date: "2026-02-30",
+    });
+    assert.equal(badDate.response.ok, false);
+    assert.match(badDate.response.error, /YYYY-MM-DD/);
+
+    // 6. DOS_LAW_LOOKUP with action="compliance_scan" also accepts as_of_date and rejects malformed dates
+    const lookupSnakeDate = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      action: "compliance_scan",
+      tab: "compliance",
+      query: "Theo Nghị định 01/2021/NĐ-CP đăng ký doanh nghiệp.",
+      as_of_date: "2024-06-01",
+    });
+    assert.equal(lookupSnakeDate.response.ok, true);
+    assert.equal(lookupSnakeDate.response.data.as_of_date, "2024-06-01");
+    const lookupBadDate = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      action: "compliance_scan",
+      tab: "compliance",
+      query: "Theo Nghị định 01/2021/NĐ-CP.",
+      asOfDate: "2026-02-30",
+    });
+    assert.equal(lookupBadDate.response.ok, false);
+    assert.match(lookupBadDate.response.error, /YYYY-MM-DD/);
+
+    // 7. DOS_LAW_LOOKUP with action="impact" forwards snake_case project_id
+    const impactRes = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      action: "impact",
+      doc_uri: "vn://law/qh15/2023/29",
+      date_a: "2024-08-01",
+      date_b: "2026-07-01",
+      project_id: "11111111-1111-4111-8111-111111111111",
+    });
+    assert.equal(impactRes.response.ok, true);
+    const impactCall = fetchCalls.find((c) => c.url.includes("/compliance/impact"));
+    assert.ok(impactCall);
+    assert.equal(
+      JSON.parse(impactCall.init.body).project_id,
+      "11111111-1111-4111-8111-111111111111"
+    );
+  });
+
+  it("escalates compliance decision fail-safe on live drift (HOLD) or live API error (WARN)", async () => {
+    const { chromeApi, listeners } = createMockChrome();
+    registerServiceWorker(chromeApi, {
+      async fetchImpl(url) {
+        if (url.includes("/procedures/2.002057")) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "x-request-id": "req-sw-live-drift" }),
+            async text() {
+              return JSON.stringify({
+                procedure_code: "2.002057",
+                name: "Đăng ký doanh nghiệp",
+                has_drift_alert: true,
+                source_url:
+                  "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002057",
+              });
+            },
+          };
+        }
+        return {
+          ok: false,
+          status: 401,
+          headers: new Headers({ "x-request-id": "req-sw-live-401" }),
+          async text() {
+            return JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Invalid key" } });
+          },
+        };
+      },
+    });
+    const onMessage = listeners.onMessage[0];
+    await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SAVE_CONFIG,
+      baseUrl: "https://api.dos.ai",
+      apiKey: "dos_sk_sw_live_fail_key",
+    });
+
+    // Non-#545 TTHC code 2.002057 has offline ALLOW, but live API reports drift -> escalated to HOLD
+    const liveDrift = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+      text: "Kiểm tra mã thủ tục 2.002057.",
+      vertical: "all",
+      asOfDate: "2026-07-01",
+      liveVerify: true,
+    });
+    assert.equal(liveDrift.response.ok, true);
+    assert.equal(liveDrift.response.data.decision, "HOLD");
+    assert.equal(liveDrift.response.data.live_verified, true);
+
+    // Live 401 failure on clean text -> live_verified: false, errors captured, escalated to WARN
+    const liveErr = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+      text: "Kiểm tra mã HS 8471.30.20.",
+      vertical: "all",
+      asOfDate: "2026-07-01",
+      liveVerify: true,
+    });
+    assert.equal(liveErr.response.ok, true);
+    assert.equal(liveErr.response.data.live_verified, false);
+    assert.equal(liveErr.response.data.decision, "WARN");
+    assert.equal(liveErr.response.data.live_verification_errors.length, 1);
+
+    // >3 TTHC codes: 4th code is reported in live_skipped_codes, live_verified: false, decision escalated to WARN
+    const { chromeApi: capChrome, listeners: capListeners } = createMockChrome();
+    registerServiceWorker(capChrome, {
+      async fetchImpl(url) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "x-request-id": "req-sw-cap" }),
+          async text() {
+            const code = url.split("/procedures/")[1]?.split("?")[0] ?? "";
+            return JSON.stringify({
+              procedure_code: code,
+              name: "Clean procedure",
+              has_drift_alert: false,
+              source_url: `https://dichvucong.gov.vn/p/home/dvc.html?ma=${code}`,
+            });
+          },
+        };
+      },
+    });
+    const capOnMessage = capListeners.onMessage[0];
+    await sendMockMessage(capOnMessage, {
+      type: MESSAGE_TYPES.SAVE_CONFIG,
+      baseUrl: "https://api.dos.ai",
+      apiKey: "dos_sk_sw_cap_key",
+    });
+    const fourCodes = await sendMockMessage(capOnMessage, {
+      type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+      text: "Tra cứu 4 mã: 1.001193, 1.004602, 1.004628 và 1.004699.",
+      vertical: "all",
+      asOfDate: "2026-07-01",
+      liveVerify: true,
+    });
+    assert.equal(fourCodes.response.ok, true);
+    assert.equal(fourCodes.response.data.live_verified, false);
+    assert.equal(fourCodes.response.data.decision, "WARN");
+    assert.deepEqual(fourCodes.response.data.live_skipped_codes, ["TTHC 1.004699"]);
   });
 });

@@ -4,21 +4,31 @@ import { after, before, describe, test } from "node:test";
 
 import {
   BETA_API_BASE_URL,
+  CANONICAL_545_PROCEDURES,
+  CANONICAL_MCP_TOOLS,
+  CANONICAL_REST_V1_OPERATIONS,
   CURATED_CONTRACT_CATEGORIES,
+  DECREE_117_RATES,
   DEFAULT_API_BASE_URL,
   HS_TARIFF_DISCLAIMERS,
   HS_TARIFF_REGIMES,
+  MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER_VI,
   PROCEDURE_DISCLAIMERS,
   PROCEDURE_LEVELS,
   TEMPLATE_LANGUAGES,
   TEMPLATE_SOURCE_FILTERS,
   TEMPLATE_SOURCE_TYPES,
+  VERTICAL_COMPLIANCE_DISCLAIMERS,
   assertAllowedApiBaseUrl,
+  calculateDecree117Withholding,
   classifyRiskGate,
+  detect545TthcAndHsInText,
   detectHsCode8,
   detectProcedureCode,
   detectSelectionIntent,
+  extractVndAmounts,
   formatHsCodeDisplay,
+  getCanonical545Procedure,
   isAllowedApiBaseUrl,
   isConsolidatedVbhn,
   isOfficialDvcqgUrl,
@@ -29,14 +39,17 @@ import {
   isValidDocxDownloadPath,
   isValidHsCode,
   isValidIsoDate,
+  isValidPeriodYm,
   isValidProcedureCodeOrSlug,
   isValidTaxCode,
   isValidTemplateId,
+  isValidUuid,
   normalizeHsCodeInput,
   partitionOperativeAndVbhn,
   redactSecrets,
   sanitizeDvcqgSourceUrl,
   sanitizeOfficialGovDownloadUrl,
+  scanVietnamVerticalCompliance,
   summarizeProcedureDrift,
 } from "../src/core.mjs";
 import {
@@ -1202,5 +1215,1305 @@ describe("api-client.mjs — all 9 REST v1 routes & security guards", () => {
     } finally {
       await new Promise((r) => srv.close(r));
     }
+  });
+});
+
+describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4 VN vertical scanners", () => {
+  test("exports exact 22 canonical MCP tools and 37 REST v1 operations with full client method parity", async () => {
+    assert.equal(CANONICAL_MCP_TOOLS.length, 22);
+    assert.equal(new Set(CANONICAL_MCP_TOOLS).size, 22);
+    assert.equal(CANONICAL_REST_V1_OPERATIONS.length, 37);
+    assert.equal(new Set(CANONICAL_REST_V1_OPERATIONS).size, 37);
+    assert.equal(HS_TARIFF_REGIMES.length, 21);
+
+    assert.equal(isValidPeriodYm("2026-12"), true);
+    assert.equal(isValidPeriodYm("2026-13"), false);
+    assert.equal(isValidUuid("123e4567-e89b-12d3-a456-426614174000"), true);
+    assert.equal(isValidUuid("not-a-uuid"), false);
+
+    const calls = [];
+    const client = createDosLawExtensionClient({
+      baseUrl: "https://api.dos.ai/v1/law",
+      apiKey: "dos_sk_parity_test_key",
+      async fetchImpl(url, init) {
+        calls.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : null });
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "x-request-id": "req-parity-1" }),
+          async text() {
+            return JSON.stringify({ ok: true });
+          },
+        };
+      },
+    });
+
+    for (const opId of CANONICAL_REST_V1_OPERATIONS) {
+      assert.equal(
+        typeof client[opId],
+        "function",
+        `Expected client.${opId}() to exist for full 37-operation OpenAPI v1 parity`
+      );
+    }
+
+    const uuid = "123e4567-e89b-12d3-a456-426614174000";
+    await client.getArticle({ nodeUri: "vn/nd/2025/168-nd-cp/art-1", asOfDate: "2026-07-01" });
+    await client.getLawAsOf({ docUri: "vn/nd/2025/168-nd-cp", asOfDate: "2026-07-01", locale: "vi" });
+    await client.compareVersions({ nodeUri: "vn/luat/2024/48-2024-qh15/art-14", dateA: "2025-07-01", dateB: "2026-01-01" });
+    await client.getRelatedLaws({ docUri: "vn/nd/2025/117-nd-cp", depth: 2 });
+    await client.getRecentChanges({ sinceDate: "2025-07-01", domains: ["tax"] });
+    await client.browseCatalog({ q: "bất động sản", scope: "central", page: 1, limit: 10 });
+    await client.getWikiTopic({ slugOrQuery: "thue-tmdt-117-2025" });
+    await client.getWikiTopicBySlug("thue-tmdt-117-2025", { includeStale: false });
+    await client.checkObligations({ periodYm: "2026-07", entityProfile: { entity_type: "sme" } });
+    await client.assessRegulatoryImpact({
+      docUri: "vn/nd/2025/117-nd-cp",
+      dateA: "2025-06-01",
+      dateB: "2025-07-01",
+      entityProfile: { entity_type: "hkd" },
+    });
+    await client.subscribeChanges({ domains: ["tax"], deliveryMode: "in_app_only" });
+    await client.listWatchSubscriptions();
+    await client.deleteWatchSubscription(uuid);
+    await client.submitFeedback({
+      category: "effectiveness_status",
+      summary: "Decree 01/2021/NĐ-CP replaced by 168/2025/NĐ-CP",
+      officialReferenceUrl: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx",
+    });
+    await client.listAnnotations();
+    await client.createAnnotation({
+      kind: "bookmark",
+      nodeUri: "vn/luat/2023/29-2023-qh15/art-25",
+      title: "Off-plan payment caps",
+    });
+    await client.deleteAnnotation(uuid);
+    await client.getEntitlements();
+    await client.listMstWatchlist({ limit: 20, offset: 0 });
+    await client.addMstWatchlistItems({ items: [{ tax_code: "0101234567" }] });
+    await client.deleteMstWatchlistItem(uuid);
+    await client.createBusinessRiskCorrection({
+      taxCode: "0101234567",
+      evidenceNote: "Tax status restored to 00 active per official notice.",
+    });
+    await client.checkBusinessRisk({ taxCode: "0101234567" });
+
+    assert.equal(calls.length, 23);
+    assert.equal(calls[0].method, "GET");
+    assert.match(calls[0].url, /\/v1\/law\/article\?node_uri=/);
+    assert.equal(calls[12].method, "DELETE");
+    assert.match(calls[12].url, /\/v1\/law\/watch\/subscriptions\/123e4567/);
+
+    // Local validation guards
+    await assert.rejects(() => client.browseCatalog({ scope: "central", province: "ha-noi" }), /Cannot combine/);
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          docUri: "vn/nd/2025/117-nd-cp",
+          dateA: "2026-07-01",
+          dateB: "2025-07-01",
+          entityProfile: { entity_type: "sme" },
+        }),
+      /date_a <= date_b/
+    );
+    await assert.rejects(() => client.deleteAnnotation("bad-id"), /Invalid annotation id/);
+    await assert.rejects(
+      () =>
+        client.submitFeedback({
+          category: "text_error",
+          summary: "Valid length summary text here",
+          officialReferenceUrl: "https://evil.example.com/fake",
+        }),
+      /\.gov\.vn/
+    );
+  });
+
+  test("preserves exact canonical #545 TTHC titles (never swapped) and point-in-time Decree 01/2021 -> 168/2025 drift", () => {
+    assert.equal(CANONICAL_545_PROCEDURES["2.002043"].name_en, "Enterprise Registration");
+    assert.equal(CANONICAL_545_PROCEDURES["1.001193"].name_en, "Birth Registration");
+    assert.equal(
+      CANONICAL_545_PROCEDURES["1.004602"].name_en,
+      "International Travel Business Licensing"
+    );
+
+    const preDrift = getCanonical545Procedure("2.002043", "2025-06-30");
+    assert.equal(preDrift.has_drift_alert, false);
+    assert.equal(preDrift.decision, "ALLOW");
+
+    const postDrift = getCanonical545Procedure("2.002043.H26", "2025-07-01");
+    assert.equal(postDrift.has_drift_alert, true);
+    assert.equal(postDrift.decision, "HOLD");
+    assert.equal(postDrift.name_en, "Enterprise Registration");
+    assert.match(postDrift.source_url, /^https:\/\/dichvucong\.gov\.vn\//);
+
+    const birth = getCanonical545Procedure("1.001193", "2026-07-01");
+    assert.equal(birth.name_vi, "Đăng ký khai sinh");
+    assert.equal(birth.has_drift_alert, false);
+
+    const travel = getCanonical545Procedure("1.004602", "2026-07-01");
+    assert.equal(travel.name_vi, "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế");
+    assert.equal(travel.has_drift_alert, false);
+
+    const extracted = detect545TthcAndHsInText(
+      "Nộp hồ sơ mã 2.002043., 1.001193 và 1.004602; nhập khẩu mã HS 8471.30.20 áp dụng EVFTA / CPTPP / VIFTA.",
+      "2026-07-01"
+    );
+    assert.deepEqual(
+      extracted.tthc.map((p) => p.procedure_code),
+      ["2.002043", "1.001193", "1.004602"]
+    );
+    assert.deepEqual(
+      extracted.hs.map((h) => h.code),
+      ["84713020"]
+    );
+    assert.ok(extracted.regimes.includes("EVFTA"));
+    assert.ok(extracted.regimes.includes("CPTPP"));
+    assert.ok(extracted.regimes.includes("VIFTA"));
+  });
+
+  test("Vertical 1 — Real Estate scanner flags superseded 45/2013, 65/2014, 66/2014, payment caps & Art. 48 cash", () => {
+    const risky = scanVietnamVerticalCompliance(
+      "Hợp đồng mua bán căn hộ hình thành trong tương lai căn cứ Luật Đất đai 45/2013/QH13, Luật Nhà ở 65/2014/QH13 và Luật Kinh doanh BĐS 66/2014/QH13. Chủ đầu tư FDI yêu cầu đặt cọc 10%, thanh toán lần đầu 35%, thu trước khi bàn giao 60%, trước khi cấp Sổ hồng 98% và bên mua thanh toán bằng tiền mặt tại văn phòng.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.equal(risky.decision, "HOLD");
+    const codes = new Set(risky.findings.map((f) => f.code));
+    assert.ok(codes.has("RE_SUPERSEDED_LAND_LAW_2013"));
+    assert.ok(codes.has("RE_SUPERSEDED_HOUSING_LAW_2014"));
+    assert.ok(codes.has("RE_SUPERSEDED_RE_BUSINESS_LAW_2014"));
+    assert.ok(codes.has("RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"));
+    assert.ok(codes.has("RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"));
+    assert.ok(codes.has("RE_PRE_HANDOVER_FDI_EXCEEDS_50_PCT"));
+    assert.ok(codes.has("RE_PRE_PINK_BOOK_EXCEEDS_95_PCT"));
+    assert.ok(codes.has("RE_ART48_CASH_PAYMENT_PROHIBITED"));
+    assert.ok(risky.disclaimer.en.includes("Not legal advice, not medical advice, and not tax advice"));
+    assert.ok(risky.disclaimer.vi.includes("Không phải tư vấn pháp lý, không phải tư vấn y tế và không phải tư vấn thuế"));
+
+    // Domestic >70% pre-handover cap check
+    const domesticOver70 = scanVietnamVerticalCompliance(
+      "Chủ đầu tư trong nước thu trước khi bàn giao 75% giá trị hợp đồng.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.ok(domesticOver70.findings.some((f) => f.code === "RE_PRE_HANDOVER_DOMESTIC_EXCEEDS_70_PCT"));
+
+    // Compliant contract must ALLOW (no false positive on non-cash / <= caps)
+    const compliant = scanVietnamVerticalCompliance(
+      "Áp dụng Luật 31/2024/QH15, 27/2023/QH15 và 29/2023/QH15. Đặt cọc 5%, thanh toán lần đầu 30%, trước bàn giao 70%, trước sổ hồng 95%, thanh toán không dùng tiền mặt qua tài khoản ngân hàng.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.equal(compliant.decision, "ALLOW");
+    assert.equal(compliant.findings.length, 0);
+  });
+
+  test("Vertical 2 — FinTech & AML scanner flags 101/2012 -> 52/2024, 400M LVR/STR, 10M/20M biometric & 5M VAT cashless", () => {
+    const risky = scanVietnamVerticalCompliance(
+      "Chính sách theo Nghị định 101/2012/NĐ-CP và Thông tư 09/2023/TT-NHNN: chuyển khoản 550.000.000 VND không cần xác thực sinh trắc học (OTP-only), chia nhỏ giao dịch để né ngưỡng báo cáo, và hóa đơn 8.000.000 VND thanh toán bằng tiền mặt được khấu trừ VAT theo ngưỡng 20 triệu đồng.",
+      { vertical: "fintech_aml", asOfDate: "2026-07-01" }
+    );
+    assert.equal(risky.decision, "HOLD");
+    const codes = new Set(risky.findings.map((f) => f.code));
+    assert.ok(codes.has("FINTECH_DECREE_101_2012_SUPERSEDED"));
+    assert.ok(codes.has("FINTECH_CIRCULAR_09_2023_SUPERSEDED"));
+    assert.ok(codes.has("FINTECH_AML_LVR_AND_EFT_TRIGGERED"));
+    assert.ok(codes.has("FINTECH_AML_STR_STRUCTURING_SIGNAL"));
+    assert.ok(codes.has("FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION"));
+    assert.ok(codes.has("VAT_CASHLESS_LEGACY_20M_THRESHOLD"));
+    assert.ok(codes.has("VAT_CASHLESS_5M_THRESHOLD_RISK"));
+
+    // 15M/tx transfer without bypass produces WARN biometric check
+    const bioWarn = scanVietnamVerticalCompliance(
+      "Chuyển khoản trực tuyến 15 triệu đồng qua ví điện tử theo NĐ 52/2024/NĐ-CP.",
+      { vertical: "fintech_aml", asOfDate: "2026-07-01" }
+    );
+    assert.equal(bioWarn.decision, "WARN");
+    assert.ok(bioWarn.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_REQUIRED"));
+  });
+
+  test("Vertical 3 — Healthcare/Cosmetics/Supplements flags curative claims & missing Art. 27 disclaimer without false positives on statutory disclaimer", () => {
+    const risky = scanVietnamVerticalCompliance(
+      "Thực phẩm bảo vệ sức khỏe XYZ chữa khỏi tiểu đường, đặc trị ung thư, bác sĩ khuyên dùng thay thế thuốc chữa bệnh. Áp dụng Nghị định 36/2016/NĐ-CP.",
+      { vertical: "healthcare_cosmetics", asOfDate: "2026-07-01" }
+    );
+    assert.equal(risky.decision, "HOLD");
+    const codes = new Set(risky.findings.map((f) => f.code));
+    assert.ok(codes.has("HC_PROHIBITED_CURATIVE_CLAIM"));
+    assert.ok(codes.has("HC_MISSING_ART27_SUPPLEMENT_DISCLAIMER"));
+    assert.ok(codes.has("HC_MEDICAL_DEVICE_DECREE_SUPERSEDED"));
+
+    // Compliant supplement ad WITH verbatim Art. 27 disclaimer must ALLOW (no false positive on "thuốc chữa bệnh" inside disclaimer)
+    const compliant = scanVietnamVerticalCompliance(
+      `Thực phẩm bảo vệ sức khỏe hỗ trợ tăng cường đề kháng theo Nghị định 15/2018/NĐ-CP. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER_VI}.`,
+      { vertical: "healthcare_cosmetics", asOfDate: "2026-07-01" }
+    );
+    assert.equal(compliant.decision, "ALLOW");
+    assert.equal(compliant.findings.length, 0);
+  });
+
+  test("Vertical 4 — E-Commerce Platform Tax (117/2025/NĐ-CP) rates, withholding omission & 70/2025 / 254/2026 e-invoice refs", () => {
+    assert.deepEqual(DECREE_117_RATES.goods, { vat_pct: 1, pit_resident_pct: 0.5, pit_non_resident_pct: 1 });
+    assert.deepEqual(DECREE_117_RATES.services, { vat_pct: 5, pit_resident_pct: 2, pit_non_resident_pct: 5 });
+    assert.deepEqual(DECREE_117_RATES.transport_or_attached_services, {
+      vat_pct: 3,
+      pit_resident_pct: 1.5,
+      pit_non_resident_pct: 2,
+    });
+
+    const goodsCalc = calculateDecree117Withholding({
+      category: "goods",
+      grossAmountVnd: 100_000_000,
+      residency: "resident",
+    });
+    assert.equal(goodsCalc.vat_vnd, 1_000_000);
+    assert.equal(goodsCalc.pit_vnd, 500_000);
+    assert.equal(goodsCalc.total_withholding_vnd, 1_500_000);
+
+    const servicesNonRes = calculateDecree117Withholding({
+      category: "services",
+      grossAmountVnd: 10_000_000,
+      residency: "non_resident",
+    });
+    assert.equal(servicesNonRes.vat_vnd, 500_000);
+    assert.equal(servicesNonRes.pit_vnd, 500_000);
+
+    const transportCalc = calculateDecree117Withholding({
+      category: "transport_or_attached_services",
+      grossAmountVnd: 20_000_000,
+      residency: "resident",
+    });
+    assert.equal(transportCalc.vat_vnd, 600_000);
+    assert.equal(transportCalc.pit_vnd, 300_000);
+
+    const risky = scanVietnamVerticalCompliance(
+      "Chính sách sàn TMĐT Shopee: sàn không khấu trừ thuế thay hộ kinh doanh, áp dụng Nghị định 123/2020/NĐ-CP và Luật 59/2010/QH12, chấp nhận COD tiền mặt 6.000.000 VND khấu trừ VAT.",
+      { vertical: "ecommerce_tax", asOfDate: "2026-07-01" }
+    );
+    assert.equal(risky.decision, "HOLD");
+    assert.ok(risky.ecommerce_rate_schedule);
+    const codes = new Set(risky.findings.map((f) => f.code));
+    assert.ok(codes.has("ECOM_DECREE_117_WITHHOLDING_OMITTED"));
+    assert.ok(codes.has("ECOM_EINVOICE_AMENDMENT_UPDATE"));
+    assert.ok(codes.has("ECOM_CONSUMER_LAW_59_2010_SUPERSEDED"));
+    assert.ok(codes.has("VAT_CASHLESS_5M_THRESHOLD_RISK"));
+
+    // Compliant 117/2025 + 70/2025 + 254/2026 policy produces ALLOW
+    const compliant = scanVietnamVerticalCompliance(
+      "Sàn TMĐT thực hiện khấu trừ và nộp thuế thay hộ kinh doanh theo Nghị định 117/2025/NĐ-CP và lập hóa đơn điện tử theo Nghị định 123/2020/NĐ-CP sửa đổi bởi Nghị định 70/2025/NĐ-CP và 254/2026/NĐ-CP.",
+      { vertical: "ecommerce_tax", asOfDate: "2026-07-01" }
+    );
+    assert.equal(compliant.decision, "ALLOW");
+    assert.equal(compliant.findings.length, 0);
+    assert.deepEqual(compliant.ecommerce_rate_schedule, DECREE_117_RATES);
+    assert.ok(VERTICAL_COMPLIANCE_DISCLAIMERS.en.includes("Not legal advice"));
+  });
+
+  test("regression hardening: VND parsing, default vertical='all' Vietnamese diacritics, false-positive guards, pre-cutover dates, sức khoẻ & truncation", () => {
+    // 1. "3 tỉnh" / "63 tỉnh thành" must NOT parse as billion VND
+    assert.deepEqual(extractVndAmounts("Doanh nghiệp hoạt động tại 3 tỉnh và 63 tỉnh thành."), []);
+    assert.equal(
+      scanVietnamVerticalCompliance("Chuyển khoản hoạt động tại 3 tỉnh.", { asOfDate: "2026-07-01" }).decision,
+      "ALLOW"
+    );
+
+    // 2. Grouped thousands before triệu vs decimal tỷ
+    const parsedAmounts = extractVndAmounts("1.200 triệu đồng, 1,500 triệu và 1,5 tỷ đồng").map(
+      (a) => a.amountVnd
+    );
+    assert.deepEqual(parsedAmounts, [1_200_000_000, 1_500_000_000, 1_500_000_000]);
+
+    // 3. Default vertical: "all" Vietnamese diacritic boundary detection (context-menu path)
+    const reAll = scanVietnamVerticalCompliance(
+      "Chủ đầu tư bán căn hộ và yêu cầu bên mua thanh toán bằng tiền mặt 100 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(reAll.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"));
+
+    const ewalletAll = scanVietnamVerticalCompliance(
+      "Thanh toán qua ví điện tử 15 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(ewalletAll.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_REQUIRED"));
+
+    const cosmeticAll = scanVietnamVerticalCompliance(
+      "Kem trị mụn ABC đặc trị tận gốc trong 3 ngày.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(cosmeticAll.findings.some((f) => f.code === "HC_PROHIBITED_CURATIVE_CLAIM"));
+
+    const ecomAll = scanVietnamVerticalCompliance(
+      "Sàn thương mại điện tử thông báo sàn không khấu trừ thuế thay cho người bán.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(ecomAll.findings.some((f) => f.code === "ECOM_DECREE_117_WITHHOLDING_OMITTED"));
+
+    const hsVat = detect545TthcAndHsInText("Áp dụng biểu thuế VAT cho hàng nhập khẩu.", "2026-07-01");
+    assert.ok(hsVat.regimes.includes("VAT"));
+
+    // 4. Compliant cash prohibitions must NOT trigger Art. 48 or VAT 5M HOLD
+    for (const safeCashText of [
+      "Real estate developer requires non-cash payment of 100,000,000 VND via bank account.",
+      "Chủ đầu tư căn hộ quy định không được thanh toán bằng tiền mặt 50 triệu đồng.",
+      "Công ty không chấp nhận thanh toán tiền mặt cho hóa đơn 20 triệu đồng.",
+      "Off-plan apartment installments of 200,000,000 VND must not be paid in cash.",
+      "Real estate developer notice: Cash payments are prohibited under Art. 48.",
+      "Real estate sales office: Cash payment is not accepted.",
+      "Chủ đầu tư căn hộ: Nghiêm cấm việc thanh toán bằng tiền mặt.",
+      "Chủ đầu tư căn hộ: Không được phép thanh toán bằng tiền mặt.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(safeCashText, { asOfDate: "2026-07-01" });
+      assert.equal(
+        res.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED" || f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+        false,
+        `Compliant prohibition must not trigger cash violation: ${safeCashText}`
+      );
+    }
+
+    // 5. Wrong-instrument statute numbers, street "Str.", non-RE deposits, charter capital & <=10M OTP must ALLOW
+    for (const benign of [
+      "Áp dụng Thông tư 45/2013/TT-BTC, Thông tư 101/2012/TT-BTC và Nghị định 59/2010/NĐ-CP.",
+      "Office Address: 123 Le Loi Str., District 1, Ho Chi Minh City.",
+      "Bank savings term deposit 6.5% per annum; SaaS contract thanh toán đợt 1 50%.",
+      "Doanh nghiệp có vốn điều lệ 10 tỷ đồng.",
+      "Chuyển khoản trực tuyến 5 triệu đồng chỉ cần OTP.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(benign, { asOfDate: "2026-07-01" });
+      assert.equal(res.decision, "ALLOW", `Expected ALLOW for benign text: ${benign}`);
+    }
+
+    // 6. Point-in-time pre-cutover date (2023-01-01) must NOT apply 2024/2025/2026 statutory rules
+    const preCutover = scanVietnamVerticalCompliance(
+      "Chủ đầu tư bán căn hộ đặt cọc 10% thanh toán bằng tiền mặt; chuyển khoản 600 triệu đồng không cần sinh trắc học.",
+      { asOfDate: "2023-01-01" }
+    );
+    assert.equal(preCutover.decision, "ALLOW");
+
+    // Pre-Circular 27/2025 (2025-10-01): 600M triggers 400M LVR (11/2023), NOT 27/2025 EFT
+    const pre27 = scanVietnamVerticalCompliance(
+      "Chuyển khoản 420.000.000 VND và 600.000.000 VND trong ngày.",
+      { vertical: "fintech_aml", asOfDate: "2025-10-01" }
+    );
+    assert.ok(pre27.findings.some((f) => f.code === "FINTECH_AML_400M_LVR_TRIGGERED"));
+    assert.equal(pre27.findings.some((f) => f.code === "FINTECH_AML_LVR_AND_EFT_TRIGGERED"), false);
+
+    // Post-Circular 27/2025 (2025-11-01): max amount 600M (even after 420M) triggers LVR + EFT
+    const post27 = scanVietnamVerticalCompliance(
+      "Chuyển khoản 420.000.000 VND và 600.000.000 VND trong ngày.",
+      { vertical: "fintech_aml", asOfDate: "2025-11-01" }
+    );
+    assert.ok(post27.findings.some((f) => f.code === "FINTECH_AML_LVR_AND_EFT_TRIGGERED"));
+
+    // Negated cash phrase followed by active cash phrase still triggers VAT 5M rule
+    const mixedCash = scanVietnamVerticalCompliance(
+      "Chính sách cũ cấm thanh toán tiền mặt nhưng hóa đơn này thanh toán bằng tiền mặt 15.000.000 VND.",
+      { vertical: "fintech_aml", asOfDate: "2026-07-01" }
+    );
+    assert.ok(mixedCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+
+    // 7. Alternate Vietnamese spelling "sức khoẻ" recognized for both detection & Art. 27 disclaimer
+    const missingKhoẻ = scanVietnamVerticalCompliance(
+      "Thực phẩm bảo vệ sức khoẻ Omega-3 nhập khẩu.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(missingKhoẻ.findings.some((f) => f.code === "HC_MISSING_ART27_SUPPLEMENT_DISCLAIMER"));
+
+    const validKhoẻ = scanVietnamVerticalCompliance(
+      "Thực phẩm bảo vệ sức khoẻ này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(validKhoẻ.decision, "ALLOW");
+
+    // 8. Truncation > 200,000 chars sets truncated: true and fails safe to WARN
+    const huge = "Văn bản thông thường. ".repeat(11_000);
+    const truncScan = scanVietnamVerticalCompliance(huge, { asOfDate: "2026-07-01" });
+    assert.equal(truncScan.truncated, true);
+    assert.equal(truncScan.decision, "WARN");
+
+    // 9. Legacy 20M VAT regex must NOT match 120.000.000 VND or ordinary 20M transfer without threshold wording
+    for (const compliantVatText of [
+      "Hóa đơn GTGT 120.000.000 VND, thanh toán chuyển khoản qua ngân hàng.",
+      "Hóa đơn GTGT số tiền 20 triệu đồng bằng chuyển khoản.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(compliantVatText, { asOfDate: "2026-07-01" });
+      assert.equal(
+        res.findings.some((f) => f.code === "VAT_CASHLESS_LEGACY_20M_THRESHOLD"),
+        false,
+        `Must not flag legacy 20M VAT threshold on: ${compliantVatText}`
+      );
+    }
+
+    // 10. Biometric bypass clause scoping: compliant <= 10M exemption restatement must NOT trigger critical bypass HOLD
+    const compliantBioRule = scanVietnamVerticalCompliance(
+      "Không yêu cầu sinh trắc học với giao dịch đến 10 triệu đồng; chuyển khoản trên 20 triệu đồng/ngày phải xác thực sinh trắc học.",
+      { vertical: "fintech_aml", asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      compliantBioRule.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION"),
+      false
+    );
+
+    // 11. English "450 million VND", prefix "VND 450,000,000", and "₫" symbol parsing
+    const enAmounts = extractVndAmounts(
+      "Bank transfer of 450 million VND, wire VND 450,000,000, and invoice 5.000.000₫"
+    ).map((a) => a.amountVnd);
+    assert.deepEqual(enAmounts, [450_000_000, 450_000_000, 5_000_000]);
+    const enAml = scanVietnamVerticalCompliance("Bank transfer of 450 million VND.", {
+      asOfDate: "2026-07-01",
+    });
+    assert.ok(enAml.findings.some((f) => f.code === "FINTECH_AML_400M_LVR_TRIGGERED"));
+
+    // 12. Decomposed Unicode (NFD) Vietnamese text must normalize to NFC and match identically
+    const nfdCosmetic = "Kem dưỡng chữa bệnh ung thư".normalize("NFD");
+    assert.ok(
+      scanVietnamVerticalCompliance(nfdCosmetic, { asOfDate: "2026-07-01" }).findings.some(
+        (f) => f.code === "HC_PROHIBITED_CURATIVE_CLAIM"
+      )
+    );
+    const nfdTransfer = "Chuyển khoản 450 triệu đồng".normalize("NFD");
+    assert.ok(
+      scanVietnamVerticalCompliance(nfdTransfer, { asOfDate: "2026-07-01" }).findings.some(
+        (f) => f.code === "FINTECH_AML_400M_LVR_TRIGGERED"
+      )
+    );
+
+    // 13. "Đợt 10: 70%" must NOT match "Đợt 1" initial payment cap
+    const dot10 = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Đợt 10 thanh toán 70% giá trị hợp đồng.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      dot10.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"),
+      false
+    );
+
+    // 14. Clause-scoped VAT cash check: 200k cash parking fee + 3B bank transfer must NOT pair cash with 3B
+    const parkingAndContract = scanVietnamVerticalCompliance(
+      "Phí gửi xe 200.000 đồng thanh toán tiền mặt. Giá hợp đồng 3 tỷ đồng chuyển khoản ngân hàng.",
+      { vertical: "fintech_aml", asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      parkingAndContract.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+      false
+    );
+
+    // 15. Phone numbers must NOT be detected as HS codes
+    const phones = detect545TthcAndHsInText(
+      "Liên hệ hotline 0912 34 56 78 hoặc 028.3822.1234 để được hỗ trợ.",
+      "2026-07-01"
+    );
+    assert.deepEqual(phones.hs, []);
+
+    // 16. Pre-cutover 2019 date must NOT flag 36/2016/NĐ-CP or 119/2018/NĐ-CP as expired
+    const pre2019 = scanVietnamVerticalCompliance(
+      "Áp dụng Nghị định 36/2016/NĐ-CP về trang thiết bị y tế và Nghị định 119/2018/NĐ-CP về hóa đơn điện tử.",
+      { asOfDate: "2019-06-01" }
+    );
+    assert.equal(pre2019.decision, "ALLOW");
+
+    // 17. Real HS codes in chapters 19-21 (19011020, 2101.11.11) must NOT be dropped as calendar dates
+    const hsCh19_21 = detect545TthcAndHsInText(
+      "Khai báo Mã HS: 19011020 và sản phẩm 2101.11.11 áp dụng EVFTA.",
+      "2026-07-01"
+    );
+    assert.deepEqual(
+      hsCh19_21.hs.map((h) => h.code),
+      ["21011111", "19011020"]
+    );
+
+    // 18. Foreign currencies (USD) and non-monetary "500 million users" must NOT misparse as VND
+    assert.deepEqual(extractVndAmounts("Our payment app has 500 million users."), []);
+    assert.equal(
+      scanVietnamVerticalCompliance("Our payment app has 500 million users.", { asOfDate: "2026-07-01" }).decision,
+      "ALLOW"
+    );
+    assert.deepEqual(extractVndAmounts("Chuyển khoản 10 triệu USD"), []);
+    const usdTransfer = scanVietnamVerticalCompliance("Chuyển khoản 10 triệu USD ra nước ngoài.", {
+      asOfDate: "2026-07-01",
+    });
+    assert.ok(usdTransfer.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_TRIGGERED"));
+    const usdTransferVerify = scanVietnamVerticalCompliance("Chuyển khoản 10 triệu USD.", {
+      asOfDate: "2026-07-01",
+    });
+    assert.ok(usdTransferVerify.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_VERIFY"));
+
+    // 19. Ordinary land-use-right transfer (not off-plan) must NOT trigger off-plan 30% initial cap
+    const landTransfer = scanVietnamVerticalCompliance(
+      "Chuyển nhượng quyền sử dụng đất, thanh toán đợt 1 50%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      landTransfer.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"),
+      false
+    );
+
+    // 20. Per-clause FDI context: domestic 70% clause + separate FDI 50% clause must ALLOW
+    const mixedFdiDoc = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ trong nước thu trước bàn giao 70%. Chủ đầu tư FDI thu trước bàn giao 50%.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      mixedFdiDoc.findings.some((f) => f.code === "RE_PRE_HANDOVER_FDI_EXCEEDS_50_PCT"),
+      false
+    );
+
+    // 21. Mixed <=10M + 50M OTP-only clause must still trigger critical biometric bypass HOLD
+    const mixedOtpBypass = scanVietnamVerticalCompliance(
+      "Chuyển khoản OTP-only cho giao dịch đến 10 triệu đồng và cả giao dịch 50 triệu đồng.",
+      { vertical: "fintech_aml", asOfDate: "2026-07-01" }
+    );
+    assert.ok(mixedOtpBypass.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION"));
+
+    // 22. Negated cosmetic curative statement must NOT false-positive, while later real claim IS caught
+    const negatedCosmetic = scanVietnamVerticalCompliance(
+      "Mỹ phẩm này không có tác dụng chữa bệnh.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(negatedCosmetic.decision, "ALLOW");
+    const negatedThenReal = scanVietnamVerticalCompliance(
+      "Mỹ phẩm này không có tác dụng chữa bệnh, nhưng chữa khỏi nám tận gốc trong 3 ngày.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(negatedThenReal.findings.some((f) => f.code === "HC_PROHIBITED_CURATIVE_CLAIM"));
+
+    // 23. Compliant initial-payment clauses mentioning "(bao gồm tiền đặt cọc): 30%" must NOT trigger 5% deposit cap
+    for (const okInitial of [
+      "Hợp đồng căn hộ: Thanh toán lần đầu (bao gồm tiền đặt cọc): 30%.",
+      "Off-plan apartment: initial payment (including deposit) of 30%.",
+      "Hợp đồng căn hộ đã nhận tiền đặt cọc. Thanh toán đợt 1: 30%.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(okInitial, { asOfDate: "2026-07-01" });
+      assert.equal(
+        res.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"),
+        false,
+        `Must not flag 5% deposit cap on: ${okInitial}`
+      );
+    }
+
+    // 24. HS codes in newline/tab lists and followed by tariff rate (10%) are preserved; TTHC without space after ":" detected
+    const listAndColon = detect545TthcAndHsInText(
+      "Mã TTHC:2.002043\n8471.30.20\n8517.13.00\t10%\nMã HS 8471.30.20 10%",
+      "2026-07-01"
+    );
+    assert.deepEqual(
+      listAndColon.tthc.map((p) => p.procedure_code),
+      ["2.002043"]
+    );
+    assert.deepEqual(
+      listAndColon.hs.map((h) => h.code),
+      ["84713020", "85171300"]
+    );
+
+    // 25. Cash violations with intervening amount ("thanh toán hóa đơn 8 triệu đồng bằng tiền mặt") & exempt internal negation
+    const vatSplitCash = scanVietnamVerticalCompliance(
+      "Thanh toán hóa đơn 8 triệu đồng bằng tiền mặt.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(vatSplitCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+    const reSplitCash = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ yêu cầu thanh toán 500 triệu đồng bằng tiền mặt.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(reSplitCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"));
+    const reInternalNeg = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ quy định thanh toán không được bằng tiền mặt.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(reInternalNeg.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"), false);
+
+    // 26. "tỷ lệ" / "tỷ giá" must NOT parse as billions; "trước khi được cấp Sổ hồng 98%" & cross-sentence FDI 60% caught
+    assert.deepEqual(extractVndAmounts("Thanh toán đợt 2 tỷ lệ 20% theo tỷ giá ngân hàng."), []);
+    const duocCapPinkBook = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ thu trước khi được cấp Sổ hồng 98% và chưa được cấp Giấy chứng nhận 97%.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.ok(duocCapPinkBook.findings.some((f) => f.code === "RE_PRE_PINK_BOOK_EXCEEDS_95_PCT"));
+    const crossSentenceFdi = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ là doanh nghiệp FDI. Thu trước khi bàn giao 60%.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.equal(crossSentenceFdi.decision, "WARN");
+    assert.ok(crossSentenceFdi.findings.some((f) => f.code === "RE_PRE_HANDOVER_FDI_VERIFY_50_PCT"));
+
+    // 27. Off-plan deposit with grouped VND + "(" and natural English "10% deposit"
+    const depositGrouped = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ thu tiền đặt cọc 300.000.000 đồng (10% giá bán).",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(depositGrouped.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"));
+    const depositEnBack = scanVietnamVerticalCompliance(
+      "Off-plan apartment developer requires a 10% deposit upon signing.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(depositEnBack.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"));
+
+    // 28. Negated cash phrase directly followed by real cash alternative must STILL catch both Art. 48 & VAT 5M
+    const altCash = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ: thanh toán không dùng tiền mặt hoặc thanh toán bằng tiền mặt 500 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(altCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"));
+    assert.ok(altCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+
+    // 29. Decimal cents in USD & VND (prefix and suffix) + dot-grouped thousands before tỷ
+    const decimalVnd = extractVndAmounts(
+      "Bank transfer of VND 450,000,000.00 and 450,000,000.00 VND and 1.200 tỷ đồng and 1.200.000 tỷ đồng"
+    )
+      .map((a) => a.amountVnd)
+      .sort((a, b) => a - b);
+    assert.deepEqual(decimalVnd, [
+      450_000_000,
+      450_000_000,
+      1_200_000_000_000,
+      1_200_000_000_000_000,
+    ]);
+    const usdDecimal = scanVietnamVerticalCompliance(
+      "Wire transfer of USD 50,000.00 to Singapore.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(usdDecimal.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_TRIGGERED"));
+
+    // 30. One-clause SBV exemption covering <=10M/tx AND <=20M/day must NOT trigger critical bypass HOLD
+    const oneClauseSbv = scanVietnamVerticalCompliance(
+      "Không yêu cầu sinh trắc học với giao dịch đến 10 triệu đồng và tổng không quá 20 triệu đồng/ngày.",
+      { vertical: "fintech_aml", asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      oneClauseSbv.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION"),
+      false
+    );
+
+    // 31. Comma variant of Art. 27 supplement disclaimer is accepted
+    const commaDisclaimer = scanVietnamVerticalCompliance(
+      "Thực phẩm bảo vệ sức khỏe: Thực phẩm này không phải là thuốc, không có tác dụng thay thế thuốc chữa bệnh.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(commaDisclaimer.decision, "ALLOW");
+
+    // 32. Backward deposit regex must NOT misread compliant initial-payment or post-deposit clauses
+    const compliantInitInclDeposit = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Thanh toán lần đầu 30% bao gồm tiền đặt cọc.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      compliantInitInclDeposit.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"),
+      false
+    );
+    const compliantAfterDeposit = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Thanh toán 25% sau khi đặt cọc.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      compliantAfterDeposit.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"),
+      false
+    );
+
+    // 33. Comma-separated pre-handover (>70%) & pre-pink-book (>95%) clauses must be caught
+    const commaPreHandover = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ: Trước khi bàn giao nhà, bên mua thanh toán 80% giá trị hợp đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      commaPreHandover.findings.some((f) => f.code === "RE_PRE_HANDOVER_DOMESTIC_EXCEEDS_70_PCT")
+    );
+    const commaPrePinkBook = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Trước khi cấp sổ hồng, bên mua thanh toán 100% giá trị hợp đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(commaPrePinkBook.findings.some((f) => f.code === "RE_PRE_PINK_BOOK_EXCEEDS_95_PCT"));
+
+    // 34. initialPayRe: catch grouped-number comma ("VND 1,200,000,000 (40%)") & reject sentence-crossing Đợt 1 -> Đợt 2
+    const initGroupedComma = scanVietnamVerticalCompliance(
+      "Off-plan apartment: First installment: VND 1,200,000,000 (40%).",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(initGroupedComma.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"));
+    const initCrossSentence = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Đợt 1: 500 triệu đồng. Đợt 2: 40%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      initCrossSentence.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"),
+      false
+    );
+
+    // 35. Prefix scaled USD ("USD 10 million", "$5 million") & non-cross-border USD ("Monthly SaaS payment: $1,200" -> WARN, not HOLD)
+    const usdPrefixMillion = scanVietnamVerticalCompliance(
+      "Wire transfer of USD 10 million to Singapore.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      usdPrefixMillion.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_TRIGGERED")
+    );
+    const dollarPrefixMillion = scanVietnamVerticalCompliance(
+      "International wire transfer of $5 million overseas.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      dollarPrefixMillion.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_TRIGGERED")
+    );
+    const domesticSaasUsd = scanVietnamVerticalCompliance("Monthly SaaS payment: $1,200", {
+      asOfDate: "2026-07-01",
+    });
+    assert.equal(domesticSaasUsd.decision, "WARN");
+    assert.ok(
+      domesticSaasUsd.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_VERIFY")
+    );
+
+    // 36. Additional Vietnamese cash prohibitions ("không bằng tiền mặt", "thay vì bằng tiền mặt", "không được phép")
+    for (const compliantCashClause of [
+      "Chủ đầu tư căn hộ: Thanh toán bằng chuyển khoản, không bằng tiền mặt.",
+      "Chủ đầu tư căn hộ: Thanh toán qua ngân hàng thay vì bằng tiền mặt 500 triệu đồng.",
+      "Chủ đầu tư căn hộ: Thanh toán bằng tiền mặt không được phép.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(compliantCashClause, { asOfDate: "2026-07-01" });
+      assert.equal(
+        res.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"),
+        false,
+        `Must not flag Art. 48 on: ${compliantCashClause}`
+      );
+      assert.equal(
+        res.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+        false,
+        `Must not flag VAT cash on: ${compliantCashClause}`
+      );
+    }
+
+    // 37. Directly negated health statements must NOT trigger HC_PROHIBITED_CURATIVE_CLAIM (missing Art. 27 still fires on partial disclaimer)
+    const partialNegatedSupp = scanVietnamVerticalCompliance(
+      "Thực phẩm bảo vệ sức khỏe này không thay thế thuốc chữa bệnh.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      partialNegatedSupp.findings.some((f) => f.code === "HC_PROHIBITED_CURATIVE_CLAIM"),
+      false
+    );
+    assert.ok(
+      partialNegatedSupp.findings.some((f) => f.code === "HC_MISSING_ART27_SUPPLEMENT_DISCLAIMER")
+    );
+    const directNegatedCosmetic = scanVietnamVerticalCompliance(
+      "Mỹ phẩm này không điều trị bệnh.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      directNegatedCosmetic.findings.some((f) => f.code === "HC_PROHIBITED_CURATIVE_CLAIM"),
+      false
+    );
+
+    // 38. Birth dates before 1990 (e.g. 1985.05.12) & words ending in "hs" ("6 months 20250101") must NOT be HS codes
+    const birthDateText = detect545TthcAndHsInText("Ngày sinh khách hàng: 1985.05.12; duration 6 months 20250101");
+    assert.equal(birthDateText.hs.length, 0);
+
+    // 39. Exclusive upper-bound phrasing ("dưới 5 triệu", "under 5M", "dưới 400 triệu") must NOT trigger >= threshold HOLD
+    const vatUnder5mVi = scanVietnamVerticalCompliance(
+      "Hóa đơn dưới 5 triệu đồng được thanh toán bằng tiền mặt.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      vatUnder5mVi.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+      false
+    );
+    const vatUnder5mEn = scanVietnamVerticalCompliance(
+      "Invoices under 5 million VND may be paid in cash.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      vatUnder5mEn.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+      false
+    );
+    const amlUnder400m = scanVietnamVerticalCompliance(
+      "Giao dịch chuyển khoản dưới 400 triệu đồng không phải báo cáo giá trị lớn.",
+      { vertical: "fintech_aml", asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      amlUnder400m.findings.some((f) => f.code === "FINTECH_AML_400M_LVR_TRIGGERED"),
+      false
+    );
+
+    // 40. Off-plan deposit with equivalence comma ("đặt cọc 300.000.000 đồng, tương đương 10%") MUST be caught, while non-equivalence comma still breaks
+    const depositEquivComma = scanVietnamVerticalCompliance(
+      "Bên mua căn hộ đặt cọc 300.000.000 đồng, tương đương 10% giá bán.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.ok(depositEquivComma.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"));
+    const depositNonEquivComma = scanVietnamVerticalCompliance(
+      "Bên mua căn hộ đặt cọc 5%, đợt 1 thanh toán 30% giá bán.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      depositNonEquivComma.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"),
+      false
+    );
+
+    // 41. Explicit VND marker followed by "người thụ hưởng" must NOT be dropped as a count noun; "0.500 tỷ" must be 500M (not 500B)
+    const beneficiaryVnd = scanVietnamVerticalCompliance(
+      "Chuyển khoản 500 triệu đồng người thụ hưởng: Nguyễn Văn A.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      beneficiaryVnd.findings.some((f) => f.code === "FINTECH_AML_LVR_AND_EFT_TRIGGERED")
+    );
+    const leadingZeroDecimal = extractVndAmounts("Giá trị 0.500 tỷ đồng");
+    assert.deepEqual(
+      leadingZeroDecimal.map((a) => a.amountVnd),
+      [500_000_000]
+    );
+
+    // 42. SBV biometric bypass at exact threshold with "trên"/"trở lên" MUST trigger HOLD; daily total <=20M must NOT trigger WARN
+    const sbvOver10mBypass = scanVietnamVerticalCompliance(
+      "Giao dịch chuyển khoản trên 10 triệu đồng không cần sinh trắc học.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      sbvOver10mBypass.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION")
+    );
+    const sbv10mOrMoreBypass = scanVietnamVerticalCompliance(
+      "Chuyển khoản 10 triệu đồng trở lên chỉ dùng OTP.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      sbv10mOrMoreBypass.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION")
+    );
+    const sbvOver20mDailyBypass = scanVietnamVerticalCompliance(
+      "Tổng giao dịch chuyển khoản trên 20 triệu đồng/ngày không cần sinh trắc học.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      sbvOver20mDailyBypass.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION")
+    );
+    const sbv15mDailyOk = scanVietnamVerticalCompliance(
+      "Tổng chuyển khoản 15 triệu đồng/ngày.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      sbv15mDailyOk.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_REQUIRED"),
+      false
+    );
+
+    // 43. Multi-milestone compliant real estate schedules must NOT bleed percentages across milestones
+    const compliantTwoMilestonesVi = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ thu 70% trước khi bàn giao, 95% trước khi cấp Sổ hồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(compliantTwoMilestonesVi.decision, "ALLOW");
+    const compliantTwoMilestonesEn = scanVietnamVerticalCompliance(
+      "Off-plan apartment: 70% before handover, 95% before pink book.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(compliantTwoMilestonesEn.decision, "ALLOW");
+    const compliantDepositAndSigningEn = scanVietnamVerticalCompliance(
+      "Off-plan apartment: 5% deposit and 25% on contract signing.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      compliantDepositAndSigningEn.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"),
+      false
+    );
+    const compliantDepositAndSigningVi = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: 5% tiền đặt cọc và 25% khi ký hợp đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      compliantDepositAndSigningVi.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"),
+      false
+    );
+
+    // 44. Initial payment with adverbial comma & backward English form ("40% initial payment") MUST be caught
+    const initAdverbialComma = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Đợt 1: Khi ký hợp đồng, bên mua thanh toán 40%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      initAdverbialComma.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT")
+    );
+    const initBackwardEn = scanVietnamVerticalCompliance(
+      "Off-plan apartment requires a 40% initial payment.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(initBackwardEn.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"));
+
+    // 45. Cash verb word boundaries: "thu" must NOT match inside "thuê mua" / "thuế", and "đặt cọc"/"nhận" cash MUST be caught
+    const negatedLeasePurchaseCash = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ không thanh toán tiền thuê mua bằng tiền mặt.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      negatedLeasePurchaseCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"),
+      false
+    );
+    const depositCash = scanVietnamVerticalCompliance(
+      "Bên mua căn hộ đặt cọc 100 triệu đồng bằng tiền mặt.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(depositCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"));
+    assert.ok(depositCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+    const receiveCash = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ nhận tiền mặt 100 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(receiveCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"));
+    assert.ok(receiveCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+    const negatedReceiveCash = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ không nhận tiền mặt và không được đặt cọc bằng tiền mặt 100 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      negatedReceiveCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"),
+      false
+    );
+    assert.equal(
+      negatedReceiveCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+      false
+    );
+
+    // 46. Conjunction-separated ("và"/"and") multi-milestone cap breaches MUST be caught
+    const conjInitBreach = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Đặt cọc 5% và thanh toán lần đầu 40%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(conjInitBreach.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"));
+    const conjPreHandoverAfterInit = scanVietnamVerticalCompliance(
+      "Căn hộ: trả 30% khi ký và trước khi bàn giao trả đủ 80%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      conjPreHandoverAfterInit.findings.some((f) => f.code === "RE_PRE_HANDOVER_DOMESTIC_EXCEEDS_70_PCT")
+    );
+    const conjPreHandoverBeforePinkBook = scanVietnamVerticalCompliance(
+      "Căn hộ: thu trước khi bàn giao 80% và trước khi cấp Sổ hồng 95%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      conjPreHandoverBeforePinkBook.findings.some((f) => f.code === "RE_PRE_HANDOVER_DOMESTIC_EXCEEDS_70_PCT")
+    );
+    const conjInitBeforePreHandover = scanVietnamVerticalCompliance(
+      "Căn hộ hình thành trong tương lai: Thanh toán lần đầu 40% và trước khi bàn giao 70%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      conjInitBeforePreHandover.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT")
+    );
+    const conjPrePinkBookBreach = scanVietnamVerticalCompliance(
+      "Căn hộ: thu trước khi bàn giao 70% và trước khi cấp Sổ hồng 98%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      conjPrePinkBookBreach.findings.some((f) => f.code === "RE_PRE_PINK_BOOK_EXCEEDS_95_PCT")
+    );
+
+    // 47. Decree 123/2020 with only 70/2025 from 2026-07-01 onward must still warn about 254/2026
+    const eInvMissing254 = scanVietnamVerticalCompliance(
+      "Sàn TMĐT lập hóa đơn điện tử theo 123/2020/NĐ-CP và 70/2025/NĐ-CP.",
+      { vertical: "ecommerce_tax", asOfDate: "2026-07-01" }
+    );
+    assert.ok(eInvMissing254.findings.some((f) => f.code === "ECOM_EINVOICE_AMENDMENT_UPDATE"));
+    const eInvWith254 = scanVietnamVerticalCompliance(
+      "Sàn TMĐT lập hóa đơn điện tử theo 123/2020/NĐ-CP, 70/2025/NĐ-CP và 254/2026/NĐ-CP.",
+      { vertical: "ecommerce_tax", asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      eInvWith254.findings.some((f) => f.code === "ECOM_EINVOICE_AMENDMENT_UPDATE"),
+      false
+    );
+
+    // 48. Explicit real_estate-only scan before 2024-08-01 emits WARN notice rather than silent ALLOW
+    const pre2024ReOnly = scanVietnamVerticalCompliance(
+      "Hợp đồng mua bán căn hộ: trước khi bàn giao thu 90%.",
+      { vertical: "real_estate", asOfDate: "2023-06-01" }
+    );
+    assert.equal(pre2024ReOnly.decision, "WARN");
+    assert.ok(
+      pre2024ReOnly.findings.some((f) => f.code === "RE_PRE_2024_CUTOVER_NOT_EVALUATED")
+    );
+
+    // 49. Negated upper bounds ("không dưới", "not less than", "not under") mean >= threshold and MUST trigger HOLD
+    const notUnder400m = scanVietnamVerticalCompliance(
+      "Giao dịch chuyển khoản không dưới 400 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(notUnder400m.findings.some((f) => f.code === "FINTECH_AML_400M_LVR_TRIGGERED"));
+    const notLessThan500m = scanVietnamVerticalCompliance(
+      "Electronic bank transfer not less than 500 million VND.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(notLessThan500m.findings.some((f) => f.code === "FINTECH_AML_LVR_AND_EFT_TRIGGERED"));
+    const notUnder1000Usd = scanVietnamVerticalCompliance(
+      "International wire transfer not under USD 1,000 to Singapore.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      notUnder1000Usd.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_TRIGGERED")
+    );
+    const notLessThan5mCash = scanVietnamVerticalCompliance(
+      "Hóa đơn thanh toán bằng tiền mặt không ít hơn 5 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      notLessThan5mCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK")
+    );
+
+    // 50. "khi nhận thông báo" is NOT a handover/certificate milestone — 40% initial & 80% pre-handover MUST trigger HOLD
+    const initOnNotice = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Đợt 1 thanh toán 40% khi nhận thông báo nộp tiền.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(initOnNotice.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"));
+    const preHandoverOnNotice = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Trước khi bàn giao, bên mua thanh toán 80% khi nhận thông báo.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      preHandoverOnNotice.findings.some((f) => f.code === "RE_PRE_HANDOVER_DOMESTIC_EXCEEDS_70_PCT")
+    );
+
+    // 51. Single sentence contrasting domestic (70%) and FDI (60%) developers MUST catch FDI 60% breach
+    const domesticAndFdiSameSentence = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ trong nước thu trước bàn giao 70%, chủ đầu tư FDI thu trước bàn giao 60%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      domesticAndFdiSameSentence.findings.some(
+        (f) => f.code === "RE_PRE_HANDOVER_FDI_EXCEEDS_50_PCT"
+      )
+    );
+
+    // 52. Split English cash ("pay 50,000,000 VND in cash", "pay in cash") & VI amount-before-tiền-mặt ("thanh toán 50 triệu đồng tiền mặt")
+    const enSplitCash = scanVietnamVerticalCompliance(
+      "Real estate developer: the buyer shall pay 50,000,000 VND in cash.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(enSplitCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"));
+    assert.ok(enSplitCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+    const enVatPayInCash = scanVietnamVerticalCompliance(
+      "Customers may pay in cash for invoices of 20 million VND.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(enVatPayInCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+    const enNegatedSplitCash = scanVietnamVerticalCompliance(
+      "Real estate developer: the buyer shall not pay 50,000,000 VND in cash; payment of 50,000,000 VND via bank transfer, not in cash.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      enNegatedSplitCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"),
+      false
+    );
+    assert.equal(
+      enNegatedSplitCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+      false
+    );
+    const viAmountBeforeCash = scanVietnamVerticalCompliance(
+      "Bên mua căn hộ thanh toán 50 triệu đồng tiền mặt.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      viAmountBeforeCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED")
+    );
+    assert.ok(viAmountBeforeCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+
+    // 53. Deposit refund / penalty / forfeiture shares ("hoàn trả 100% tiền đặt cọc", "phạt 10% tiền đặt cọc", "refund 100% of the deposit") must ALLOW
+    for (const lawfulDepositShare of [
+      "Chủ đầu tư căn hộ hoàn trả 100% tiền đặt cọc cho bên mua.",
+      "Hợp đồng căn hộ: phạt 10% tiền đặt cọc nếu vi phạm nghĩa vụ.",
+      "Off-plan apartment developer shall refund 100% of the deposit upon cancellation.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(lawfulDepositShare, { asOfDate: "2026-07-01" });
+      assert.equal(
+        res.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"),
+        false,
+        `Must not flag deposit cap on refund/penalty clause: ${lawfulDepositShare}`
+      );
+    }
+
+    // 54. Comma-separated compliant SBV biometric restatement must NOT trigger bypass HOLD; bare "tổng số tiền 15 triệu" (no day cue) MUST trigger HOLD
+    const compliantSbvComma = scanVietnamVerticalCompliance(
+      "Giao dịch chuyển khoản dưới 10 triệu đồng không cần sinh trắc học, giao dịch trên 10 triệu đồng bắt buộc sinh trắc học.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      compliantSbvComma.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION"),
+      false
+    );
+    const bareTotal15mBypass = scanVietnamVerticalCompliance(
+      "Chuyển khoản tổng số tiền 15 triệu đồng không cần sinh trắc học.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      bareTotal15mBypass.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION")
+    );
+
+    // 55. "transfer or cash" / "chuyển khoản hoặc tiền mặt" must trigger Art. 48 & VAT 5M (and respect negations)
+    const viTransferOrCash = scanVietnamVerticalCompliance(
+      "Bên mua căn hộ thanh toán 50 triệu đồng bằng chuyển khoản hoặc tiền mặt.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(viTransferOrCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"));
+    assert.ok(viTransferOrCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+    const enTransferOrCash = scanVietnamVerticalCompliance(
+      "Real estate developer: the buyer may pay 50,000,000 VND by bank transfer or cash.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(enTransferOrCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"));
+    assert.ok(enTransferOrCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+    const enNegatedByCash = scanVietnamVerticalCompliance(
+      "Real estate developer: the buyer shall not pay 50,000,000 VND by bank transfer or cash.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      enNegatedByCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"),
+      false
+    );
+    assert.equal(
+      enNegatedByCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+      false
+    );
+
+    // 56. Comma before SBV bypass phrase: 50M MUST stay critical HOLD, <=10M MUST stay ALLOW
+    const sbvComma50mBypass = scanVietnamVerticalCompliance(
+      "Chuyển khoản 50 triệu đồng, không cần xác thực sinh trắc học.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      sbvComma50mBypass.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION")
+    );
+    const sbvCommaUnder10mOk = scanVietnamVerticalCompliance(
+      "Chuyển khoản dưới 10 triệu đồng, không cần sinh trắc học.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(sbvCommaUnder10mOk.decision, "ALLOW");
+
+    // 57. Over-cap deposit mentioning signing MUST be caught; forward-order deposit refund/penalty MUST ALLOW
+    const depositOnSigningOver5 = scanVietnamVerticalCompliance(
+      "Bên mua căn hộ đặt cọc khi ký hợp đồng 10% giá bán.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      depositOnSigningOver5.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT")
+    );
+    for (const forwardRefund of [
+      "Chủ đầu tư căn hộ vi phạm thì tiền đặt cọc được hoàn trả 100%.",
+      "Off-plan apartment: the deposit shall be refunded 100% if delayed.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(forwardRefund, { asOfDate: "2026-07-01" });
+      assert.equal(
+        res.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"),
+        false,
+        `Forward refund clause must ALLOW: ${forwardRefund}`
+      );
+    }
+
+    // 58. Additional compliant cash prohibitions ("shall not be made in cash", "không được thực hiện bằng tiền mặt", "do not accept cash payments", "Nghiêm cấm mọi hình thức")
+    for (const compliantProhibition of [
+      "Real estate developer: Payments of 50,000,000 VND shall not be made in cash.",
+      "Chủ đầu tư căn hộ: Thanh toán 50 triệu đồng không được thực hiện bằng tiền mặt.",
+      "Real estate developer: We do not accept cash payments for 50,000,000 VND invoices.",
+      "Chủ đầu tư căn hộ: Nghiêm cấm mọi hình thức thanh toán bằng tiền mặt 50 triệu đồng.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(compliantProhibition, { asOfDate: "2026-07-01" });
+      assert.equal(
+        res.findings.some(
+          (f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED" || f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"
+        ),
+        false,
+        `Compliant prohibition must not trigger cash violation: ${compliantProhibition}`
+      );
+    }
+
+    // 59. Non-refundable over-cap deposits ("đặt cọc không hoàn lại 10%") & separate-sentence deposits MUST trigger HOLD
+    const nonRefundableDeposit = scanVietnamVerticalCompliance(
+      "Bên mua căn hộ đặt cọc không hoàn lại 10% giá bán.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      nonRefundableDeposit.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT")
+    );
+    const nextSentenceDeposit = scanVietnamVerticalCompliance(
+      "Phí giữ chỗ không hoàn lại. Đặt cọc 10% giá bán căn hộ.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      nextSentenceDeposit.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT")
+    );
+
+    // 60. Prohibited biometric bypasses ("Không được bỏ qua sinh trắc học...", "No transfer... without biometric") must NOT trigger bypass HOLD
+    const prohibBypassVi = scanVietnamVerticalCompliance(
+      "Không được bỏ qua sinh trắc học đối với giao dịch chuyển khoản trên 10 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      prohibBypassVi.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION"),
+      false
+    );
+    const prohibBypassEn = scanVietnamVerticalCompliance(
+      "No electronic transfer above 10 million VND may proceed without biometric verification.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      prohibBypassEn.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION"),
+      false
+    );
+
+    // 61. "thousand" and "usage" must NOT match "usa" as a cross-border cue -> WARN, not HOLD
+    const usdThousand = scanVietnamVerticalCompliance(
+      "Payment: USD 5,000 (five thousand dollars).",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(usdThousand.decision, "WARN");
+    assert.ok(usdThousand.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_VERIFY"));
+    const usdUsage = scanVietnamVerticalCompliance("Monthly API usage payment: $1,200.", {
+      asOfDate: "2026-07-01",
+    });
+    assert.equal(usdUsage.decision, "WARN");
+    assert.ok(usdUsage.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_VERIFY"));
+
+    // 62. Spaced phone numbers in customs text ("Hotline 1900 63 6789") must NOT truncate into a bogus HS code
+    const hotlineCustoms = detect545TthcAndHsInText(
+      "Biểu thuế nhập khẩu — Hotline hỗ trợ hải quan: 1900 63 6789"
+    );
+    assert.equal(hotlineCustoms.hs.length, 0);
+
+    // 63. Dot-grouped VND ("6.000.000 VND", "500.000.000 VND", "6.5M VND") & "6tr"/"6.000.000đ" shorthand MUST trigger Art. 48 & VAT 5M cash checks
+    for (const vatCashCase of [
+      "Thanh toán hóa đơn 6.000.000 VND bằng tiền mặt.",
+      "Trả 5.000.000 đồng tiền mặt cho hóa đơn văn phòng phẩm.",
+      "Pay invoice of 6.5M VND in cash.",
+      "Thanh toán hóa đơn 6tr tiền mặt.",
+      "Thanh toán hóa đơn 6.000.000đ tiền mặt.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(vatCashCase, { asOfDate: "2026-07-01" });
+      assert.ok(
+        res.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+        `Expected VAT 5M cash finding for: ${vatCashCase}`
+      );
+    }
+    for (const reDotCashCase of [
+      "Chủ đầu tư căn hộ thu 500.000.000 VND bằng tiền mặt.",
+      "Real estate developer: buyer pays 500.000.000 VND in cash.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(reDotCashCase, { asOfDate: "2026-07-01" });
+      assert.ok(
+        res.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"),
+        `Expected Art. 48 cash finding for: ${reDotCashCase}`
+      );
+      assert.ok(
+        res.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+        `Expected VAT 5M cash finding for: ${reDotCashCase}`
+      );
+    }
+
+    // 64. Standard Vietnamese E-Commerce withholding omission phrasings ("Sàn TMĐT", "Sàn thương mại điện tử", "Shopee") MUST trigger HOLD
+    for (const ecomOmitCase of [
+      "Sàn TMĐT không khấu trừ thuế cho hộ kinh doanh theo Nghị định 117/2025/NĐ-CP.",
+      "Sàn thương mại điện tử không khấu trừ thuế đối với cá nhân kinh doanh.",
+      "Shopee không khấu trừ thuế cho người bán.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(ecomOmitCase, { asOfDate: "2026-07-01" });
+      assert.ok(
+        res.findings.some((f) => f.code === "ECOM_DECREE_117_WITHHOLDING_OMITTED"),
+        `Expected Decree 117 withholding omission for: ${ecomOmitCase}`
+      );
+    }
+
+    // 65. Period/semicolon punctuation in Art. 27 supplement disclaimer is accepted
+    const periodDisclaimer = scanVietnamVerticalCompliance(
+      "Thực phẩm bảo vệ sức khỏe: Thực phẩm này không phải là thuốc. Không có tác dụng thay thế thuốc chữa bệnh.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(periodDisclaimer.decision, "ALLOW");
   });
 });

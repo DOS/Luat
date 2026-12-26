@@ -14,7 +14,15 @@
 export const STORAGE_LOCALE_KEY = "dosLawLocale";
 export const PENDING_LOOKUP_KEY = "dosLawPendingLookup";
 
-export const TABS = Object.freeze(["citation", "precedent", "template", "risk", "hs", "procedure"]);
+export const TABS = Object.freeze([
+  "citation",
+  "precedent",
+  "template",
+  "risk",
+  "hs",
+  "procedure",
+  "compliance",
+]);
 
 const OFFICIAL_PRECEDENT_HOST = "anle.toaan.gov.vn";
 const OFFICIAL_DVCQG_HOST = "dichvucong.gov.vn";
@@ -44,6 +52,7 @@ export const I18N = Object.freeze({
     tabRisk: "Rủi ro MST & Hóa đơn",
     tabHs: "Mã HS & Thuế FTA",
     tabProcedure: "Thủ tục TTHC",
+    tabCompliance: "Quét 4 ngành VN",
     citationQueryLabel: "Trích dẫn, Canonical URI hoặc từ khóa",
     citationQueryPlaceholder: "Ví dụ: Điều 10 Luật Doanh nghiệp 2020 hoặc vn/luat/2020/59-2020-qh14",
     citationModeLabel: "Chế độ",
@@ -112,7 +121,7 @@ export const I18N = Object.freeze({
     hsQueryLabel: "Mã HS 8 số hoặc tên hàng hóa",
     hsQueryPlaceholder: "Ví dụ: 8471.30.20, 01012100 hoặc máy tính xách tay",
     hsRegimeLabel: "Biểu thuế / FTA",
-    hsRegimeAll: "Tất cả (tính thuế mặc định MFN)",
+    hsRegimeAll: "Tất cả 21 biểu thuế (tính thuế mặc định MFN)",
     hsCifLabel: "Trị giá CIF (tùy chọn)",
     hsCifPlaceholder: "VD: 100000000",
     hsCurrencyLabel: "Tiền tệ",
@@ -138,7 +147,11 @@ export const I18N = Object.freeze({
     hsUsdFxRequired: "Vui lòng nhập tỷ giá USD/VND hợp lệ khi chọn tiền tệ USD.",
     hsInvalidNumber: "Trị giá CIF hoặc tỷ giá USD/VND không hợp lệ (chỉ nhập số dương, không dùng dấu phẩy/chấm phân cách hàng nghìn).",
     procedureQueryLabel: "Mã thủ tục DVCQG hoặc từ khóa TTHC",
-    procedureQueryPlaceholder: "Ví dụ: 2.002057, 1.004628 hoặc đăng ký doanh nghiệp",
+    procedureQueryPlaceholder: "Ví dụ: 2.002043, 1.001193, 1.004602 hoặc đăng ký doanh nghiệp",
+    procedurePresetsAria: "Tra nhanh mã TTHC #545",
+    procedurePresetEnterprise: "2.002043 · Thành lập CTCP (#545)",
+    procedurePresetBirth: "1.001193 · Khai sinh",
+    procedurePresetTravel: "1.004602 · Lữ hành QT",
     procedureLevelLabel: "Cấp thực hiện",
     procedureLevelAll: "Tất cả cấp",
     procedureLevelMinistry: "Cấp Bộ",
@@ -160,6 +173,42 @@ export const I18N = Object.freeze({
     procedureStepsHeading: "Trình tự thực hiện:",
     procedureOfficialLink: "Mở trên dichvucong.gov.vn (chính thức)",
     procedureBlockedLink: "Liên kết không thuộc cổng chính thức https://dichvucong.gov.vn/ — đã chặn vì an toàn.",
+    complianceTextLabel: "Văn bản trang web, điều khoản hợp đồng hoặc quảng cáo",
+    complianceTextPlaceholder: "Dán đoạn văn bản để quét BĐS (29/2023), FinTech/AML (14/2022, 52/2024), Y tế/Mỹ phẩm (15/2018), Thuế TMĐT (117/2025) & TTHC #545 / HS...",
+    complianceVerticalLabel: "Lĩnh vực quét",
+    complianceVerticalAll: "Tất cả 4 ngành + #545",
+    complianceVerticalRealEstate: "Bất động sản (31/2024 & 29/2023)",
+    complianceVerticalFintech: "FinTech & AML (14/2022 & 52/2024)",
+    complianceVerticalHealthcare: "Y tế, Mỹ phẩm & TPBVSK (15/2018)",
+    complianceVerticalEcommerce: "Thuế sàn TMĐT (117/2025/NĐ-CP)",
+    complianceLiveVerifyLabel: "Xác minh trực tuyến mã TTHC & HS qua DOS.AI API (khi đã có API Key)",
+    submitCompliance: "Quét tuân thủ 4 ngành VN",
+    complianceDisclaimerTitle: "Miễn trừ trách nhiệm (Không phải tư vấn pháp lý / y tế / thuế)",
+    complianceDisclaimerBody: "Không phải tư vấn pháp lý, không phải tư vấn y tế và không phải tư vấn thuế. Kết quả quét tuân thủ tự động 4 ngành Việt Nam (BĐS, FinTech/AML, Y tế/Mỹ phẩm/TPBVSK, Thuế sàn TMĐT 117/2025/NĐ-CP) cùng tra cứu TTHC #545 & Mã HS/FTA chỉ mang tính tham khảo. Luôn đối chiếu văn bản gốc tại https://luat.app/, https://dichvucong.gov.vn/ và tham vấn chuyên gia có thẩm quyền.",
+    complianceDecisionHold: "HOLD — PHÁT HIỆN RỦI RO TUÂN THỦ NGHIÊM TRỌNG",
+    complianceDecisionWarn: "WARN — CẦN RÀ SOÁT CẢNH BÁO TUÂN THỦ",
+    complianceDecisionAllow: "ALLOW — CHƯA PHÁT HIỆN VI PHẠM TRONG VĂN BẢN",
+    complianceSummaryPrefix: "Phát hiện: ",
+    complianceNoFindings: "Chưa phát hiện dấu hiệu vi phạm tuân thủ trong đoạn văn bản đã quét.",
+    complianceDetectedTthcHeading: "Mã TTHC DVCQG phát hiện (#545):",
+    complianceDetectedHsHeading: "Mã HS 8 số & Biểu thuế FTA (21 biểu thuế):",
+    complianceEcommerceRatesHeading: "Biểu thuế khấu trừ sàn TMĐT — Nghị định 117/2025/NĐ-CP (hiệu lực 01/07/2025):",
+    complianceRateGoods: "Hàng hóa: GTGT 1% · TNCN 0,5% (cư trú) / 1% (không cư trú)",
+    complianceRateServices: "Dịch vụ: GTGT 5% · TNCN 2% (cư trú) / 5% (không cư trú)",
+    complianceRateTransport: "Vận tải / DV gắn với hàng hóa: GTGT 3% · TNCN 1,5% (cư trú) / 2% (không cư trú)",
+    complianceMatchedPrefix: "Đoạn khớp: ",
+    complianceEndpointPrefix: "API khuyến nghị: ",
+    complianceVerticalBadgeRealEstate: "Bất động sản",
+    complianceVerticalBadgeFintech: "FinTech & AML",
+    complianceVerticalBadgeHealthcare: "Y tế & Mỹ phẩm",
+    complianceVerticalBadgeEcommerce: "Thuế TMĐT 117/2025",
+    complianceVerticalBadgeTthcHs: "#545 TTHC / HS",
+    complianceTruncatedTitle: "Văn bản dài đã được cắt ngắn (giới hạn 200.000 ký tự)",
+    complianceTruncatedBody: "Phần nội dung vượt quá 200.000 ký tự chưa được quét. Hãy chia nhỏ đoạn văn bản để rà soát đầy đủ.",
+    complianceLiveHeading: "Kết quả xác minh trực tuyến DOS.AI API:",
+    complianceLiveVerifiedBadge: "Đã xác minh trực tuyến",
+    complianceLiveErrorsHeading: "Lỗi xác minh trực tuyến (chế độ fail-safe):",
+    complianceLiveSkippedHeading: "Mã chưa xác minh trực tuyến (vượt giới hạn 3 mã/loại):",
   }),
   en: Object.freeze({
     appTitle: "Luat.app",
@@ -175,6 +224,7 @@ export const I18N = Object.freeze({
     tabRisk: "Tax ID & Invoice Risk",
     tabHs: "HS Code & FTA Tariff",
     tabProcedure: "Procedures (TTHC)",
+    tabCompliance: "VN Vertical Scan",
     citationQueryLabel: "Citation, Canonical URI, or keyword",
     citationQueryPlaceholder: "e.g. Article 10 Law on Enterprises 2020 or vn/luat/2020/59-2020-qh14",
     citationModeLabel: "Mode",
@@ -243,7 +293,7 @@ export const I18N = Object.freeze({
     hsQueryLabel: "8-digit HS Code or product description",
     hsQueryPlaceholder: "e.g. 8471.30.20, 01012100, or laptop",
     hsRegimeLabel: "Tariff / FTA Regime",
-    hsRegimeAll: "All (default MFN for calculation)",
+    hsRegimeAll: "All 21 regimes (default MFN for calculation)",
     hsCifLabel: "CIF value (optional)",
     hsCifPlaceholder: "e.g. 100000000",
     hsCurrencyLabel: "Currency",
@@ -269,7 +319,11 @@ export const I18N = Object.freeze({
     hsUsdFxRequired: "Please enter a valid positive USD/VND exchange rate when currency is USD.",
     hsInvalidNumber: "Invalid CIF value or USD/VND exchange rate (enter a plain positive number without thousand separators).",
     procedureQueryLabel: "DVCQG Procedure Code or TTHC keyword",
-    procedureQueryPlaceholder: "e.g. 2.002057, 1.004628, or enterprise registration",
+    procedureQueryPlaceholder: "e.g. 2.002043, 1.001193, 1.004602, or enterprise registration",
+    procedurePresetsAria: "Canonical #545 TTHC quick checks",
+    procedurePresetEnterprise: "2.002043 · Enterprise Reg (#545)",
+    procedurePresetBirth: "1.001193 · Birth Reg",
+    procedurePresetTravel: "1.004602 · Intl. Travel",
     procedureLevelLabel: "Implementation Level",
     procedureLevelAll: "All levels",
     procedureLevelMinistry: "Ministry",
@@ -291,6 +345,42 @@ export const I18N = Object.freeze({
     procedureStepsHeading: "Execution steps:",
     procedureOfficialLink: "Open on dichvucong.gov.vn (official)",
     procedureBlockedLink: "Source URL is not on the official https://dichvucong.gov.vn/ portal — blocked for safety.",
+    complianceTextLabel: "Webpage text, contract clause, policy, or ad copy",
+    complianceTextPlaceholder: "Paste text to scan Real Estate (29/2023), FinTech/AML (14/2022, 52/2024), Healthcare/Cosmetics (15/2018), E-Commerce Tax (117/2025) & #545 TTHC/HS...",
+    complianceVerticalLabel: "Compliance Vertical",
+    complianceVerticalAll: "All 4 Verticals + #545",
+    complianceVerticalRealEstate: "Real Estate (31/2024 & 29/2023)",
+    complianceVerticalFintech: "FinTech & AML (14/2022 & 52/2024)",
+    complianceVerticalHealthcare: "Healthcare, Cosmetics & Supplements (15/2018)",
+    complianceVerticalEcommerce: "E-Commerce Platform Tax (117/2025/NĐ-CP)",
+    complianceLiveVerifyLabel: "Live-verify detected TTHC & HS codes via DOS.AI API (when API key is set)",
+    submitCompliance: "Scan VN Vertical Compliance",
+    complianceDisclaimerTitle: "Disclaimer (Not Legal, Medical, or Tax Advice)",
+    complianceDisclaimerBody: "Not legal advice, not medical advice, and not tax advice. Automated Vietnam Real Estate, FinTech/AML, Healthcare/Cosmetics/Supplements, E-Commerce Platform Tax (Decree 117/2025/NĐ-CP), #545 DVCQG TTHC, and 21-regime HS/FTA scans are informational references only. Always verify primary legal texts on https://luat.app/ and https://dichvucong.gov.vn/ and consult licensed professionals.",
+    complianceDecisionHold: "HOLD — HIGH/CRITICAL COMPLIANCE RISK DETECTED",
+    complianceDecisionWarn: "WARN — COMPLIANCE REVIEW RECOMMENDED",
+    complianceDecisionAllow: "ALLOW — NO VERTICAL COMPLIANCE VIOLATIONS DETECTED",
+    complianceSummaryPrefix: "Findings: ",
+    complianceNoFindings: "No compliance risk patterns detected in the scanned text.",
+    complianceDetectedTthcHeading: "Detected DVCQG TTHC Codes (#545):",
+    complianceDetectedHsHeading: "Detected 8-Digit HS Codes & 21-Regime FTA Tokens:",
+    complianceEcommerceRatesHeading: "E-Commerce Platform Withholding Schedule — Decree 117/2025/NĐ-CP (eff. 2025-07-01):",
+    complianceRateGoods: "Goods: VAT 1% · PIT 0.5% (resident) / 1% (non-resident)",
+    complianceRateServices: "Services: VAT 5% · PIT 2% (resident) / 5% (non-resident)",
+    complianceRateTransport: "Transport / attached services: VAT 3% · PIT 1.5% (resident) / 2% (non-resident)",
+    complianceMatchedPrefix: "Matched: ",
+    complianceEndpointPrefix: "Recommended API: ",
+    complianceVerticalBadgeRealEstate: "Real Estate",
+    complianceVerticalBadgeFintech: "FinTech & AML",
+    complianceVerticalBadgeHealthcare: "Healthcare & Cosmetics",
+    complianceVerticalBadgeEcommerce: "E-Commerce Tax 117/2025",
+    complianceVerticalBadgeTthcHs: "#545 TTHC / HS",
+    complianceTruncatedTitle: "Input truncated (200,000-character scan limit)",
+    complianceTruncatedBody: "Text beyond 200,000 characters was not scanned. Split long documents into smaller excerpts for complete review.",
+    complianceLiveHeading: "Live DOS.AI API Verification Results:",
+    complianceLiveVerifiedBadge: "Live Verified",
+    complianceLiveErrorsHeading: "Live Verification Errors (fail-safe):",
+    complianceLiveSkippedHeading: "Unverified codes skipped (exceeded 3-code live batch cap):",
   }),
 });
 
@@ -611,6 +701,14 @@ export function mapPendingLookupToTab(pending) {
     rawTab === "dvcqg"
   ) {
     return { tab: "procedure", mode: "procedure", query, invoiceDate: "" };
+  }
+  if (
+    rawTab === "dos-law-compliance" ||
+    rawTab === "compliance" ||
+    rawTab === "compliance_scan" ||
+    rawTab === "vertical_scan"
+  ) {
+    return { tab: "compliance", mode: "compliance", query, invoiceDate: "" };
   }
   if (rawTab === "dos-law-auto" && query) {
     const collapsed = query.replace(/\s+/g, " ");
@@ -1624,8 +1722,278 @@ function renderProcedureResults(doc, container, data, dict) {
   }
 }
 
+function renderComplianceDisclaimer(doc, dict) {
+  const box = createEl(doc, "div", "notice-box");
+  box.setAttribute("role", "note");
+  box.appendChild(createEl(doc, "p", "notice-title", dict.complianceDisclaimerTitle));
+  box.appendChild(createEl(doc, "p", "notice-body", dict.complianceDisclaimerBody));
+  return box;
+}
+
+function verticalBadgeLabel(verticalKey, dict) {
+  const map = {
+    real_estate: dict.complianceVerticalBadgeRealEstate,
+    fintech_aml: dict.complianceVerticalBadgeFintech,
+    healthcare_cosmetics: dict.complianceVerticalBadgeHealthcare,
+    ecommerce_tax: dict.complianceVerticalBadgeEcommerce,
+    tthc_hs_545: dict.complianceVerticalBadgeTthcHs,
+  };
+  return map[verticalKey] ?? String(verticalKey ?? "VN");
+}
+
+function renderComplianceResults(doc, container, data, dict, locale) {
+  container.appendChild(renderComplianceDisclaimer(doc, dict));
+
+  if (!data || typeof data !== "object") {
+    container.appendChild(createEl(doc, "div", "empty-state", dict.noResults));
+    return;
+  }
+
+  const liveProcedures = Array.isArray(data.live_procedures) ? data.live_procedures : [];
+  const liveHsCodes = Array.isArray(data.live_hs_codes) ? data.live_hs_codes : [];
+  const liveErrors = Array.isArray(data.live_verification_errors)
+    ? data.live_verification_errors
+    : [];
+  const liveSkipped = Array.isArray(data.live_skipped_codes)
+    ? data.live_skipped_codes
+    : [];
+  const liveDriftDetected = liveProcedures.some(
+    (p) =>
+      p?.has_drift_alert === true ||
+      (Array.isArray(p?.legal_bases) &&
+        p.legal_bases.some(
+          (lb) =>
+            lb?.drift_alert === true ||
+            lb?.effectiveness_status === "expired" ||
+            lb?.is_partially_repealed === true ||
+            Boolean(lb?.drift_severity)
+        ))
+  );
+
+  let rawDecision = String(data.decision ?? "HOLD").toUpperCase();
+  if (liveDriftDetected) {
+    rawDecision = "HOLD";
+  } else if (
+    (liveErrors.length > 0 || liveSkipped.length > 0 || data.truncated === true) &&
+    rawDecision === "ALLOW"
+  ) {
+    rawDecision = "WARN";
+  }
+  const cssClass =
+    rawDecision === "ALLOW"
+      ? "risk-allow"
+      : rawDecision === "WARN"
+        ? "risk-warn"
+        : "risk-hold";
+  const decisionText =
+    rawDecision === "ALLOW"
+      ? dict.complianceDecisionAllow
+      : rawDecision === "WARN"
+        ? dict.complianceDecisionWarn
+        : dict.complianceDecisionHold;
+
+  const banner = createEl(doc, "div", `risk-banner ${cssClass}`);
+  banner.setAttribute("role", "alert");
+  banner.appendChild(createEl(doc, "p", "risk-banner-decision", decisionText));
+  const summaryCount = data.summary?.total_findings ?? (Array.isArray(data.findings) ? data.findings.length : 0);
+  const asOfSuffix = data.as_of_date ? ` · as_of ${String(data.as_of_date)}` : "";
+  banner.appendChild(
+    createEl(doc, "p", "risk-banner-reason", `${dict.complianceSummaryPrefix}${summaryCount}${asOfSuffix}`)
+  );
+  container.appendChild(banner);
+
+  if (data.truncated === true) {
+    const truncBox = createEl(doc, "div", "notice-box");
+    truncBox.setAttribute("role", "note");
+    truncBox.appendChild(createEl(doc, "p", "notice-title", dict.complianceTruncatedTitle));
+    truncBox.appendChild(createEl(doc, "p", "notice-body", dict.complianceTruncatedBody));
+    container.appendChild(truncBox);
+  }
+
+  if (liveErrors.length > 0) {
+    const errCard = createEl(doc, "div", "notice-box");
+    errCard.setAttribute("role", "alert");
+    errCard.appendChild(createEl(doc, "p", "notice-title", dict.complianceLiveErrorsHeading));
+    const errList = createEl(doc, "ul", "meta-list");
+    for (const errMsg of liveErrors) {
+      errList.appendChild(createEl(doc, "li", "", redactDisplayText(String(errMsg))));
+    }
+    errCard.appendChild(errList);
+    container.appendChild(errCard);
+  }
+
+  if (liveSkipped.length > 0) {
+    const skipBox = createEl(doc, "div", "notice-box");
+    skipBox.setAttribute("role", "note");
+    skipBox.appendChild(createEl(doc, "p", "notice-title", dict.complianceLiveSkippedHeading));
+    const skipList = createEl(doc, "ul", "meta-list");
+    for (const skipped of liveSkipped) {
+      skipList.appendChild(createEl(doc, "li", "", redactDisplayText(String(skipped))));
+    }
+    skipBox.appendChild(skipList);
+    container.appendChild(skipBox);
+  }
+
+  if (liveProcedures.length > 0 || liveHsCodes.length > 0) {
+    const liveCard = createEl(doc, "article", "result-card");
+    liveCard.appendChild(createEl(doc, "h2", "card-title", dict.complianceLiveHeading));
+    const liveBadges = createEl(doc, "div", "badge-row");
+    if (data.live_verified === true) {
+      liveBadges.appendChild(createEl(doc, "span", "pill pill-ok", dict.complianceLiveVerifiedBadge));
+    }
+    if (liveDriftDetected) {
+      liveBadges.appendChild(createEl(doc, "span", "pill pill-danger", dict.procedureDriftBadge));
+    }
+    if (liveBadges.childNodes.length > 0) {
+      liveCard.appendChild(liveBadges);
+    }
+    const liveList = createEl(doc, "ul", "meta-list");
+    for (const proc of liveProcedures) {
+      if (!proc || typeof proc !== "object") continue;
+      const driftTag = proc.has_drift_alert ? " [DRIFT]" : "";
+      const procLi = createEl(
+        doc,
+        "li",
+        "",
+        redactDisplayText(`TTHC ${proc.procedure_code ?? ""}: ${proc.name ?? ""}${driftTag}`)
+      );
+      appendDvcqgSourceLink(doc, procLi, proc.source_url, dict);
+      liveList.appendChild(procLi);
+    }
+    for (const hs of liveHsCodes) {
+      if (!hs || typeof hs !== "object") continue;
+      const firstRate = Array.isArray(hs.rates) && hs.rates[0] ? ` (${hs.rates[0].regime} ${hs.rates[0].rate_pct ?? ""}%)` : "";
+      liveList.appendChild(
+        createEl(
+          doc,
+          "li",
+          "",
+          redactDisplayText(`HS ${hs.code_formatted ?? hs.code ?? ""}: ${hs.description_vi ?? ""}${firstRate}`)
+        )
+      );
+    }
+    liveCard.appendChild(liveList);
+    container.appendChild(liveCard);
+  }
+
+  if (data.vbhn_detected === true) {
+    container.appendChild(renderVbhnNotice(doc, dict));
+  }
+
+  const detectedTthc = Array.isArray(data.detected_tthc_codes) ? data.detected_tthc_codes : [];
+  if (detectedTthc.length > 0) {
+    const tthcCard = createEl(doc, "article", "result-card");
+    tthcCard.appendChild(createEl(doc, "h2", "card-title", dict.complianceDetectedTthcHeading));
+    for (const proc of detectedTthc) {
+      if (!proc || typeof proc !== "object") continue;
+      const code = String(proc.procedure_code ?? "");
+      const localizedName =
+        locale === "en"
+          ? String(proc.name_en ?? proc.name_vi ?? proc.name ?? "").trim()
+          : String(proc.name_vi ?? proc.name ?? proc.name_en ?? "").trim();
+      const row = createEl(doc, "div", "badge-row");
+      row.appendChild(createEl(doc, "span", "pill pill-mono", code));
+      if (localizedName) {
+        row.appendChild(createEl(doc, "span", "pill", redactDisplayText(localizedName)));
+      }
+      if (proc.has_drift_alert === true) {
+        row.appendChild(createEl(doc, "span", "pill pill-danger", dict.procedureDriftBadge));
+      }
+      tthcCard.appendChild(row);
+      appendDvcqgSourceLink(doc, tthcCard, proc.source_url, dict);
+    }
+    container.appendChild(tthcCard);
+  }
+
+  const detectedHs = Array.isArray(data.detected_hs_codes) ? data.detected_hs_codes : [];
+  const detectedRegimes = Array.isArray(data.detected_fta_regimes) ? data.detected_fta_regimes : [];
+  if (detectedHs.length > 0 || detectedRegimes.length > 0) {
+    const hsCard = createEl(doc, "article", "result-card");
+    hsCard.appendChild(createEl(doc, "h2", "card-title", dict.complianceDetectedHsHeading));
+    const badges = createEl(doc, "div", "badge-row");
+    for (const hs of detectedHs) {
+      if (!hs || typeof hs !== "object") continue;
+      badges.appendChild(
+        createEl(doc, "span", "pill pill-mono", String(hs.code_formatted ?? hs.code ?? ""))
+      );
+    }
+    for (const regime of detectedRegimes) {
+      badges.appendChild(createEl(doc, "span", "pill pill-ok", String(regime)));
+    }
+    hsCard.appendChild(badges);
+    container.appendChild(hsCard);
+  }
+
+  if (data.ecommerce_rate_schedule && typeof data.ecommerce_rate_schedule === "object") {
+    const rateCard = createEl(doc, "article", "result-card");
+    rateCard.appendChild(createEl(doc, "h2", "card-title", dict.complianceEcommerceRatesHeading));
+    const list = createEl(doc, "ul", "meta-list");
+    list.appendChild(createEl(doc, "li", "", dict.complianceRateGoods));
+    list.appendChild(createEl(doc, "li", "", dict.complianceRateServices));
+    list.appendChild(createEl(doc, "li", "", dict.complianceRateTransport));
+    rateCard.appendChild(list);
+    container.appendChild(rateCard);
+  }
+
+  const findings = Array.isArray(data.findings) ? data.findings : [];
+  if (findings.length === 0) {
+    container.appendChild(createEl(doc, "div", "empty-state", dict.complianceNoFindings));
+    return;
+  }
+
+  for (const item of findings) {
+    if (!item || typeof item !== "object") continue;
+    const card = createEl(doc, "article", "result-card");
+    const title =
+      locale === "en"
+        ? String(item.title_en ?? item.title_vi ?? item.code ?? "Finding")
+        : String(item.title_vi ?? item.title_en ?? item.code ?? "Phát hiện");
+    card.appendChild(createEl(doc, "h2", "card-title", redactDisplayText(title)));
+
+    const badges = createEl(doc, "div", "badge-row");
+    badges.appendChild(createEl(doc, "span", "pill", verticalBadgeLabel(item.vertical, dict)));
+    const dec = String(item.decision ?? "WARN").toUpperCase();
+    badges.appendChild(
+      createEl(doc, "span", dec === "HOLD" ? "pill pill-danger" : "pill pill-warn", dec)
+    );
+    if (item.statute) {
+      badges.appendChild(createEl(doc, "span", "pill pill-mono", redactDisplayText(String(item.statute))));
+    }
+    card.appendChild(badges);
+
+    const detail =
+      locale === "en"
+        ? String(item.detail_en ?? item.detail_vi ?? "")
+        : String(item.detail_vi ?? item.detail_en ?? "");
+    if (detail) {
+      card.appendChild(createEl(doc, "p", "card-summary", redactDisplayText(detail)));
+    }
+    if (typeof item.matched_text === "string" && item.matched_text.trim()) {
+      card.appendChild(
+        createEl(
+          doc,
+          "p",
+          "muted-note",
+          redactDisplayText(`${dict.complianceMatchedPrefix}${item.matched_text.trim()}`)
+        )
+      );
+    }
+    if (typeof item.recommended_endpoint === "string" && item.recommended_endpoint.trim()) {
+      card.appendChild(
+        createEl(
+          doc,
+          "p",
+          "muted-note",
+          redactDisplayText(`${dict.complianceEndpointPrefix}${item.recommended_endpoint.trim()}`)
+        )
+      );
+    }
+    container.appendChild(card);
+  }
+}
+
 /**
- * Pure DOM renderer for all 6 tabs (safe against XSS; testable in Node 22 with a mock Document).
+ * Pure DOM renderer for all 7 tabs (safe against XSS; testable in Node 22 with a mock Document).
  */
 export function renderResultsToContainer(doc, container, tab, response, locale = "vi") {
   const dict = getDict(locale);
@@ -1648,6 +2016,10 @@ export function renderResultsToContainer(doc, container, tab, response, locale =
     return;
   }
 
+  if (tab === "compliance") {
+    renderComplianceResults(doc, container, data, dict, locale);
+    return;
+  }
   if (tab === "hs") {
     renderHsResults(doc, container, data, dict);
     return;
@@ -1811,6 +2183,14 @@ async function initSidePanel() {
       await runLookup("procedure", {
         action: "procedure",
         query: mapped.query,
+      });
+    } else if (mapped.tab === "compliance") {
+      const input = document.getElementById("input-compliance-text");
+      if (input) input.value = mapped.query;
+      await runLookup("compliance", {
+        action: "compliance_scan",
+        query: mapped.query,
+        vertical: "all",
       });
     }
   }
@@ -1977,6 +2357,44 @@ async function initSidePanel() {
         query,
         level: level || undefined,
         asOfDate: asOfDate || undefined,
+      });
+    });
+  }
+
+  for (const presetBtn of document.querySelectorAll("[data-procedure-preset]")) {
+    presetBtn.addEventListener("click", async () => {
+      const code = presetBtn.getAttribute("data-procedure-preset")?.trim() ?? "";
+      if (!code) return;
+      const input = document.getElementById("input-procedure-query");
+      const asOfDate = document.getElementById("input-procedure-date")?.value.trim() ?? "";
+      if (input) input.value = code;
+      await runLookup("procedure", {
+        action: "procedure_detail",
+        query: code,
+        asOfDate: asOfDate || undefined,
+      });
+    });
+  }
+
+  const formCompliance = document.getElementById("form-compliance");
+  if (formCompliance) {
+    formCompliance.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = document.getElementById("input-compliance-text")?.value.trim() ?? "";
+      const vertical = document.getElementById("select-compliance-vertical")?.value.trim() ?? "all";
+      const asOfDate = document.getElementById("input-compliance-date")?.value.trim() ?? "";
+      const liveVerify = Boolean(document.getElementById("input-compliance-live")?.checked);
+      const dict = getDict(currentLocale);
+      if (!text) {
+        setStatus(dict.queryRequired, "error");
+        return;
+      }
+      await runLookup("compliance", {
+        action: "compliance_scan",
+        query: text,
+        vertical: vertical || "all",
+        asOfDate: asOfDate || undefined,
+        liveVerify,
       });
     });
   }

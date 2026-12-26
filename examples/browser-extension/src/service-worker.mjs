@@ -17,10 +17,12 @@ import {
   isProcedureSlug,
   isValidCaseLawSlug,
   isValidCuratedTemplateId,
+  isValidIsoDate,
   isValidProcedureCodeOrSlug,
   isValidTaxCode,
   isValidTemplateId,
   normalizeHsCodeInput,
+  scanVietnamVerticalCompliance,
 } from "./core.mjs";
 import { createDosLawExtensionClient } from "./api-client.mjs";
 
@@ -73,6 +75,11 @@ export const CONTEXT_MENU_ITEMS = Object.freeze([
     title: "Luat.app: Tra cứu Thủ tục hành chính (TTHC)",
     contexts: Object.freeze(["selection"]),
   }),
+  Object.freeze({
+    id: "dos-law-compliance",
+    title: "Luat.app: Quét tuân thủ 4 ngành VN",
+    contexts: Object.freeze(["selection"]),
+  }),
 ]);
 
 export const MESSAGE_TYPES = Object.freeze({
@@ -82,6 +89,7 @@ export const MESSAGE_TYPES = Object.freeze({
   GET_PENDING_LOOKUP: "DOS_LAW_GET_PENDING_LOOKUP",
   CLEAR_PENDING_LOOKUP: "DOS_LAW_CLEAR_PENDING_LOOKUP",
   LOOKUP: "DOS_LAW_LOOKUP",
+  SCAN_COMPLIANCE: "DOS_LAW_SCAN_COMPLIANCE",
   DOWNLOAD_TEMPLATE_DOCX: "DOS_LAW_DOWNLOAD_TEMPLATE_DOCX",
 });
 
@@ -89,6 +97,17 @@ const ALLOWED_HTTPS_HOSTS = Object.freeze(["api.dos.ai", "beta-api.dos.ai"]);
 const ALLOWED_LOOPBACK_HOSTS = Object.freeze(["localhost", "127.0.0.1", "[::1]"]);
 const VALID_MENU_IDS = Object.freeze(CONTEXT_MENU_ITEMS.map((item) => item.id));
 const SENSITIVE_KEY_PATTERN = /^(x[-_])?api[-_]?key$|^authorization$|^access[-_]?token$|^secret$/i;
+const QUERYLESS_LOOKUP_ACTIONS = new Set([
+  "entitlements",
+  "obligations",
+  "recent_changes",
+  "compare",
+  "article",
+  "as_of",
+  "related",
+  "impact",
+  "catalog",
+]);
 
 /**
  * Validates that an API base URL is pinned strictly to api.dos.ai, beta-api.dos.ai,
@@ -262,10 +281,112 @@ async function performDefaultLookup({
   fullProcess,
   page,
   pageSize,
+  vertical,
+  liveVerify,
+  nodeUri,
+  docUri,
+  dateA,
+  dateB,
+  sinceDate,
+  periodYm,
+  entityProfile,
+  entityProfileId,
+  projectId,
   baseUrl,
   apiKey,
   fetchImpl = globalThis.fetch,
 }) {
+  const effectiveAction = typeof action === "string" ? action.trim().toLowerCase() : "";
+  const effectiveTab = typeof tab === "string" ? tab.trim().toLowerCase() : "";
+
+  const isCompliance =
+    mode === "dos-law-compliance" ||
+    effectiveTab === "compliance" ||
+    effectiveAction === "compliance" ||
+    effectiveAction === "compliance_scan";
+
+  if (isCompliance) {
+    const normalizedAsOfDate =
+      typeof asOfDate === "string" && asOfDate.trim() ? asOfDate.trim() : undefined;
+    if (normalizedAsOfDate !== undefined && !isValidIsoDate(normalizedAsOfDate)) {
+      throw new Error("Invalid asOfDate/as_of_date (expected YYYY-MM-DD).");
+    }
+    const scanReport = scanVietnamVerticalCompliance(query, {
+      vertical: typeof vertical === "string" ? vertical : "all",
+      asOfDate: normalizedAsOfDate,
+    });
+    if (liveVerify === true && typeof fetchImpl === "function") {
+      const liveClient = createDosLawExtensionClient({
+        baseUrl: toApiV1BaseUrl(baseUrl),
+        apiKey,
+        fetchImpl,
+      });
+      const MAX_LIVE_CODES_PER_TYPE = 3;
+      const liveProcedures = [];
+      const liveHsCodes = [];
+      const liveErrors = [];
+      const skippedCodes = [
+        ...scanReport.detected_tthc_codes
+          .slice(MAX_LIVE_CODES_PER_TYPE)
+          .map((p) => `TTHC ${p.procedure_code}`),
+        ...scanReport.detected_hs_codes
+          .slice(MAX_LIVE_CODES_PER_TYPE)
+          .map((h) => `HS ${h.code_formatted ?? h.code}`),
+      ];
+      for (const proc of scanReport.detected_tthc_codes.slice(0, MAX_LIVE_CODES_PER_TYPE)) {
+        try {
+          const detail = await liveClient.getProcedureDetail(proc.procedure_code, {
+            asOfDate: scanReport.as_of_date,
+          });
+          liveProcedures.push(detail);
+        } catch (err) {
+          liveErrors.push(`TTHC ${proc.procedure_code}: ${sanitizeError(err)}`);
+        }
+      }
+      for (const hs of scanReport.detected_hs_codes.slice(0, MAX_LIVE_CODES_PER_TYPE)) {
+        try {
+          const detail = await liveClient.getHsCodeDetail(hs.code, {
+            asOf: scanReport.as_of_date,
+          });
+          liveHsCodes.push(detail);
+        } catch (err) {
+          liveErrors.push(`HS ${hs.code}: ${sanitizeError(err)}`);
+        }
+      }
+      const liveDriftDetected = liveProcedures.some(
+        (p) =>
+          p?.has_drift_alert === true ||
+          (Array.isArray(p?.legal_bases) &&
+            p.legal_bases.some(
+              (lb) =>
+                lb?.drift_alert === true ||
+                lb?.effectiveness_status === "expired" ||
+                lb?.is_partially_repealed === true ||
+                Boolean(lb?.drift_severity)
+            ))
+      );
+      let escalatedDecision = scanReport.decision;
+      if (liveDriftDetected) {
+        escalatedDecision = "HOLD";
+      } else if ((liveErrors.length > 0 || skippedCodes.length > 0) && escalatedDecision === "ALLOW") {
+        escalatedDecision = "WARN";
+      }
+      return {
+        ...scanReport,
+        decision: escalatedDecision,
+        live_verified:
+          liveErrors.length === 0 &&
+          skippedCodes.length === 0 &&
+          (liveProcedures.length > 0 || liveHsCodes.length > 0),
+        live_procedures: liveProcedures,
+        live_hs_codes: liveHsCodes,
+        ...(skippedCodes.length > 0 ? { live_skipped_codes: skippedCodes } : {}),
+        ...(liveErrors.length > 0 ? { live_verification_errors: liveErrors } : {}),
+      };
+    }
+    return scanReport;
+  }
+
   if (typeof fetchImpl !== "function") {
     throw new Error("Fetch API is unavailable for lookup.");
   }
@@ -276,9 +397,46 @@ async function performDefaultLookup({
     fetchImpl,
   });
 
+  if (effectiveAction === "article") {
+    return await client.getArticle({ nodeUri: nodeUri || query, asOfDate });
+  }
+  if (effectiveAction === "as_of") {
+    return await client.getLawAsOf({ docUri: docUri || query, asOfDate });
+  }
+  if (effectiveAction === "compare") {
+    return await client.compareVersions({ nodeUri: nodeUri || query, dateA, dateB });
+  }
+  if (effectiveAction === "related") {
+    return await client.getRelatedLaws({ docUri: docUri || query });
+  }
+  if (effectiveAction === "recent_changes") {
+    return await client.getRecentChanges({ sinceDate: sinceDate || asOfDate });
+  }
+  if (effectiveAction === "catalog") {
+    return await client.browseCatalog({ q: query, asOfDate, page });
+  }
+  if (effectiveAction === "wiki") {
+    return await client.getWikiTopic({ slugOrQuery: query });
+  }
+  if (effectiveAction === "obligations") {
+    return await client.checkObligations({ periodYm, entityProfile, entityProfileId });
+  }
+  if (effectiveAction === "impact") {
+    return await client.assessRegulatoryImpact({
+      nodeUri,
+      docUri: docUri || (!nodeUri ? query : undefined),
+      dateA,
+      dateB,
+      entityProfile,
+      entityProfileId,
+      projectId,
+    });
+  }
+  if (effectiveAction === "entitlements") {
+    return await client.getEntitlements();
+  }
+
   const detected = detectSelectionIntent(query);
-  const effectiveAction = typeof action === "string" ? action.trim().toLowerCase() : "";
-  const effectiveTab = typeof tab === "string" ? tab.trim().toLowerCase() : "";
 
   const isRisk =
     mode === "dos-law-risk" ||
@@ -709,7 +867,9 @@ export function registerServiceWorker(chromeApi, deps = {}) {
             : typeof message.selectionText === "string"
               ? message.selectionText.trim()
               : "";
-        if (!query) {
+        const lookupAction =
+          typeof message.action === "string" ? message.action.trim().toLowerCase() : "";
+        if (!query && !QUERYLESS_LOOKUP_ACTIONS.has(lookupAction)) {
           return { ok: false, error: "Lookup query must be a non-empty string." };
         }
 
@@ -733,7 +893,12 @@ export function registerServiceWorker(chromeApi, deps = {}) {
           action: typeof message.action === "string" ? message.action : undefined,
           tab: typeof message.tab === "string" ? message.tab : undefined,
           taxCode: typeof message.taxCode === "string" ? message.taxCode : undefined,
-          asOfDate: typeof message.asOfDate === "string" ? message.asOfDate : undefined,
+          asOfDate:
+            typeof message.asOfDate === "string" && message.asOfDate.trim()
+              ? message.asOfDate.trim()
+              : typeof message.as_of_date === "string" && message.as_of_date.trim()
+                ? message.as_of_date.trim()
+                : undefined,
           asOf:
             typeof message.asOf === "string"
               ? message.asOf
@@ -806,6 +971,67 @@ export function registerServiceWorker(chromeApi, deps = {}) {
               : typeof message.doc_uri_or_node_uri === "string"
                 ? message.doc_uri_or_node_uri
                 : undefined,
+          vertical: typeof message.vertical === "string" ? message.vertical : undefined,
+          liveVerify:
+            typeof message.liveVerify === "boolean"
+              ? message.liveVerify
+              : typeof message.live_verify === "boolean"
+                ? message.live_verify
+                : undefined,
+          nodeUri:
+            typeof message.nodeUri === "string"
+              ? message.nodeUri
+              : typeof message.node_uri === "string"
+                ? message.node_uri
+                : undefined,
+          docUri:
+            typeof message.docUri === "string"
+              ? message.docUri
+              : typeof message.doc_uri === "string"
+                ? message.doc_uri
+                : undefined,
+          dateA:
+            typeof message.dateA === "string"
+              ? message.dateA
+              : typeof message.date_a === "string"
+                ? message.date_a
+                : undefined,
+          dateB:
+            typeof message.dateB === "string"
+              ? message.dateB
+              : typeof message.date_b === "string"
+                ? message.date_b
+                : undefined,
+          sinceDate:
+            typeof message.sinceDate === "string"
+              ? message.sinceDate
+              : typeof message.since_date === "string"
+                ? message.since_date
+                : undefined,
+          periodYm:
+            typeof message.periodYm === "string"
+              ? message.periodYm
+              : typeof message.period_ym === "string"
+                ? message.period_ym
+                : undefined,
+          entityProfile:
+            message.entityProfile && typeof message.entityProfile === "object"
+              ? message.entityProfile
+              : message.entity_profile && typeof message.entity_profile === "object"
+                ? message.entity_profile
+                : undefined,
+          entityProfileId:
+            typeof message.entityProfileId === "string"
+              ? message.entityProfileId
+              : typeof message.entity_profile_id === "string"
+                ? message.entity_profile_id
+                : undefined,
+          projectId:
+            typeof message.projectId === "string"
+              ? message.projectId
+              : typeof message.project_id === "string"
+                ? message.project_id
+                : undefined,
           baseUrl,
           apiKey: storedConfig.apiKey,
           requestId,
@@ -829,6 +1055,56 @@ export function registerServiceWorker(chromeApi, deps = {}) {
         }
 
         return { ok: true, requestId, data: sanitizedResult };
+      }
+
+      case MESSAGE_TYPES.SCAN_COMPLIANCE: {
+        const text =
+          typeof message.text === "string"
+            ? message.text.trim()
+            : typeof message.query === "string"
+              ? message.query.trim()
+              : typeof message.selectionText === "string"
+                ? message.selectionText.trim()
+                : "";
+        if (!text) {
+          return { ok: false, error: "Compliance scan text must be a non-empty string." };
+        }
+        const rawAsOfDate =
+          typeof message.asOfDate === "string" && message.asOfDate.trim()
+            ? message.asOfDate.trim()
+            : typeof message.as_of_date === "string" && message.as_of_date.trim()
+              ? message.as_of_date.trim()
+              : undefined;
+        if (rawAsOfDate !== undefined && !isValidIsoDate(rawAsOfDate)) {
+          return {
+            ok: false,
+            error: "Invalid asOfDate/as_of_date (expected YYYY-MM-DD).",
+          };
+        }
+        const storedConfig = await readStoredConfig();
+        const requestId =
+          typeof message.requestId === "string" && message.requestId.trim()
+            ? message.requestId.trim()
+            : generateRequestId();
+        const rawScan = await performLookup({
+          query: text,
+          mode: "dos-law-compliance",
+          tab: "compliance",
+          action: "compliance_scan",
+          vertical: typeof message.vertical === "string" ? message.vertical : "all",
+          asOfDate: rawAsOfDate,
+          liveVerify:
+            typeof message.liveVerify === "boolean"
+              ? message.liveVerify
+              : typeof message.live_verify === "boolean"
+                ? message.live_verify
+                : false,
+          baseUrl: storedConfig.baseUrl,
+          apiKey: storedConfig.apiKey,
+          requestId,
+        });
+        const sanitizedScan = sanitizeForSession(rawScan);
+        return { ok: true, requestId, data: sanitizedScan };
       }
 
       case MESSAGE_TYPES.DOWNLOAD_TEMPLATE_DOCX: {

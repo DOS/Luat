@@ -15,6 +15,87 @@ export const OFFICIAL_DVCQG_HOST = "dichvucong.gov.vn";
 export const DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/";
 export const MAX_URL_LENGTH = 2048;
 
+export const CANONICAL_MCP_TOOLS = Object.freeze([
+  "search_laws",
+  "get_article",
+  "get_law_as_of",
+  "check_effectiveness",
+  "compare_versions",
+  "get_related_laws",
+  "get_recent_changes",
+  "get_wiki_topic",
+  "verify_citation",
+  "check_obligations",
+  "subscribe_changes",
+  "assess_regulatory_impact",
+  "search_precedents",
+  "get_precedent",
+  "search_templates",
+  "get_template",
+  "check_business_risk",
+  "check_invoice_vendor_risk",
+  "search_hs_codes",
+  "get_hs_tariff",
+  "search_procedures",
+  "get_procedure",
+]);
+
+export const CANONICAL_REST_V1_OPERATIONS = Object.freeze([
+  "searchLaws",
+  "getArticle",
+  "getLawAsOf",
+  "checkEffectiveness",
+  "compareVersions",
+  "getRelatedLaws",
+  "getRecentChanges",
+  "browseCatalog",
+  "getWikiTopic",
+  "getWikiTopicBySlug",
+  "verifyCitation",
+  "checkObligations",
+  "assessRegulatoryImpact",
+  "subscribeChanges",
+  "listWatchSubscriptions",
+  "deleteWatchSubscription",
+  "submitFeedback",
+  "listAnnotations",
+  "createAnnotation",
+  "deleteAnnotation",
+  "getEntitlements",
+  "checkBusinessRisk",
+  "checkInvoiceVendorRisk",
+  "listMstWatchlist",
+  "addMstWatchlistItems",
+  "deleteMstWatchlistItem",
+  "createBusinessRiskCorrection",
+  "searchCaseLawPrecedents",
+  "getCaseLawPrecedent",
+  "listTemplates",
+  "getTemplateById",
+  "downloadTemplateDocx",
+  "searchHsCodes",
+  "getHsCodeDetail",
+  "calculateHsTariff",
+  "searchProcedures",
+  "getProcedure",
+]);
+
+export {
+  CANONICAL_545_PROCEDURES,
+  CUTOVER_DATES,
+  DECREE_117_RATES,
+  FINTECH_AML_THRESHOLDS_VND,
+  MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER_VI,
+  REAL_ESTATE_CAPS,
+  VERTICAL_COMPLIANCE_DISCLAIMERS,
+  VERTICAL_IDS,
+  calculateDecree117Withholding,
+  detect545TthcAndHsInText,
+  extractVndAmounts,
+  getCanonical545Procedure,
+  scanVietnamVerticalCompliance,
+} from "./vertical-scanner.mjs";
+
 export const PROCEDURE_LEVELS = Object.freeze(["ministry", "province", "ward"]);
 export const PROCEDURE_DRIFT_SEVERITIES = Object.freeze([
   "expired",
@@ -127,6 +208,8 @@ const ALLOWED_GOV_APEX_HOSTS = new Set(["vbpl.vn", "quochoi.vn"]);
 
 const CONTROL_OR_SPACE_RE = /[\u0000-\u001F\u007F\s]/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const PERIOD_YM_RE = /^\d{4}-(?:0[1-9]|1[0-2])$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const TAX_CODE_RE = /^(?:\d{10}|\d{10}-\d{3}|\d{12})$/;
 const PREFIXED_TAX_CODE_RE =
@@ -243,6 +326,26 @@ export function isValidIsoDate(value) {
     dt.getUTCMonth() === m - 1 &&
     dt.getUTCDate() === d
   );
+}
+
+/**
+ * Validates a strict billing/compliance period string (`YYYY-MM`).
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidPeriodYm(value) {
+  return typeof value === "string" && PERIOD_YM_RE.test(value.trim());
+}
+
+/**
+ * Validates a canonical RFC 4122 UUID string.
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidUuid(value) {
+  return typeof value === "string" && UUID_RE.test(value.trim());
 }
 
 /**
