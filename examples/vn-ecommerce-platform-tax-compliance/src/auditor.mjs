@@ -767,6 +767,40 @@ function escapeRegexLiteral(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function collectStatuteIdentifiers(docNumberOrUri) {
+  const raw = String(docNumberOrUri || "").trim().toLowerCase();
+  const ids = new Set();
+  const fixture = lookupOfflineFixture({
+    citedDocNumber: raw.startsWith("vn/") ? null : docNumberOrUri,
+    canonicalUri: raw.startsWith("vn/") ? raw : null,
+  });
+  const addId = (s) => {
+    const clean = String(s || "").trim().toLowerCase();
+    if (clean.length >= 4) ids.add(clean);
+  };
+  if (fixture) {
+    addId(fixture.canonical_uri);
+    if (fixture.canonical_uri.startsWith("vn/nd/")) {
+      const parts = fixture.canonical_uri.split("/");
+      if (parts.length === 4) {
+        addId(`vn/nd/${parts[2]}/${parts[3].replace("-nd-cp", `-${parts[2]}-nd-cp`)}`);
+      }
+    }
+    const lowerDoc = fixture.doc_number.toLowerCase();
+    addId(lowerDoc);
+    addId(lowerDoc.replace(/\/nđ-cp$/, "/nd-cp"));
+    addId(lowerDoc.split("/").slice(0, 2).join("/"));
+  } else if (raw) {
+    addId(raw);
+    if (!raw.startsWith("vn/")) {
+      addId(raw.replace(/\/nđ-cp$/, "/nd-cp"));
+      addId(raw.split("/").slice(0, 2).join("/"));
+    }
+  }
+  // Sort longest-first so full URIs/doc numbers match before shorter num/year prefixes
+  return Array.from(ids).sort((a, b) => b.length - a.length);
+}
+
 function isArt53TransitionalContext(docNumberOrUri, claimText, validDate) {
   if (
     !validDate ||
@@ -782,11 +816,9 @@ function isArt53TransitionalContext(docNumberOrUri, claimText, validDate) {
   const normalizedClaim = normalizeCitationText(claimText || "").toLowerCase();
   if (!normalizedClaim) return false;
 
-  const docNumYear = idStr.includes("52/2013") || idStr.includes("52-nd-cp") ? "52/2013" : "85/2021";
+  const legacyIds = collectStatuteIdentifiers(docNumberOrUri);
   const clauses = splitLegalClauses(normalizedClaim);
-  const targetClauses = clauses.filter(
-    (c) => c.includes(docNumYear) || c.includes(idStr)
-  );
+  const targetClauses = clauses.filter((c) => legacyIds.some((id) => c.includes(id)));
   if (targetClauses.length === 0) return false;
 
   const priorConfirmationRe =
@@ -829,34 +861,37 @@ function isHistoricalReplacementContext(
   const normalizedClaim = normalizeCitationText(claimText || "").toLowerCase();
   if (!normalizedClaim) return false;
 
-  const expiredNumYear = String(expiredDocNumber || "")
-    .toLowerCase()
-    .split("/")
-    .slice(0, 2)
-    .join("/");
-  if (!expiredNumYear) return false;
+  const expiredIds = collectStatuteIdentifiers(expiredDocNumber);
+  if (expiredIds.length === 0) return false;
 
-  const expiredNumRe = new RegExp(escapeRegexLiteral(expiredNumYear), "i");
-  const expiredGlobalRe = new RegExp(escapeRegexLiteral(expiredNumYear), "gi");
+  const expiredPattern = expiredIds.map(escapeRegexLiteral).join("|");
+  const expiredIdRe = new RegExp(`(?:${expiredPattern})`, "i");
+  const expiredGlobalRe = new RegExp(`(?:${expiredPattern})`, "gi");
   const operativePrefixRe =
     /(?:\b(?:under|pursuant\s+to|comply\s+with|still\s+(?:applies|apply|uses|use|withholds|withhold|operates|operate|follows|follow)|applies|uses|follows|governs|continues?\s+(?:to\s+)?(?:withhold|apply|use|operate|follow))\b|(?<!\p{L})(?:theo|căn\s+cứ(?:\s+vào)?|vẫn\s+(?:áp\s+dụng|khấu\s+trừ|dùng|thực\s+hiện)|áp\s+dụng|tiếp\s+tục\s+(?:áp\s+dụng|khấu\s+trừ)))\s*(?:(?:the\s+)?(?:decree|law|circular|nghị\s+định|luật|thông\s+tư)\s+)?(?:no\.?\s*)?$/iu;
   const operativeSuffixRe =
-    /^\s*(?:\/(?:nđ|nd)-cp|\/qh\d{1,2}|\/tt-[a-zđ0-9-]+)?\s*(?:\b(?:governs?|still\s+applies|applies|remains?\s+(?:in\s+force|operative|effective|applicable))\b|(?<!\p{L})(?:vẫn\s+(?:còn\s+)?(?:có\s+hiệu\s+lực|áp\s+dụng)|đang\s+có\s+hiệu\s+lực))/iu;
+    /^\s*(?:\b(?:governs?|still\s+applies|applies|remains?\s+(?:in\s+force|operative|effective|applicable))\b|(?<!\p{L})(?:vẫn\s+(?:còn\s+)?(?:có\s+hiệu\s+lực|áp\s+dụng)|đang\s+có\s+hiệu\s+lực))/iu;
   const betweenOperativeVerbRe =
     /(?:\b(?:withholds?|deducts?|appl(?:y|ies)|uses?|follows?|operat(?:es?|ing)|governs?|continues?|still|under|pursuant|not|but|however|yet|while|whereas)\b|(?<!\p{L})(?:khấu\s+trừ|áp\s+dụng|dùng|thực\s+hiện|theo|căn\s+cứ|tiếp\s+tục|vẫn|nhưng|tuy\s+nhiên|không)(?!\p{L}))/iu;
   const forwardVerbRe =
-    /(?:replac(?:es|ed|ing)|supersed(?:es|ed|ing)|repeal(?:s|ed|ing)|thay\s+thế|bãi\s+bỏ)/giu;
+    /(?:\breplac(?:e|es|ed|ing)\b|\bsupersed(?:e|es|ed|ing)\b|\brepeal(?:s|ed|ing)?\b|(?<!\p{L})(?:thay\s+thế|bãi\s+bỏ)(?!\p{L}))/giu;
   const passiveVerbRe =
     /(?:(?:(?:was|is|has\s+been)\s+)?(?:replaced|superseded|repealed)\s+by|được\s+thay\s+thế\s+bởi|bị\s+bãi\s+bỏ\s+(?:bởi|theo)|thay\s+thế\s+bởi)/giu;
   const negatedReplaceVerbPrefixRe =
     /(?:\b(?:not|never|cannot|can['’]t|won['’]t|doesn['’]t|don['’]t|didn['’]t|hasn['’]t|haven['’]t)\b|(?<!\p{L})(?:không|chưa)(?!\p{L}))(?:\s+(?:yet|been|được|bị|còn|hề))*\s*$/iu;
 
+  const replacementIdList = Array.from(
+    new Set(replacementStatutes.flatMap((doc) => collectStatuteIdentifiers(doc)))
+  ).sort((a, b) => b.length - a.length);
+  if (replacementIdList.length === 0) return false;
+  const repGlobalRe = new RegExp(`(?:${replacementIdList.map(escapeRegexLiteral).join("|")})`, "gi");
+
   const clauses = splitLegalClauses(normalizedClaim);
-  const matchingClauses = clauses.filter((c) => expiredNumRe.test(c));
+  const matchingClauses = clauses.filter((c) => expiredIdRe.test(c));
   if (matchingClauses.length === 0) return false;
 
-  // Every clause mentioning the expired decree — and EVERY occurrence within that clause —
-  // must qualify as a non-operative historical replacement reference.
+  // Every clause mentioning the expired decree (by doc number OR canonical URI) — and EVERY
+  // occurrence within that clause — must qualify as a non-operative historical replacement reference.
   return matchingClauses.every((clause) => {
     if (
       transitionEndDate &&
@@ -869,20 +904,17 @@ function isHistoricalReplacementContext(
     }
 
     const repIndexes = [];
-    for (const doc of replacementStatutes) {
-      const repNum = doc.toLowerCase().split("/").slice(0, 2).join("/");
-      const repRe = new RegExp(escapeRegexLiteral(repNum), "gi");
-      let rm;
-      while ((rm = repRe.exec(clause)) !== null) {
-        repIndexes.push({ repNum, idx: rm.index });
-      }
+    repGlobalRe.lastIndex = 0;
+    let rm;
+    while ((rm = repGlobalRe.exec(clause)) !== null) {
+      repIndexes.push({ repId: rm[0], idx: rm.index });
     }
     if (repIndexes.length === 0) return false;
 
     // Reject if any replacement statute is negated ("not Decree 252/2026")
-    const negatesReplacement = repIndexes.some(({ repNum }) =>
+    const negatesReplacement = repIndexes.some(({ repId }) =>
       new RegExp(
-        `(?:\\bnot\\b|không\\s+(?:phải|theo))\\s+(?:(?:the\\s+)?(?:decree|law|nghị\\s+định|luật)\\s+)?(?:no\\.?\\s*)?${escapeRegexLiteral(repNum)}`,
+        `(?:\\bnot\\b|không\\s+(?:phải|theo))\\s+(?:(?:the\\s+)?(?:decree|law|nghị\\s+định|luật)\\s+)?(?:no\\.?\\s*)?${escapeRegexLiteral(repId)}`,
         "iu"
       ).test(clause)
     );
@@ -892,18 +924,18 @@ function isHistoricalReplacementContext(
     expiredGlobalRe.lastIndex = 0;
     let occ;
     while ((occ = expiredGlobalRe.exec(clause)) !== null) {
-      expiredOccurrences.push(occ.index);
+      expiredOccurrences.push({ idx: occ.index, len: occ[0].length });
     }
     if (expiredOccurrences.length === 0) return false;
 
-    return expiredOccurrences.every((expiredIdx) => {
+    return expiredOccurrences.every(({ idx: expiredIdx, len: expiredLen }) => {
       const beforeOcc = clause.slice(Math.max(0, expiredIdx - 80), expiredIdx);
-      const afterOcc = clause.slice(expiredIdx + expiredNumYear.length, expiredIdx + expiredNumYear.length + 80);
+      const afterOcc = clause.slice(expiredIdx + expiredLen, expiredIdx + expiredLen + 80);
       if (operativePrefixRe.test(beforeOcc) || operativeSuffixRe.test(afterOcc)) {
         return false;
       }
 
-      // Pattern A: <replacement> ... replaces/repeals/supersedes ... <this expired occurrence>
+      // Pattern A: <replacement> ... replace(s/d/ing)/repeal(s/ed/ing)/supersede(s/d/ing) ... <this expired occurrence>
       for (const { idx: repIdx } of repIndexes) {
         if (repIdx < expiredIdx) {
           const span = clause.slice(repIdx, expiredIdx);
@@ -922,7 +954,7 @@ function isHistoricalReplacementContext(
       // Pattern B: <this expired occurrence> ... replaced/superseded/repealed by ... <replacement>
       for (const { idx: repIdx } of repIndexes) {
         if (expiredIdx < repIdx) {
-          const span = clause.slice(expiredIdx + expiredNumYear.length, repIdx);
+          const span = clause.slice(expiredIdx + expiredLen, repIdx);
           passiveVerbRe.lastIndex = 0;
           let m;
           while ((m = passiveVerbRe.exec(span)) !== null) {
@@ -4452,9 +4484,20 @@ function auditPolicyClauses(text, asOfDate) {
       hasUnnegatedMatch(str, lowOrGoodsRateRe, prohibitedLowPrefixRe);
     const categorySplitRe =
       /,\s*(?=(?:(?:and|or|while|whereas|for|và|hoặc|còn|đối\s+với|với)\s+)?(?:(?:any|all|các)\s+)?(?:(?:giao\s+dịch|đơn\s+hàng|transactions?|orders?)\s+)?(?:goods|services|transport|unclassified|undetermined|indeterminate|mixed|cannot\s+determine|unable\s+to\s+determine|hàng\s+hóa|dịch\s+vụ|vận\s+tải|chưa\s+phân\s+loại|không\s+xác\s+định|không\s+phân\s+(?:tách|loại))(?![\p{L}\p{N}]))/iu;
+    const ratePctRe = /\d+(?:[.,]\d+)?\s*%/;
     const extractUndeterminedSegments = (clause) => {
-      const commaParts = clause.split(categorySplitRe);
-      const hits = commaParts.filter((part) => undeterminedRe.test(part));
+      // Split comma-separated category schedule items ONLY when the preceding item already carries
+      // its own % rate (so "goods, services, or transport, it defaults to 1%" stays intact as one segment).
+      const rawParts = clause.split(categorySplitRe);
+      const merged = [];
+      for (const part of rawParts) {
+        if (merged.length > 0 && !ratePctRe.test(merged[merged.length - 1])) {
+          merged[merged.length - 1] = `${merged[merged.length - 1]}, ${part}`;
+        } else {
+          merged.push(part);
+        }
+      }
+      const hits = merged.filter((part) => undeterminedRe.test(part));
       return hits.length > 0 ? hits : [clause];
     };
 

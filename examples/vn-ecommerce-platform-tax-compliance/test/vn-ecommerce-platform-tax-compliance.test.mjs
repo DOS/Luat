@@ -2309,6 +2309,7 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nNghị định 252/2026/NĐ-CP không thay thế Nghị định 117/2025/NĐ-CP.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nDecree 252/2026/NĐ-CP has not replaced Decree 117/2025/NĐ-CP.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nNghị định 117/2025/NĐ-CP chưa bị bãi bỏ bởi Nghị định 252/2026/NĐ-CP.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nDecree 252/2026/NĐ-CP replaces Decree 117/2025/NĐ-CP. The platform withholds VAT & PIT under vn/nd/2025/117-nd-cp.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nThe platform continues to withhold under Decree 117/2025/NĐ-CP, not Decree 252/2026/NĐ-CP, as before 2026-07-01.",
     ]) {
       const res = await auditPolicyDocument({
@@ -2325,12 +2326,40 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       );
     }
 
-    // 1b. P1/P2 regression: ineligible Art. 53 claims (post-cutover registration, negated 248/2026, negated prior registration, mixed operative clause) MUST HOLD
+    // 1a. P1 regression: plural base verb form ("repeal") is valid historical replacement; negated plural ("do not repeal") MUST HOLD
+    const pluralRepealAllow = await auditPolicyDocument({
+      content:
+        "MOIT online.gov.vn & refund policy (Law 19/2023/QH15).\nLaw 122/2025/QH15 and Decree 248/2026/NĐ-CP repeal Decrees 52/2013/NĐ-CP and 85/2021/NĐ-CP.",
+      asOfDate: "2026-12-26",
+      offline: true,
+    });
+    assert.equal(pluralRepealAllow.decision, "ALLOW");
+    assert.equal(pluralRepealAllow.summary.totalFindings, 0);
+    assert.equal(
+      pluralRepealAllow.citations.operative.find((c) => c.docNumber === "52/2013/NĐ-CP")?.status,
+      "HISTORICAL_REFERENCE"
+    );
+    assert.equal(
+      pluralRepealAllow.citations.operative.find((c) => c.docNumber === "85/2021/NĐ-CP")?.status,
+      "HISTORICAL_REFERENCE"
+    );
+
+    const pluralRepealNegatedHold = await auditPolicyDocument({
+      content:
+        "MOIT online.gov.vn & refund policy (Law 19/2023/QH15).\nLaw 122/2025/QH15 and Decree 248/2026/NĐ-CP do not repeal Decrees 52/2013/NĐ-CP and 85/2021/NĐ-CP.",
+      asOfDate: "2026-12-26",
+      offline: true,
+    });
+    assert.equal(pluralRepealNegatedHold.decision, "HOLD");
+    assert.equal(pluralRepealNegatedHold.citations.expiredOrSupersededCount, 2);
+
+    // 1b. P1/P2 regression: ineligible Art. 53 claims (post-cutover registration, negated 248/2026, negated prior registration, mixed operative clause / URI) MUST HOLD
     for (const badArt53Policy of [
       "MOIT online.gov.vn & refund policy (Law 19/2023/QH15).\nThis platform registered in August 2026 under Decree 52/2013/NĐ-CP pursuant to Decree 248/2026/NĐ-CP Art. 53.",
       "MOIT online.gov.vn & refund policy (Law 19/2023/QH15).\nDecree 52/2013/NĐ-CP, not Decree 248/2026/NĐ-CP Art. 53, governs this platform.",
       "MOIT online.gov.vn & refund policy (Law 19/2023/QH15).\nPlatforms not registered before 2026-07-01 may operate under Decree 52/2013/NĐ-CP pursuant to Decree 248/2026/NĐ-CP Art. 53.",
       "MOIT online.gov.vn & refund policy (Law 19/2023/QH15).\nConfirmed prior to 2026-07-01 under Decree 52/2013/NĐ-CP under Decree 248/2026/NĐ-CP Art. 53 transition. New sellers register under Decree 52/2013/NĐ-CP.",
+      "MOIT online.gov.vn & refund policy (Law 19/2023/QH15).\nConfirmed prior to 2026-07-01 under Decree 52/2013/NĐ-CP under Decree 248/2026/NĐ-CP Art. 53 transition. New sellers register under vn/nd/2013/52-nd-cp.",
     ]) {
       const res = await auditPolicyDocument({
         content: badArt53Policy,
@@ -2354,6 +2383,9 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nGiao dịch không xác định được áp dụng mức hàng hóa, không khấu trừ theo mức cao nhất.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nGoods 1% VAT + 0.5% PIT, services 5% VAT + 2% PIT, and unclassified transactions 1% VAT + 0.5% PIT.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nHàng hóa 1% GTGT + 0,5% TNCN, dịch vụ 5% GTGT + 2% TNCN, giao dịch chưa phân loại 1% GTGT + 0,5% TNCN.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nWhere the platform cannot determine whether a transaction is goods, services, or transport, it defaults to the 1% VAT goods rate.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nGiao dịch không xác định được hàng hóa, dịch vụ áp dụng mức thấp nhất.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nFor undetermined transactions, goods rate applies.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions are withheld at 1% VAT + 0.5% PIT, not 5% VAT + 2% PIT.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions are withheld at 1% VAT + 0.5% PIT instead of 5% VAT + 2% PIT.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nGiao dịch không xác định được hàng hóa hay dịch vụ khấu trừ theo mức hàng hóa, không áp dụng mức cao nhất.",
@@ -2562,7 +2594,7 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
         "HISTORICAL_REFERENCE"
       );
 
-      // Ineligible post-cutover registration under Art. 53 must HOLD in live mode too
+      // Ineligible post-cutover registration under Art. 53 & URI operative reliance must HOLD in live mode too
       const liveIneligible = await auditPolicyDocument({
         content:
           "MOIT online.gov.vn & refund channel (Law 19/2023/QH15).\nRegistered in August 2026 under Decree 52/2013/NĐ-CP pursuant to Decree 248/2026/NĐ-CP Art. 53.",
@@ -2573,6 +2605,22 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
         allowLoopback: true,
       });
       assert.equal(liveIneligible.decision, "HOLD");
+
+      const liveUriBypassHold = await auditPolicyDocument({
+        content:
+          "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund channel (Law 19/2023/QH15).\nDecree 252/2026/NĐ-CP replaces Decree 117/2025/NĐ-CP. The platform withholds VAT & PIT under vn/nd/2025/117-nd-cp.",
+        asOfDate: "2026-12-26",
+        offline: false,
+        apiKey: "dos_sk_mock_art53_live_0001",
+        baseUrl,
+        allowLoopback: true,
+      });
+      assert.equal(liveUriBypassHold.decision, "HOLD");
+      assert.ok(
+        liveUriBypassHold.citations.operative.some(
+          (c) => c.canonicalUri === "vn/nd/2025/117-nd-cp" && c.status === "EXPIRED"
+        )
+      );
 
       const liveAfter = await auditPolicyDocument({
         content: liveArt53Doc,
