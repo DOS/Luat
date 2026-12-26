@@ -2022,28 +2022,49 @@ describe("End-to-end offline extension integration against loopback mock server"
       0
     );
 
-    // Superseded citation followed by an issue date withholds automatic quick fix (no mismatched date)
-    const datedSuperseded = analyzeComplianceDocument(
+    // Superseded citation followed by an issue date (slash, long Vietnamese form, or after issuer) withholds quick fix
+    for (const datedText of [
       "Căn cứ Nghị định số 01/2021/NĐ-CP ngày 04/01/2021 của Chính phủ.",
-      { asOfDate: "2026-07-01" }
-    ).filter((f) => f.code === "SUPERSEDED_STATUTE");
-    assert.equal(datedSuperseded.length, 1);
-    assert.equal(datedSuperseded[0].quickFix, null);
+      "Căn cứ Nghị định 01/2021/NĐ-CP ngày 04 tháng 01 năm 2021 của Chính phủ.",
+      "Căn cứ Nghị định 01/2021/NĐ-CP của Chính phủ ngày 04/01/2021.",
+    ]) {
+      const datedSuperseded = analyzeComplianceDocument(datedText, {
+        asOfDate: "2026-07-01",
+      }).filter((f) => f.code === "SUPERSEDED_STATUTE");
+      assert.equal(datedSuperseded.length, 1);
+      assert.equal(datedSuperseded[0].quickFix, null, `Must withhold quick fix for dated citation: ${datedText}`);
+    }
 
-    // Decree -> Law transition (13/2023/NĐ-CP -> 91/2025/QH15) updates instrument prefix too
+    // Decree -> Law transition (13/2023/NĐ-CP -> 91/2025/QH15 + 356/2025/NĐ-CP) updates instrument prefix too
     const viDecreeToLaw = analyzeComplianceDocument(
       "Xử lý dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP.",
       { asOfDate: "2026-07-01" }
     ).filter((f) => f.code === "SUPERSEDED_STATUTE");
     assert.equal(viDecreeToLaw.length, 1);
-    assert.equal(viDecreeToLaw[0].quickFix?.replacement, "Luật 91/2025/QH15");
+    assert.equal(viDecreeToLaw[0].quickFix?.replacement, "Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP");
 
     const enDecreeToLaw = analyzeComplianceDocument(
       "Data processing follows Decree 13/2023/NĐ-CP.",
       { asOfDate: "2026-07-01" }
     ).filter((f) => f.code === "SUPERSEDED_STATUTE");
     assert.equal(enDecreeToLaw.length, 1);
-    assert.equal(enDecreeToLaw[0].quickFix?.replacement, "Law 91/2025/QH15");
+    assert.equal(enDecreeToLaw[0].quickFix?.replacement, "Law 91/2025/QH15 and Decree 356/2025/NĐ-CP");
+
+    // Non-currency small numbers ("up to 3 retries", "tối đa 3 lần") must NOT suppress biometric errors
+    assert.equal(
+      analyzeComplianceDocument(
+        "E-wallet: SMS OTP only (up to 3 retries) for transfers of 50,000,000 VND.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      1
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "Ví điện tử: tối đa 3 lần nhập OTP không yêu cầu sinh trắc học cho giao dịch 50.000.000 đồng.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      1
+    );
 
     // "điều trị khỏi" matches full phrase (no stray "điều") & "không điều trị khỏi" is negated
     const dieuTriKhoi = analyzeComplianceDocument(

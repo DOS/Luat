@@ -263,10 +263,11 @@ export const SUPERSEDED_STATUTE_RULES = Object.freeze([
     pattern: /\b13\/2023\/N[ĐD]-CP\b/gi,
     replacementDocNumber: "91/2025/QH15",
     replacementUri: "vn/luat/2025/91-2025-qh15",
+    implementingDocNumber: "356/2025/NĐ-CP",
     expiredOn: "2026-01-01",
     vertical: "fintech-aml",
     reason:
-      "Personal Data Protection Decree 13/2023/NĐ-CP is superseded on/after 2026-01-01 by Personal Data Protection Law 91/2025/QH15.",
+      "Personal Data Protection Decree 13/2023/NĐ-CP is superseded on/after 2026-01-01 by Personal Data Protection Law 91/2025/QH15 and implementing Decree 356/2025/NĐ-CP.",
   }),
   Object.freeze({
     id: "SUPERSEDED_38_2012_ND_CP",
@@ -406,11 +407,24 @@ function isClauseWithinBiometricThreshold(localClause) {
     re.lastIndex = 0;
     let match;
     while ((match = re.exec(localClause)) !== null) {
+      const hasExplicitUnit = Boolean(match[2] && match[2].trim());
       const vnd = parseVndAmount(match[1], match[2]);
-      if (Number.isFinite(vnd) && vnd > 0) {
-        if (vnd <= 10_000_000) return true;
-        if (hasDailyQualifier && vnd <= 20_000_000) return true;
+      if (!Number.isFinite(vnd) || vnd <= 0) {
+        continue;
       }
+      if (!hasExplicitUnit) {
+        const afterMatch = localClause.slice(match.index + match[0].length, match.index + match[0].length + 24);
+        if (
+          vnd < 1_000 ||
+          /^\s*(?:retries|retry|times?|attempts?|seconds?|minutes?|hours?|days?|lần|giây|phút|giờ|ngày)(?![\p{L}\p{N}_])/iu.test(
+            afterMatch
+          )
+        ) {
+          continue;
+        }
+      }
+      if (vnd <= 10_000_000) return true;
+      if (hasDailyQualifier && vnd <= 20_000_000) return true;
     }
   }
   return false;
@@ -583,9 +597,9 @@ export function analyzeComplianceDocument(
         continue;
       }
       const hasProvisionRef = hasAttachedArticleOrClauseRef(text, start, end);
-      const afterDocNum = text.slice(end, Math.min(text.length, end + 40));
+      const afterDocNum = text.slice(end, Math.min(text.length, end + 90));
       const hasAttachedIssueDate =
-        /^\s*(?:ngày\s+\d{1,2}\/\d{1,2}\/\d{4}|dated\s+[A-Za-z0-9, /.-]{4,24}|\(\s*(?:\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d{2}-\d{2})\s*\))/iu.test(
+        /^\s*(?:(?:của\s+(?:Chính\s+phủ|Quốc\s+hội|Thủ\s+tướng(?:\s+Chính\s+phủ)?|Bộ\s+[\p{L}\s]{2,35}|Ngân\s+hàng\s+Nhà\s+nước(?:\s+Việt\s+Nam)?)\s+)?ngày\s+\d{1,2}(?:\/\d{1,2}\/|\s+tháng\s+\d{1,2}\s+năm\s+)\d{4}|dated\s+[A-Za-z0-9, /.-]{4,24}|\(\s*(?:\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d{2}-\d{2})\s*\))/iu.test(
           afterDocNum
         );
       const sentenceContext =
@@ -612,10 +626,14 @@ export function analyzeComplianceDocument(
           const enDecreePrefix = /(?<![A-Za-z0-9])Decree(?:\s+No\.?)?\s+$/i.exec(beforeDocNum);
           if (viDecreePrefix) {
             qfStart = start - viDecreePrefix[0].length;
-            qfReplacement = `Luật ${rule.replacementDocNumber}`;
+            qfReplacement = rule.implementingDocNumber
+              ? `Luật ${rule.replacementDocNumber} và Nghị định ${rule.implementingDocNumber}`
+              : `Luật ${rule.replacementDocNumber}`;
           } else if (enDecreePrefix) {
             qfStart = start - enDecreePrefix[0].length;
-            qfReplacement = `Law ${rule.replacementDocNumber}`;
+            qfReplacement = rule.implementingDocNumber
+              ? `Law ${rule.replacementDocNumber} and Decree ${rule.implementingDocNumber}`
+              : `Law ${rule.replacementDocNumber}`;
           }
         }
         quickFix = {

@@ -159,11 +159,20 @@ export function getVerticalDiagnosticsEnabled(vscodeApi, resourceUri = undefined
 
 /**
  * Clears the stored DOS.AI API key from VS Code SecretStorage (e.g. after HTTP 401 rejection).
+ * When `rejectedKey` is supplied, only deletes the stored key if it still matches `rejectedKey`,
+ * preventing an in-flight 401 from an old key from deleting a newly saved replacement key.
  */
-export async function clearStoredApiKey(context) {
-  if (typeof context?.secrets?.delete === "function") {
-    await context.secrets.delete(API_KEY_SECRET_KEY);
+export async function clearStoredApiKey(context, rejectedKey = null) {
+  if (typeof context?.secrets?.delete !== "function") {
+    return;
   }
+  if (typeof rejectedKey === "string" && rejectedKey.trim().length > 0 && typeof context?.secrets?.get === "function") {
+    const current = (await context.secrets.get(API_KEY_SECRET_KEY))?.trim() ?? "";
+    if (current && current !== rejectedKey.trim()) {
+      return;
+    }
+  }
+  await context.secrets.delete(API_KEY_SECRET_KEY);
 }
 
 /**
@@ -801,7 +810,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
   async function handleCommandError(commandName, err, apiKey) {
     if (err?.status === 401) {
       hoverCache.clear();
-      await clearStoredApiKey(context);
+      await clearStoredApiKey(context, apiKey);
       const safe = redactSecrets(err?.message || String(err), [apiKey]);
       logSafe(`[${commandName}] 401 Unauthorized — cleared stored API key from SecretStorage: ${safe}`, apiKey);
       api.window.showErrorMessage(
@@ -1760,7 +1769,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
             } catch (err) {
               if (err?.status === 401) {
                 hoverCache.clear();
-                await clearStoredApiKey(context);
+                await clearStoredApiKey(context, apiKey);
               }
               const safe = redactSecrets(err?.message || String(err), [apiKey]);
               const md = new api.MarkdownString(
@@ -1861,7 +1870,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
         } catch (err) {
           if (err?.status === 401) {
             hoverCache.clear();
-            await clearStoredApiKey(context);
+            await clearStoredApiKey(context, apiKey);
           }
           const safe = redactSecrets(err?.message || String(err), [apiKey]);
           const md = new api.MarkdownString(
@@ -1931,7 +1940,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
         forceVerticalDiagnostics || getVerticalDiagnosticsEnabled(api, document.uri),
       onUnauthorized: async () => {
         hoverCache.clear();
-        await clearStoredApiKey(context);
+        await clearStoredApiKey(context, apiKey);
       },
     });
     if (returnStatus) {
