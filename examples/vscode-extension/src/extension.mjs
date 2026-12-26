@@ -1454,17 +1454,19 @@ export async function activate(context, vscodeApi = null, options = {}) {
     "dosLaw.configureMcp",
     async (arg = {}) => {
       try {
-        const rawTarget =
-          (typeof arg?.target === "string" && arg.target.trim().toLowerCase()) ||
-          (
-            await api.window.showInputBox({
-              prompt: "Select IDE MCP config target (vscode, cursor, or windsurf)",
-              placeHolder: "vscode",
-            })
-          )
-            ?.trim()
-            .toLowerCase() ||
-          "vscode";
+        let rawTarget;
+        if (typeof arg?.target === "string" && arg.target.trim()) {
+          rawTarget = arg.target.trim().toLowerCase();
+        } else {
+          const entered = await api.window.showInputBox({
+            prompt: "Select IDE MCP config target (vscode, cursor, or windsurf)",
+            placeHolder: "vscode",
+          });
+          if (entered === undefined) {
+            return null;
+          }
+          rawTarget = entered.trim().toLowerCase() || "vscode";
+        }
         const mcpUrl = arg?.mcpUrl ? validateMcpUrl(arg.mcpUrl) : getConfiguredMcpUrl(api);
         let config;
         if (rawTarget === "vscode") {

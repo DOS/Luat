@@ -346,8 +346,8 @@ function overlapsAny(start, end, occupiedRanges) {
 const NEGATION_PREFIX_RE =
   /(?:(?<![\p{L}\d])(?:không(?:\s+(?:được(?:\s+(?:phép|nhận|thu))?|cho\s+phép|nhận|thu|có\s+tác\s+dụng|phải(?:\s+là)?(?:\s+thuốc)?|dùng(?:\s+để)?|chấp\s+nhận))?|nghiêm\s+cấm|cấm)|(?<![A-Za-z0-9])(?:(?:do|does|did|must|should|shall|may|will|can)\s+not|cannot|don't|doesn't|mustn't|can't|won't|never|prohibit(?:s|ed)?|ban(?:s|ned)?|not(?:\s+(?:intended\s+to|used\s+to|permitted\s+to|allowed\s+to|for))?))\s*$/iu;
 
-function isPrecededByNegation(text, start) {
-  const windowStart = Math.max(0, start - 60);
+function getPrecedingClause(text, start, maxLookback = 80) {
+  const windowStart = Math.max(0, start - maxLookback);
   const snippet = text.slice(windowStart, start);
   const lastBreak = Math.max(
     snippet.lastIndexOf("\n"),
@@ -356,8 +356,26 @@ function isPrecededByNegation(text, start) {
     snippet.lastIndexOf(":"),
     snippet.lastIndexOf(",")
   );
-  const clause = lastBreak >= 0 ? snippet.slice(lastBreak + 1) : snippet;
+  return lastBreak >= 0 ? snippet.slice(lastBreak + 1) : snippet;
+}
+
+function isPrecededByNegation(text, start) {
+  const clause = getPrecedingClause(text, start, 60);
   return NEGATION_PREFIX_RE.test(clause);
+}
+
+const CLAUSE_PROHIBITION_RE =
+  /(?<![\p{L}\d])(?:nghiêm\s+cấm|cấm|không\s+(?:được(?:\s+(?:phép|nhận|thu))?|hỗ\s+trợ|chấp\s+nhận|cho\s+phép|thực\s+hiện|áp\s+dụng|nhận|thu))(?![\p{L}\d])|\b(?:prohibit(?:s|ed)?|forbid(?:s|den)?|ban(?:s|ned)?|(?:do|does|did|must|should|shall|may|will|can)\s+not|cannot|don't|doesn't|mustn't|can't|never)\b/iu;
+
+function isClauseProhibited(text, start) {
+  if (isPrecededByNegation(text, start)) {
+    return true;
+  }
+  const clause = getPrecedingClause(text, start, 80);
+  if (/(?<![\p{L}\d])không\s+chỉ(?![\p{L}\d])|\bnot\s+only\b/iu.test(clause)) {
+    return false;
+  }
+  return CLAUSE_PROHIBITION_RE.test(clause);
 }
 
 const ARTICLE_CLAUSE_REF_RE =
@@ -593,18 +611,22 @@ export function analyzeComplianceDocument(
         {
           re: /(?:tiền\s+đặt\s+cọc|đặt\s+cọc|off[-_\s]?plan\s+deposit|deposit\s+rate|deposit)\s*(?:[:=]|là|of|at|tối\s+đa)?\s*(\d+(?:[.,]\d+)?)\s*%/gi,
           requiresNearbyOffPlan: true,
+          proseProhibitionCheck: true,
         },
         {
           re: /["']?(?:depositPercent|deposit_percent|depositPct)["']?\s*[:=]\s*(\d+(?:[.,]\d+)?)/g,
           requiresNearbyOffPlan: true,
         },
       ];
-      for (const { re: depRe, requiresNearbyOffPlan } of depositPatterns) {
+      for (const { re: depRe, requiresNearbyOffPlan, proseProhibitionCheck } of depositPatterns) {
         let depMatch;
         while ((depMatch = depRe.exec(text)) !== null) {
           const pct = Number(depMatch[1].replace(",", "."));
           if (Number.isFinite(pct) && pct > 5 && pct <= 100) {
             const fullMatch = depMatch[0];
+            if (proseProhibitionCheck && isClauseProhibited(text, depMatch.index)) {
+              continue;
+            }
             if (requiresNearbyOffPlan) {
               const localWindow = text.slice(
                 Math.max(0, depMatch.index - 220),
@@ -667,7 +689,7 @@ export function analyzeComplianceDocument(
         while ((m = item.re.exec(text)) !== null) {
           const start = m.index;
           const end = start + m[0].length;
-          if (item.proseNegationCheck && isPrecededByNegation(text, start)) {
+          if (item.proseNegationCheck && isClauseProhibited(text, start)) {
             continue;
           }
           const replacement =
@@ -1004,11 +1026,20 @@ export function analyzeComplianceDocument(
       // 6a. Decree 117/2025/NĐ-CP platform withholding omission / opt-out
       const withholdPatterns = [
         {
-          re: /(?:does\s+not\s+withhold|no\s+tax\s+withholding|không\s+khấu\s+trừ\s+thuế)(?:\s+(?:VAT\/PIT|GTGT\/TNCN|thuế))?/gi,
+          re: /(?:does\s+not\s+withhold|no\s+tax\s+withholding)(?:\s+(?:VAT\/PIT|tax))?/gi,
           proseOnlyFix: true,
+          requiresPlatformContext: true,
           replacement:
             "withholds and remits VAT/PIT for household & individual sellers per Decree 117/2025/NĐ-CP (goods: 1% VAT + 0.5%/1% PIT; services: 5% VAT + 2%/5% PIT; transport/attached: 3% VAT + 1.5%/2% PIT)",
           title: "Enforce Decree 117/2025/NĐ-CP platform VAT/PIT withholding schedule",
+        },
+        {
+          re: /không\s+khấu\s+trừ\s+thuế(?:\s+(?:GTGT\/TNCN|GTGT|TNCN|thuế))?/gi,
+          proseOnlyFix: true,
+          requiresPlatformContext: true,
+          replacement:
+            "khấu trừ và nộp thay thuế GTGT/TNCN cho hộ, cá nhân kinh doanh theo Nghị định 117/2025/NĐ-CP (hàng hóa: 1% GTGT + 0,5%/1% TNCN; dịch vụ: 5% GTGT + 2%/5% TNCN; vận tải/dịch vụ gắn hàng hóa: 3% GTGT + 1,5%/2% TNCN)",
+          title: "Áp dụng khấu trừ thuế GTGT/TNCN của sàn TMĐT theo Nghị định 117/2025/NĐ-CP",
         },
         {
           re: /(["']?(?:withholdTax|withhold_tax|platformWithholding|platform_withholding|autoWithhold|auto_withhold)["']?\s*[:=]\s*)false\b/g,
@@ -1021,6 +1052,19 @@ export function analyzeComplianceDocument(
         while ((m = item.re.exec(text)) !== null) {
           const start = m.index;
           const end = start + m[0].length;
+          if (item.requiresPlatformContext) {
+            const afterWindow = text.slice(end, Math.min(text.length, end + 30));
+            if (/^\s*(?:gtgt\s+)?đầu\s+vào\b/i.test(afterWindow)) {
+              continue;
+            }
+            const localWindow = text.slice(
+              Math.max(0, start - 140),
+              Math.min(text.length, end + 100)
+            );
+            if (!/(?:sàn|nền\s+tảng|marketplace|platform|117\/2025|shopee|tiktok\s+shop|lazada)/i.test(localWindow)) {
+              continue;
+            }
+          }
           const replacement = item.replacement ?? `${m[1]}true`;
           pushFinding({
             code: "ECOM_DECREE_117_WITHHOLDING_RISK",
@@ -1071,11 +1115,15 @@ export function analyzeComplianceDocument(
             /(?:biometric|sinh\s+trắc\s+học|\/\s*ngày|\/\s*day\b|per\s+day\b|trong\s+ngày|cumulative|2345\/Q[ĐD]|50\/2024\/TT-NHNN|17\/2024\/TT-NHNN)/i.test(
               localWindow
             );
-          const hasLocalVatOrInvoice =
-            /(?:\bvat\b|\bgtgt\b|hóa\s+đơn|invoice|khấu\s+trừ|48\/2024|13\/2008|181\/2025)/i.test(
+          const isPenaltyOrCapital =
+            /(?:phạt\s+tiền|mức\s+phạt|xử\s+phạt|\bfine\b|\bpenalty\b|vốn\s+điều\s+lệ|charter\s+capital)/i.test(
               localWindow
             );
-          if (isBiometricDailyContext || !hasLocalVatOrInvoice) {
+          const hasLocalCashlessOrDeduction =
+            /(?:không\s+dùng\s+tiền\s+mặt|chuyển\s+khoản|khấu\s+trừ|cashless|non[-_\s]?cash|bank\s+transfer|deduct|vat\s+credit|input\s+vat|48\/2024|13\/2008|181\/2025)/i.test(
+              localWindow
+            );
+          if (isBiometricDailyContext || isPenaltyOrCapital || !hasLocalCashlessOrDeduction) {
             continue;
           }
         }

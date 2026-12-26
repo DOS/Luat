@@ -932,7 +932,7 @@ export function createDosLawClient({
     if (!response.ok) {
       const errCode = parsed?.error?.code ?? `HTTP_${response.status}`;
       const rawErrMsg =
-        parsed?.error?.message ?? rawText.slice(0, 300) ?? `HTTP ${response.status}`;
+        parsed?.error?.message || rawText.slice(0, 300) || `HTTP ${response.status}`;
       const safeMsg = redactSecrets(rawErrMsg, [trimmedKey]);
       throw new DosLawApiError(`DOS Law API error (${response.status} ${errCode}): ${safeMsg}`, {
         status: response.status,

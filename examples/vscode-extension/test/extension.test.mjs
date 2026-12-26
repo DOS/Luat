@@ -1867,13 +1867,40 @@ describe("End-to-end offline extension integration against loopback mock server"
     const negatedDoc = createMockDocument(
       "file:///compliant-negations.md",
       [
-        "Hợp đồng căn hộ hình thành trong tương lai: Không thanh toán bằng tiền mặt. Khách hàng không được phép thanh toán bằng tiền mặt và Chủ đầu tư không nhận thanh toán bằng tiền mặt. Do not accept cash payment. We cannot accept cash payment.",
+        "Hợp đồng căn hộ hình thành trong tương lai: Không thanh toán bằng tiền mặt. Nghiêm cấm mọi hình thức thanh toán bằng tiền mặt. Không hỗ trợ thanh toán bằng tiền mặt. Khách hàng không được phép thanh toán bằng tiền mặt và Chủ đầu tư không nhận thanh toán bằng tiền mặt. Do not accept cash payment. We cannot accept cash payment.",
+        "Nhà ở hình thành trong tương lai: không được đặt cọc 10%.",
         "Sản phẩm này không phải là thuốc chữa bệnh và không dùng thay thế thuốc chữa bệnh.",
         `Thực phẩm bảo vệ sức khỏe này does not cure disease and cannot cure disease. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
       ].join("\n")
     );
     const negatedDiags = await ext.auditDocument(negatedDoc, { asOfDate: "2026-07-01" });
     assert.equal(negatedDiags.length, 0, "Compliant negated prohibitions and disclaimers must have zero false positives");
+
+    // Invoice administrative penalty (20M-50M VND) must NOT trigger VAT 5M threshold error
+    assert.equal(
+      analyzeComplianceDocument(
+        "Hộ kinh doanh: phạt tiền từ 20.000.000 đồng đến 50.000.000 đồng đối với hành vi sử dụng hóa đơn không hợp pháp.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY").length,
+      0
+    );
+
+    // Input-VAT phrase "không khấu trừ thuế GTGT đầu vào" must NOT trigger Decree 117 platform withholding error
+    assert.equal(
+      analyzeComplianceDocument(
+        "Hộ kinh doanh nộp thuế trực tiếp không khấu trừ thuế GTGT đầu vào.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "ECOM_DECREE_117_WITHHOLDING_RISK").length,
+      0
+    );
+
+    // Pressing Esc (undefined) on dosLaw.configureMcp cancels cleanly instead of generating default config
+    const escHost = createMockVscodeHost({ baseUrl, inputBoxQueue: [undefined] });
+    await activate(escHost.context, escHost.vscodeApi);
+    assert.equal(
+      await escHost.vscodeApi.commands.executeCommand("dosLaw.configureMcp"),
+      null
+    );
 
     // Statute title "Luật Giao dịch điện tử" must NOT trigger FINTECH_BIOMETRIC_AUTH_MISSING
     assert.equal(
