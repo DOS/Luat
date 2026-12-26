@@ -2430,6 +2430,9 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUnclassified transactions: 5% VAT + 2% PIT (non-resident).",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | VAT | PIT |\n| --- | --- | --- |\n| Goods | 1% | 0.5% |\n| Services | 5% | 2% |\n| Unclassified | 1% | 0.5% |",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | VAT | Resident PIT | Non-Resident PIT |\n| --- | --- | --- | --- |\n| Goods | 1% | 0.5% | 1% |\n| Unclassified | 5% | 2% | 1% |",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | VAT | PIT (resident / non-resident) |\n| --- | --- | --- |\n| Goods | 1% | 0.5% / 1% |\n| Unclassified | 5% | 2% / 2% |",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | VAT | PIT Rate (`non_resident`) |\n| --- | --- | --- |\n| Goods | 1% | 1% |\n| Unclassified | 5% | 2% |",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions are withheld at the highest rate of 1% VAT + 0.5% PIT.",
     ]) {
       const res = await auditPolicyDocument({
         content: badArt44Policy,
@@ -2452,6 +2455,9 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUnclassified transactions: 5% VAT + 2% PIT (5% for non-resident sellers).",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nGiao dịch chưa phân loại: 5% GTGT + 2% TNCN (5% nếu không cư trú).",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | VAT | Resident PIT | Non-Resident PIT |\n| --- | --- | --- | --- |\n| Goods | 1% | 0.5% | 1% |\n| Services | 5% | 2% | 5% |\n| Unclassified / Undetermined | 5% | 2% | 5% |",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | VAT | PIT (resident / non-resident) |\n| --- | --- | --- |\n| Goods | 1% | 0.5% / 1% |\n| Services | 5% | 2% / 5% |\n| Unclassified | 5% | 2% / 5% |",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\n\n| Nhóm giao dịch | GTGT | TNCN (cư trú / không cư trú) |\n| --- | --- | --- |\n| Hàng hóa | 1% | 0,5% / 1% |\n| Dịch vụ | 5% | 2% / 5% |\n| Chưa phân loại | 5% | 2% / 5% |",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions are withheld at the highest rate (5% VAT + 2% PIT), not 1% VAT + 0.5% PIT.",
     ]) {
       const lawfulArt44 = await auditPolicyDocument({
         content: lawfulArt44Doc,
@@ -2680,6 +2686,37 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
         liveAfter.citations.operative.filter((c) => c.status === "EXPIRED").length,
         2
       );
+
+      // Live canonical-URI parity on clauses > 480 chars (both bypass HOLD and lawful Art. 53 ALLOW)
+      const liveLongFiller = "marketplace settlement governance and seller compliance details, ".repeat(12);
+      const liveLongUriBypass = await auditPolicyDocument({
+        content: `MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund channel (Law 19/2023/QH15).\nDecree 252/2026/NĐ-CP replaces vn/nd/2025/117-nd-cp, ${liveLongFiller}and the platform withholds under vn/nd/2025/117-nd-cp.`,
+        asOfDate: "2026-12-26",
+        offline: false,
+        apiKey: "dos_sk_mock_art53_live_0001",
+        baseUrl,
+        allowLoopback: true,
+      });
+      assert.equal(liveLongUriBypass.decision, "HOLD");
+      assert.ok(
+        liveLongUriBypass.citations.operative.some(
+          (c) => c.canonicalUri === "vn/nd/2025/117-nd-cp" && c.status === "EXPIRED"
+        )
+      );
+
+      const liveLongUriArt53 = await auditPolicyDocument({
+        content: `Refund channel follows Law 19/2023/QH15.\nConfirmed with MOIT (https://online.gov.vn/) prior to 2026-07-01 under vn/nd/2013/52-nd-cp, ${liveLongFiller}and continues operating under Decree 248/2026/NĐ-CP Art. 53 transition through 2027-06-30 while amending dossiers.`,
+        asOfDate: "2026-12-26",
+        offline: false,
+        apiKey: "dos_sk_mock_art53_live_0001",
+        baseUrl,
+        allowLoopback: true,
+      });
+      assert.equal(liveLongUriArt53.decision, "ALLOW");
+      assert.equal(
+        liveLongUriArt53.citations.operative.find((c) => c.canonicalUri === "vn/nd/2013/52-nd-cp")?.status,
+        "TRANSITIONAL"
+      );
     } finally {
       await new Promise((r) => mockArt53Api.close(r));
     }
@@ -2747,5 +2784,17 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
     assert.ok(
       cappedRes.allFindings.some((f) => f.ruleId === "citation-extraction-limit-exceeded")
     );
+
+    // Many repeated replacement IDs before an expired citation must run in linear time (no quadratic scan)
+    const manyRepsDoc = `MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n${"252/2026 ".repeat(15_000)}replaces 117/2025/NĐ-CP.`;
+    const tRep0 = Date.now();
+    const manyRepsRes = await auditPolicyDocument({
+      content: manyRepsDoc,
+      asOfDate: "2026-12-26",
+      offline: true,
+    });
+    const repElapsedMs = Date.now() - tRep0;
+    assert.equal(manyRepsRes.decision, "ALLOW");
+    assert.ok(repElapsedMs < 1500, `Many replacement IDs scan took too long: ${repElapsedMs}ms`);
   });
 });

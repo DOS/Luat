@@ -915,9 +915,9 @@ function isClauseHistoricalReplacement(
     while (fwdPtr < repIndexes.length && repIndexes[fwdPtr].idx < prevExpiredEnd) {
       fwdPtr += 1;
     }
-    for (let r = fwdPtr; r < repIndexes.length && repIndexes[r].idx < expiredIdx; r += 1) {
-      const repIdx = repIndexes[r].idx;
-      const span = clause.slice(repIdx, expiredIdx);
+    if (fwdPtr < repIndexes.length && repIndexes[fwdPtr].idx < expiredIdx) {
+      const earliestRepIdx = repIndexes[fwdPtr].idx;
+      const span = clause.slice(earliestRepIdx, expiredIdx);
       HIST_FORWARD_VERB_RE.lastIndex = 0;
       let m;
       while ((m = HIST_FORWARD_VERB_RE.exec(span)) !== null) {
@@ -935,15 +935,26 @@ function isClauseHistoricalReplacement(
     while (bwdPtr < repIndexes.length && repIndexes[bwdPtr].idx <= expiredIdx) {
       bwdPtr += 1;
     }
-    for (let r = bwdPtr; r < repIndexes.length && repIndexes[r].idx <= nextExpiredStart; r += 1) {
-      const repIdx = repIndexes[r].idx;
-      const span = clause.slice(expiredIdx + expiredLen, repIdx);
+    let bwdEnd = bwdPtr;
+    while (bwdEnd < repIndexes.length && repIndexes[bwdEnd].idx <= nextExpiredStart) {
+      bwdEnd += 1;
+    }
+    if (bwdEnd > bwdPtr) {
+      const spanStart = expiredIdx + expiredLen;
+      const latestRepIdx = repIndexes[bwdEnd - 1].idx;
+      const span = clause.slice(spanStart, latestRepIdx);
       HIST_PASSIVE_VERB_RE.lastIndex = 0;
+      let repCursor = bwdPtr;
       let m;
       while ((m = HIST_PASSIVE_VERB_RE.exec(span)) !== null) {
+        const verbAbsEnd = spanStart + m.index + m[0].length;
+        while (repCursor < bwdEnd && repIndexes[repCursor].idx < verbAbsEnd) {
+          repCursor += 1;
+        }
+        if (repCursor >= bwdEnd) break;
         const beforeVerb = span.slice(0, m.index);
         const beforeVerbTail = beforeVerb.slice(Math.max(0, beforeVerb.length - 40));
-        const afterVerb = span.slice(m.index + m[0].length);
+        const afterVerb = clause.slice(verbAbsEnd, repIndexes[repCursor].idx);
         if (
           !HIST_NEGATED_REPLACE_VERB_PREFIX_RE.test(beforeVerbTail) &&
           !HIST_BETWEEN_OPERATIVE_VERB_RE.test(beforeVerb) &&
@@ -2623,7 +2634,7 @@ export class DosLawEcommerceClient {
             validDate,
             {
               transitionEndDate: liveUriFixture?.transition_end_date || null,
-              ownClauseText: citation.clauseText || null,
+              paraContext: CITATION_PARA_CONTEXT.get(citation) || null,
             }
           )
         : null;
@@ -4626,14 +4637,26 @@ function auditPolicyClauses(text, asOfDate) {
       /(?:cannot\s+determine|unable\s+to\s+determine|unclassified|undetermined|indeterminate|mixed\s+(?:goods\s+(?:and|or)\s+services|supply)|không\s+xác\s+định\s+được|chưa\s+phân\s+loại|không\s+phân\s+(?:tách|loại)\s+được)/iu;
     const lowOrGoodsRateRe =
       /(?:\blowest\s+(?:applicable\s+)?(?:tax\s+|withholding\s+)?rates?\b|\bminimum\s+rates?\b|\bdefault(?:s|ing)?\s+to\s+(?:the\s+)?(?:1%|0\.5%|3%|1\.5%|goods\s+rate|transport\s+rate|zero|0%)|\bgoods\s+(?:tax\s+|withholding\s+)?rates?\b|\b(?:0%|zero|no)\s+withholding\b|exempt(?:ed)?\s+from\s+withholding|mức\s+(?:thuế\s+suất\s+|khấu\s+trừ\s+)?thấp\s+nhất|tỷ\s+lệ\s*%?\s*thấp\s+nhất|mức\s+hàng\s+hóa|không\s+khấu\s+trừ)/giu;
-    const prohibitedLowPrefixRe =
-      /(?:\b(?:must\s+not|shall\s+not|may\s+not|do(?:es)?\s+not|will\s+not|cannot|can['’]t|won['’]t|never|not|prohibit(?:s|ed)?|not\s+allowed\s+to)\b|\binstead\s+of\b|\brather\s+than\b|(?<!\p{L})(?:không\s+(?:được|áp\s+dụng|dùng|cho\s+phép|phải|theo)|cấm(?:\s+áp\s+dụng)?|thay\s+vì|chứ\s+không)(?!\p{L}))(?:\s+(?:default(?:ing)?\s+to|apply(?:ing)?|us(?:e|ing)|be\s+withheld\s+at|applying|at|the|theo|mức)){0,5}\s*$/iu;
+    const nonResTokenRe =
+      /(?<![\p{L}\p{N}])non[-_ ]?resident(?![\p{L}\p{N}])|(?<!\p{L})không\s+cư\s+trú(?!\p{L})/iu;
+    const nonResTokenGlobalRe =
+      /(?<![\p{L}\p{N}])non[-_ ]?resident(?![\p{L}\p{N}])|(?<!\p{L})không\s+cư\s+trú(?!\p{L})/giu;
+    const residentTokenRe =
+      /(?<![\p{L}\p{N}])resident(?![\p{L}\p{N}])|(?<!\p{L})cư\s+trú(?!\p{L})/iu;
+    const bridgedRateSuffix =
+      "(?:\\s+(?:\\d+(?:[.,]\\d+)?\\s*%\\s*(?:(?:tax|thuế)\\s+)?(?:(?:resident|non[-_ ]?resident|cư\\s+trú|không\\s+cư\\s+trú)\\s+)?(?:vat|gtgt|pit|tncn)|(?:vat|gtgt|pit|tncn)\\s*(?:(?:resident|non[-_ ]?resident|cư\\s+trú|không\\s+cư\\s+trú)\\s+)?(?::\\s*|\\s+)\\d+(?:[.,]\\d+)?\\s*%)\\s*(?:\\+|&|\\/|\\band\\b|và|,))?";
+    const prohibitedLowPrefixRe = new RegExp(
+      `(?:\\b(?:must\\s+not|shall\\s+not|may\\s+not|do(?:es)?\\s+not|will\\s+not|cannot|can['’]t|won['’]t|never|not|prohibit(?:s|ed)?|not\\s+allowed\\s+to)\\b|\\binstead\\s+of\\b|\\brather\\s+than\\b|(?<!\\p{L})(?:không\\s+(?:được|áp\\s+dụng|dùng|cho\\s+phép|phải|theo)|cấm(?:\\s+áp\\s+dụng)?|thay\\s+vì|chứ\\s+không)(?!\\p{L}))(?:\\s+(?:default(?:ing)?\\s+to|apply(?:ing)?|us(?:e|ing)|be\\s+withheld\\s+at|applying|at|the|theo|mức)){0,5}${bridgedRateSuffix}\\s*$`,
+      "iu"
+    );
     const highestRateMarkerRe =
       /(?:\bhighest\s+(?:applicable\s+)?(?:(?:%|percent(?:age)?|tax|withholding|vat|pit|vat\s*(?:&|\/|and)\s*pit)\s+){0,3}rates?\b|(?:tỷ\s+lệ|mức)(?:\s+(?:%|thuế|thuế\s+suất|khấu\s+trừ|gtgt|tncn|gtgt\s*(?:&|\/|và)\s*tncn)){0,3}\s+cao\s+nhất)/giu;
-    const negatedHighestPrefixRe =
-      /(?:\b(?:not|never|without|no|don['’]t|doesn['’]t|won['’]t|can['’]t|cannot|do\s+not|does\s+not|will\s+not|shall\s+not|must\s+not|has\s+not|have\s+not)\b|\binstead\s+of\b|\brather\s+than\b|(?<!\p{L})(?:không|chưa|thay\s+vì|chứ\s+không)(?!\p{L}))(?:\s+(?:the|a|an|be|being|to|at|by|for|on|in|of|apply|applies|applied|applying|use|uses|used|using|withhold|withholds|withheld|withholding|deduct|deducts|deducted|deducting|default|defaulting|charge|charging|áp\s+dụng|khấu\s+trừ|dùng|sử\s+dụng|theo|bằng|ở|tại|mức|phải|cần|được|thu)){0,6}\s*$/iu;
+    const negatedHighestPrefixRe = new RegExp(
+      `(?:\\b(?:not|never|without|no|don['’]t|doesn['’]t|won['’]t|can['’]t|cannot|do\\s+not|does\\s+not|will\\s+not|shall\\s+not|must\\s+not|has\\s+not|have\\s+not)\\b|\\binstead\\s+of\\b|\\brather\\s+than\\b|(?<!\\p{L})(?:không|chưa|thay\\s+vì|chứ\\s+không)(?!\\p{L}))(?:\\s+(?:the|a|an|be|being|to|at|by|for|on|in|of|apply|applies|applied|applying|use|uses|used|using|withhold|withholds|withheld|withholding|deduct|deducts|deducted|deducting|default|defaulting|charge|charging|áp\\s+dụng|khấu\\s+trừ|dùng|sử\\s+dụng|theo|bằng|ở|tại|mức|phải|cần|được|thu)){0,6}${bridgedRateSuffix}\\s*$`,
+      "iu"
+    );
     const taxRateTokenRe =
-      /(?:(\d+(?:[.,]\d+)?)\s*%\s*(?:(?:tax|thuế)\s+)?(?:(?:resident|non[- ]resident|cư\s+trú|không\s+cư\s+trú)\s+)?(vat|gtgt|pit|tncn)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])(vat|gtgt|pit|tncn)\s*(?:(?:resident|non[- ]resident|cư\s+trú|không\s+cư\s+trú)\s+)?(?::\s*|\s+)(\d+(?:[.,]\d+)?)\s*%)/giu;
+      /(?:(\d+(?:[.,]\d+)?)\s*%\s*(?:(?:tax|thuế)\s+)?(?:(?:resident|non[-_ ]?resident|cư\s+trú|không\s+cư\s+trú)\s+)?(vat|gtgt|pit|tncn)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])(vat|gtgt|pit|tncn)\s*(?:(?:resident|non[-_ ]?resident|cư\s+trú|không\s+cư\s+trú)\s+)?(?::\s*|\s+)(\d+(?:[.,]\d+)?)\s*%)/giu;
 
     const extractUnnegatedTaxRates = (str, negPrefixRe) => {
       const normalized = normalizeCitationText(str || "");
@@ -4654,7 +4677,6 @@ function auditPolicyClauses(text, asOfDate) {
           if (pct < 5) hasLowNumericRate = true;
         } else {
           pitRates.push(pct);
-          const nonResRe = /\bnon[- ]resident\b|không\s+cư\s+trú/iu;
           // Bind residency strictly to this PIT token, stopping at delimiters or the next percentage
           const beforeBound = normalized
             .slice(Math.max(0, m.index - 32), m.index)
@@ -4668,10 +4690,10 @@ function auditPolicyClauses(text, asOfDate) {
           const parenQualMatch = /^\s*\(([^()%\n]{1,32})\)/u.exec(afterRaw);
           const parenQual = parenQualMatch ? parenQualMatch[1] : "";
           const isNonRes =
-            nonResRe.test(m[0]) ||
-            nonResRe.test(beforeBound) ||
-            nonResRe.test(afterBound) ||
-            (Boolean(parenQual) && nonResRe.test(parenQual));
+            nonResTokenRe.test(m[0]) ||
+            nonResTokenRe.test(beforeBound) ||
+            nonResTokenRe.test(afterBound) ||
+            (Boolean(parenQual) && nonResTokenRe.test(parenQual));
           if (pct < (isNonRes ? 5 : 2)) hasLowNumericRate = true;
         }
       }
@@ -4750,14 +4772,39 @@ function auditPolicyClauses(text, asOfDate) {
         const isPit = /\bpit\b|tncn|thu\s+nhập\s+cá\s+nhân/iu.test(norm);
         if (isVat && !isPit) return "vat";
         if (isPit && !isVat) {
-          return /\bnon[- ]resident\b|không\s+cư\s+trú/iu.test(norm)
-            ? "pit_non_resident"
-            : "pit_resident";
+          const nonResMatch = nonResTokenRe.exec(norm);
+          const withoutNonRes = norm.replace(nonResTokenGlobalRe, (match) => " ".repeat(match.length));
+          const resMatch = residentTokenRe.exec(withoutNonRes);
+          if (nonResMatch && resMatch) {
+            return resMatch.index < nonResMatch.index
+              ? "pit_res_then_nonres"
+              : "pit_nonres_then_res";
+          }
+          return nonResMatch ? "pit_non_resident" : "pit_resident";
         }
         return null;
       };
       const barePctRe =
-        /(\d+(?:[.,]\d+)?\s*%)(?!\s*(?:(?:tax|thuế)\s+)?(?:(?:resident|non[- ]resident|cư\s+trú|không\s+cư\s+trú)\s+)?(?:vat|gtgt|pit|tncn)(?![\p{L}\p{N}]))/giu;
+        /(\d+(?:[.,]\d+)?\s*%)(?!\s*(?:(?:tax|thuế)\s+)?(?:(?:resident|non[-_ ]?resident|cư\s+trú|không\s+cư\s+trú)\s+)?(?:vat|gtgt|pit|tncn)(?![\p{L}\p{N}]))/giu;
+      const labelCombinedPitCell = (cell, resFirst) => {
+        const normCell = normalizeCitationText(cell);
+        const cellHasExplicitQual =
+          nonResTokenRe.test(normCell) || residentTokenRe.test(normCell);
+        if (cellHasExplicitQual) {
+          return cell.replace(barePctRe, "$1 PIT");
+        }
+        const matches = Array.from(cell.matchAll(barePctRe));
+        if (matches.length <= 1) {
+          // A single flat rate in a combined residency column applies to non-residents too
+          return cell.replace(barePctRe, "$1 non-resident PIT");
+        }
+        let idx = 0;
+        return cell.replace(barePctRe, (full) => {
+          const isNonResSlot = resFirst ? idx >= 1 : idx === 0;
+          idx += 1;
+          return isNonResSlot ? `${full} non-resident PIT` : `${full} PIT`;
+        });
+      };
 
       for (let i = 0; i + 1 < docLines.length; i += 1) {
         const headerCells = splitCells(docLines[i]);
@@ -4783,6 +4830,10 @@ function auditPolicyClauses(text, asOfDate) {
               labeledParts.push(cell.replace(barePctRe, "$1 VAT"));
             } else if (role === "pit_non_resident") {
               labeledParts.push(cell.replace(barePctRe, "$1 non-resident PIT"));
+            } else if (role === "pit_res_then_nonres") {
+              labeledParts.push(labelCombinedPitCell(cell, true));
+            } else if (role === "pit_nonres_then_res") {
+              labeledParts.push(labelCombinedPitCell(cell, false));
             } else {
               labeledParts.push(cell.replace(barePctRe, "$1 PIT"));
             }
@@ -4804,14 +4855,17 @@ function auditPolicyClauses(text, asOfDate) {
     let hasExplicitNumericUnclassifiedHighest = false;
     const evaluateArt44Segment = (seg, lineNum, excerptText) => {
       const parsedRates = extractUnnegatedTaxRates(seg, negatedHighestPrefixRe);
-      const posNumericHighest = parsedRates.hasHighestNumericPair && !parsedRates.hasLowNumericRate;
+      const lowNumericViolation = extractUnnegatedTaxRates(seg, prohibitedLowPrefixRe).hasLowNumericRate;
+      const posNumericHighest =
+        parsedRates.hasHighestNumericPair && !parsedRates.hasLowNumericRate && !lowNumericViolation;
       if (posNumericHighest) {
         hasExplicitNumericUnclassifiedHighest = true;
       }
-      const hasLowRateViolation =
-        hasPositiveLowOrGoodsRate(seg) ||
-        extractUnnegatedTaxRates(seg, prohibitedLowPrefixRe).hasLowNumericRate;
-      if (hasLowRateViolation && !hasPositiveHighestRate(seg) && !posNumericHighest) {
+      const hasLowWordViolation = hasPositiveLowOrGoodsRate(seg);
+      if (
+        lowNumericViolation ||
+        (hasLowWordViolation && !hasPositiveHighestRate(seg) && !posNumericHighest)
+      ) {
         art44ViolationHit = { line: lineNum, excerpt: excerptText.slice(0, 240) };
       }
     };
