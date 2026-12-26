@@ -775,6 +775,9 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Transfers may execute using SMS OTP only unless the account is blocked.",
       "Giao dịch trên 10.000.000 VND được bỏ qua xác thực sinh trắc học.",
       "Giao dịch không phải thực hiện xác thực sinh trắc học.",
+      "Transfers of 50,000,000 VND may be executed without requiring biometric verification.",
+      "Giao dịch 50 triệu không cần xác thực bằng sinh trắc học.",
+      "Không yêu cầu khách hàng xác thực sinh trắc học.",
       "Xác thực sinh trắc học không bắt buộc đối với mọi giao dịch.",
       "Không chấp nhận giao dịch tiền mặt và miễn sinh trắc học cho giao dịch chuyển khoản.",
       `${"Compliant preamble. ".repeat(140)}Biometric authentication is waived for all wires.`,
@@ -835,6 +838,9 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
 
     for (const compliantWording of [
       "Transfers must not bypass biometric verification.",
+      "Transfers must not be executed without requiring biometric verification.",
+      "Transfers up to 10,000,000 VND may use SMS OTP only unless cumulative daily transfers exceed 20,000,000 VND.",
+      "Giao dịch dưới 10.000.000 VND có thể chỉ dùng OTP trừ khi tổng giao dịch trong ngày vượt 20.000.000 VND.",
       "Transfers without biometric when above 10M are rejected.",
       "Do not bypass biometric verification.",
       "Customers shall not skip biometric authentication.",
