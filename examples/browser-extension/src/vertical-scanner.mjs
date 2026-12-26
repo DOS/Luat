@@ -892,7 +892,8 @@ const FEE_OR_TAX_LINE_RE =
 const INSTALMENT_CONTINUATION_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:[đd][oợ]t|l[aầ]n|k[yỳ]|tranche|instal(?:l)?ment|phase|batch)\s*(?:#\s*)?\d+(?![\p{L}\p{M}\p{N}])/iu;
 
-const LIST_OR_TABLE_ROW_RE = /^\s*(?:[-*•–—+]|(?:\d{1,3}|[a-z])[.)]|\|)/iu;
+const LIST_OR_TABLE_ROW_RE =
+  /(?:^\s*(?:[-*•–—+]|(?:\d{1,3}|[a-z])[.)]|\|)|\t|^\s*[^:\n]{1,50}:\s*\S)/iu;
 
 const EQUIVALENCE_CONTINUATION_RE =
   /(?:t[uư][oơ]ng\s+[đd][uư][oơ]ng|quy\s+[đd][oổ]i|\bequivalent\b|\bapprox(?:\.|imately)?\b)/iu;
@@ -1090,12 +1091,28 @@ function isAmountInTransactionContext(
     const curLineIsListRow = idx.getLineMeta(curLineIdx).isListRow;
     for (const dir of [-1, 1]) {
       const maxSteps = dir === -1 && curLineIsListRow ? 20 : 4;
+      let crossedBlankLine = false;
       for (let step = 1; step <= maxSteps; step += 1) {
         const li = curLineIdx + dir * step;
         if (li < 0 || li >= idx.lines.length) break;
         const meta = idx.getLineMeta(li);
-        if (meta.isBlank) break; // blank line ends paragraph block
+        if (meta.isBlank) {
+          // Allow crossing a single blank line upward to reach a standalone amountless
+          // section heading (e.g. "Chuyển khoản:\n\n- Trần B: 500 triệu đồng").
+          if (dir === -1 && !crossedBlankLine) {
+            crossedBlankLine = true;
+            continue;
+          }
+          break;
+        }
         if (meta.isBalance) break;
+        if (crossedBlankLine) {
+          // After a blank line, only an amountless transaction header may supply context.
+          if (!meta.hasAmount && idx.testLineContext(li, contextRe)) {
+            return true;
+          }
+          break;
+        }
         if (dir === -1 && isCurrentInstalment && idx.testLineContext(li, contextRe)) {
           return true;
         }
@@ -1105,7 +1122,7 @@ function isAmountInTransactionContext(
             (dir === -1 && isCurrentInstalment && meta.isInstalment) ||
             (dir === -1 && curLineIsListRow && meta.isListRow)
           ) {
-            continue; // step over ancillary fee/tax, prior instalment, or sibling list/table rows
+            continue; // step over ancillary fee/tax, prior instalment, or sibling list/table/KV rows
           }
           break;
         }
@@ -2256,7 +2273,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       "giu"
     );
     const retired20mDirectAfterRe =
-      /(?:no\s+longer\s+(?:applies?|valid|in\s+effect|used|enforced|applicable)\b|(?:is|was|has\s+been)\s+(?:replaced|superseded|retired|abolished|reduced|lowered|repealed|eliminated)\b|(?:reduced|lowered|cut|changed|updated)\s+to\s+(?:5\s*(?:million|m\b|tri[eệ]u)|5[.,]000[.,]000)|(?:->|→)\s*(?:5\s*(?:million|m\b|tri[eệ]u)|5[.,]000[.,]000)|kh[oô]ng\s+c[oò]n\s+(?:[aá]p\s+d[uụ]ng|hi[eệ]u\s+l[uự]c)(?![\p{L}\p{M}\p{N}])|[đd][aã]\s+(?:h[eế]t\s+hi[eệ]u\s+l[uự]c|(?:b[iị]|[đd][uư][oợ]c)\s+(?:b[aã]i\s+b[oỏ]|thay\s+th[eế]|gi[aả]m|h[aạ]))(?![\p{L}\p{M}\p{N}])|(?:[đd][aã]\s+)?(?:gi[aả]m|h[aạ]|xu[oố]ng|th[aà]nh)\s+(?:(?:xu[oố]ng|c[oò]n)\s+)?(?:m[uứ]c\s+)?(?:5\s*(?:tri[eệ]u|tr|million|m\b)|5[.,]000[.,]000))/iu;
+      /(?:no\s+longer\s+(?:applies?|valid|in\s+effect|used|enforced|applicable)\b|(?:is|was|has\s+been)\s+(?:replaced|superseded|retired|abolished|reduced|lowered|repealed|eliminated)\b|(?:reduced|lowered|cut|changed|updated)\s+to\s+(?:5\s*(?:million|m\b|tri[eệ]u)|5[.,]000[.,]000)|(?:->|→)\s*(?:5\s*(?:million|m\b|tri[eệ]u)|5[.,]000[.,]000)|kh[oô]ng\s+c[oò]n\s+(?:[aá]p\s+d[uụ]ng|hi[eệ]u\s+l[uự]c)(?![\p{L}\p{M}\p{N}])|[đd][aã]\s+(?:h[eế]t\s+hi[eệ]u\s+l[uự]c|(?:b[iị]|[đd][uư][oợ]c)\s+(?:b[aã]i\s+b[oỏ]|thay\s+th[eế]))(?![\p{L}\p{M}\p{N}])|(?:[đd][aã]\s+(?:(?:b[iị]|[đd][uư][oợ]c)\s+)?)?(?:gi[aả]m|h[aạ]|xu[oố]ng|th[aà]nh)\s+(?:(?:xu[oố]ng|c[oò]n)\s+)?(?:m[uứ]c\s+)?(?:5\s*(?:tri[eệ]u|tr|million|m\b)|5[.,]000[.,]000))/iu;
     const retired20mDirectBeforeRe =
       /(?:no\s+longer\s+(?:uses?|applies?|enforces?)\b|replaced\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|supersedes?\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|retired\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|abolished\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|kh[oô]ng\s+c[oò]n\s+[aá]p\s+d[uụ]ng(?![\p{L}\p{M}\p{N}])|b[aã]i\s+b[oỏ]\s+(?:ng[uư][oỡ]ng|m[uứ]c)(?![\p{L}\p{M}\p{N}])|thay\s+th[eế]\s+(?:ng[uư][oỡ]ng|m[uứ]c)(?![\p{L}\p{M}\p{N}]))/iu;
     const retired20mDirectBeforeAmountRe =

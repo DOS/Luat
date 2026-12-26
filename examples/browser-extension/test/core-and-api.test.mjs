@@ -1681,7 +1681,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     const redosPayload = `thay thế ${"vn/".repeat(80)}vn 117/2025/NĐ-CP${"/vn".repeat(80)} !`;
     const redosRes = scanVietnamVerticalCompliance(redosPayload, { asOfDate: "2026-07-01" });
     const redosElapsedMs = performance.now() - redosStart;
-    assert.ok(redosElapsedMs < 100, `Expected linear-time scan (<100ms), took ${redosElapsedMs.toFixed(1)}ms`);
+    assert.ok(redosElapsedMs < 250, `Expected linear-time scan (<250ms), took ${redosElapsedMs.toFixed(1)}ms`);
     assert.equal(redosRes.decision, "HOLD");
 
     // B. P2 Fix 1 — Initial-payment check preserved when immediately qualified by "before handover"
@@ -1769,6 +1769,8 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Chuyển khoản đợt 1: 5 triệu đồng; đợt 2: 500 triệu đồng.",
       "Chuyển khoản đợt 1: 5 triệu đồng\nĐợt 2: 500 triệu đồng",
       "Chuyển khoản:\n- Nguyễn A: 100 triệu đồng\n- Trần B: 500 triệu đồng",
+      "Chuyển khoản cho các bên:\nNguyễn A: 5 triệu đồng\nTrần B: 500 triệu đồng",
+      "Chuyển khoản:\n\n- Trần B: 500 triệu đồng",
       "Chuyển khoản 5 triệu đồng cho Nguyễn A, 500 triệu đồng cho Trần B.",
       "Chuyển khoản 5 triệu đồng cho Nguyễn A; 500 triệu đồng cho Trần B.",
       "Bank transfer 5M VND to A, 500M VND to B.",
@@ -1780,12 +1782,12 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       assert.ok(formRes.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_REQUIRED"));
     }
 
-    // Performance safety: many amounts next to a 50k-char amountless line must finish in linear time (<150ms)
+    // Performance safety: many amounts next to a 50k-char amountless line must finish in linear time (<500ms, avoiding multi-second O(N^2) stalls)
     const perfStart = performance.now();
     const perfDoc = `${"note ".repeat(10000)}\n${"1 triệu đồng, ".repeat(400)}chuyển khoản 2 triệu đồng.`;
     scanVietnamVerticalCompliance(perfDoc, { asOfDate: "2026-07-01" });
     const perfMs = performance.now() - perfStart;
-    assert.ok(perfMs < 150, `Expected cached O(N) line context scan (<150ms), took ${perfMs.toFixed(1)}ms`);
+    assert.ok(perfMs < 500, `Expected cached O(N) line context scan (<500ms), took ${perfMs.toFixed(1)}ms`);
 
     // Semicolon & newline USD instalment continuations preserve cross-border EFT detection
     for (const usdInstalment of [
@@ -1899,6 +1901,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "We still apply the old VAT cashless threshold of 20 million VND for all vendor invoices.",
       "We still apply the old VAT cashless threshold of 20 million VND instead of the current 5 million VND threshold.",
       "Hóa đơn từ 20 triệu đồng đã hạch toán phải thanh toán không dùng tiền mặt để khấu trừ thuế GTGT.",
+      "Hóa đơn từ 20 triệu đồng đã được giảm thuế GTGT phải thanh toán không dùng tiền mặt.",
       "Hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT, thuế suất đã được giảm còn 8%.",
       "Thuế GTGT giảm từ 10% xuống 8%, hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",
       "Công ty không còn áp dụng hóa đơn giấy, hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",

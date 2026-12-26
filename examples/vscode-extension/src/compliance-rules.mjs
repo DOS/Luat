@@ -726,8 +726,8 @@ function isArt53TransitionClause(clause) {
 }
 
 function classifySupersededClauseContext(text, start, end, rule, effectiveDate) {
-  const beforePart = sliceAfterLastSentenceBreak(text.slice(Math.max(0, start - 160), start));
-  const afterPart = sliceBeforeNextSentenceBreak(text.slice(end, Math.min(text.length, end + 160)));
+  const beforePart = sliceAfterLastSentenceBreak(text.slice(Math.max(0, start - 500), start));
+  const afterPart = sliceBeforeNextSentenceBreak(text.slice(end, Math.min(text.length, end + 500)));
   const matched = text.slice(start, end);
   const clause = beforePart + matched + afterPart;
   const lowerClause = clause.toLowerCase();
@@ -791,7 +791,7 @@ function extractNamedPlatforms(snippet) {
 }
 
 const RETIRED_20M_AFTER_RE =
-  /(?:no\s+longer\s+(?:applies?|valid|in\s+effect|used|enforced|applicable)\b|(?:is|was|has\s+been)\s+(?:replaced|superseded|retired|abolished|reduced|lowered|repealed|eliminated)\b|(?:reduced|lowered|cut|changed|updated)\s+to\s+(?:5\s*(?:million|m\b|triệu)|5[.,]000[.,]000)|không\s+còn\s+(?:áp\s+dụng|hiệu\s+lực)(?![\p{L}\p{M}\p{N}])|đã\s+(?:hết\s+hiệu\s+lực|(?:bị|được)\s+(?:bãi\s+bỏ|thay\s+thế|giảm|hạ))(?![\p{L}\p{M}\p{N}])|(?:đã\s+)?(?:giảm|hạ|xuống|thành)\s+(?:(?:xuống|còn)\s+)?(?:mức\s+)?(?:5\s*(?:triệu|tr|million|m\b)|5[.,]000[.,]000))/iu;
+  /(?:no\s+longer\s+(?:applies?|valid|in\s+effect|used|enforced|applicable)\b|(?:is|was|has\s+been)\s+(?:replaced|superseded|retired|abolished|reduced|lowered|repealed|eliminated)\b|(?:reduced|lowered|cut|changed|updated)\s+to\s+(?:5\s*(?:million|m\b|triệu)|5[.,]000[.,]000)|không\s+còn\s+(?:áp\s+dụng|hiệu\s+lực)(?![\p{L}\p{M}\p{N}])|đã\s+(?:hết\s+hiệu\s+lực|(?:bị|được)\s+(?:bãi\s+bỏ|thay\s+thế))(?![\p{L}\p{M}\p{N}])|(?:đã\s+(?:(?:bị|được)\s+)?)?(?:giảm|hạ|xuống|thành)\s+(?:(?:xuống|còn)\s+)?(?:mức\s+)?(?:5\s*(?:triệu|tr|million|m\b)|5[.,]000[.,]000))/iu;
 
 const RETIRED_20M_BEFORE_RE =
   /(?:no\s+longer\s+(?:uses?|applies?|enforces?)\b|replaced\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|supersedes?\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|retired\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|abolished\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|không\s+còn\s+áp\s+dụng(?![\p{L}\p{M}\p{N}])|bãi\s+bỏ\s+(?:ngưỡng|mức)(?![\p{L}\p{M}\p{N}])|thay\s+thế\s+(?:ngưỡng|mức)(?![\p{L}\p{M}\p{N}])|(?:giảm|hạ)\s+(?:(?:ngưỡng|mức)[^.;,\n]{0,40}?)?từ\s+(?:mức\s+)?$)/iu;
