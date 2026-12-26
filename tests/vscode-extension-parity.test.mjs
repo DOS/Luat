@@ -346,5 +346,32 @@ describe("examples/vscode-extension repo-level parity & compliance contract (Iss
       ).filter((f) => f.code === "HEALTH_PROHIBITED_CURATIVE_CLAIM").length,
       1
     );
+
+    // Verified 2026-07-01 Tax & E-Commerce cutover parity (both sides of 2026-07-01)
+    const cutoverLegacy =
+      "117/2025/NĐ-CP 126/2020/NĐ-CP 91/2022/NĐ-CP 52/2013/NĐ-CP 85/2021/NĐ-CP";
+    assert.equal(
+      analyzeComplianceDocument(cutoverLegacy, { asOfDate: "2026-06-30" }).filter(
+        (f) => f.code === "SUPERSEDED_STATUTE"
+      ).length,
+      0,
+      "Pre-2026-07-01 must keep 117/2025, 126/2020, 91/2022, 52/2013, 85/2021 operative"
+    );
+    const cutoverOnJuly = analyzeComplianceDocument(cutoverLegacy, { asOfDate: "2026-07-01" }).filter(
+      (f) => f.code === "SUPERSEDED_STATUTE"
+    );
+    assert.equal(cutoverOnJuly.length, 5);
+    assert.deepEqual(
+      cutoverOnJuly.map((f) => f.quickFix.replacement),
+      ["252/2026/NĐ-CP", "252/2026/NĐ-CP", "252/2026/NĐ-CP", "248/2026/NĐ-CP", "248/2026/NĐ-CP"]
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "Luật 122/2025/QH15, Nghị định 248/2026/NĐ-CP, Luật 108/2025/QH15 và Nghị định 252/2026/NĐ-CP.",
+        { asOfDate: "2026-07-01" }
+      ).length,
+      0,
+      "Current operative 2026-07-01 statutes must produce zero warnings/errors"
+    );
   });
 });

@@ -790,7 +790,11 @@ describe("Safe DOM Builder & XSS Immunity", () => {
     assert.ok(container.textContent.includes("Enterprise Registration"));
     assert.ok(container.textContent.includes("8471.30.20"));
     assert.ok(container.textContent.includes("EVFTA"));
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceEcommerceRatesHeading2026));
     assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceRateGoods));
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceRateUnclassifiedFallback));
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceCitProvisionalNote));
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceEcommerceTransitionNote));
     assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.vbhnNoticeTitle));
     const links = container.findAll((n) => n.tagName === "A");
     assert.equal(links.length, 1, "Only valid https://dichvucong.gov.vn/ link may render");

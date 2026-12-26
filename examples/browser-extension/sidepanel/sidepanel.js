@@ -174,17 +174,17 @@ export const I18N = Object.freeze({
     procedureOfficialLink: "Mở trên dichvucong.gov.vn (chính thức)",
     procedureBlockedLink: "Liên kết không thuộc cổng chính thức https://dichvucong.gov.vn/ — đã chặn vì an toàn.",
     complianceTextLabel: "Văn bản trang web, điều khoản hợp đồng hoặc quảng cáo",
-    complianceTextPlaceholder: "Dán đoạn văn bản để quét BĐS (29/2023), FinTech/AML (14/2022, 52/2024), Y tế/Mỹ phẩm (15/2018), Thuế TMĐT (117/2025) & TTHC #545 / HS...",
+    complianceTextPlaceholder: "Dán đoạn văn bản để quét BĐS (29/2023), FinTech/AML (14/2022, 52/2024), Y tế/Mỹ phẩm (15/2018), Thuế & TMĐT (252/2026, 248/2026, 122/2025; trước 01/07/2026: 117/2025) & TTHC #545 / HS...",
     complianceVerticalLabel: "Lĩnh vực quét",
     complianceVerticalAll: "Tất cả 4 ngành + #545",
     complianceVerticalRealEstate: "Bất động sản (31/2024 & 29/2023)",
     complianceVerticalFintech: "FinTech & AML (14/2022 & 52/2024)",
     complianceVerticalHealthcare: "Y tế, Mỹ phẩm & TPBVSK (15/2018)",
-    complianceVerticalEcommerce: "Thuế sàn TMĐT (117/2025/NĐ-CP)",
+    complianceVerticalEcommerce: "Thuế & TMĐT (252/2026 · 248/2026 · 122/2025)",
     complianceLiveVerifyLabel: "Xác minh trực tuyến mã TTHC & HS qua DOS.AI API (khi đã có API Key)",
     submitCompliance: "Quét tuân thủ 4 ngành VN",
     complianceDisclaimerTitle: "Miễn trừ trách nhiệm (Không phải tư vấn pháp lý / y tế / thuế)",
-    complianceDisclaimerBody: "Không phải tư vấn pháp lý, không phải tư vấn y tế và không phải tư vấn thuế. Kết quả quét tuân thủ tự động 4 ngành Việt Nam (BĐS, FinTech/AML, Y tế/Mỹ phẩm/TPBVSK, Thuế sàn TMĐT 117/2025/NĐ-CP) cùng tra cứu TTHC #545 & Mã HS/FTA chỉ mang tính tham khảo. Luôn đối chiếu văn bản gốc tại https://luat.app/, https://dichvucong.gov.vn/ và tham vấn chuyên gia có thẩm quyền.",
+    complianceDisclaimerBody: "Không phải tư vấn pháp lý, không phải tư vấn y tế và không phải tư vấn thuế. Kết quả quét tuân thủ tự động 4 ngành Việt Nam (BĐS, FinTech/AML, Y tế/Mỹ phẩm/TPBVSK, Thuế & Sàn TMĐT 252/2026 · 248/2026 · 122/2025 từ 01/07/2026; 117/2025 trước 01/07/2026) cùng tra cứu TTHC #545 & Mã HS/FTA chỉ mang tính tham khảo. Luôn đối chiếu văn bản gốc tại https://luat.app/, https://dichvucong.gov.vn/ và tham vấn chuyên gia có thẩm quyền.",
     complianceDecisionHold: "HOLD — PHÁT HIỆN RỦI RO TUÂN THỦ NGHIÊM TRỌNG",
     complianceDecisionWarn: "WARN — CẦN RÀ SOÁT CẢNH BÁO TUÂN THỦ",
     complianceDecisionAllow: "ALLOW — CHƯA PHÁT HIỆN VI PHẠM TRONG VĂN BẢN",
@@ -192,16 +192,20 @@ export const I18N = Object.freeze({
     complianceNoFindings: "Chưa phát hiện dấu hiệu vi phạm tuân thủ trong đoạn văn bản đã quét.",
     complianceDetectedTthcHeading: "Mã TTHC DVCQG phát hiện (#545):",
     complianceDetectedHsHeading: "Mã HS 8 số & Biểu thuế FTA (21 biểu thuế):",
-    complianceEcommerceRatesHeading: "Biểu thuế khấu trừ sàn TMĐT — Nghị định 117/2025/NĐ-CP (hiệu lực 01/07/2025):",
+    complianceEcommerceRatesHeading: "Biểu thuế khấu trừ sàn TMĐT — Nghị định 117/2025/NĐ-CP (01/07/2025 – 30/06/2026):",
+    complianceEcommerceRatesHeading2026: "Khấu trừ sàn TMĐT & Quản lý thuế — Nghị định 252/2026/NĐ-CP & Luật 122/2025/QH15 + NĐ 248/2026/NĐ-CP (từ 01/07/2026):",
     complianceRateGoods: "Hàng hóa: GTGT 1% · TNCN 0,5% (cư trú) / 1% (không cư trú)",
     complianceRateServices: "Dịch vụ: GTGT 5% · TNCN 2% (cư trú) / 5% (không cư trú)",
     complianceRateTransport: "Vận tải / DV gắn với hàng hóa: GTGT 3% · TNCN 1,5% (cư trú) / 2% (không cư trú)",
+    complianceRateUnclassifiedFallback: "Giao dịch chưa phân loại (Điều 44(2)(b) NĐ 252/2026/NĐ-CP): áp dụng mức tỷ lệ cao nhất.",
+    complianceCitProvisionalNote: "Tạm nộp thuế TNDN quý (Điều 24(2) NĐ 252/2026/NĐ-CP): hạn ngày cuối tháng đầu quý sau (31/07, 31/10, 31/01).",
+    complianceEcommerceTransitionNote: "Chuyển tiếp TMĐT (Điều 53 NĐ 248/2026/NĐ-CP): nền tảng đã xác nhận/đăng ký trước 01/07/2026 chuyển tiếp đến 30/06/2027.",
     complianceMatchedPrefix: "Đoạn khớp: ",
     complianceEndpointPrefix: "API khuyến nghị: ",
     complianceVerticalBadgeRealEstate: "Bất động sản",
     complianceVerticalBadgeFintech: "FinTech & AML",
     complianceVerticalBadgeHealthcare: "Y tế & Mỹ phẩm",
-    complianceVerticalBadgeEcommerce: "Thuế TMĐT 117/2025",
+    complianceVerticalBadgeEcommerce: "Thuế & TMĐT",
     complianceVerticalBadgeTthcHs: "#545 TTHC / HS",
     complianceTruncatedTitle: "Văn bản dài đã được cắt ngắn (giới hạn 200.000 ký tự)",
     complianceTruncatedBody: "Phần nội dung vượt quá 200.000 ký tự chưa được quét. Hãy chia nhỏ đoạn văn bản để rà soát đầy đủ.",
@@ -346,17 +350,17 @@ export const I18N = Object.freeze({
     procedureOfficialLink: "Open on dichvucong.gov.vn (official)",
     procedureBlockedLink: "Source URL is not on the official https://dichvucong.gov.vn/ portal — blocked for safety.",
     complianceTextLabel: "Webpage text, contract clause, policy, or ad copy",
-    complianceTextPlaceholder: "Paste text to scan Real Estate (29/2023), FinTech/AML (14/2022, 52/2024), Healthcare/Cosmetics (15/2018), E-Commerce Tax (117/2025) & #545 TTHC/HS...",
+    complianceTextPlaceholder: "Paste text to scan Real Estate (29/2023), FinTech/AML (14/2022, 52/2024), Healthcare/Cosmetics (15/2018), E-Commerce & Tax (252/2026, 248/2026, 122/2025; pre-2026-07-01: 117/2025) & #545 TTHC/HS...",
     complianceVerticalLabel: "Compliance Vertical",
     complianceVerticalAll: "All 4 Verticals + #545",
     complianceVerticalRealEstate: "Real Estate (31/2024 & 29/2023)",
     complianceVerticalFintech: "FinTech & AML (14/2022 & 52/2024)",
     complianceVerticalHealthcare: "Healthcare, Cosmetics & Supplements (15/2018)",
-    complianceVerticalEcommerce: "E-Commerce Platform Tax (117/2025/NĐ-CP)",
+    complianceVerticalEcommerce: "E-Commerce & Tax (252/2026 · 248/2026 · 122/2025)",
     complianceLiveVerifyLabel: "Live-verify detected TTHC & HS codes via DOS.AI API (when API key is set)",
     submitCompliance: "Scan VN Vertical Compliance",
     complianceDisclaimerTitle: "Disclaimer (Not Legal, Medical, or Tax Advice)",
-    complianceDisclaimerBody: "Not legal advice, not medical advice, and not tax advice. Automated Vietnam Real Estate, FinTech/AML, Healthcare/Cosmetics/Supplements, E-Commerce Platform Tax (Decree 117/2025/NĐ-CP), #545 DVCQG TTHC, and 21-regime HS/FTA scans are informational references only. Always verify primary legal texts on https://luat.app/ and https://dichvucong.gov.vn/ and consult licensed professionals.",
+    complianceDisclaimerBody: "Not legal advice, not medical advice, and not tax advice. Automated Vietnam Real Estate, FinTech/AML, Healthcare/Cosmetics/Supplements, E-Commerce & Tax Administration (Decrees 252/2026/NĐ-CP & 248/2026/NĐ-CP / Law 122/2025/QH15 from 2026-07-01; Decree 117/2025/NĐ-CP pre-2026-07-01), #545 DVCQG TTHC, and 21-regime HS/FTA scans are informational references only. Always verify primary legal texts on https://luat.app/ and https://dichvucong.gov.vn/ and consult licensed professionals.",
     complianceDecisionHold: "HOLD — HIGH/CRITICAL COMPLIANCE RISK DETECTED",
     complianceDecisionWarn: "WARN — COMPLIANCE REVIEW RECOMMENDED",
     complianceDecisionAllow: "ALLOW — NO VERTICAL COMPLIANCE VIOLATIONS DETECTED",
@@ -364,16 +368,20 @@ export const I18N = Object.freeze({
     complianceNoFindings: "No compliance risk patterns detected in the scanned text.",
     complianceDetectedTthcHeading: "Detected DVCQG TTHC Codes (#545):",
     complianceDetectedHsHeading: "Detected 8-Digit HS Codes & 21-Regime FTA Tokens:",
-    complianceEcommerceRatesHeading: "E-Commerce Platform Withholding Schedule — Decree 117/2025/NĐ-CP (eff. 2025-07-01):",
+    complianceEcommerceRatesHeading: "E-Commerce Platform Withholding Schedule — Decree 117/2025/NĐ-CP (2025-07-01 – 2026-06-30):",
+    complianceEcommerceRatesHeading2026: "E-Commerce & Tax Administration — Decree 252/2026/NĐ-CP & Law 122/2025/QH15 + Decree 248/2026/NĐ-CP (eff. 2026-07-01):",
     complianceRateGoods: "Goods: VAT 1% · PIT 0.5% (resident) / 1% (non-resident)",
     complianceRateServices: "Services: VAT 5% · PIT 2% (resident) / 5% (non-resident)",
     complianceRateTransport: "Transport / attached services: VAT 3% · PIT 1.5% (resident) / 2% (non-resident)",
+    complianceRateUnclassifiedFallback: "Unclassified transactions (Decree 252/2026/NĐ-CP Art. 44(2)(b)): apply the highest applicable withholding rate.",
+    complianceCitProvisionalNote: "Quarterly provisional CIT (Decree 252/2026/NĐ-CP Art. 24(2)): due last day of first month of next quarter (07-31 / 10-31 / 01-31).",
+    complianceEcommerceTransitionNote: "E-Commerce transition (Decree 248/2026/NĐ-CP Art. 53): platforms confirmed/registered before 2026-07-01 transition through 2027-06-30.",
     complianceMatchedPrefix: "Matched: ",
     complianceEndpointPrefix: "Recommended API: ",
     complianceVerticalBadgeRealEstate: "Real Estate",
     complianceVerticalBadgeFintech: "FinTech & AML",
     complianceVerticalBadgeHealthcare: "Healthcare & Cosmetics",
-    complianceVerticalBadgeEcommerce: "E-Commerce Tax 117/2025",
+    complianceVerticalBadgeEcommerce: "E-Commerce & Tax",
     complianceVerticalBadgeTthcHs: "#545 TTHC / HS",
     complianceTruncatedTitle: "Input truncated (200,000-character scan limit)",
     complianceTruncatedBody: "Text beyond 200,000 characters was not scanned. Split long documents into smaller excerpts for complete review.",
@@ -1925,12 +1933,28 @@ function renderComplianceResults(doc, container, data, dict, locale) {
   }
 
   if (data.ecommerce_rate_schedule && typeof data.ecommerce_rate_schedule === "object") {
+    const isPost2026Cutover =
+      typeof data.as_of_date === "string" && data.as_of_date >= "2026-07-01";
     const rateCard = createEl(doc, "article", "result-card");
-    rateCard.appendChild(createEl(doc, "h2", "card-title", dict.complianceEcommerceRatesHeading));
+    rateCard.appendChild(
+      createEl(
+        doc,
+        "h2",
+        "card-title",
+        isPost2026Cutover
+          ? dict.complianceEcommerceRatesHeading2026
+          : dict.complianceEcommerceRatesHeading
+      )
+    );
     const list = createEl(doc, "ul", "meta-list");
     list.appendChild(createEl(doc, "li", "", dict.complianceRateGoods));
     list.appendChild(createEl(doc, "li", "", dict.complianceRateServices));
     list.appendChild(createEl(doc, "li", "", dict.complianceRateTransport));
+    if (isPost2026Cutover) {
+      list.appendChild(createEl(doc, "li", "", dict.complianceRateUnclassifiedFallback));
+      list.appendChild(createEl(doc, "li", "", dict.complianceCitProvisionalNote));
+      list.appendChild(createEl(doc, "li", "", dict.complianceEcommerceTransitionNote));
+    }
     rateCard.appendChild(list);
     container.appendChild(rateCard);
   }

@@ -516,8 +516,32 @@ describe("Browser Extension E2E Flow via Local Loopback REST v1 Server", () => {
       assert.ok(compResp.data.summary.by_vertical.real_estate >= 2);
       assert.ok(compResp.data.summary.by_vertical.fintech_aml >= 3);
       assert.ok(compResp.data.summary.by_vertical.healthcare_cosmetics >= 2);
-      assert.ok(compResp.data.summary.by_vertical.ecommerce_tax >= 1);
+      assert.ok(compResp.data.summary.by_vertical.ecommerce_tax >= 2);
       assert.ok(compResp.data.summary.by_vertical.tthc_hs_545 >= 2);
+      assert.ok(
+        compResp.data.findings.some((f) => f.code === "ECOM_DECREE_117_2025_SUPERSEDED"),
+        "On 2026-07-01, operative citation to 117/2025/NĐ-CP must be flagged as superseded by 252/2026/NĐ-CP"
+      );
+
+      // 12. 2026-07-01 cutover check: pre-cutover 2026-06-30 preserves 117/2025 & 52/2013, post-cutover recognizes 122/2025 + 248/2026 + 252/2026
+      const preCutoverResp = await sendMessage(onMessage, {
+        type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+        text: "Sàn TMĐT tuân thủ Nghị định 52/2013/NĐ-CP, 85/2021/NĐ-CP, 117/2025/NĐ-CP, 126/2020/NĐ-CP và 91/2022/NĐ-CP.",
+        vertical: "ecommerce_tax",
+        asOfDate: "2026-06-30",
+      });
+      assert.equal(preCutoverResp.ok, true);
+      assert.equal(preCutoverResp.data.decision, "ALLOW");
+
+      const postCutoverResp = await sendMessage(onMessage, {
+        type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+        text: "Sàn TMĐT tuân thủ Luật 122/2025/QH15, Nghị định 248/2026/NĐ-CP và Nghị định 252/2026/NĐ-CP.",
+        vertical: "ecommerce_tax",
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(postCutoverResp.ok, true);
+      assert.equal(postCutoverResp.data.decision, "ALLOW");
+      assert.equal(postCutoverResp.data.ecommerce_legal_basis.tax_withholding_decree, "252/2026/NĐ-CP");
     } finally {
       await mock.close();
     }

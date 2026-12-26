@@ -35,9 +35,11 @@ import {
   CANONICAL_TTHC_FIXTURES,
   DECREE_117_RATES,
   MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER,
+  OPERATIVE_2026_TAX_ECOMMERCE_STATUTES,
   SUPERSEDED_STATUTE_RULES,
   VBHN_WARNING,
   analyzeComplianceDocument,
+  findOperative2026Statute,
   findSupersededStatuteRule,
   formatVietnamIsoDate,
   getCanonicalOfflineProcedure,
@@ -77,6 +79,7 @@ export {
   HS_TARIFF_REGIMES,
   MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER,
   MCP_PROTOCOL_VERSION,
+  OPERATIVE_2026_TAX_ECOMMERCE_STATUTES,
   SUPERSEDED_STATUTE_RULES,
   VBHN_WARNING,
   analyzeComplianceDocument,
@@ -84,6 +87,7 @@ export {
   buildVsCodeMcpConfig,
   buildWindsurfMcpConfig,
   createDosMcpClient,
+  findOperative2026Statute,
   findSupersededStatuteRule,
   formatVietnamIsoDate,
   getCanonicalOfflineProcedure,
@@ -389,13 +393,46 @@ export function formatHsHoverMarkdown(hsInfo, detail = null) {
  * Formats an offline superseded Vietnam statute hover card as Markdown.
  */
 export function formatStatuteHoverMarkdown(matchedText, rule, asOfDate = formatVietnamIsoDate()) {
+  const replacementLabel = rule.parentLawDocNumber
+    ? `\`${rule.parentLawDocNumber}\` & \`${rule.replacementDocNumber}\``
+    : `\`${rule.replacementDocNumber}\``;
   const lines = [
     `**DOS.AI Superseded Vietnam Statute**: \`${matchedText}\``,
     "",
     `⚠️ **Expired since \`${rule.expiredOn}\`** (as of \`${asOfDate}\`): ${rule.reason}`,
-    `- **Replacement Statute:** \`${rule.replacementDocNumber}\``,
+    `- **Replacement Statute:** ${replacementLabel}`,
     `- **Canonical ELI/AKN URI:** \`${rule.replacementUri}\``,
     `- **Primary Reference:** [luat.app](https://luat.app/law/${rule.replacementUri})`,
+    ...(rule.transitionUntil
+      ? [
+          `- **Art. 53 Transition:** Platforms confirmed/registered before \`${rule.expiredOn}\` transition through \`${rule.transitionUntil}\`.`,
+        ]
+      : []),
+    "",
+    `_${BILINGUAL_DISCLAIMER.en}_`,
+    `_${BILINGUAL_DISCLAIMER.vi}_`,
+  ];
+  return lines.join("\n");
+}
+
+/**
+ * Formats an offline hover card for current operative 2026-07-01 Tax & E-Commerce statutes
+ * (`108/2025/QH15`, `252/2026/NĐ-CP`, `122/2025/QH15`, `248/2026/NĐ-CP`).
+ */
+export function formatOperativeStatuteHoverMarkdown(
+  matchedText,
+  entry,
+  asOfDate = formatVietnamIsoDate()
+) {
+  const primaryUri = entry.uris[0];
+  const lines = [
+    `**DOS.AI Operative Vietnam Statute**: \`${matchedText}\``,
+    "",
+    `✅ **Operative since \`${entry.effectiveFrom}\`** (as of \`${asOfDate}\`): ${entry.title}`,
+    "",
+    entry.summary,
+    `- **Canonical ELI/AKN URI:** \`${primaryUri}\``,
+    `- **Primary Reference:** [luat.app](https://luat.app/law/${primaryUri})`,
     "",
     `_${BILINGUAL_DISCLAIMER.en}_`,
     `_${BILINGUAL_DISCLAIMER.vi}_`,
@@ -720,7 +757,7 @@ export async function auditDocumentCitations(
 /**
  * Builds a VS Code CodeActionProvider turning `dos-law` compliance diagnostics with `_quickFix`
  * metadata into actionable Quick Fixes (superseded statute replacement, 5% deposit cap,
- * 400M VND AML / 10M-20M biometric, Art. 27 supplement disclaimer, Decree 117/2025 & 5M VAT).
+ * 400M VND AML / 10M-20M biometric, Art. 27 supplement disclaimer, Decree 252/2026 & 5M VAT).
  */
 export function createComplianceCodeActionProvider(vscodeApi, diagnosticCollection) {
   return {
@@ -1744,6 +1781,23 @@ export async function activate(context, vscodeApi = null, options = {}) {
                   const statRange = makeRange(api, position.line, startChar, position.line, endChar);
                   const md = new api.MarkdownString(
                     formatStatuteHoverMarkdown(m[0], rule, asOfDate)
+                  );
+                  return new api.Hover(md, statRange);
+                }
+              }
+            }
+            // Fallback: check for current operative 2026-07-01 Tax & E-Commerce statutes
+            for (const entry of OPERATIVE_2026_TAX_ECOMMERCE_STATUTES) {
+              if (asOfDate < entry.effectiveFrom) continue;
+              const re = new RegExp(entry.pattern.source, "gi");
+              let m;
+              while ((m = re.exec(lineText)) !== null) {
+                const startChar = m.index;
+                const endChar = startChar + m[0].length;
+                if (position.character >= startChar && position.character <= endChar) {
+                  const statRange = makeRange(api, position.line, startChar, position.line, endChar);
+                  const md = new api.MarkdownString(
+                    formatOperativeStatuteHoverMarkdown(m[0], entry, asOfDate)
                   );
                   return new api.Hover(md, statRange);
                 }
