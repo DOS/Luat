@@ -203,6 +203,11 @@ export const I18N = Object.freeze({
     complianceVerticalBadgeHealthcare: "Y tế & Mỹ phẩm",
     complianceVerticalBadgeEcommerce: "Thuế TMĐT 117/2025",
     complianceVerticalBadgeTthcHs: "#545 TTHC / HS",
+    complianceTruncatedTitle: "Văn bản dài đã được cắt ngắn (giới hạn 200.000 ký tự)",
+    complianceTruncatedBody: "Phần nội dung vượt quá 200.000 ký tự chưa được quét. Hãy chia nhỏ đoạn văn bản để rà soát đầy đủ.",
+    complianceLiveHeading: "Kết quả xác minh trực tuyến DOS.AI API:",
+    complianceLiveVerifiedBadge: "Đã xác minh trực tuyến",
+    complianceLiveErrorsHeading: "Lỗi xác minh trực tuyến (chế độ fail-safe):",
   }),
   en: Object.freeze({
     appTitle: "Luat.app",
@@ -369,6 +374,11 @@ export const I18N = Object.freeze({
     complianceVerticalBadgeHealthcare: "Healthcare & Cosmetics",
     complianceVerticalBadgeEcommerce: "E-Commerce Tax 117/2025",
     complianceVerticalBadgeTthcHs: "#545 TTHC / HS",
+    complianceTruncatedTitle: "Input truncated (200,000-character scan limit)",
+    complianceTruncatedBody: "Text beyond 200,000 characters was not scanned. Split long documents into smaller excerpts for complete review.",
+    complianceLiveHeading: "Live DOS.AI API Verification Results:",
+    complianceLiveVerifiedBadge: "Live Verified",
+    complianceLiveErrorsHeading: "Live Verification Errors (fail-safe):",
   }),
 });
 
@@ -1737,7 +1747,24 @@ function renderComplianceResults(doc, container, data, dict, locale) {
     return;
   }
 
-  const rawDecision = String(data.decision ?? "HOLD").toUpperCase();
+  const liveProcedures = Array.isArray(data.live_procedures) ? data.live_procedures : [];
+  const liveHsCodes = Array.isArray(data.live_hs_codes) ? data.live_hs_codes : [];
+  const liveErrors = Array.isArray(data.live_verification_errors)
+    ? data.live_verification_errors
+    : [];
+  const liveDriftDetected = liveProcedures.some(
+    (p) =>
+      p?.has_drift_alert === true ||
+      (Array.isArray(p?.legal_bases) &&
+        p.legal_bases.some((lb) => lb?.drift_alert === true || lb?.effectiveness_status === "expired"))
+  );
+
+  let rawDecision = String(data.decision ?? "HOLD").toUpperCase();
+  if (liveDriftDetected) {
+    rawDecision = "HOLD";
+  } else if ((liveErrors.length > 0 || data.truncated === true) && rawDecision === "ALLOW") {
+    rawDecision = "WARN";
+  }
   const cssClass =
     rawDecision === "ALLOW"
       ? "risk-allow"
@@ -1760,6 +1787,69 @@ function renderComplianceResults(doc, container, data, dict, locale) {
     createEl(doc, "p", "risk-banner-reason", `${dict.complianceSummaryPrefix}${summaryCount}${asOfSuffix}`)
   );
   container.appendChild(banner);
+
+  if (data.truncated === true) {
+    const truncBox = createEl(doc, "div", "notice-box");
+    truncBox.setAttribute("role", "note");
+    truncBox.appendChild(createEl(doc, "p", "notice-title", dict.complianceTruncatedTitle));
+    truncBox.appendChild(createEl(doc, "p", "notice-body", dict.complianceTruncatedBody));
+    container.appendChild(truncBox);
+  }
+
+  if (liveErrors.length > 0) {
+    const errCard = createEl(doc, "div", "notice-box");
+    errCard.setAttribute("role", "alert");
+    errCard.appendChild(createEl(doc, "p", "notice-title", dict.complianceLiveErrorsHeading));
+    const errList = createEl(doc, "ul", "meta-list");
+    for (const errMsg of liveErrors) {
+      errList.appendChild(createEl(doc, "li", "", redactDisplayText(String(errMsg))));
+    }
+    errCard.appendChild(errList);
+    container.appendChild(errCard);
+  }
+
+  if (liveProcedures.length > 0 || liveHsCodes.length > 0) {
+    const liveCard = createEl(doc, "article", "result-card");
+    liveCard.appendChild(createEl(doc, "h2", "card-title", dict.complianceLiveHeading));
+    const liveBadges = createEl(doc, "div", "badge-row");
+    if (data.live_verified === true) {
+      liveBadges.appendChild(createEl(doc, "span", "pill pill-ok", dict.complianceLiveVerifiedBadge));
+    }
+    if (liveDriftDetected) {
+      liveBadges.appendChild(createEl(doc, "span", "pill pill-danger", dict.procedureDriftBadge));
+    }
+    if (liveBadges.childNodes.length > 0) {
+      liveCard.appendChild(liveBadges);
+    }
+    const liveList = createEl(doc, "ul", "meta-list");
+    for (const proc of liveProcedures) {
+      if (!proc || typeof proc !== "object") continue;
+      const driftTag = proc.has_drift_alert ? " [DRIFT]" : "";
+      liveList.appendChild(
+        createEl(
+          doc,
+          "li",
+          "",
+          redactDisplayText(`TTHC ${proc.procedure_code ?? ""}: ${proc.name ?? ""}${driftTag}`)
+        )
+      );
+      appendDvcqgSourceLink(doc, liveCard, proc.source_url, dict);
+    }
+    for (const hs of liveHsCodes) {
+      if (!hs || typeof hs !== "object") continue;
+      const firstRate = Array.isArray(hs.rates) && hs.rates[0] ? ` (${hs.rates[0].regime} ${hs.rates[0].rate_pct ?? ""}%)` : "";
+      liveList.appendChild(
+        createEl(
+          doc,
+          "li",
+          "",
+          redactDisplayText(`HS ${hs.code_formatted ?? hs.code ?? ""}: ${hs.description_vi ?? ""}${firstRate}`)
+        )
+      );
+    }
+    liveCard.appendChild(liveList);
+    container.appendChild(liveCard);
+  }
 
   if (data.vbhn_detected === true) {
     container.appendChild(renderVbhnNotice(doc, dict));

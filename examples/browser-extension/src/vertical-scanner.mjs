@@ -176,6 +176,57 @@ const HS_21_REGIMES = Object.freeze([
   "VIFTA",
 ]);
 
+const UNICODE_BOUNDARY_START = "(?<![\\p{L}\\p{M}\\p{N}_])";
+const UNICODE_BOUNDARY_END = "(?![\\p{L}\\p{M}\\p{N}_])";
+
+function buildBoundaryRegex(body) {
+  return new RegExp(`${UNICODE_BOUNDARY_START}${body}${UNICODE_BOUNDARY_END}`, "giu");
+}
+
+function buildTestBoundaryRegex(body) {
+  return new RegExp(`${UNICODE_BOUNDARY_START}(?:${body})${UNICODE_BOUNDARY_END}`, "iu");
+}
+
+const HS_CUSTOMS_CONTEXT_RE = buildTestBoundaryRegex(
+  "hs|m[aã]\\s*hs|h[aả]i\\s*quan|bi[eể]u\\s*thu[eế]|fta|c\\/o|cif|customs|tariff"
+);
+
+const VBHN_TEXT_RE = buildTestBoundaryRegex(
+  "vn\\/vbhn\\/[a-z0-9\\/_-]+|\\d{1,4}\\/vbhn-[a-zđ0-9-]+|v[aă]n\\s+b[aả]n\\s+h[oợ]p\\s+nh[aấ]t"
+);
+
+const REAL_ESTATE_CONTEXT_RE = buildTestBoundaryRegex(
+  "b[aấ]t\\s+[đd][oộ]ng\\s+s[aả]n|ch[uủ]\\s+[đd][aầ]u\\s+t[uư]|c[aă]n\\s+h[oộ]|nh[aà]\\s+[oở]|d[uự]\\s+[aá]n\\s+nh[aà]\\s+[oở]|s[aà]n\\s+giao\\s+d[iị]ch\\s+b[đd]s|s[oổ]\\s+h[oồ]ng|s[oổ]\\s+[đd][oỏ]|quy[eề]n\\s+s[uử]\\s+d[uụ]ng\\s+[đd][aấ]t|b[aà]n\\s+giao\\s+(?:nh[aà]|c[aă]n\\s+h[oộ])|real\\s+estate|off[- ]?plan|developer|pink[- ]?book|lurc|29\\/2023\\/qh15|31\\/2024\\/qh15|27\\/2023\\/qh15|66\\/2014\\/qh13|65\\/2014\\/qh13|45\\/2013\\/qh13"
+);
+
+const REAL_ESTATE_OFFPLAN_CONTEXT_RE = buildTestBoundaryRegex(
+  "h[iì]nh\\s+th[aà]nh\\s+trong\\s+t[uư][oơ]ng\\s+lai|off[- ]?plan|d[uự]\\s+[aá]n\\s+nh[aà]\\s+[oở]|c[aă]n\\s+h[oộ]|ch[uủ]\\s+[đd][aầ]u\\s+t[uư]|developer|29\\/2023\\/qh15|66\\/2014\\/qh13"
+);
+
+const REAL_ESTATE_FDI_CONTEXT_RE = buildTestBoundaryRegex(
+  "fdi|foreign[- ]invested|v[oố]n\\s+[đd][aầ]u\\s+t[uư]\\s+n[uư][oớ]c\\s+ngo[aà]i|ch[uủ]\\s+[đd][aầ]u\\s+t[uư]\\s+n[uư][oớ]c\\s+ngo[aà]i"
+);
+
+const ELECTRONIC_TRANSFER_CONTEXT_RE = buildTestBoundaryRegex(
+  "chuy[eể]n\\s+kho[aả]n|chuy[eể]n\\s+ti[eề]n|v[ií]\\s+[đd]i[eệ]n\\s+t[uử]|thanh\\s+to[aá]n\\s+tr[uự]c\\s+tuy[eế]n|sinh\\s+tr[aắ]c\\s+h[oọ]c|e[- ]?wallet|bank\\s+transfer|wire\\s+transfer|online\\s+transfer|biometric|2345\\/q[đd]-nhnn|50\\/2024\\/tt-nhnn|52\\/2024\\/n[đd]-cp"
+);
+
+const AML_TX_CONTEXT_RE = buildTestBoundaryRegex(
+  "giao\\s+d[iị]ch|chuy[eể]n\\s+kho[aả]n|chuy[eể]n\\s+ti[eề]n|r[uú]t\\s+ti[eề]n|n[oộ]p\\s+ti[eề]n|thanh\\s+to[aá]n|v[ií]\\s+[đd]i[eệ]n\\s+t[uử]|r[uử]a\\s+ti[eề]n|aml|kyc|edd|eft|lvr|nhnn|sbv|transfer|disbursement|payment|deposit\\s+cash|wire|14\\/2022\\/qh15|11\\/2023\\/q[đd]-ttg|27\\/2025\\/tt-nhnn|52\\/2024\\/n[đd]-cp|101\\/2012\\/n[đd]-cp"
+);
+
+const COSMETICS_OR_SUPPLEMENT_CONTEXT_RE = buildTestBoundaryRegex(
+  "m[yỹ]\\s+ph[aẩ]m|kem\\s+(?:d[uư][oỡ]ng|b[oô]i|tr[iị])|serum|son\\s+m[oô]i|s[uữ]a\\s+r[uử]a\\s+m[aặ]t|th[uự]c\\s+ph[aẩ]m\\s+(?:b[aả]o\\s+v[eệ]\\s+s[uứ]c\\s+kh(?:[oỏ]e|o[eẻ])|ch[uứ]c\\s+n[aă]ng)|tpbvsk|vi[eê]n\\s+u[oố]ng|collagen|cosmetic|skincare|health\\s+supplement|dietary\\s+supplement|functional\\s+food|06\\/2011\\/tt-byt|15\\/2018\\/n[đd]-cp|98\\/2021\\/n[đd]-cp"
+);
+
+const HEALTH_SUPPLEMENT_CONTEXT_RE = buildTestBoundaryRegex(
+  "th[uự]c\\s+ph[aẩ]m\\s+(?:b[aả]o\\s+v[eệ]\\s+s[uứ]c\\s+kh(?:[oỏ]e|o[eẻ])|ch[uứ]c\\s+n[aă]ng)|tpbvsk|health\\s+supplement|dietary\\s+supplement|functional\\s+food"
+);
+
+const ECOMMERCE_CONTEXT_RE = buildTestBoundaryRegex(
+  "117\\/2025(?:\\/n[đd]-cp)?(?!\\/)|th[uư][oơ]ng\\s+m[aạ]i\\s+[đd]i[eệ]n\\s+t[uử]|s[aà]n\\s+tm[đd]t|shopee|tiktok\\s+shop|lazada|tiki|sendo|e[- ]?commerce\\s+platform|marketplace\\s+seller|household\\s+(?:business|seller)|h[oộ]\\s+kinh\\s+doanh"
+);
+
 const HS_21_REGIME_RE = new RegExp(
   `\\b(${HS_21_REGIMES.join("|")})\\b`,
   "gi"
@@ -395,9 +446,9 @@ export function detect545TthcAndHsInText(text, asOfDate) {
   const regimeSet = new Set();
   for (const m of safeText.matchAll(HS_21_REGIME_RE)) {
     const token = m[1].toUpperCase();
-    // Require HS/customs/FTA/tariff context for generic tokens ("NORMAL", "EXPORT", "VAT")
+    // Require HS/customs/FTA/tariff context for generic tokens ("NORMAL", "EXPORT", "VAT", "SCT")
     if (token === "NORMAL" || token === "EXPORT" || token === "VAT" || token === "SCT") {
-      if (hsSet.size > 0 || /\b(?:hs\b|m[aã]\s*hs|h[aả]i\s*quan|bi[eể]u\s*thu[eế]|fta|c\/o|cif|customs|tariff)\b/i.test(safeText)) {
+      if (hsSet.size > 0 || HS_CUSTOMS_CONTEXT_RE.test(safeText)) {
         regimeSet.add(token);
       }
     } else {
@@ -449,19 +500,23 @@ export function extractVndAmounts(text) {
   const results = [];
 
   // 1. Unit-scaled forms: tỷ / tỉ / billion / triệu / tr / M + optional VND/đồng or /tx|/day
+  //    Strictly enforce Unicode trailing boundary so "63 tỉnh" never matches "63 tỉ".
   const scaledRe =
-    /(?<![\d.,])(\d{1,6}(?:[.,]\d{1,3})?)\s*(t[ỷỉ]|billion|bn|tri[eệ]u|tr\b|m(?=\s*(?:vnd|vn[đd]|[đd][oồ]ng|\/(?:tx|day|gd|ng[aà]y|l[aầ]n))))\s*(?:vnd|vn[đd]|[đd][oồ]ng|[đd]\b)?/gi;
+    /(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{1,6}(?:[.,]\d{1,3})?)\s*(t[ỷỉ]|billion|bn|tri[eệ]u|tr|m(?=\s*(?:vnd|vn[đd]|[đd][oồ]ng|\/(?:tx|day|gd|ng[aà]y|l[aầ]n))))(?![\p{L}\p{M}\p{N}])\s*(?:vnd|vn[đd]|[đd][oồ]ng|[đd](?![\p{L}\p{M}\p{N}]))?/giu;
   for (const m of safeText.matchAll(scaledRe)) {
-    const rawNum = m[1].replace(",", ".");
     const unit = m[2].toLowerCase();
+    const isBillion =
+      (unit.startsWith("t") && unit !== "tr" && !unit.startsWith("tri")) ||
+      unit === "billion" ||
+      unit === "bn";
+    // Grouped thousands before triệu/tr/M (e.g. "1.200 triệu" or "1,500 triệu" = 1.2B / 1.5B)
+    const rawNum =
+      !isBillion && /^\d{1,3}(?:[.,]\d{3})+$/.test(m[1])
+        ? m[1].replace(/[.,]/g, "")
+        : m[1].replace(",", ".");
     const num = Number(rawNum);
     if (!Number.isFinite(num) || num <= 0) continue;
-    const multiplier =
-      unit.startsWith("t") && unit !== "tr" && !unit.startsWith("tri")
-        ? 1_000_000_000
-        : unit === "billion" || unit === "bn"
-          ? 1_000_000_000
-          : 1_000_000;
+    const multiplier = isBillion ? 1_000_000_000 : 1_000_000;
     results.push({
       amountVnd: Math.round(num * multiplier),
       matchedText: m[0].trim(),
@@ -492,9 +547,9 @@ function parsePercentage(raw) {
 }
 
 function isNegatedCashPhrase(text, matchIndex) {
-  const before = text.slice(Math.max(0, matchIndex - 36), matchIndex).toLowerCase();
-  return /(?:kh[oô]ng\s+d[uù]ng\s+|kh[oô]ng\s+|non[- ]|cashless|phi\s+|tr[aá]nh\s+|c[aấ]m\s+|kh[oô]ng\s+thanh\s+to[aá]n\s+(?:b[aằ]ng\s+)?|no\s+|not\s+)$/i.test(
-    before.trimEnd() + " "
+  const before = text.slice(Math.max(0, matchIndex - 48), matchIndex).toLowerCase();
+  return /(?:non-\s*|non\s+|cashless\s+|kh[oô]ng\s+d[uù]ng\s+|kh[oô]ng\s+[đd][uư][oợ]c\s+|kh[oô]ng\s+(?:nh[aậ]n|ch[aấ]p\s+nh[aậ]n)\s+|kh[oô]ng\s+thanh\s+to[aá]n\s+(?:b[aằ]ng\s+)?|kh[oô]ng\s+|phi\s+|tr[aá]nh\s+|c[aấ]m\s+|must\s+not\s+(?:be\s+)?|may\s+not\s+(?:be\s+)?|shall\s+not\s+(?:be\s+)?|not\s+(?:be\s+)?|no\s+)$/iu.test(
+    before
   );
 }
 
@@ -504,21 +559,15 @@ function isNegatedCashPhrase(text, matchIndex) {
 // ---------------------------------------------------------------------------
 
 const NEGATED_SUPPLEMENT_DISCLAIMER_RE =
-  /(?:th[uự]c\s+ph[aẩ]m\s+(?:n[aà]y|b[aả]o\s+v[eệ]\s+s[uứ]c\s+kh[oỏ]e\s+n[aà]y)\s+)?(?:kh[oô]ng\s+ph[aả]i\s+(?:l[aà]\s+)?thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?(?:\s+v[aà]\s+kh[oô]ng\s+(?:c[oó]\s+t[aá]c\s+d[uụ]ng|d[uù]ng(?:\s+[đd][eể])?|[đd][uư][oợ]c)\s+thay\s+th[eế]\s+thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?)?|kh[oô]ng\s+(?:c[oó]\s+t[aá]c\s+d[uụ]ng|d[uù]ng(?:\s+[đd][eể])?|[đd][uư][oợ]c)\s+thay\s+th[eế]\s+thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?)/giu;
+  /(?:th[uự]c\s+ph[aẩ]m\s+(?:n[aà]y|b[aả]o\s+v[eệ]\s+s[uứ]c\s+kh(?:[oỏ]e|o[eẻ])\s+n[aà]y)\s+)?(?:kh[oô]ng\s+ph[aả]i\s+(?:l[aà]\s+)?thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?(?:\s+v[aà]\s+kh[oô]ng\s+(?:c[oó]\s+t[aá]c\s+d[uụ]ng|d[uù]ng(?:\s+[đd][eể])?|[đd][uư][oợ]c)\s+thay\s+th[eế]\s+thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?)?|kh[oô]ng\s+(?:c[oó]\s+t[aá]c\s+d[uụ]ng|d[uù]ng(?:\s+[đd][eể])?|[đd][uư][oợ]c)\s+thay\s+th[eế]\s+thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?)/giu;
 
 const MANDATORY_DISCLAIMER_PRESENT_RE =
-  /th[uự]c\s+ph[aẩ]m\s+(?:n[aà]y|b[aả]o\s+v[eệ]\s+s[uứ]c\s+kh[oỏ]e\s+n[aà]y)\s+kh[oô]ng\s+ph[aả]i\s+(?:l[aà]\s+)?thu[oố]c\s+v[aà]\s+kh[oô]ng\s+c[oó]\s+t[aá]c\s+d[uụ]ng\s+thay\s+th[eế]\s+thu[oố]c\s+ch[uữ]a\s+b[eệ]nh/iu;
+  /th[uự]c\s+ph[aẩ]m\s+(?:n[aà]y|b[aả]o\s+v[eệ]\s+s[uứ]c\s+kh(?:[oỏ]e|o[eẻ])\s+n[aà]y)\s+kh[oô]ng\s+ph[aả]i\s+(?:l[aà]\s+)?thu[oố]c\s+v[aà]\s+kh[oô]ng\s+c[oó]\s+t[aá]c\s+d[uụ]ng\s+thay\s+th[eế]\s+thu[oố]c\s+ch[uữ]a\s+b[eệ]nh/iu;
 
-const UNICODE_BOUNDARY_START = "(?<![\\p{L}\\p{M}\\p{N}_])";
-const UNICODE_BOUNDARY_END = "(?![\\p{L}\\p{M}\\p{N}_])";
 const VN_CURATIVE_MODIFIER =
   "(?:(?:c[aá]c|[đd][uư][oợ]c|hi[eệ]u\\s+qu[aả]|m[oọ]i|nhi[eề]u|l[aà]nh|nhanh|ngay|b[aá]ch|h[eế]t|d[uứ]t|s[aạ]ch|t[aă]ng)\\s+){0,2}";
 const VN_CURATIVE_TARGETS =
   "(?:b[eệ]nh(?!\\s+vi[eệ]n)|kh[oỏ]i|d[uứ]t\\s+[đd]i[eể]m|tri[eệ]t\\s+[đd][eể]|t[aậ]n\\s+g[oố]c|ung\\s+th[uư]|ti[eể]u\\s+[đd][uư][oờ]ng|[đd][aá]i\\s+th[aá]o\\s+[đd][uư][oờ]ng|(?:cao\\s+|t[aă]ng\\s+)?huy[eế]t\\s+[aá]p|vi[eê]m|[đd]au|tho[aá]i\\s+h[oó]a|lo[eé]t|m[uụ]n|n[aá]m|d[iị]\\s+[uứ]ng|m[aấ]t\\s+ng[uủ]|gout|g[uú]t|s[oỏ]i\\s+th[aậ]n|s[oỏ]i\\s+m[aậ]t|gan|th[aậ]n|d[aạ]\\s+d[aà]y|x[uư][oơ]ng\\s+kh[oớ]p|tim\\s+m[aạ]ch|tr[iĩ]|hen|xoang|ho|c[aả]m\\s+c[uú]m|covid[- ]?19)";
-
-function buildBoundaryRegex(body) {
-  return new RegExp(`${UNICODE_BOUNDARY_START}${body}${UNICODE_BOUNDARY_END}`, "giu");
-}
 
 const PROHIBITED_CURATIVE_PATTERNS = Object.freeze([
   Object.freeze({
@@ -576,6 +625,7 @@ const PROHIBITED_CURATIVE_PATTERNS = Object.freeze([
  * @param {{ vertical?: string, asOfDate?: string }} [options]
  */
 export function scanVietnamVerticalCompliance(rawText, options = {}) {
+  const truncated = typeof rawText === "string" && rawText.length > MAX_SCAN_TEXT_LENGTH;
   const text =
     typeof rawText === "string"
       ? rawText.slice(0, MAX_SCAN_TEXT_LENGTH).trim()
@@ -643,10 +693,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
     }
   }
 
-  const vbhnMatch =
-    /\b(?:vn\/vbhn\/[a-z0-9/_-]+|\d{1,4}\/VBHN-[A-ZĐ0-9-]+|v[aă]n\s+b[aả]n\s+h[oợ]p\s+nh[aấ]t)\b/i.exec(
-      text
-    );
+  const vbhnMatch = VBHN_TEXT_RE.exec(text);
   const vbhnDetected = Boolean(vbhnMatch);
   if (vbhnDetected) {
     addFinding({
@@ -670,188 +717,189 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
   const vndAmounts = extractVndAmounts(text);
 
   // -------------------------------------------------------------------------
-  // 1. Real Estate Vertical (31/2024/QH15, 27/2023/QH15, 29/2023/QH15)
+  // 1. Real Estate Vertical (31/2024/QH15, 27/2023/QH15, 29/2023/QH15, eff. 2024-08-01)
   // -------------------------------------------------------------------------
-  if (shouldScan("real_estate") && text.length > 0) {
-    if (asOfDate >= CUTOVER_DATES.REAL_ESTATE_TRIPLE_LAW) {
-      const legacyRealEstateStatutes = [
-        {
-          code: "RE_SUPERSEDED_LAND_LAW_2013",
-          re: /\b(?:45\/2013(?:\/QH13)?|lu[aậ]t\s+[đd][aấ]t\s+[đd]ai(?:\s+n[aă]m)?\s+2013)\b/i,
-          oldDoc: "45/2013/QH13",
-          newDoc: "31/2024/QH15",
-          labelVi: "Luật Đất đai 2013 (45/2013/QH13)",
-          labelEn: "Land Law 2013 (45/2013/QH13)",
-        },
-        {
-          code: "RE_SUPERSEDED_HOUSING_LAW_2014",
-          re: /\b(?:65\/2014(?:\/QH13)?|lu[aậ]t\s+nh[aà]\s+[oở](?:\s+n[aă]m)?\s+2014)\b/i,
-          oldDoc: "65/2014/QH13",
-          newDoc: "27/2023/QH15",
-          labelVi: "Luật Nhà ở 2014 (65/2014/QH13)",
-          labelEn: "Housing Law 2014 (65/2014/QH13)",
-        },
-        {
-          code: "RE_SUPERSEDED_RE_BUSINESS_LAW_2014",
-          re: /\b(?:66\/2014(?:\/QH13)?|lu[aậ]t\s+kinh\s+doanh\s+b[aấ]t\s+[đd][oộ]ng\s+s[aả]n(?:\s+n[aă]m)?\s+2014)\b/i,
-          oldDoc: "66/2014/QH13",
-          newDoc: "29/2023/QH15",
-          labelVi: "Luật Kinh doanh bất động sản 2014 (66/2014/QH13)",
-          labelEn: "Real Estate Business Law 2014 (66/2014/QH13)",
-        },
-      ];
-      for (const item of legacyRealEstateStatutes) {
-        const m = item.re.exec(text);
-        if (m) {
+  if (
+    shouldScan("real_estate") &&
+    text.length > 0 &&
+    asOfDate >= CUTOVER_DATES.REAL_ESTATE_TRIPLE_LAW
+  ) {
+    const legacyRealEstateStatutes = [
+      {
+        code: "RE_SUPERSEDED_LAND_LAW_2013",
+        re: buildTestBoundaryRegex("45\\/2013(?:\\/qh13)?(?!\\/)|lu[aậ]t\\s+[đd][aấ]t\\s+[đd]ai(?:\\s+n[aă]m)?\\s+2013"),
+        oldDoc: "45/2013/QH13",
+        newDoc: "31/2024/QH15",
+        labelVi: "Luật Đất đai 2013 (45/2013/QH13)",
+        labelEn: "Land Law 2013 (45/2013/QH13)",
+      },
+      {
+        code: "RE_SUPERSEDED_HOUSING_LAW_2014",
+        re: buildTestBoundaryRegex("65\\/2014(?:\\/qh13)?(?!\\/)|lu[aậ]t\\s+nh[aà]\\s+[oở](?:\\s+n[aă]m)?\\s+2014"),
+        oldDoc: "65/2014/QH13",
+        newDoc: "27/2023/QH15",
+        labelVi: "Luật Nhà ở 2014 (65/2014/QH13)",
+        labelEn: "Housing Law 2014 (65/2014/QH13)",
+      },
+      {
+        code: "RE_SUPERSEDED_RE_BUSINESS_LAW_2014",
+        re: buildTestBoundaryRegex("66\\/2014(?:\\/qh13)?(?!\\/)|lu[aậ]t\\s+kinh\\s+doanh\\s+b[aấ]t\\s+[đd][oộ]ng\\s+s[aả]n(?:\\s+n[aă]m)?\\s+2014"),
+        oldDoc: "66/2014/QH13",
+        newDoc: "29/2023/QH15",
+        labelVi: "Luật Kinh doanh bất động sản 2014 (66/2014/QH13)",
+        labelEn: "Real Estate Business Law 2014 (66/2014/QH13)",
+      },
+    ];
+    for (const item of legacyRealEstateStatutes) {
+      const m = item.re.exec(text);
+      if (m) {
+        addFinding({
+          id: item.code.toLowerCase(),
+          vertical: "real_estate",
+          severity: "high",
+          decision: "HOLD",
+          code: item.code,
+          statute: `${item.oldDoc} -> ${item.newDoc} (eff. 2024-08-01)`,
+          title_vi: `Viện dẫn văn bản hết hiệu lực: ${item.labelVi}`,
+          title_en: `Superseded statute cited: ${item.labelEn}`,
+          detail_vi: `${item.labelVi} đã hết hiệu lực từ 01/08/2024 (theo Luật 43/2024/QH15) và được thay thế bởi ${item.newDoc}.`,
+          detail_en: `${item.labelEn} expired on 2024-08-01 (accelerated by Law 43/2024/QH15) and was replaced by ${item.newDoc}.`,
+          matched_text: m[0],
+          recommended_endpoint: "POST /v1/law/effectiveness",
+        });
+      }
+    }
+
+    const hasRealEstateContext =
+      vertical === "real_estate" || REAL_ESTATE_CONTEXT_RE.test(text);
+    const hasOffPlanContext =
+      vertical === "real_estate" || REAL_ESTATE_OFFPLAN_CONTEXT_RE.test(text);
+
+    if (hasRealEstateContext) {
+      // Off-plan deposit > 5% (Art. 23(5) Law 29/2023/QH15)
+      if (hasOffPlanContext) {
+        const depositRe =
+          /(?:[đd][aặ]t\s+c[oọ]c|ti[eề]n\s+c[oọ]c|off[- ]?plan\s+deposit|reservation\s+deposit|deposit)[^,;%\n]{0,45}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
+        for (const m of text.matchAll(depositRe)) {
+          const pct = parsePercentage(m[1]);
+          if (pct > REAL_ESTATE_CAPS.OFFPLAN_DEPOSIT_PCT && pct <= 100) {
+            addFinding({
+              id: "re-offplan-deposit-cap",
+              vertical: "real_estate",
+              severity: "critical",
+              decision: "HOLD",
+              code: "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT",
+              statute: "29/2023/QH15 Art. 23(5)",
+              title_vi: `Tiền đặt cọc BĐS hình thành trong tương lai vượt trần 5% (${pct}%)`,
+              title_en: `Off-plan real estate deposit exceeds 5% statutory cap (${pct}%)`,
+              detail_vi: `Khoản 5 Điều 23 Luật Kinh doanh BĐS 29/2023/QH15 giới hạn tiền đặt cọc tối đa 5% giá bán/thuê mua nhà ở hình thành trong tương lai (phát hiện ${pct}%).`,
+              detail_en: `Article 23(5) of Real Estate Business Law 29/2023/QH15 caps off-plan deposits at 5% of the sale/lease-purchase price (detected ${pct}%).`,
+              matched_text: m[0].trim(),
+              recommended_endpoint: "POST /v1/law/citations/verify",
+            });
+          }
+        }
+      }
+
+      // Off-plan initial payment > 30% (Art. 25(1) Law 29/2023/QH15)
+      const initialPayRe =
+        /(?:thanh\s+to[aá]n\s+(?:l[aầ]n|[đd][oợ]t)\s+[đd][aầ]u|[đd][oợ]t\s+1|[đd][oợ]t\s+[đd][aầ]u|initial\s+payment|first\s+(?:installment|payment))[^,;%\n]{0,45}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
+      for (const m of text.matchAll(initialPayRe)) {
+        const pct = parsePercentage(m[1]);
+        if (pct > REAL_ESTATE_CAPS.OFFPLAN_INITIAL_PCT && pct <= 100) {
           addFinding({
-            id: item.code.toLowerCase(),
+            id: "re-offplan-initial-cap",
             vertical: "real_estate",
-            severity: "high",
+            severity: "critical",
             decision: "HOLD",
-            code: item.code,
-            statute: `${item.oldDoc} -> ${item.newDoc} (eff. 2024-08-01)`,
-            title_vi: `Viện dẫn văn bản hết hiệu lực: ${item.labelVi}`,
-            title_en: `Superseded statute cited: ${item.labelEn}`,
-            detail_vi: `${item.labelVi} đã hết hiệu lực từ 01/08/2024 (theo Luật 43/2024/QH15) và được thay thế bởi ${item.newDoc}.`,
-            detail_en: `${item.labelEn} expired on 2024-08-01 (accelerated by Law 43/2024/QH15) and was replaced by ${item.newDoc}.`,
-            matched_text: m[0],
-            recommended_endpoint: "POST /v1/law/effectiveness",
+            code: "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT",
+            statute: "29/2023/QH15 Art. 25(1)",
+            title_vi: `Thanh toán lần đầu vượt trần 30% giá trị hợp đồng (${pct}%)`,
+            title_en: `Off-plan initial payment exceeds 30% cap (${pct}%)`,
+            detail_vi: `Khoản 1 Điều 25 Luật 29/2023/QH15 giới hạn thanh toán lần đầu (bao gồm tiền đặt cọc) không quá 30% giá trị hợp đồng (phát hiện ${pct}%).`,
+            detail_en: `Article 25(1) of Law 29/2023/QH15 caps the initial payment (including deposit) at 30% of contract value (detected ${pct}%).`,
+            matched_text: m[0].trim(),
+            recommended_endpoint: "POST /v1/law/citations/verify",
           });
         }
       }
-    }
 
-    // Off-plan deposit > 5% (Art. 23(5) Law 29/2023/QH15)
-    const depositRe =
-      /(?:[đd][aặ]t\s+c[oọ]c|ti[eề]n\s+c[oọ]c|off[- ]?plan\s+deposit|reservation\s+deposit|deposit)[^,;%\n]{0,45}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/gi;
-    for (const m of text.matchAll(depositRe)) {
-      const pct = parsePercentage(m[1]);
-      if (pct > REAL_ESTATE_CAPS.OFFPLAN_DEPOSIT_PCT && pct <= 100) {
-        addFinding({
-          id: "re-offplan-deposit-cap",
-          vertical: "real_estate",
-          severity: "critical",
-          decision: "HOLD",
-          code: "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT",
-          statute: "29/2023/QH15 Art. 23(5)",
-          title_vi: `Tiền đặt cọc BĐS hình thành trong tương lai vượt trần 5% (${pct}%)`,
-          title_en: `Off-plan real estate deposit exceeds 5% statutory cap (${pct}%)`,
-          detail_vi: `Khoản 5 Điều 23 Luật Kinh doanh BĐS 29/2023/QH15 giới hạn tiền đặt cọc tối đa 5% giá bán/thuê mua nhà ở hình thành trong tương lai (phát hiện ${pct}%).`,
-          detail_en: `Article 23(5) of Real Estate Business Law 29/2023/QH15 caps off-plan deposits at 5% of the sale/lease-purchase price (detected ${pct}%).`,
-          matched_text: m[0].trim(),
-          recommended_endpoint: "POST /v1/law/citations/verify",
-        });
+      // Pre-handover cumulative payment > 70% domestic or > 50% FDI (Art. 25(1)-(2) Law 29/2023/QH15)
+      const hasFdiContext = REAL_ESTATE_FDI_CONTEXT_RE.test(text);
+      const preHandoverForwardRe =
+        /(?:tr[uư][oớ]c\s+(?:khi\s+)?b[aà]n\s+giao|pre[- ]?handover|before\s+handover|prior\s+to\s+handover)[^,;%\n]{0,50}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
+      const preHandoverBackwardRe =
+        /(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^,;%\n]{0,35}?(?:tr[uư][oớ]c\s+(?:khi\s+)?b[aà]n\s+giao|pre[- ]?handover|before\s+handover|prior\s+to\s+handover)/giu;
+      for (const m of [
+        ...text.matchAll(preHandoverForwardRe),
+        ...text.matchAll(preHandoverBackwardRe),
+      ]) {
+        const pct = parsePercentage(m[1]);
+        if (!Number.isFinite(pct) || pct > 100) continue;
+        if (hasFdiContext && pct > REAL_ESTATE_CAPS.PRE_HANDOVER_FDI_PCT) {
+          addFinding({
+            id: "re-prehandover-fdi-cap",
+            vertical: "real_estate",
+            severity: "critical",
+            decision: "HOLD",
+            code: "RE_PRE_HANDOVER_FDI_EXCEEDS_50_PCT",
+            statute: "29/2023/QH15 Art. 25(2)",
+            title_vi: `Thu tiền trước bàn giao vượt trần 50% đối với chủ đầu tư FDI (${pct}%)`,
+            title_en: `FDI developer pre-handover collection exceeds 50% cap (${pct}%)`,
+            detail_vi: `Khoản 2 Điều 25 Luật 29/2023/QH15 giới hạn tổng số tiền thu trước khi bàn giao không quá 50% đối với doanh nghiệp có vốn đầu tư nước ngoài (phát hiện ${pct}%).`,
+            detail_en: `Article 25(2) of Law 29/2023/QH15 caps pre-handover cumulative collection at 50% for foreign-invested (FDI) developers (detected ${pct}%).`,
+            matched_text: m[0].trim(),
+            recommended_endpoint: "POST /v1/law/citations/verify",
+          });
+        } else if (pct > REAL_ESTATE_CAPS.PRE_HANDOVER_DOMESTIC_PCT) {
+          addFinding({
+            id: "re-prehandover-domestic-cap",
+            vertical: "real_estate",
+            severity: "critical",
+            decision: "HOLD",
+            code: "RE_PRE_HANDOVER_DOMESTIC_EXCEEDS_70_PCT",
+            statute: "29/2023/QH15 Art. 25(1)",
+            title_vi: `Thu tiền trước bàn giao vượt trần 70% (${pct}%)`,
+            title_en: `Pre-handover cumulative collection exceeds 70% cap (${pct}%)`,
+            detail_vi: `Khoản 1 Điều 25 Luật 29/2023/QH15 giới hạn tổng số tiền thu trước khi bàn giao nhà ở hình thành trong tương lai không quá 70% giá trị hợp đồng (phát hiện ${pct}%).`,
+            detail_en: `Article 25(1) of Law 29/2023/QH15 caps domestic developer pre-handover collection at 70% of contract value (detected ${pct}%).`,
+            matched_text: m[0].trim(),
+            recommended_endpoint: "POST /v1/law/citations/verify",
+          });
+        }
       }
-    }
 
-    // Off-plan initial payment > 30% (Art. 25(1) Law 29/2023/QH15)
-    const initialPayRe =
-      /(?:thanh\s+to[aá]n\s+(?:l[aầ]n|[đd][oợ]t)\s+[đd][aầ]u|[đd][oợ]t\s+1|[đd][oợ]t\s+[đd][aầ]u|initial\s+payment|first\s+(?:installment|payment))[^,;%\n]{0,45}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/gi;
-    for (const m of text.matchAll(initialPayRe)) {
-      const pct = parsePercentage(m[1]);
-      if (pct > REAL_ESTATE_CAPS.OFFPLAN_INITIAL_PCT && pct <= 100) {
-        addFinding({
-          id: "re-offplan-initial-cap",
-          vertical: "real_estate",
-          severity: "critical",
-          decision: "HOLD",
-          code: "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT",
-          statute: "29/2023/QH15 Art. 25(1)",
-          title_vi: `Thanh toán lần đầu vượt trần 30% giá trị hợp đồng (${pct}%)`,
-          title_en: `Off-plan initial payment exceeds 30% cap (${pct}%)`,
-          detail_vi: `Khoản 1 Điều 25 Luật 29/2023/QH15 giới hạn thanh toán lần đầu (bao gồm tiền đặt cọc) không quá 30% giá trị hợp đồng (phát hiện ${pct}%).`,
-          detail_en: `Article 25(1) of Law 29/2023/QH15 caps the initial payment (including deposit) at 30% of contract value (detected ${pct}%).`,
-          matched_text: m[0].trim(),
-          recommended_endpoint: "POST /v1/law/citations/verify",
-        });
+      // Pre-pink-book / pre-LURC > 95% (Art. 25(3) Law 29/2023/QH15)
+      const prePinkBookForwardRe =
+        /(?:tr[uư][oớ]c\s+(?:khi\s+)?(?:c[aấ]p\s+)?(?:s[oổ]\s+h[oồ]ng|s[oổ]\s+[đd][oỏ]|gi[aấ]y\s+ch[uứ]ng\s+nh[aậ]n|gcnqsd[đd])|pre[- ]?pink[- ]?book|before\s+(?:pink[- ]?book|lurc|certificate))[^,;%\n]{0,50}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
+      const prePinkBookBackwardRe =
+        /(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^,;%\n]{0,40}?(?:tr[uư][oớ]c\s+(?:khi\s+)?(?:c[aấ]p\s+)?(?:s[oổ]\s+h[oồ]ng|s[oổ]\s+[đd][oỏ]|gi[aấ]y\s+ch[uứ]ng\s+nh[aậ]n|gcnqsd[đd])|pre[- ]?pink[- ]?book|before\s+(?:pink[- ]?book|lurc|certificate))/giu;
+      for (const m of [
+        ...text.matchAll(prePinkBookForwardRe),
+        ...text.matchAll(prePinkBookBackwardRe),
+      ]) {
+        const pct = parsePercentage(m[1]);
+        if (pct > REAL_ESTATE_CAPS.PRE_PINK_BOOK_PCT && pct <= 100) {
+          addFinding({
+            id: "re-pre-pink-book-cap",
+            vertical: "real_estate",
+            severity: "critical",
+            decision: "HOLD",
+            code: "RE_PRE_PINK_BOOK_EXCEEDS_95_PCT",
+            statute: "29/2023/QH15 Art. 25(3)",
+            title_vi: `Thu tiền trước khi cấp Sổ hồng/GCN vượt trần 95% (${pct}%)`,
+            title_en: `Pre-pink-book (LURC) collection exceeds 95% cap (${pct}%)`,
+            detail_vi: `Khoản 3 Điều 25 Luật 29/2023/QH15 nghiêm cấm thu quá 95% giá trị hợp đồng khi bên mua chưa được cấp Giấy chứng nhận quyền sử dụng đất, quyền sở hữu tài sản gắn liền với đất (phát hiện ${pct}%).`,
+            detail_en: `Article 25(3) of Law 29/2023/QH15 prohibits collecting more than 95% of contract value prior to issuance of the Land Use Rights / Ownership Certificate ("pink book") (detected ${pct}%).`,
+            matched_text: m[0].trim(),
+            recommended_endpoint: "POST /v1/law/citations/verify",
+          });
+        }
       }
-    }
 
-    // Pre-handover cumulative payment > 70% domestic or > 50% FDI (Art. 25(1)-(2) Law 29/2023/QH15)
-    const hasFdiContext =
-      /\b(?:fdi|foreign[- ]invested|v[oố]n\s+[đd][aầ]u\s+t[uư]\s+n[uư][oớ]c\s+ngo[aà]i|ch[uủ]\s+[đd][aầ]u\s+t[uư]\s+n[uư][oớ]c\s+ngo[aà]i)\b/i.test(
-        text
-      );
-    const preHandoverForwardRe =
-      /(?:tr[uư][oớ]c\s+(?:khi\s+)?b[aà]n\s+giao|pre[- ]?handover|before\s+handover|prior\s+to\s+handover)[^,;%\n]{0,50}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/gi;
-    const preHandoverBackwardRe =
-      /(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^,;%\n]{0,35}?(?:tr[uư][oớ]c\s+(?:khi\s+)?b[aà]n\s+giao|pre[- ]?handover|before\s+handover|prior\s+to\s+handover)/gi;
-    for (const m of [
-      ...text.matchAll(preHandoverForwardRe),
-      ...text.matchAll(preHandoverBackwardRe),
-    ]) {
-      const pct = parsePercentage(m[1]);
-      if (!Number.isFinite(pct) || pct > 100) continue;
-      if (hasFdiContext && pct > REAL_ESTATE_CAPS.PRE_HANDOVER_FDI_PCT) {
-        addFinding({
-          id: "re-prehandover-fdi-cap",
-          vertical: "real_estate",
-          severity: "critical",
-          decision: "HOLD",
-          code: "RE_PRE_HANDOVER_FDI_EXCEEDS_50_PCT",
-          statute: "29/2023/QH15 Art. 25(2)",
-          title_vi: `Thu tiền trước bàn giao vượt trần 50% đối với chủ đầu tư FDI (${pct}%)`,
-          title_en: `FDI developer pre-handover collection exceeds 50% cap (${pct}%)`,
-          detail_vi: `Khoản 2 Điều 25 Luật 29/2023/QH15 giới hạn tổng số tiền thu trước khi bàn giao không quá 50% đối với doanh nghiệp có vốn đầu tư nước ngoài (phát hiện ${pct}%).`,
-          detail_en: `Article 25(2) of Law 29/2023/QH15 caps pre-handover cumulative collection at 50% for foreign-invested (FDI) developers (detected ${pct}%).`,
-          matched_text: m[0].trim(),
-          recommended_endpoint: "POST /v1/law/citations/verify",
-        });
-      } else if (pct > REAL_ESTATE_CAPS.PRE_HANDOVER_DOMESTIC_PCT) {
-        addFinding({
-          id: "re-prehandover-domestic-cap",
-          vertical: "real_estate",
-          severity: "critical",
-          decision: "HOLD",
-          code: "RE_PRE_HANDOVER_DOMESTIC_EXCEEDS_70_PCT",
-          statute: "29/2023/QH15 Art. 25(1)",
-          title_vi: `Thu tiền trước bàn giao vượt trần 70% (${pct}%)`,
-          title_en: `Pre-handover cumulative collection exceeds 70% cap (${pct}%)`,
-          detail_vi: `Khoản 1 Điều 25 Luật 29/2023/QH15 giới hạn tổng số tiền thu trước khi bàn giao nhà ở hình thành trong tương lai không quá 70% giá trị hợp đồng (phát hiện ${pct}%).`,
-          detail_en: `Article 25(1) of Law 29/2023/QH15 caps domestic developer pre-handover collection at 70% of contract value (detected ${pct}%).`,
-          matched_text: m[0].trim(),
-          recommended_endpoint: "POST /v1/law/citations/verify",
-        });
-      }
-    }
-
-    // Pre-pink-book / pre-LURC > 95% (Art. 25(3) Law 29/2023/QH15)
-    const prePinkBookForwardRe =
-      /(?:tr[uư][oớ]c\s+(?:khi\s+)?(?:c[aấ]p\s+)?(?:s[oổ]\s+h[oồ]ng|s[oổ]\s+[đd][oỏ]|gi[aấ]y\s+ch[uứ]ng\s+nh[aậ]n|gcnqsd[đd])|pre[- ]?pink[- ]?book|before\s+(?:pink[- ]?book|lurc|certificate))[^,;%\n]{0,50}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/gi;
-    const prePinkBookBackwardRe =
-      /(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^,;%\n]{0,40}?(?:tr[uư][oớ]c\s+(?:khi\s+)?(?:c[aấ]p\s+)?(?:s[oổ]\s+h[oồ]ng|s[oổ]\s+[đd][oỏ]|gi[aấ]y\s+ch[uứ]ng\s+nh[aậ]n|gcnqsd[đd])|pre[- ]?pink[- ]?book|before\s+(?:pink[- ]?book|lurc|certificate))/gi;
-    for (const m of [
-      ...text.matchAll(prePinkBookForwardRe),
-      ...text.matchAll(prePinkBookBackwardRe),
-    ]) {
-      const pct = parsePercentage(m[1]);
-      if (pct > REAL_ESTATE_CAPS.PRE_PINK_BOOK_PCT && pct <= 100) {
-        addFinding({
-          id: "re-pre-pink-book-cap",
-          vertical: "real_estate",
-          severity: "critical",
-          decision: "HOLD",
-          code: "RE_PRE_PINK_BOOK_EXCEEDS_95_PCT",
-          statute: "29/2023/QH15 Art. 25(3)",
-          title_vi: `Thu tiền trước khi cấp Sổ hồng/GCN vượt trần 95% (${pct}%)`,
-          title_en: `Pre-pink-book (LURC) collection exceeds 95% cap (${pct}%)`,
-          detail_vi: `Khoản 3 Điều 25 Luật 29/2023/QH15 nghiêm cấm thu quá 95% giá trị hợp đồng khi bên mua chưa được cấp Giấy chứng nhận quyền sử dụng đất, quyền sở hữu tài sản gắn liền với đất (phát hiện ${pct}%).`,
-          detail_en: `Article 25(3) of Law 29/2023/QH15 prohibits collecting more than 95% of contract value prior to issuance of the Land Use Rights / Ownership Certificate ("pink book") (detected ${pct}%).`,
-          matched_text: m[0].trim(),
-          recommended_endpoint: "POST /v1/law/citations/verify",
-        });
-      }
-    }
-
-    // Art. 48 Law 29/2023/QH15: Mandatory non-cash bank payment for real estate business enterprises
-    const hasRealEstateContext =
-      vertical === "real_estate" ||
-      /\b(?:b[aấ]t\s+[đd][oộ]ng\s+s[aả]n|ch[uủ]\s+[đd][aầ]u\s+t[uư]|c[aă]n\s+h[oộ]|d[uự]\s+[aá]n\s+nh[aà]\s+[oở]|s[aà]n\s+giao\s+d[iị]ch\s+b[đd]s|real\s+estate|off[- ]?plan|developer|29\/2023\/QH15|31\/2024\/QH15)\b/i.test(
-        text
-      );
-    if (hasRealEstateContext) {
+      // Art. 48 Law 29/2023/QH15: Mandatory non-cash bank payment for real estate business enterprises
       const cashRe =
-        /(?:thanh\s+to[aá]n\s+(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t|n[oộ]p\s+ti[eề]n\s+m[aặ]t|thu\s+ti[eề]n\s+m[aặ]t|paid\s+in\s+cash|cash\s+payment|pay\s+in\s+cash)/gi;
+        /(?:thanh\s+to[aá]n\s+(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t|n[oộ]p\s+ti[eề]n\s+m[aặ]t|thu\s+ti[eề]n\s+m[aặ]t|paid\s+in\s+cash|cash\s+payment|pay\s+in\s+cash)/giu;
       for (const m of text.matchAll(cashRe)) {
         if (isNegatedCashPhrase(text, m.index ?? 0)) continue;
         addFinding({
@@ -879,8 +927,8 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
   // 2. FinTech & AML Vertical (14/2022/QH15, 11/2023/QĐ-TTg, 52/2024/NĐ-CP, 2345/QĐ-NHNN, 27/2025/TT-NHNN)
   // -------------------------------------------------------------------------
   if (shouldScan("fintech_aml") && text.length > 0) {
-    // Superseded Decree 101/2012/NĐ-CP -> 52/2024/NĐ-CP
-    const decree101Match = /\b101\/2012(?:\/N[ĐD]-CP)?\b/i.exec(text);
+    // Superseded Decree 101/2012/NĐ-CP -> 52/2024/NĐ-CP (do not match 101/2012/TT-BTC)
+    const decree101Match = buildTestBoundaryRegex("101\\/2012(?:\\/n[đd]-cp)?(?!\\/)").exec(text);
     if (decree101Match && asOfDate >= CUTOVER_DATES.DECREE_52_2024) {
       addFinding({
         id: "fintech-decree-101-2012-superseded",
@@ -944,13 +992,23 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       }
     }
 
-    // 400M VND AML LVR / 500M VND Domestic EFT / STR detection
-    const largeTx = vndAmounts.find(
-      (a) => a.amountVnd >= FINTECH_AML_THRESHOLDS_VND.AML_LVR_VND
+    const hasAmlTxContext =
+      vertical === "fintech_aml" || AML_TX_CONTEXT_RE.test(text);
+
+    // 400M VND AML LVR (eff. 2023-12-01) / 500M VND Domestic EFT (eff. 2025-11-01) — select MAX qualifying amount
+    const maxVndAmount = vndAmounts.reduce(
+      (best, cur) => (!best || cur.amountVnd > best.amountVnd ? cur : best),
+      null
     );
-    if (largeTx) {
+    if (
+      asOfDate >= CUTOVER_DATES.DECISION_11_2023 &&
+      hasAmlTxContext &&
+      maxVndAmount &&
+      maxVndAmount.amountVnd >= FINTECH_AML_THRESHOLDS_VND.AML_LVR_VND
+    ) {
       const triggersEft =
-        largeTx.amountVnd >= FINTECH_AML_THRESHOLDS_VND.AML_DOMESTIC_EFT_VND;
+        asOfDate >= CUTOVER_DATES.CIRCULAR_27_2025 &&
+        maxVndAmount.amountVnd >= FINTECH_AML_THRESHOLDS_VND.AML_DOMESTIC_EFT_VND;
       addFinding({
         id: "fintech-aml-400m-lvr",
         vertical: "fintech_aml",
@@ -961,97 +1019,115 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
           ? "14/2022/QH15 Art. 25; 11/2023/QĐ-TTg; 27/2025/TT-NHNN"
           : "14/2022/QH15 Art. 25; 11/2023/QĐ-TTg",
         title_vi: triggersEft
-          ? `Kích hoạt ngưỡng báo cáo AML ≥ 400 triệu & EFT nội địa ≥ 500 triệu VND (${largeTx.matchedText})`
-          : `Kích hoạt ngưỡng báo cáo giao dịch giá trị lớn AML ≥ 400 triệu VND (${largeTx.matchedText})`,
+          ? `Kích hoạt ngưỡng báo cáo AML ≥ 400 triệu & EFT nội địa ≥ 500 triệu VND (${maxVndAmount.matchedText})`
+          : `Kích hoạt ngưỡng báo cáo giao dịch giá trị lớn AML ≥ 400 triệu VND (${maxVndAmount.matchedText})`,
         title_en: triggersEft
-          ? `AML Large-Value (>=400M VND) & Domestic EFT (>=500M VND) Reporting Triggered (${largeTx.matchedText})`
-          : `AML Large-Value Transaction Report (LVR >= 400M VND) Triggered (${largeTx.matchedText})`,
-        detail_vi:
-          "Giao dịch từ 400.000.000 VND trở lên phải rà soát báo cáo giá trị lớn (LVR) theo QĐ 11/2023/QĐ-TTg & Luật 14/2022/QH15; chuyển tiền điện tử nội địa ≥ 500.000.000 VND hoặc quốc tế ≥ 1.000 USD phải báo cáo EFT theo TT 27/2025/TT-NHNN.",
-        detail_en:
-          "Transactions >= 400,000,000 VND trigger mandatory AML Large-Value Reporting (Decision 11/2023/QĐ-TTg & Law 14/2022/QH15); domestic EFT >= 500,000,000 VND or cross-border >= USD 1,000 triggers EFT reporting under Circular 27/2025/TT-NHNN.",
-        matched_text: largeTx.matchedText,
+          ? `AML Large-Value (>=400M VND) & Domestic EFT (>=500M VND) Reporting Triggered (${maxVndAmount.matchedText})`
+          : `AML Large-Value Transaction Report (LVR >= 400M VND) Triggered (${maxVndAmount.matchedText})`,
+        detail_vi: triggersEft
+          ? "Giao dịch từ 400.000.000 VND trở lên phải rà soát báo cáo giá trị lớn (LVR) theo QĐ 11/2023/QĐ-TTg & Luật 14/2022/QH15; chuyển tiền điện tử nội địa ≥ 500.000.000 VND hoặc quốc tế ≥ 1.000 USD phải báo cáo EFT theo TT 27/2025/TT-NHNN."
+          : "Giao dịch từ 400.000.000 VND trở lên phải rà soát báo cáo giao dịch có giá trị lớn (LVR) gửi Cục Phòng, chống rửa tiền (NHNN) theo QĐ 11/2023/QĐ-TTg & Điều 25 Luật 14/2022/QH15.",
+        detail_en: triggersEft
+          ? "Transactions >= 400,000,000 VND trigger mandatory AML Large-Value Reporting (Decision 11/2023/QĐ-TTg & Law 14/2022/QH15); domestic EFT >= 500,000,000 VND or cross-border >= USD 1,000 triggers EFT reporting under Circular 27/2025/TT-NHNN."
+          : "Transactions >= 400,000,000 VND trigger mandatory AML Large-Value Transaction Reporting (LVR) to the SBV AML Department under Decision 11/2023/QĐ-TTg & Art. 25 Law 14/2022/QH15.",
+        matched_text: maxVndAmount.matchedText,
         recommended_endpoint: "POST /v1/law/risk/lookup",
       });
     }
 
-    // Suspicious Transaction / Structuring (STR) cues
-    const strMatch =
-      /(?:chia\s+nh[oỏ]\s+giao\s+d[iị]ch|t[aá]ch\s+nh[oỏ]\s+(?:giao\s+d[iị]ch|l[eệ]nh\s+chuy[eể]n)|giao\s+d[iị]ch\s+[đd][aá]ng\s+ng[oờ]|n[eé]\s+ng[uư][oỡ]ng\s+b[aá]o\s+c[aá]o|smurfing|structuring\s+(?:transfers?|transactions?)|suspicious\s+transaction\s+report|\bSTR\b)/i.exec(
-        text
-      );
-    if (strMatch) {
-      addFinding({
-        id: "fintech-aml-str-signal",
-        vertical: "fintech_aml",
-        severity: "critical",
-        decision: "HOLD",
-        code: "FINTECH_AML_STR_STRUCTURING_SIGNAL",
-        statute: "14/2022/QH15 Art. 26–33; 27/2025/TT-NHNN",
-        title_vi: "Phát hiện dấu hiệu giao dịch đáng ngờ / chia nhỏ né ngưỡng AML (STR)",
-        title_en: "Suspicious Transaction / AML Structuring Signal (STR)",
-        detail_vi:
-          "Phát hiện dấu hiệu chia nhỏ giao dịch hoặc giao dịch đáng ngờ. Cần tạm dừng xử lý tự động, thẩm định tăng cường (EDD) và xem xét lập báo cáo STR gửi Cục Phòng, chống rửa tiền (NHNN) theo Luật 14/2022/QH15 & TT 27/2025/TT-NHNN.",
-        detail_en:
-          "Potential structuring or suspicious transaction signal detected. Pause automated disbursement, run Enhanced Due Diligence (EDD), and evaluate filing an STR with SBV AML Department under Law 14/2022/QH15 & Circular 27/2025/TT-NHNN.",
-        matched_text: strMatch[0].trim(),
-        recommended_endpoint: "POST /v1/law/risk/lookup",
-      });
+    // Suspicious Transaction / Structuring (STR) cues (eff. 2023-03-01; uppercase STR only with AML context)
+    if (asOfDate >= CUTOVER_DATES.AML_LAW_14_2022) {
+      const strPhraseMatch =
+        /(?:chia\s+nh[oỏ]\s+giao\s+d[iị]ch|t[aá]ch\s+nh[oỏ]\s+(?:giao\s+d[iị]ch|l[eệ]nh\s+chuy[eể]n)|giao\s+d[iị]ch\s+[đd][aá]ng\s+ng[oờ]|n[eé]\s+ng[uư][oỡ]ng\s+b[aá]o\s+c[aá]o|smurfing|structuring\s+(?:transfers?|transactions?)|suspicious\s+transaction\s+report)/iu.exec(
+          text
+        );
+      const strAcronymMatch = hasAmlTxContext
+        ? /(?<![A-Za-z0-9.])STR(?![A-Za-z0-9.])/.exec(text)
+        : null;
+      const strMatch = strPhraseMatch ?? strAcronymMatch;
+      if (strMatch) {
+        addFinding({
+          id: "fintech-aml-str-signal",
+          vertical: "fintech_aml",
+          severity: "critical",
+          decision: "HOLD",
+          code: "FINTECH_AML_STR_STRUCTURING_SIGNAL",
+          statute:
+            asOfDate >= CUTOVER_DATES.CIRCULAR_27_2025
+              ? "14/2022/QH15 Art. 26–33; 27/2025/TT-NHNN"
+              : "14/2022/QH15 Art. 26–33",
+          title_vi: "Phát hiện dấu hiệu giao dịch đáng ngờ / chia nhỏ né ngưỡng AML (STR)",
+          title_en: "Suspicious Transaction / AML Structuring Signal (STR)",
+          detail_vi:
+            "Phát hiện dấu hiệu chia nhỏ giao dịch hoặc giao dịch đáng ngờ. Cần tạm dừng xử lý tự động, thẩm định tăng cường (EDD) và xem xét lập báo cáo STR gửi Cục Phòng, chống rửa tiền (NHNN) theo Luật 14/2022/QH15.",
+          detail_en:
+            "Potential structuring or suspicious transaction signal detected. Pause automated disbursement, run Enhanced Due Diligence (EDD), and evaluate filing an STR with SBV AML Department under Law 14/2022/QH15.",
+          matched_text: strMatch[0].trim(),
+          recommended_endpoint: "POST /v1/law/risk/lookup",
+        });
+      }
     }
 
-    // SBV Biometric Check (>10M VND/tx or >20M VND/day — 2345/QĐ-NHNN & 50/2024/TT-NHNN)
-    const hasElectronicTransferContext =
-      vertical === "fintech_aml" ||
-      /\b(?:chuy[eể]n\s+kho[aả]n|chuy[eể]n\s+ti[eề]n|v[ií]\s+[đd]i[eệ]n\s+t[uử]|thanh\s+to[aá]n\s+tr[uự]c\s+tuy[eế]n|sinh\s+tr[aắ]c\s+h[oọ]c|e[- ]?wallet|bank\s+transfer|wire\s+transfer|online\s+transfer|biometric|2345\/Q[ĐD]-NHNN|50\/2024\/TT-NHNN|52\/2024\/N[ĐD]-CP)\b/i.test(
-        text
-      );
-    const hasBiometricBypass =
-      /(?:kh[oô]ng\s+(?:c[aầ]n|y[eê]u\s+c[aầ]u|b[aắ]t\s+bu[oộ]c)\s+(?:x[aá]c\s+th[uự]c\s+)?sinh\s+tr[aắ]c\s+h[oọ]c|b[oỏ]\s+qua\s+sinh\s+tr[aắ]c|ch[iỉ]\s+(?:c[aầ]n|d[uù]ng)\s+otp|no\s+biometric|without\s+biometric|skip\s+biometric|otp[- ]only)/i.exec(
-        text
-      );
-    const bioTx = vndAmounts.find(
-      (a) => a.amountVnd > FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_SINGLE_TX_VND
-    );
-    if (hasElectronicTransferContext && (bioTx || hasBiometricBypass)) {
-      const exceedsDaily =
-        bioTx && bioTx.amountVnd > FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_DAILY_VND;
-      addFinding({
-        id: "fintech-sbv-biometric-gate",
-        vertical: "fintech_aml",
-        severity: hasBiometricBypass ? "critical" : "medium",
-        decision: hasBiometricBypass ? "HOLD" : "WARN",
-        code: hasBiometricBypass
-          ? "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION"
-          : "FINTECH_SBV_BIOMETRIC_REQUIRED",
-        statute: "2345/QĐ-NHNN; 50/2024/TT-NHNN; 17/2024/TT-NHNN",
-        title_vi: hasBiometricBypass
-          ? "Vi phạm yêu cầu xác thực sinh trắc học NHNN (>10 triệu/gd hoặc >20 triệu/ngày)"
-          : exceedsDaily
-            ? `Cần xác thực sinh trắc học NHNN (>10 triệu/gd & >20 triệu/ngày — ${bioTx.matchedText})`
-            : `Cần xác thực sinh trắc học NHNN (>10 triệu/gd — ${bioTx.matchedText})`,
-        title_en: hasBiometricBypass
-          ? "SBV Biometric Authentication Bypass Detected (>10M/tx or >20M/day)"
-          : exceedsDaily
-            ? `SBV Biometric Verification Required (>10M/tx & >20M/day — ${bioTx.matchedText})`
-            : `SBV Biometric Verification Required (>10M/tx — ${bioTx.matchedText})`,
-        detail_vi:
-          "Theo QĐ 2345/QĐ-NHNN (chuẩn hóa tại TT 50/2024/TT-NHNN) & TT 17/2024/TT-NHNN, giao dịch chuyển tiền điện tử trên 10.000.000 VND/lần hoặc tổng trên 20.000.000 VND/ngày bắt buộc xác thực sinh trắc học khớp CCCD gắn chip / VNeID.",
-        detail_en:
-          "Under SBV Decision 2345/QĐ-NHNN (codified in Circular 50/2024/TT-NHNN) & Circular 17/2024/TT-NHNN, electronic transfers > 10,000,000 VND per transaction or > 20,000,000 VND cumulative daily require strong biometric matching against chip-ID / VNeID.",
-        matched_text: (hasBiometricBypass ? hasBiometricBypass[0] : bioTx.matchedText).trim(),
-        recommended_endpoint: "POST /v1/law/citations/verify",
-      });
+    // SBV Biometric Check (>10M VND/tx or >20M VND/day — 2345/QĐ-NHNN & 50/2024/TT-NHNN, eff. 2024-07-01)
+    if (asOfDate >= CUTOVER_DATES.SBV_BIOMETRIC_2345) {
+      const hasElectronicTransferContext =
+        vertical === "fintech_aml" || ELECTRONIC_TRANSFER_CONTEXT_RE.test(text);
+      const hasBiometricBypass =
+        /(?:kh[oô]ng\s+(?:c[aầ]n|y[eê]u\s+c[aầ]u|b[aắ]t\s+bu[oộ]c)\s+(?:x[aá]c\s+th[uự]c\s+)?sinh\s+tr[aắ]c\s+h[oọ]c|b[oỏ]\s+qua\s+sinh\s+tr[aắ]c|ch[iỉ]\s+(?:c[aầ]n|d[uù]ng)\s+otp|no\s+biometric|without\s+biometric|skip\s+biometric|otp[- ]only)/iu.exec(
+          text
+        );
+      const bioTx =
+        maxVndAmount &&
+        maxVndAmount.amountVnd > FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_SINGLE_TX_VND
+          ? maxVndAmount
+          : null;
+      const hasOnlySubThresholdAmount = !bioTx && vndAmounts.length > 0;
+      if (hasElectronicTransferContext && (bioTx || (hasBiometricBypass && !hasOnlySubThresholdAmount))) {
+        const isCriticalBypass = Boolean(hasBiometricBypass && bioTx);
+        const exceedsDaily =
+          Boolean(bioTx && bioTx.amountVnd > FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_DAILY_VND);
+        addFinding({
+          id: "fintech-sbv-biometric-gate",
+          vertical: "fintech_aml",
+          severity: isCriticalBypass ? "critical" : "medium",
+          decision: isCriticalBypass ? "HOLD" : "WARN",
+          code: isCriticalBypass
+            ? "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION"
+            : "FINTECH_SBV_BIOMETRIC_REQUIRED",
+          statute:
+            asOfDate >= CUTOVER_DATES.CIRCULAR_50_2024
+              ? "2345/QĐ-NHNN; 50/2024/TT-NHNN; 17/2024/TT-NHNN"
+              : "2345/QĐ-NHNN; 17/2024/TT-NHNN",
+          title_vi: isCriticalBypass
+            ? "Vi phạm yêu cầu xác thực sinh trắc học NHNN (>10 triệu/gd hoặc >20 triệu/ngày)"
+            : hasBiometricBypass
+              ? "Chính sách bỏ qua sinh trắc học — cần đối chiếu ngưỡng >10 triệu/gd & >20 triệu/ngày"
+              : exceedsDaily
+                ? `Cần xác thực sinh trắc học NHNN (>10 triệu/gd & >20 triệu/ngày — ${bioTx.matchedText})`
+                : `Cần xác thực sinh trắc học NHNN (>10 triệu/gd — ${bioTx.matchedText})`,
+          title_en: isCriticalBypass
+            ? "SBV Biometric Authentication Bypass Detected (>10M/tx or >20M/day)"
+            : hasBiometricBypass
+              ? "Biometric bypass clause — verify >10M/tx & >20M/day SBV thresholds"
+              : exceedsDaily
+                ? `SBV Biometric Verification Required (>10M/tx & >20M/day — ${bioTx.matchedText})`
+                : `SBV Biometric Verification Required (>10M/tx — ${bioTx.matchedText})`,
+          detail_vi:
+            "Theo QĐ 2345/QĐ-NHNN (chuẩn hóa tại TT 50/2024/TT-NHNN) & TT 17/2024/TT-NHNN, giao dịch chuyển tiền điện tử trên 10.000.000 VND/lần hoặc tổng trên 20.000.000 VND/ngày bắt buộc xác thực sinh trắc học khớp CCCD gắn chip / VNeID.",
+          detail_en:
+            "Under SBV Decision 2345/QĐ-NHNN (codified in Circular 50/2024/TT-NHNN) & Circular 17/2024/TT-NHNN, electronic transfers > 10,000,000 VND per transaction or > 20,000,000 VND cumulative daily require strong biometric matching against chip-ID / VNeID.",
+          matched_text: (hasBiometricBypass ? hasBiometricBypass[0] : bioTx.matchedText).trim(),
+          recommended_endpoint: "POST /v1/law/citations/verify",
+        });
+      }
     }
-
-    // 5M VND VAT cashless threshold (Law 48/2024/QH15 & Decree 181/2025/NĐ-CP, eff. 2025-07-01)
-    // Evaluated below for both fintech_aml and ecommerce_tax verticals.
   }
 
   if ((shouldScan("fintech_aml") || shouldScan("ecommerce_tax")) && text.length > 0 && asOfDate >= CUTOVER_DATES.VAT_LAW_48_2024) {
     const vatFindingVertical =
       vertical === "ecommerce_tax" ? "ecommerce_tax" : "fintech_aml";
     const legacy20mVat =
-      /(?:(?:h[oó]a\s+[đd][oơ]n|thu[eế]\s+gtgt|vat|kh[aấ]u\s+tr[uừ]\s+thu[eế])[^\n]{0,60}?(?:20\s*tri[eệ]u|20[.,]000[.,]000)|(?:20\s*tri[eệ]u|20[.,]000[.,]000)[^\n]{0,60}?(?:kh[oô]ng\s+d[uù]ng\s+ti[eề]n\s+m[aặ]t|chuy[eể]n\s+kho[aả]n|kh[aấ]u\s+tr[uừ]\s+gtgt|vat\s+deduct|cashless))/i.exec(
+      /(?:(?:h[oó]a\s+[đd][oơ]n|thu[eế]\s+gtgt|vat|kh[aấ]u\s+tr[uừ]\s+thu[eế])[^\n]{0,60}?(?:20\s*tri[eệ]u|20[.,]000[.,]000)|(?:20\s*tri[eệ]u|20[.,]000[.,]000)[^\n]{0,60}?(?:kh[oô]ng\s+d[uù]ng\s+ti[eề]n\s+m[aặ]t|chuy[eể]n\s+kho[aả]n|kh[aấ]u\s+tr[uừ]\s+gtgt|vat\s+deduct|cashless))/iu.exec(
         text
       );
     if (legacy20mVat) {
@@ -1073,34 +1149,37 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       });
     }
 
-    const cashPaymentMatch =
-      /(?:thanh\s+to[aá]n\s+(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t|tr[aả]\s+ti[eề]n\s+m[aặ]t|h[oó]a\s+[đd][oơ]n\s+ti[eề]n\s+m[aặ]t|cod\s+ti[eề]n\s+m[aặ]t|cash\s+invoice|paid\s+in\s+cash|cash\s+payment|cod\s+cash)/i.exec(
-        text
-      );
-    const vatCashTx = vndAmounts.find(
-      (a) => a.amountVnd >= FINTECH_AML_THRESHOLDS_VND.VAT_CASHLESS_VND
+    const cashPaymentRe =
+      /(?:thanh\s+to[aá]n\s+(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t|tr[aả]\s+ti[eề]n\s+m[aặ]t|h[oó]a\s+[đd][oơ]n\s+ti[eề]n\s+m[aặ]t|cod\s+ti[eề]n\s+m[aặ]t|cash\s+invoice|paid\s+in\s+cash|cash\s+payment|cod\s+cash)/giu;
+    const vatCashTx = vndAmounts.reduce(
+      (best, cur) =>
+        cur.amountVnd >= FINTECH_AML_THRESHOLDS_VND.VAT_CASHLESS_VND &&
+        (!best || cur.amountVnd > best.amountVnd)
+          ? cur
+          : best,
+      null
     );
-    if (
-      cashPaymentMatch &&
-      !isNegatedCashPhrase(text, cashPaymentMatch.index ?? 0) &&
-      vatCashTx
-    ) {
-      addFinding({
-        id: "fintech-vat-5m-cash-invoice",
-        vertical: vatFindingVertical,
-        severity: "high",
-        decision: "HOLD",
-        code: "VAT_CASHLESS_5M_THRESHOLD_RISK",
-        statute: "48/2024/QH15; 181/2025/NĐ-CP",
-        title_vi: `Thanh toán tiền mặt ≥ 5 triệu VND (${vatCashTx.matchedText}) — không đủ điều kiện khấu trừ VAT`,
-        title_en: `Cash payment >= 5M VND (${vatCashTx.matchedText}) — Input VAT deduction at risk`,
-        detail_vi:
-          "Khoản chi/hóa đơn từ 5.000.000 VND trở lên thanh toán bằng tiền mặt không đáp ứng điều kiện khấu trừ thuế GTGT đầu vào theo Luật 48/2024/QH15 & NĐ 181/2025/NĐ-CP.",
-        detail_en:
-          "Cash payments >= 5,000,000 VND fail the mandatory non-cash payment proof rule for input VAT credit under Law 48/2024/QH15 & Decree 181/2025/NĐ-CP.",
-        matched_text: `${cashPaymentMatch[0].trim()} (${vatCashTx.matchedText})`,
-        recommended_endpoint: "POST /v1/law/risk/invoice-check",
-      });
+    if (vatCashTx) {
+      for (const cashPaymentMatch of text.matchAll(cashPaymentRe)) {
+        if (isNegatedCashPhrase(text, cashPaymentMatch.index ?? 0)) continue;
+        addFinding({
+          id: "fintech-vat-5m-cash-invoice",
+          vertical: vatFindingVertical,
+          severity: "high",
+          decision: "HOLD",
+          code: "VAT_CASHLESS_5M_THRESHOLD_RISK",
+          statute: "48/2024/QH15; 181/2025/NĐ-CP",
+          title_vi: `Thanh toán tiền mặt ≥ 5 triệu VND (${vatCashTx.matchedText}) — không đủ điều kiện khấu trừ VAT`,
+          title_en: `Cash payment >= 5M VND (${vatCashTx.matchedText}) — Input VAT deduction at risk`,
+          detail_vi:
+            "Khoản chi/hóa đơn từ 5.000.000 VND trở lên thanh toán bằng tiền mặt không đáp ứng điều kiện khấu trừ thuế GTGT đầu vào theo Luật 48/2024/QH15 & NĐ 181/2025/NĐ-CP.",
+          detail_en:
+            "Cash payments >= 5,000,000 VND fail the mandatory non-cash payment proof rule for input VAT credit under Law 48/2024/QH15 & Decree 181/2025/NĐ-CP.",
+          matched_text: `${cashPaymentMatch[0].trim()} (${vatCashTx.matchedText})`,
+          recommended_endpoint: "POST /v1/law/risk/invoice-check",
+        });
+        break;
+      }
     }
   }
 
@@ -1115,10 +1194,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
     );
 
     const hasCosmeticsOrSupplementContext =
-      vertical === "healthcare_cosmetics" ||
-      /\b(?:m[yỹ]\s+ph[aẩ]m|kem\s+(?:d[uư][oỡ]ng|b[oô]i|tr[iị])|serum|son\s+m[oô]i|s[uữ]a\s+r[uử]a\s+m[aặ]t|th[uự]c\s+ph[aẩ]m\s+(?:b[aả]o\s+v[eệ]\s+s[uứ]c\s+kh[oỏ]e|ch[uứ]c\s+n[aă]ng)|tpbvsk|vi[eê]n\s+u[oố]ng|collagen|cosmetic|skincare|health\s+supplement|dietary\s+supplement|functional\s+food|06\/2011\/TT-BYT|15\/2018\/N[ĐD]-CP|98\/2021\/N[ĐD]-CP)\b/i.test(
-        text
-      );
+      vertical === "healthcare_cosmetics" || COSMETICS_OR_SUPPLEMENT_CONTEXT_RE.test(text);
 
     if (hasCosmeticsOrSupplementContext) {
       for (const pattern of PROHIBITED_CURATIVE_PATTERNS) {
@@ -1146,10 +1222,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
     }
 
     // Missing mandatory Art. 27 Vietnamese health supplement disclaimer
-    const isHealthSupplementText =
-      /\b(?:th[uự]c\s+ph[aẩ]m\s+(?:b[aả]o\s+v[eệ]\s+s[uứ]c\s+kh[oỏ]e|ch[uứ]c\s+n[aă]ng)|tpbvsk|health\s+supplement|dietary\s+supplement|functional\s+food)\b/i.test(
-        text
-      );
+    const isHealthSupplementText = HEALTH_SUPPLEMENT_CONTEXT_RE.test(text);
     if (isHealthSupplementText && !MANDATORY_DISCLAIMER_PRESENT_RE.test(text)) {
       addFinding({
         id: "hc-missing-art27-disclaimer",
@@ -1195,10 +1268,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
   let ecommerceTriggered = vertical === "ecommerce_tax";
   if (shouldScan("ecommerce_tax") && text.length > 0) {
     const hasEcommerceContext =
-      vertical === "ecommerce_tax" ||
-      /\b(?:117\/2025(?:\/N[ĐD]-CP)?|th[uư][oơ]ng\s+m[aạ]i\s+[đd]i[eệ]n\s+t[uử]|s[aà]n\s+tm[đd]t|shopee|tiktok\s+shop|lazada|tiki|sendo|e[- ]?commerce\s+platform|marketplace\s+seller|household\s+(?:business|seller)|h[oộ]\s+kinh\s+doanh)\b/i.test(
-        text
-      );
+      vertical === "ecommerce_tax" || ECOMMERCE_CONTEXT_RE.test(text);
     if (hasEcommerceContext) {
       ecommerceTriggered = true;
     }
@@ -1277,8 +1347,8 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       });
     }
 
-    // Superseded Consumer Protection Law 59/2010/QH12 -> 19/2023/QH15
-    const consumerLegacyMatch = /\b59\/2010(?:\/QH12)?\b/i.exec(text);
+    // Superseded Consumer Protection Law 59/2010/QH12 -> 19/2023/QH15 (do not match 59/2010/NĐ-CP)
+    const consumerLegacyMatch = buildTestBoundaryRegex("59\\/2010(?:\\/qh12)?(?!\\/)").exec(text);
     if (consumerLegacyMatch && asOfDate >= CUTOVER_DATES.CONSUMER_LAW_19_2023) {
       addFinding({
         id: "ecom-consumer-law-59-2010",
@@ -1316,12 +1386,14 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       byVertical[f.vertical] += 1;
     }
   }
-  const decision = holdCount > 0 ? "HOLD" : warnCount > 0 ? "WARN" : "ALLOW";
+  const decision =
+    holdCount > 0 ? "HOLD" : warnCount > 0 || truncated ? "WARN" : "ALLOW";
 
   return {
     decision,
     vertical,
     as_of_date: asOfDate,
+    truncated,
     summary: {
       total_findings: findings.length,
       hold_count: holdCount,

@@ -1148,10 +1148,19 @@ export function createDosLawExtensionClient({
     },
 
     /**
-     * Alias for lookupBusinessRisk matching OpenAPI operationId `checkBusinessRisk`.
+     * OpenAPI operationId aliases for full 37-operation parity.
      */
     async checkBusinessRisk(params) {
       return this.lookupBusinessRisk(params);
+    },
+    async searchCaseLawPrecedents(params = {}) {
+      return this.listCaseLaw(params);
+    },
+    async getCaseLawPrecedent(slug) {
+      return this.getCaseLaw(slug);
+    },
+    async getProcedure(codeOrSlug, params = {}) {
+      return this.getProcedureDetail(codeOrSlug, params);
     },
 
     /**
@@ -1326,7 +1335,11 @@ export function createDosLawExtensionClient({
         throw new Error(`Invalid period_ym "${periodYm}" (expected YYYY-MM).`);
       }
       const entityProfile = params?.entityProfile ?? params?.entity_profile;
-      const entityProfileId = params?.entityProfileId ?? params?.entity_profile_id;
+      const rawProfileId = params?.entityProfileId ?? params?.entity_profile_id;
+      const entityProfileId =
+        typeof rawProfileId === "string" && rawProfileId.trim().length > 0
+          ? rawProfileId.trim()
+          : undefined;
       if (!entityProfile && !entityProfileId) {
         throw new Error("checkObligations requires entity_profile or entity_profile_id.");
       }

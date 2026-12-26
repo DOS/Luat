@@ -906,5 +906,79 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     });
     assert.equal(entRes.response.ok, true);
     assert.equal(entRes.response.data.tier, "usage_based_cloud");
+
+    // 4. Live scan with zero detected TTHC/HS codes must set live_verified: false
+    const noCodesLive = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+      text: "Văn bản thông thường không có mã TTHC hoặc mã HS.",
+      vertical: "all",
+      asOfDate: "2026-07-01",
+      liveVerify: true,
+    });
+    assert.equal(noCodesLive.response.ok, true);
+    assert.equal(noCodesLive.response.data.live_verified, false);
+  });
+
+  it("escalates compliance decision fail-safe on live drift (HOLD) or live API error (WARN)", async () => {
+    const { chromeApi, listeners } = createMockChrome();
+    registerServiceWorker(chromeApi, {
+      async fetchImpl(url) {
+        if (url.includes("/procedures/2.002057")) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "x-request-id": "req-sw-live-drift" }),
+            async text() {
+              return JSON.stringify({
+                procedure_code: "2.002057",
+                name: "Đăng ký doanh nghiệp",
+                has_drift_alert: true,
+                source_url:
+                  "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002057",
+              });
+            },
+          };
+        }
+        return {
+          ok: false,
+          status: 401,
+          headers: new Headers({ "x-request-id": "req-sw-live-401" }),
+          async text() {
+            return JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Invalid key" } });
+          },
+        };
+      },
+    });
+    const onMessage = listeners.onMessage[0];
+    await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SAVE_CONFIG,
+      baseUrl: "https://api.dos.ai",
+      apiKey: "dos_sk_sw_live_fail_key",
+    });
+
+    // Non-#545 TTHC code 2.002057 has offline ALLOW, but live API reports drift -> escalated to HOLD
+    const liveDrift = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+      text: "Kiểm tra mã thủ tục 2.002057.",
+      vertical: "all",
+      asOfDate: "2026-07-01",
+      liveVerify: true,
+    });
+    assert.equal(liveDrift.response.ok, true);
+    assert.equal(liveDrift.response.data.decision, "HOLD");
+    assert.equal(liveDrift.response.data.live_verified, true);
+
+    // Live 401 failure on clean text -> live_verified: false, errors captured, escalated to WARN
+    const liveErr = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+      text: "Kiểm tra mã HS 8471.30.20.",
+      vertical: "all",
+      asOfDate: "2026-07-01",
+      liveVerify: true,
+    });
+    assert.equal(liveErr.response.ok, true);
+    assert.equal(liveErr.response.data.live_verified, false);
+    assert.equal(liveErr.response.data.decision, "WARN");
+    assert.equal(liveErr.response.data.live_verification_errors.length, 1);
   });
 });

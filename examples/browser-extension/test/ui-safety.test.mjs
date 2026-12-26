@@ -808,5 +808,40 @@ describe("Safe DOM Builder & XSS Immunity", () => {
       "vi"
     );
     assert.ok(container.textContent.includes("Không phải tư vấn pháp lý, không phải tư vấn y tế và không phải tư vấn thuế"));
+
+    // Verify live verification errors, live drift escalation, and truncation warning render safely
+    renderResultsToContainer(
+      doc,
+      container,
+      "compliance",
+      {
+        ok: true,
+        data: {
+          decision: "ALLOW",
+          as_of_date: "2026-07-01",
+          truncated: true,
+          live_verified: false,
+          live_verification_errors: ["HS 84713020: 401 Bearer secret_live_tok_999"],
+          live_procedures: [
+            {
+              procedure_code: "2.002057",
+              name: `Live Drift ${xssPayload}`,
+              has_drift_alert: true,
+              source_url:
+                "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002057",
+            },
+          ],
+          summary: { total_findings: 0 },
+          findings: [],
+        },
+      },
+      "en"
+    );
+    assert.equal(container.findAll((n) => n.tagName === "IMG" || n.tagName === "SCRIPT").length, 0);
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceDecisionHold));
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceTruncatedTitle));
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceLiveErrorsHeading));
+    assert.ok(container.textContent.includes("2.002057"));
+    assert.equal(container.textContent.includes("secret_live_tok_999"), false);
   });
 });

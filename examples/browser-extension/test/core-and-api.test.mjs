@@ -26,6 +26,7 @@ import {
   detectHsCode8,
   detectProcedureCode,
   detectSelectionIntent,
+  extractVndAmounts,
   formatHsCodeDisplay,
   getCanonical545Procedure,
   isAllowedApiBaseUrl,
@@ -1247,6 +1248,14 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       },
     });
 
+    for (const opId of CANONICAL_REST_V1_OPERATIONS) {
+      assert.equal(
+        typeof client[opId],
+        "function",
+        `Expected client.${opId}() to exist for full 37-operation OpenAPI v1 parity`
+      );
+    }
+
     const uuid = "123e4567-e89b-12d3-a456-426614174000";
     await client.getArticle({ nodeUri: "vn/nd/2025/168-nd-cp/art-1", asOfDate: "2026-07-01" });
     await client.getLawAsOf({ docUri: "vn/nd/2025/168-nd-cp", asOfDate: "2026-07-01", locale: "vi" });
@@ -1494,5 +1503,123 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     assert.equal(compliant.findings.length, 0);
     assert.deepEqual(compliant.ecommerce_rate_schedule, DECREE_117_RATES);
     assert.ok(VERTICAL_COMPLIANCE_DISCLAIMERS.en.includes("Not legal advice"));
+  });
+
+  test("regression hardening: VND parsing, default vertical='all' Vietnamese diacritics, false-positive guards, pre-cutover dates, sức khoẻ & truncation", () => {
+    // 1. "3 tỉnh" / "63 tỉnh thành" must NOT parse as billion VND
+    assert.deepEqual(extractVndAmounts("Doanh nghiệp hoạt động tại 3 tỉnh và 63 tỉnh thành."), []);
+    assert.equal(
+      scanVietnamVerticalCompliance("Chuyển khoản hoạt động tại 3 tỉnh.", { asOfDate: "2026-07-01" }).decision,
+      "ALLOW"
+    );
+
+    // 2. Grouped thousands before triệu vs decimal tỷ
+    const parsedAmounts = extractVndAmounts("1.200 triệu đồng, 1,500 triệu và 1,5 tỷ đồng").map(
+      (a) => a.amountVnd
+    );
+    assert.deepEqual(parsedAmounts, [1_200_000_000, 1_500_000_000, 1_500_000_000]);
+
+    // 3. Default vertical: "all" Vietnamese diacritic boundary detection (context-menu path)
+    const reAll = scanVietnamVerticalCompliance(
+      "Chủ đầu tư bán căn hộ và yêu cầu bên mua thanh toán bằng tiền mặt 100 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(reAll.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"));
+
+    const ewalletAll = scanVietnamVerticalCompliance(
+      "Thanh toán qua ví điện tử 15 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(ewalletAll.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_REQUIRED"));
+
+    const cosmeticAll = scanVietnamVerticalCompliance(
+      "Kem trị mụn ABC đặc trị tận gốc trong 3 ngày.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(cosmeticAll.findings.some((f) => f.code === "HC_PROHIBITED_CURATIVE_CLAIM"));
+
+    const ecomAll = scanVietnamVerticalCompliance(
+      "Sàn thương mại điện tử thông báo sàn không khấu trừ thuế thay cho người bán.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(ecomAll.findings.some((f) => f.code === "ECOM_DECREE_117_WITHHOLDING_OMITTED"));
+
+    const hsVat = detect545TthcAndHsInText("Áp dụng biểu thuế VAT cho hàng nhập khẩu.", "2026-07-01");
+    assert.ok(hsVat.regimes.includes("VAT"));
+
+    // 4. Compliant cash prohibitions must NOT trigger Art. 48 or VAT 5M HOLD
+    for (const safeCashText of [
+      "Real estate developer requires non-cash payment of 100,000,000 VND via bank account.",
+      "Chủ đầu tư căn hộ quy định không được thanh toán bằng tiền mặt 50 triệu đồng.",
+      "Công ty không chấp nhận thanh toán tiền mặt cho hóa đơn 20 triệu đồng.",
+      "Off-plan apartment installments of 200,000,000 VND must not be paid in cash.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(safeCashText, { asOfDate: "2026-07-01" });
+      assert.equal(
+        res.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED" || f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+        false,
+        `Compliant prohibition must not trigger cash violation: ${safeCashText}`
+      );
+    }
+
+    // 5. Wrong-instrument statute numbers, street "Str.", non-RE deposits, charter capital & <=10M OTP must ALLOW
+    for (const benign of [
+      "Áp dụng Thông tư 45/2013/TT-BTC, Thông tư 101/2012/TT-BTC và Nghị định 59/2010/NĐ-CP.",
+      "Office Address: 123 Le Loi Str., District 1, Ho Chi Minh City.",
+      "Bank savings term deposit 6.5% per annum; SaaS contract thanh toán đợt 1 50%.",
+      "Doanh nghiệp có vốn điều lệ 10 tỷ đồng.",
+      "Chuyển khoản trực tuyến 5 triệu đồng chỉ cần OTP.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(benign, { asOfDate: "2026-07-01" });
+      assert.equal(res.decision, "ALLOW", `Expected ALLOW for benign text: ${benign}`);
+    }
+
+    // 6. Point-in-time pre-cutover date (2023-01-01) must NOT apply 2024/2025/2026 statutory rules
+    const preCutover = scanVietnamVerticalCompliance(
+      "Chủ đầu tư bán căn hộ đặt cọc 10% thanh toán bằng tiền mặt; chuyển khoản 600 triệu đồng không cần sinh trắc học.",
+      { asOfDate: "2023-01-01" }
+    );
+    assert.equal(preCutover.decision, "ALLOW");
+
+    // Pre-Circular 27/2025 (2025-10-01): 600M triggers 400M LVR (11/2023), NOT 27/2025 EFT
+    const pre27 = scanVietnamVerticalCompliance(
+      "Chuyển khoản 420.000.000 VND và 600.000.000 VND trong ngày.",
+      { vertical: "fintech_aml", asOfDate: "2025-10-01" }
+    );
+    assert.ok(pre27.findings.some((f) => f.code === "FINTECH_AML_400M_LVR_TRIGGERED"));
+    assert.equal(pre27.findings.some((f) => f.code === "FINTECH_AML_LVR_AND_EFT_TRIGGERED"), false);
+
+    // Post-Circular 27/2025 (2025-11-01): max amount 600M (even after 420M) triggers LVR + EFT
+    const post27 = scanVietnamVerticalCompliance(
+      "Chuyển khoản 420.000.000 VND và 600.000.000 VND trong ngày.",
+      { vertical: "fintech_aml", asOfDate: "2025-11-01" }
+    );
+    assert.ok(post27.findings.some((f) => f.code === "FINTECH_AML_LVR_AND_EFT_TRIGGERED"));
+
+    // Negated cash phrase followed by active cash phrase still triggers VAT 5M rule
+    const mixedCash = scanVietnamVerticalCompliance(
+      "Chính sách cũ cấm thanh toán tiền mặt nhưng hóa đơn này thanh toán bằng tiền mặt 15.000.000 VND.",
+      { vertical: "fintech_aml", asOfDate: "2026-07-01" }
+    );
+    assert.ok(mixedCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+
+    // 7. Alternate Vietnamese spelling "sức khoẻ" recognized for both detection & Art. 27 disclaimer
+    const missingKhoẻ = scanVietnamVerticalCompliance(
+      "Thực phẩm bảo vệ sức khoẻ Omega-3 nhập khẩu.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(missingKhoẻ.findings.some((f) => f.code === "HC_MISSING_ART27_SUPPLEMENT_DISCLAIMER"));
+
+    const validKhoẻ = scanVietnamVerticalCompliance(
+      "Thực phẩm bảo vệ sức khoẻ này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(validKhoẻ.decision, "ALLOW");
+
+    // 8. Truncation > 200,000 chars sets truncated: true and fails safe to WARN
+    const huge = "Văn bản thông thường. ".repeat(11_000);
+    const truncScan = scanVietnamVerticalCompliance(huge, { asOfDate: "2026-07-01" });
+    assert.equal(truncScan.truncated, true);
+    assert.equal(truncScan.decision, "WARN");
   });
 });

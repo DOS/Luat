@@ -326,9 +326,23 @@ async function performDefaultLookup({
           liveErrors.push(`HS ${hs.code}: ${sanitizeError(err)}`);
         }
       }
+      const liveDriftDetected = liveProcedures.some(
+        (p) =>
+          p?.has_drift_alert === true ||
+          (Array.isArray(p?.legal_bases) &&
+            p.legal_bases.some((lb) => lb?.drift_alert === true || lb?.effectiveness_status === "expired"))
+      );
+      let escalatedDecision = scanReport.decision;
+      if (liveDriftDetected) {
+        escalatedDecision = "HOLD";
+      } else if (liveErrors.length > 0 && escalatedDecision === "ALLOW") {
+        escalatedDecision = "WARN";
+      }
       return {
         ...scanReport,
-        live_verified: liveErrors.length === 0,
+        decision: escalatedDecision,
+        live_verified:
+          liveErrors.length === 0 && (liveProcedures.length > 0 || liveHsCodes.length > 0),
         live_procedures: liveProcedures,
         live_hs_codes: liveHsCodes,
         ...(liveErrors.length > 0 ? { live_verification_errors: liveErrors } : {}),
