@@ -870,7 +870,7 @@ const HIST_OPERATIVE_PREFIX_RE =
 const HIST_OPERATIVE_SUFFIX_RE =
   /^\s*(?:\b(?:governs?|still\s+applies|applies|remains?\s+(?:in\s+force|operative|effective|applicable))\b|(?<!\p{L})(?:vẫn\s+(?:còn\s+)?(?:có\s+hiệu\s+lực|áp\s+dụng)|đang\s+có\s+hiệu\s+lực))/iu;
 const HIST_BETWEEN_OPERATIVE_VERB_GLOBAL_RE =
-  /(?:\b(?:withholds?|withheld|withholding|deducts?|deducted|deducting|appl(?:y|ies|ied|ying)|uses?|using|follows?|operat(?:es?|ing)|governs?|continues?|still|under|pursuant|accordance|based|per|not|but|however|yet|while|whereas)\b|(?<!\p{L})(?:khấu\s+trừ|áp\s+dụng|dùng|thực\s+hiện|theo|căn\s+cứ|dựa\s+trên|phù\s+hợp|tiếp\s+tục|vẫn|nhưng|tuy\s+nhiên|không)(?!\p{L}))/giu;
+  /(?:\b(?:withholds?|withheld|withholding|deducts?|deducted|deducting|appl(?:y|ies|ied|ying)|uses?|using|follows?|operat(?:es?|ing)|governs?|continues?|still|under|pursuant|accordance|based|per|not|but|however|yet|while|whereas)\b|(?<!\p{L})(?:khấu\s+trừ|áp\s+dụng|dùng|thực\s+hiện|theo|căn\s+cứ|dựa\s+trên|phù\s+hợp|tiếp\s+tục|vẫn|nhưng|tuy\s+nhiên|không(?!\s+còn(?!\p{L})))(?!\p{L}))/giu;
 const HIST_CESSATION_PREFIX_RE =
   /(?:\b(?:ceased|ceases|cease)\s+to|\bno\s+longer|\bdiscontinued|\bended|\babolished|(?<!\p{L})(?:không\s+còn|chấm\s+dứt|ngừng|hết\s+hiệu\s+lực))\s*$/iu;
 const HIST_CESSATION_VERB_RE =
@@ -4944,7 +4944,6 @@ function auditPolicyClauses(text, asOfDate) {
         const sepCells = splitCells(docLines[i + 1]);
         if (!isSeparatorRow(sepCells)) continue;
         const colRoles = headerCells.map(classifyHeader);
-        if (!colRoles.some(Boolean)) continue;
         tableLineSet.add(i + 1);
         tableLineSet.add(i + 2);
         let r = i + 2;
@@ -4998,10 +4997,7 @@ function auditPolicyClauses(text, asOfDate) {
         hasExplicitNumericUnclassifiedHighest = true;
       }
       const hasLowWordViolation = hasPositiveLowOrGoodsRate(seg);
-      if (
-        lowNumericViolation ||
-        (hasLowWordViolation && !hasPositiveHighestRate(seg) && !posNumericHighest)
-      ) {
+      if (lowNumericViolation || hasLowWordViolation) {
         art44ViolationHit = { line: lineNum, excerpt: excerptText.slice(0, 240) };
       }
     };
