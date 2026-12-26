@@ -1922,6 +1922,10 @@ components:
               effective_from:
                 type: string
                 format: date
+              notes:
+                type: string
+                minLength: 1
+                description: Statutory transitional exception note (present only on `exception_to` edges that carry one).
         warnings:
           type: array
           items:

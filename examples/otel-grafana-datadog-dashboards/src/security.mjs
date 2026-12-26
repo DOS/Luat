@@ -17,7 +17,7 @@ export const MCP_PROTOCOL_VERSION = "2025-03-26";
 export const DEFAULT_UPSTREAM_MCP_URL = "https://api.dos.ai/mcp/law";
 export const DEFAULT_SERVICE_NAME = "dos-law-mcp-gateway";
 export const DEFAULT_DEPLOYMENT_ENV = "production";
-export const EXPECTED_MCP_TOOL_COUNT = 22;
+export const EXPECTED_MCP_TOOL_COUNT = 25;
 
 export const MAX_URL_LENGTH = 2048;
 export const DEFAULT_MAX_BODY_BYTES = 1 * 1024 * 1024; // 1 MiB
@@ -53,6 +53,9 @@ export const FREE_MCP_TOOLS = Object.freeze([
   "get_hs_tariff",
   "search_procedures",
   "get_procedure",
+  "screen_decree_141",
+  "screen_decree_441",
+  "check_vat_2027",
 ]);
 
 export const PAID_MCP_TOOLS = Object.freeze([
@@ -89,6 +92,9 @@ export const CANONICAL_MCP_TOOLS = Object.freeze([
   "get_hs_tariff",
   "search_procedures",
   "get_procedure",
+  "screen_decree_141",
+  "screen_decree_441",
+  "check_vat_2027",
 ]);
 
 export const TOOL_TIER_MAP = Object.freeze(

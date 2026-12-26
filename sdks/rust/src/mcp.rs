@@ -604,6 +604,21 @@ impl DosLawMcpClient {
         }
         self.call_tool("get_procedure", JsonValue::Object(obj))
     }
+
+    // 23. screen_decree_141 (read-only, retryable)
+    pub fn screen_decree_141(&self, params: &JsonValue) -> Result<JsonValue> {
+        self.call_tool("screen_decree_141", params.clone())
+    }
+
+    // 24. screen_decree_441 (read-only, retryable)
+    pub fn screen_decree_441(&self, params: &JsonValue) -> Result<JsonValue> {
+        self.call_tool("screen_decree_441", params.clone())
+    }
+
+    // 25. check_vat_2027 (read-only, retryable)
+    pub fn check_vat_2027(&self, params: &JsonValue) -> Result<JsonValue> {
+        self.call_tool("check_vat_2027", params.clone())
+    }
 }
 
 fn require_mcp_field(params: &JsonValue, field: &str, tool: &str) -> Result<()> {

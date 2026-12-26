@@ -15,11 +15,11 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 
 1. Gửi JSON-RPC `initialize` kèm header `Authorization: Bearer ${DOS_API_KEY}`, `Accept: application/json, text/event-stream`, và `MCP-Protocol-Version: 2025-03-26`.
 2. Gửi tiếp thông báo `notifications/initialized` (không có `id`, chấp nhận phản hồi HTTP `202` rỗng; chuyển tiếp `Mcp-Session-Id` nếu server trả về).
-3. Gọi `tools/list` để khám phá đủ 22 công cụ và `tools/call` để thực thi từng công cụ.
+3. Gọi `tools/list` để khám phá đủ 25 công cụ và `tools/call` để thực thi từng công cụ.
 
 ---
 
-## Tóm tắt 22 công cụ MCP
+## Tóm tắt 25 công cụ MCP
 
 | # | Công cụ | Chữ ký | Gói | Mục đích chính |
 |---|---|---|---|---|
@@ -45,12 +45,20 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 | 20 | `get_hs_tariff` | `get_hs_tariff(hs_code, regime?, as_of?)` | Free | Lấy đầy đủ phân cấp mã HS, mã con và biểu thuế MFN/FTA/VAT/SCT kèm mẫu C/O và nguồn Nghị định |
 | 21 | `search_procedures` | `search_procedures(query, level?, agency?, field?, online_only?, page?, limit?)` | Free | Tìm kiếm 7.145 Thủ tục hành chính (TTHC) từ Cổng DVCQG theo từ khóa, cấp thực hiện (`ministry`/`province`/`ward`), cơ quan, lĩnh vực hoặc trực tuyến toàn trình |
 | 22 | `get_procedure` | `get_procedure(code_or_slug, as_of_date?)` | Free | Lấy đầy đủ thành phần hồ sơ, lệ phí, thời hạn giải quyết, trình tự, tệp đính kèm, nguồn `https://dichvucong.gov.vn/` và cảnh báo độ trễ căn cứ pháp lý theo ngày `as_of_date` |
+| 23 | `screen_decree_141` | `screen_decree_141(mode, annual_revenue_vnd, ...)` | Free | Sàng lọc tuân thủ Nghị định 141/2026/NĐ-CP (hóa đơn điện tử HKD ngưỡng 1 tỷ đồng & miễn thuế TNDN cho DNNVV, luôn `requires_accountant_verification: true`) |
+| 24 | `screen_decree_441` | `screen_decree_441(mode, ...)` | Free | Sàng lọc tuân thủ Nghị định 441/2026/NĐ-CP (ưu đãi thuế TNDN công nghệ cao/chiến lược & ngoại lệ chi tiền mặt 5 triệu đồng, luôn `requires_accountant_verification: true`) |
+| 25 | `check_vat_2027` | `check_vat_2027(category, supply_date, invoice_date, transaction_type?, tax_method?, net_amount_vnd?, locale?)` | Free | Kiểm tra chuyển tiếp thuế GTGT 2027 (`8% -> 10%` từ `01/01/2027`) & Luật Thuế GTGT 48/2024/QH15 với quy tắc hóa đơn điện tử lưỡng thời và trích dẫn điều khoản chính xác |
 
-> **Phân biệt gọi đơn và gọi batch:** Gói `free` được phép gọi đơn lẻ 17 công cụ chỉ đọc (1–9, 13–16, 19–22); gọi JSON-RPC batch nhiều công cụ hoặc gọi `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk` yêu cầu gói trả phí (`usage_based_cloud`, `enterprise`, `private_deployment`), nếu không server trả về `402 Payment Required` (chi tiết tại [`./authentication.md`](./authentication.md)).
+> **Phân biệt gọi đơn và gọi batch:** Gói `free` được phép gọi đơn lẻ 20 công cụ chỉ đọc (1–9, 13–16, 19–25); gọi JSON-RPC batch nhiều công cụ hoặc gọi `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk` yêu cầu gói trả phí (`usage_based_cloud`, `enterprise`, `private_deployment`), nếu không server trả về `402 Payment Required` (chi tiết tại [`./authentication.md`](./authentication.md)).
+>
+> **Công cụ kiểm tra tuân thủ 2027 công khai trên Luat.app:**
+> - **Kiểm tra chuyển tiếp VAT 2027 (`8% -> 10%`):** [https://luat.app/kiem-tra-vat-2027](https://luat.app/kiem-tra-vat-2027)
+> - **Kiểm tra TNCN & BHXH:** [https://luat.app/kiem-tra-tncn-bhxh](https://luat.app/kiem-tra-tncn-bhxh)
+> - **Theo dõi Luật mới có hiệu lực 2027:** [https://luat.app/luat-moi-2027](https://luat.app/luat-moi-2027)
 
 ---
 
-## Chi tiết hợp đồng 22 công cụ (Đồng bộ với `packages/luat-contracts`)
+## Chi tiết hợp đồng 25 công cụ (Đồng bộ với `packages/luat-contracts`)
 
 ### 1. `search_laws`
 - **Tham số:** `query` (`1..1000` ký tự, bắt buộc), `domains?` (tối đa 20 chuỗi), `as_of_date?` (`YYYY-MM-DD`), `min_tier?` (`bronze | silver | gold`), `doc_type?` (28 giá trị `CatalogDocTypeInput`: 15 mã chuẩn + 13 bí danh `snake_case`), `status?` (`"effective" | "amended" | "expired" | "not_yet_effective"`), `issuer?` (`1..120` ký tự, tự động trim), `year?` (số nguyên `1945..2100`), `search_in?` (`"all" | "number" | "title" | "content"` — giới hạn phạm vi khớp trường số hiệu, tiêu đề hoặc nội dung), `scope?` (`"central" | "provincial" | "all"` — phạm vi trung ương, địa phương hoặc tất cả), `province?` (`1..120` ký tự — slug chuẩn trong 64 mã `VietnamProvinceCode` hoặc tên/bí danh tỉnh thành được phân giải phía server; không thể kết hợp với `scope="central"`), `limit?` (`1..50`, mặc định `10`).
@@ -66,7 +74,7 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 
 ### 4. `check_effectiveness`
 - **Tham số:** `doc_uri_or_node_uri` (Canonical URI `8..256` ký tự, bắt buộc), `as_of_date` (`YYYY-MM-DD`, bắt buộc).
-- **Kết quả:** `{ uri, as_of_date, effectiveness_status, valid_range, modifying_edges, warnings }` (`effectiveness_status` thuộc `effective | amended | expired | not_yet_effective`).
+- **Kết quả:** `{ uri, as_of_date, effectiveness_status, valid_range, modifying_edges, warnings }` (`effectiveness_status` thuộc `effective | amended | expired | not_yet_effective`). Mỗi phần tử trong `modifying_edges[]` có `{ edge_id, relation_type, source_node_uri, effective_from, notes? }`, trong đó trường tùy chọn `notes` chứa ghi chú điều khoản chuyển tiếp ngoại lệ (chỉ xuất hiện trên cạnh `exception_to` có ghi chú luật định).
 
 ### 5. `compare_versions`
 - **Tham số:** `node_uri` (Canonical URI `8..256` ký tự, bắt buộc), `date_a` (`YYYY-MM-DD`, bắt buộc), `date_b` (`YYYY-MM-DD`, bắt buộc).
@@ -132,6 +140,18 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 - **Tham số:** `tax_code` (bắt buộc), `invoice_date` (`YYYY-MM-DD`, bắt buộc), `invoice_amount_vnd?` (số không âm), `same_day_total_vnd?` (số không âm), `invoice_type?` (`"vat_einvoice" | "sales_einvoice" | "pos_cash_register"`).
 - **Kết quả:** `{ tax_code, invoice_date, temporal_verdict, applicable_regime, earliest_subsequent_adverse_notice_date, triggering_notices, statutory_citations, explanatory_dossier_checklist, warnings, business_risk_summary }`.
 - **An toàn thực thi:** Gói trả phí (`law:risk:read`). Áp dụng ngưỡng thanh toán không dùng tiền mặt đã qua Gate 4 (`20.000.000 VND` trước `2025-07-01`; `5.000.000 VND` từ `2025-07-01`) và tự động fail-closed (`verification_required_unapproved_rule` + `EXECUTION_GATE_BLOCKED`) nếu thiếu quy tắc được duyệt.
+
+### 23. `screen_decree_141`
+- **Tham số:** `mode` (`"hkd_einvoice" | "sme_cit_exemption"`, bắt buộc), `annual_revenue_vnd` (số nguyên `0..1_000_000_000_000`, bắt buộc) cùng các trường theo chế độ (`entity_type`, `enterprise_type`, `tax_period_year?`, `locale?`, ...).
+- **Kết quả:** Kết quả sàng lọc Nghị định 141/2026/NĐ-CP gồm `verdict`, `matched_rule_codes`, `citations`, `requires_accountant_verification: true` và `disclaimer`. Gói Free (`law:read`).
+
+### 24. `screen_decree_441`
+- **Tham số:** `mode` (`"cit_incentive" | "cash_exception"`, bắt buộc) cùng các trường theo chế độ (`entity_category`, `has_valid_certificate`, `expense_category`, `same_day_same_seller_amount_vnd`, ...).
+- **Kết quả:** Kết quả sàng lọc Nghị định 441/2026/NĐ-CP gồm `verdict`, `matched_rule_codes`, `incentive_package?` / `cash_exception_detail?`, `citations`, `requires_accountant_verification: true` và `disclaimer`. Gói Free (`law:read`).
+
+### 25. `check_vat_2027`
+- **Tham số:** `category` (10 nhóm hàng hóa/dịch vụ, bắt buộc), `supply_date` (`YYYY-MM-DD`, bắt buộc), `invoice_date` (`YYYY-MM-DD`, bắt buộc), `transaction_type?`, `tax_method?` (`credit | direct_revenue`), `net_amount_vnd?`, `locale?` (`vi | en`).
+- **Kết quả:** Kết quả kiểm tra chuyển tiếp thuế GTGT 2027 (`8% -> 10%` từ `2027-01-01`) theo Luật 48/2024/QH15, NQ 204/2025/QH15, NĐ 174/2025/NĐ-CP và quy tắc hóa đơn điện tử lưỡng thời (`status`, `regime`, `applicable_rate_percent`, `rate_badge`, `matched_rule_codes`, `reasons`, `warnings`, `invoice_action_steps`, `citations`, `calculation?`, `requires_accountant_verification: true`, `disclaimer`). Gói Free (`law:read`). Công cụ web: [https://luat.app/kiem-tra-vat-2027](https://luat.app/kiem-tra-vat-2027).
 
 ---
 

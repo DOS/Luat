@@ -211,7 +211,7 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
 - `AI_DISABLED`: AI assistant or AI generation is disabled for this tenant or environment (HTTP 503).
 - `INTERNAL_ERROR`: Transient internal error; include X-Request-Id when reporting.
 
-## 6. MCP Tools Reference (22 Tools — `MCP 2025-03-26`)
+## 6. MCP Tools Reference (25 Tools — `MCP 2025-03-26`)
 
 ### 1. `search_laws` (FREE)
 
@@ -1650,6 +1650,227 @@ Retrieve full Vietnamese Administrative Procedure (TTHC) detail by canonical DVC
     "arguments": {
       "code_or_slug": "2.002043.H26",
       "as_of_date": "2026-12-23"
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.CallTool(ctx, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 23. `screen_decree_141` (FREE)
+
+Deterministic Vietnamese tax compliance screener for Decree 141/2026/NĐ-CP (vn/nd/2026/141-nd-cp): screens HKD/individual business 1B VND e-invoice mandate (mode: hkd_einvoice) and SME CIT exemption eligibility (mode: sme_cit_exemption) with exact statutory citations and mandatory requires_accountant_verification: true.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `mode` | `json` | `enum(hkd_einvoice \| sme_cit_exemption)` | required | Screening mode: 'hkd_einvoice' for HKD/individual business 1B VND e-invoice mandate, or 'sme_cit_exemption' for SME CIT exemption eligibility. |
+| `locale` | `json` | `enum(vi \| en)` | optional | default: "vi" |
+| `entity_type` | `json` | `enum(hkd \| individual)` | optional | Required when mode='hkd_einvoice'. |
+| `enterprise_type` | `json` | `enum(micro_sme \| newly_established_sme \| converted_from_hkd)` | optional | Required when mode='sme_cit_exemption'. |
+| `tax_period_year` | `json` | `integer` | optional | range: 2025..2035 · default: 2026 |
+| `annual_revenue_vnd` | `json` | `integer` | required | range: 0..1000000000000 |
+| `currently_using_einvoice` | `json` | `boolean` | optional | Applicable when mode='hkd_einvoice'. · default: false |
+| `uses_pos_cash_register` | `json` | `boolean` | optional | Applicable when mode='hkd_einvoice'. · default: false |
+| `first_crossed_in_tax_period` | `json` | `boolean` | optional | Applicable when mode='hkd_einvoice': true when crossing 1B VND cumulative revenue during this tax period. |
+| `operating_months_in_reference_period` | `json` | `integer` | optional | Applicable when mode='sme_cit_exemption'. · range: 1..12 · default: 12 |
+| `has_accounting_books_and_invoices` | `json` | `boolean` | optional | Applicable when mode='sme_cit_exemption'. · default: true |
+| `is_subsidiary_or_related_to_ineligible_enterprise` | `json` | `boolean` | optional | Applicable when mode='sme_cit_exemption'. · default: false |
+| `has_excluded_income` | `json` | `boolean` | optional | Applicable when mode='sme_cit_exemption'. · default: false |
+| `established_in_tax_period` | `json` | `boolean` | optional | Applicable when mode='sme_cit_exemption' and enterprise_type='converted_from_hkd'. |
+| `first_period_revenue_is_actual` | `json` | `boolean` | optional | Applicable when mode='sme_cit_exemption' for first period screening. |
+- Key output fields: `mode`, `verdict`, `headline`, `summary`, `matched_rule_codes`, `reasons`, `warnings`, `required_documents`, `citations`, `requires_accountant_verification`, `disclaimer`, `consultation_ctas`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "screen_decree_141",
+    "arguments": {
+      "mode": "hkd_einvoice",
+      "entity_type": "hkd",
+      "tax_period_year": 2026,
+      "annual_revenue_vnd": 1200000000,
+      "locale": "vi"
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.CallTool(ctx, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 24. `screen_decree_441` (FREE)
+
+Deterministic Vietnamese tax compliance screener for Decree 441/2026/NĐ-CP (vn/nd/2026/441-nd-cp): screens high-tech/strategic-tech CIT incentives (mode: cit_incentive) and CIT cash-payment deductibility exceptions at 5M VND (mode: cash_exception) with exact statutory citations and mandatory requires_accountant_verification: true.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `mode` | `json` | `enum(cit_incentive \| cash_exception)` | required | Screening mode: 'cit_incentive' for high-tech/strategic-tech CIT incentives, or 'cash_exception' for CIT cash-payment deductibility exceptions at 5M VND. |
+| `entity_category` | `json` | `enum(strategic_tech \| high_tech_group_1 \| rd_center \| high_tech_manufacturing \| ordinary_software_ai)` | optional | Required when mode='cit_incentive'. |
+| `has_valid_certificate` | `json` | `boolean` | optional | Required when mode='cit_incentive'. |
+| `certificate_granted_date` | `json` | `string (date)` | optional | — |
+| `first_revenue_date` | `json` | `string (date)` | optional | — |
+| `first_taxable_income_date` | `json` | `string (date)` | optional | — |
+| `assessment_date` | `json` | `string (date)` | optional | — |
+| `prior_incentive_applied` | `json` | `boolean` | optional | default: false |
+| `separate_accounting_maintained` | `json` | `boolean` | optional | default: false |
+| `expense_category` | `json` | `enum(agri_direct_producer \| individual_hkd_bang_ke \| remote_payroll_bonus \| general_business_expense)` | optional | Required when mode='cash_exception'. |
+| `tax_period_year` | `json` | `integer` | optional | Applicable when mode='cash_exception'. · range: 2025..2035 · default: 2026 |
+| `same_day_same_seller_amount_vnd` | `json` | `number` | optional | Required when mode='cash_exception'. · range: 0..1000000000000 |
+| `seller_resides_in_difficult_area` | `json` | `boolean` | optional | default: false |
+| `meets_bang_ke_threshold` | `json` | `boolean` | optional | default: false |
+| `employee_resides_in_difficult_area` | `json` | `boolean` | optional | default: false |
+| `employee_works_in_difficult_area` | `json` | `boolean` | optional | default: false |
+| `has_supporting_vouchers` | `json` | `boolean` | optional | default: false |
+- Key output fields: `mode`, `verdict`, `headline`, `summary`, `matched_rule_codes`, `reasons`, `warnings`, `required_documents`, `citations`, `requires_accountant_verification`, `disclaimer`, `consultation_cta`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "screen_decree_441",
+    "arguments": {
+      "mode": "cash_exception",
+      "expense_category": "agri_direct_producer",
+      "tax_period_year": 2026,
+      "same_day_same_seller_amount_vnd": 8000000,
+      "has_supporting_vouchers": true
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.CallTool(ctx, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 25. `check_vat_2027` (FREE)
+
+Deterministic Vietnam VAT 2027 cutover (8% -> 10% on 2027-01-01) & Law 48/2024/QH15 rate checker (vn/luat/2024/48-qh15, vn/nq/2025/204-qh15, vn/nd/2025/174-nd-cp): evaluates eligible/excluded sectors, 2026 fuel special regime, Dec 2026 / Jan 2027 cross-year supply vs. invoice timing under bitemporal e-invoice rules (Decree 123/2020 & 70/2025 through 2026-06-30; Law 108/2025 & Decree 254/2026 from 2026-07-01), and credit vs. direct-revenue method with exact statutory citations and mandatory requires_accountant_verification: true.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `category` | `json` | `enum(standard_general \| coal_eligible_8 \| gasoline_fuel \| excluded_telecom_finance_real_estate \| excluded_metals_mining \| excluded_sct_goods \| rate_5_percent \| rate_0_percent \| vat_exempt \| uncertain_mixed_bundle)` | required | — |
+| `transaction_type` | `json` | `enum(goods_sale \| service_completion \| construction_handover \| periodic_reconciliation \| advance_payment)` | optional | default: "goods_sale" |
+| `supply_date` | `json` | `string (date)` | required | — |
+| `invoice_date` | `json` | `string (date)` | required | — |
+| `tax_method` | `json` | `enum(credit \| direct_revenue)` | optional | default: "credit" |
+| `net_amount_vnd` | `json` | `number` | optional | range: 0..1000000000000 |
+| `locale` | `json` | `enum(vi \| en)` | optional | default: "vi" |
+- Key output fields: `status`, `regime`, `applicable_rate_percent`, `rate_badge`, `headline`, `summary`, `matched_rule_codes`, `reasons`, `warnings`, `invoice_action_steps`, `citations`, `requires_accountant_verification`, `disclaimer`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "check_vat_2027",
+    "arguments": {
+      "category": "standard_general",
+      "transaction_type": "goods_sale",
+      "supply_date": "2026-12-28",
+      "invoice_date": "2027-01-03",
+      "tax_method": "credit",
+      "net_amount_vnd": 100000000,
+      "locale": "vi"
     }
   }
 }

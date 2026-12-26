@@ -22,6 +22,8 @@ import type {
   CheckEffectivenessParams,
   CheckInvoiceVendorRiskRequest,
   CheckObligationsParams,
+  CheckVat2027Input,
+  CheckVat2027McpOutput,
   CompareVersionsParams,
   GetArticleParams,
   GetCaseLawPrecedentInput,
@@ -36,6 +38,10 @@ import type {
   GetWikiTopicParams,
   ListTemplatesParams,
   McpToolCallResult,
+  ScreenDecree141Input,
+  ScreenDecree141McpOutput,
+  ScreenDecree441Input,
+  ScreenDecree441McpOutput,
   SearchHsCodesMcpInput,
   SearchHsCodesMcpOutput,
   SearchLawsParams,
@@ -43,6 +49,11 @@ import type {
   SearchProceduresMcpOutput,
   SubscribeChangesParams,
   VerifyCitationParams,
+} from "./types.js";
+import {
+  VAT_CUTOVER_CATEGORIES,
+  VAT_TAX_METHODS,
+  VAT_TRANSACTION_TYPES,
 } from "./types.js";
 
 export const CASE_LAW_MCP_TOOL_NAMES = [
@@ -68,6 +79,25 @@ export const PROCEDURES_MCP_TOOL_NAMES = [
   "get_procedure",
 ] as const;
 export type ProceduresMcpToolName = (typeof PROCEDURES_MCP_TOOL_NAMES)[number];
+
+export const COMPLIANCE_SCREENER_MCP_TOOL_NAMES = [
+  "screen_decree_141",
+  "screen_decree_441",
+  "check_vat_2027",
+] as const;
+export type ComplianceScreenerMcpToolName =
+  (typeof COMPLIANCE_SCREENER_MCP_TOOL_NAMES)[number];
+
+const ISO_DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const VAT_CATEGORY_SET = new Set<string>(VAT_CUTOVER_CATEGORIES);
+const VAT_TX_TYPE_SET = new Set<string>(VAT_TRANSACTION_TYPES);
+const VAT_TAX_METHOD_SET = new Set<string>(VAT_TAX_METHODS);
+
+function assertIsoDate(value: string, fieldName: string): void {
+  if (typeof value !== "string" || !ISO_DATE_RE.test(value)) {
+    throw new Error(`${fieldName} must be a valid ISO date (YYYY-MM-DD)`);
+  }
+}
 
 const NON_RETRYABLE_MCP_TOOLS: ReadonlySet<string> = new Set([
   "subscribe_changes",
@@ -471,6 +501,84 @@ export class DosLawMcpClient {
     const normalized = buildGetProcedureMcpPayload(payload);
     return this.callTool<GetProcedureMcpOutput>("get_procedure", {
       ...normalized,
+    });
+  }
+
+  async screenDecree141(
+    params: ScreenDecree141Input
+  ): Promise<ScreenDecree141McpOutput> {
+    if (!params || (params.mode !== "hkd_einvoice" && params.mode !== "sme_cit_exemption")) {
+      throw new Error(
+        "screenDecree141 requires mode to be 'hkd_einvoice' or 'sme_cit_exemption'"
+      );
+    }
+    if (
+      typeof params.annual_revenue_vnd !== "number" ||
+      !Number.isInteger(params.annual_revenue_vnd) ||
+      params.annual_revenue_vnd < 0 ||
+      params.annual_revenue_vnd > 1_000_000_000_000
+    ) {
+      throw new Error(
+        "screenDecree141 annual_revenue_vnd must be an integer between 0 and 1,000,000,000,000"
+      );
+    }
+    return this.callTool<ScreenDecree141McpOutput>("screen_decree_141", {
+      ...params,
+    });
+  }
+
+  async screenDecree441(
+    params: ScreenDecree441Input
+  ): Promise<ScreenDecree441McpOutput> {
+    if (!params || (params.mode !== "cit_incentive" && params.mode !== "cash_exception")) {
+      throw new Error(
+        "screenDecree441 requires mode to be 'cit_incentive' or 'cash_exception'"
+      );
+    }
+    return this.callTool<ScreenDecree441McpOutput>("screen_decree_441", {
+      ...params,
+    });
+  }
+
+  async checkVat2027(
+    params: CheckVat2027Input
+  ): Promise<CheckVat2027McpOutput> {
+    if (!params || !VAT_CATEGORY_SET.has(params.category)) {
+      throw new Error(
+        `checkVat2027 requires a valid category (${VAT_CUTOVER_CATEGORIES.join(", ")})`
+      );
+    }
+    assertIsoDate(params.supply_date, "checkVat2027.supply_date");
+    assertIsoDate(params.invoice_date, "checkVat2027.invoice_date");
+    if (
+      params.transaction_type !== undefined &&
+      !VAT_TX_TYPE_SET.has(params.transaction_type)
+    ) {
+      throw new Error(
+        `checkVat2027 transaction_type must be one of: ${VAT_TRANSACTION_TYPES.join(", ")}`
+      );
+    }
+    if (
+      params.tax_method !== undefined &&
+      !VAT_TAX_METHOD_SET.has(params.tax_method)
+    ) {
+      throw new Error(
+        `checkVat2027 tax_method must be one of: ${VAT_TAX_METHODS.join(", ")}`
+      );
+    }
+    if (
+      params.net_amount_vnd !== undefined &&
+      (typeof params.net_amount_vnd !== "number" ||
+        !Number.isFinite(params.net_amount_vnd) ||
+        params.net_amount_vnd < 0 ||
+        params.net_amount_vnd > 1_000_000_000_000)
+    ) {
+      throw new Error(
+        "checkVat2027 net_amount_vnd must be a finite number between 0 and 1,000,000,000,000"
+      );
+    }
+    return this.callTool<CheckVat2027McpOutput>("check_vat_2027", {
+      ...params,
     });
   }
 }

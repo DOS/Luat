@@ -235,6 +235,9 @@ Aligned 1:1 with [`mcp/tools.json`](../../mcp/tools.json) (`15` Free read-only +
 | 20 | `get_hs_tariff` | Free | Read-only | Auto (`never`) |
 | 21 | `search_procedures` | Free | Read-only | Auto (`never`) |
 | 22 | `get_procedure` | Free | Read-only | Auto (`never`) |
+| 23 | `screen_decree_141` | Free | Read-only | Auto (`never`) |
+| 24 | `screen_decree_441` | Free | Read-only | Auto (`never`) |
+| 25 | `check_vat_2027` | Free | Read-only | Auto (`never`) |
 
 ---
 

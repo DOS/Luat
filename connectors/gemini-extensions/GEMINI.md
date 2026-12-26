@@ -66,6 +66,9 @@ Only invoke or recommend these exact 22 canonical `dos-law` MCP tools:
 20. `get_hs_tariff` (Free · Read-Only) — Full Vietnam HS code detail including parent hierarchy breadcrumb, child subheadings, and point-in-time `MFN`, `NORMAL`, `EXPORT`, `VAT`, `SCT`, and preferential FTA tariff rates with `co_form` and Decree provenance (`GET /v1/law/hs-codes/{code}`).
 21. `search_procedures` (Free · Read-Only) — Search Vietnamese Administrative Procedures (*Thủ tục hành chính* / TTHC) from the National Public Service Portal (DVCQG, `https://dichvucong.gov.vn/`) by keyword, implementation `level` (`ministry`, `province`, `ward`), `agency_code`, `category`, or `full_process` online availability (`GET /v1/law/procedures`).
 22. `get_procedure` (Free · Read-Only) — Full Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG `code_or_slug`, including execution methods, fees, steps, profile components, attachments, official `https://dichvucong.gov.vn/` `source_url`, and deterministic point-in-time legal-basis drift alerts (`has_drift_alert`, `legal_bases[].drift_alert`) (`GET /v1/law/procedures/{codeOrSlug}`).
+23. `screen_decree_141` (Free · Read-Only) — Deterministic Decree 141/2026/NĐ-CP screener (`hkd_einvoice` 1B VND mandate & `sme_cit_exemption` eligibility; always `requires_accountant_verification: true`).
+24. `screen_decree_441` (Free · Read-Only) — Deterministic Decree 441/2026/NĐ-CP screener (`cit_incentive` high-tech/strategic-tech & `cash_exception` 5M VND deductibility; always `requires_accountant_verification: true`).
+25. `check_vat_2027` (Free · Read-Only) — Deterministic Vietnam VAT 2027 cutover (`8% -> 10%` on `2027-01-01`) & Law 48/2024/QH15 rate checker with bitemporal e-invoice rules (`requires_accountant_verification: true`).
 
 ## 5. Fail-Closed Verification, Execution, TTHC Legal-Basis Drift & Vendor Risk Gates (`EXECUTION_GATE_BLOCKED`)
 

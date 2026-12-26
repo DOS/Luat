@@ -128,7 +128,7 @@ groups:
         expr: |
           dos_law_mcp:latency_p95_ms:by_tool{
             dos_law_tier="free",
-            mcp_tool_name=~"search_laws|get_article|get_law_as_of|check_effectiveness|compare_versions|get_related_laws|get_recent_changes|get_wiki_topic|verify_citation|search_precedents|get_precedent|search_templates|get_template|search_hs_codes|get_hs_tariff|search_procedures|get_procedure"
+            mcp_tool_name=~"search_laws|get_article|get_law_as_of|check_effectiveness|compare_versions|get_related_laws|get_recent_changes|get_wiki_topic|verify_citation|search_precedents|get_precedent|search_templates|get_template|search_hs_codes|get_hs_tariff|search_procedures|get_procedure|screen_decree_141|screen_decree_441|check_vat_2027"
           } > 1500
         for: 10m
         labels:

@@ -3,17 +3,17 @@
   "name": "dos-law",
   "title": "DOS Legal Core (Vietnamese Law MCP)",
   "version": "0.54.0",
-  "description": "OpenAI Apps SDK manifest and 22-tool MCP annotation map (17 Free / 5 Paid, 21 Read-Only / 1 Write) for DOS Legal Core (https://api.dos.ai/mcp/law): Vietnamese bitemporal legal search, Administrative Procedures (TTHC, https://dichvucong.gov.vn/), Vietnam HS Code & FTA Tariffs (21 regimes), Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Canonical ELI/AKN URI grounding, citation verification, Regulatory Impact Assessment, and Business/Invoice Risk checks. Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
+  "description": "OpenAI Apps SDK manifest and 25-tool MCP annotation map (20 Free / 5 Paid, 24 Read-Only / 1 Write) for DOS Legal Core (https://api.dos.ai/mcp/law): Vietnamese bitemporal legal search, Administrative Procedures (TTHC, https://dichvucong.gov.vn/), Vietnam HS Code & FTA Tariffs (21 regimes), Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Canonical ELI/AKN URI grounding, citation verification, Regulatory Impact Assessment, and Business/Invoice Risk checks. Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
   "guardrails": {
     "dvcqg_source_url_prefix": "https://dichvucong.gov.vn/",
     "fail_closed_on_legal_basis_drift": true,
     "vbhn_primary_source_check_required": true,
     "non_professional_advice_disclaimer_required": true,
     "tool_summary": {
-      "total": 22,
-      "free": 17,
+      "total": 25,
+      "free": 20,
       "paid": 5,
-      "read_only": 21,
+      "read_only": 24,
       "write": 1
     }
   },
@@ -327,6 +327,45 @@
       "name": "get_procedure",
       "title": "Get Vietnamese Administrative Procedure Detail (TTHC)",
       "description": "Retrieve full Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG code or slug, including execution methods, fees, steps, profile components, attachments, and deterministic point-in-time legal-basis drift alerts.",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "screen_decree_141",
+      "title": "Screen Decree 141/2026/NĐ-CP Compliance",
+      "description": "Deterministic Vietnamese tax compliance screener for Decree 141/2026/NĐ-CP (HKD 1B VND e-invoice mandate & SME CIT exemption eligibility, always requires_accountant_verification: true).",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "screen_decree_441",
+      "title": "Screen Decree 441/2026/NĐ-CP Compliance",
+      "description": "Deterministic Vietnamese tax compliance screener for Decree 441/2026/NĐ-CP (high-tech/strategic-tech CIT incentives & 5M VND cash-payment deductibility exceptions, always requires_accountant_verification: true).",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "check_vat_2027",
+      "title": "Check Vietnam VAT 2027 Cutover (8% -> 10%)",
+      "description": "Deterministic Vietnam VAT 2027 cutover (8% -> 10% on 2027-01-01) & Law 48/2024/QH15 rate checker with bitemporal e-invoice rules and exact statutory citations (always requires_accountant_verification: true).",
       "tier": "free",
       "approval_policy": "never",
       "annotations": {

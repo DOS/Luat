@@ -683,6 +683,33 @@ public sealed class DosLawMcpClient : IDisposable
         return CallToolAsync("get_procedure", payload, cancellationToken);
     }
 
+    /// <summary>Calls the <c>screen_decree_141</c> MCP tool for Decree 141/2026/NĐ-CP compliance screening.</summary>
+    public Task<McpToolCallResult> ScreenDecree141Async(
+        IReadOnlyDictionary<string, object?> arguments,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        return CallToolAsync("screen_decree_141", arguments, cancellationToken);
+    }
+
+    /// <summary>Calls the <c>screen_decree_441</c> MCP tool for Decree 441/2026/NĐ-CP compliance screening.</summary>
+    public Task<McpToolCallResult> ScreenDecree441Async(
+        IReadOnlyDictionary<string, object?> arguments,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        return CallToolAsync("screen_decree_441", arguments, cancellationToken);
+    }
+
+    /// <summary>Calls the <c>check_vat_2027</c> MCP tool for Vietnam VAT 2027 cutover (8% -&gt; 10%) screening.</summary>
+    public Task<McpToolCallResult> CheckVat2027Async(
+        IReadOnlyDictionary<string, object?> arguments,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        return CallToolAsync("check_vat_2027", arguments, cancellationToken);
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {

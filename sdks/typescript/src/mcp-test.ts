@@ -595,6 +595,88 @@ function buildMockToolFixture(
         legal_bases: [],
         attachments: [],
       };
+    case "screen_decree_141":
+      return {
+        mode: typeof args["mode"] === "string" ? args["mode"] : "hkd_einvoice",
+        verdict: "mandatory",
+        headline: "Mock Decree 141 screening result",
+        summary: "Deterministic offline mock screening result for Decree 141/2026/NĐ-CP.",
+        matched_rule_codes: ["D141-HKD-OVER-1B"],
+        reasons: ["Mock screening reason."],
+        warnings: [],
+        required_documents: [],
+        citations: [
+          {
+            node_uri: "vn/nd/2026/141-nd-cp",
+            doc_number: "141/2026/NĐ-CP",
+            article_label: "Nghị định 141/2026/NĐ-CP",
+            summary: "Decree 141/2026/NĐ-CP",
+            reader_path: "/van-ban/vn/nd/2026/141-nd-cp",
+          },
+        ],
+        requires_accountant_verification: true,
+        disclaimer: "Not tax advice.",
+        consultation_ctas: [
+          {
+            partner_name: "An Nhàn",
+            label: "Consult",
+            description: "Mock CTA",
+            url: "https://luat.app/api-mcp",
+          },
+        ],
+      };
+    case "screen_decree_441":
+      return {
+        mode: typeof args["mode"] === "string" ? args["mode"] : "cit_incentive",
+        verdict: "conditional",
+        headline: "Mock Decree 441 screening result",
+        summary: "Deterministic offline mock screening result for Decree 441/2026/NĐ-CP.",
+        matched_rule_codes: ["D441-CIT-CONDITIONAL"],
+        reasons: ["Mock screening reason."],
+        warnings: [],
+        required_documents: [],
+        citations: [
+          {
+            node_uri: "vn/nd/2026/441-nd-cp",
+            doc_number: "441/2026/NĐ-CP",
+            article_label: "Nghị định 441/2026/NĐ-CP",
+            summary: "Decree 441/2026/NĐ-CP",
+            reader_path: "/van-ban/vn/nd/2026/441-nd-cp",
+          },
+        ],
+        requires_accountant_verification: true,
+        disclaimer: "Not tax advice.",
+        consultation_cta: {
+          partner_name: "An Nhàn",
+          label: "Consult",
+          description: "Mock CTA",
+          url: "https://luat.app/api-mcp",
+        },
+      };
+    case "check_vat_2027":
+      return {
+        status: "determined",
+        regime: "reverted_10_post_cutover",
+        applicable_rate_percent: 10,
+        rate_badge: "10%",
+        headline: "Mock VAT 2027 cutover result",
+        summary: "Deterministic offline mock screening result for Vietnam VAT 2027 cutover (8% -> 10%).",
+        matched_rule_codes: ["VAT2027-REVERT-10"],
+        reasons: ["Mock VAT 2027 reason."],
+        warnings: [],
+        invoice_action_steps: ["Issue e-invoice at 10% VAT."],
+        citations: [
+          {
+            node_uri: "vn/luat/2024/48-qh15",
+            doc_number: "48/2024/QH15",
+            article_label: "Luật Thuế GTGT 48/2024/QH15",
+            summary: "Law on Value Added Tax 48/2024/QH15",
+            reader_path: "/van-ban/vn/luat/2024/48-qh15",
+          },
+        ],
+        requires_accountant_verification: true,
+        disclaimer: "Not tax advice.",
+      };
   }
 }
 

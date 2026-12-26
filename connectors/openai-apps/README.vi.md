@@ -196,6 +196,9 @@ print(response.output_text)
 | 20 | `get_hs_tariff` | Miễn phí | `never` | `true` | `true` | `false` | `false` |
 | 21 | `search_procedures` | Miễn phí | `never` | `true` | `true` | `false` | `false` |
 | 22 | `get_procedure` | Miễn phí | `never` | `true` | `true` | `false` | `false` |
+| 23 | `screen_decree_141` | Miễn phí | `never` | `true` | `true` | `false` | `false` |
+| 24 | `screen_decree_441` | Miễn phí | `never` | `true` | `true` | `false` | `false` |
+| 25 | `check_vat_2027` | Miễn phí | `never` | `true` | `true` | `false` | `false` |
 
 ---
 

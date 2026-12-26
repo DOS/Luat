@@ -800,12 +800,12 @@ export function validateObservabilityPack(options = {}) {
   const catalogSet = new Set(catalog.tools);
   const tierUnion = [...catalog.freeTools, ...catalog.paidTools];
   if (
-    catalog.freeTools.length !== 17 ||
+    catalog.freeTools.length !== 20 ||
     catalog.paidTools.length !== 5 ||
-    new Set(tierUnion).size !== 22 ||
+    new Set(tierUnion).size !== 25 ||
     tierUnion.some((t) => !catalogSet.has(t))
   ) {
-    errors.push("17 Free + 5 Paid tool partition does not match canonical 22-tool manifest.");
+    errors.push("20 Free + 5 Paid tool partition does not match canonical 25-tool manifest.");
   }
 
   const assetPaths = {

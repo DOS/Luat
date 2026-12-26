@@ -7208,11 +7208,24 @@
       tools: Object.freeze(["search_procedures", "get_procedure"]),
     }),
     Object.freeze({
+      id: "tax_screeners_2027",
+      tier: "free",
+      title: Object.freeze({
+        vi: "6. Sàng lọc Thuế 2026–2027 (NĐ 141, NĐ 441 & VAT 2027 — 3 công cụ Miễn phí)",
+        en: "6. 2026–2027 Tax & VAT Cutover Screeners (3 Free Tools)",
+      }),
+      tools: Object.freeze([
+        "screen_decree_141",
+        "screen_decree_441",
+        "check_vat_2027",
+      ]),
+    }),
+    Object.freeze({
       id: "compliance_watch",
       tier: "paid",
       title: Object.freeze({
-        vi: "6. Nghĩa vụ Tuân thủ, Tác động & Legal Watch (3 công cụ Trả phí)",
-        en: "6. Compliance Obligations, Impact & Legal Watch (3 Paid Tools)",
+        vi: "7. Nghĩa vụ Tuân thủ, Tác động & Legal Watch (3 công cụ Trả phí)",
+        en: "7. Compliance Obligations, Impact & Legal Watch (3 Paid Tools)",
       }),
       tools: Object.freeze([
         "check_obligations",
@@ -7224,8 +7237,8 @@
       id: "business_risk",
       tier: "paid",
       title: Object.freeze({
-        vi: "7. Rủi ro Doanh nghiệp MST & Hóa đơn ĐT (2 công cụ Trả phí)",
-        en: "7. Business Taxpayer & E-Invoice Vendor Risk (2 Paid Tools)",
+        vi: "8. Rủi ro Doanh nghiệp MST & Hóa đơn ĐT (2 công cụ Trả phí)",
+        en: "8. Business Taxpayer & E-Invoice Vendor Risk (2 Paid Tools)",
       }),
       tools: Object.freeze(["check_business_risk", "check_invoice_vendor_risk"]),
     }),
@@ -7249,6 +7262,9 @@
     get_hs_tariff: 60,
     search_procedures: 60,
     get_procedure: 40,
+    screen_decree_141: 30,
+    screen_decree_441: 25,
+    check_vat_2027: 60,
     check_obligations: 40,
     assess_regulatory_impact: 20,
     subscribe_changes: 5,

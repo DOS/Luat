@@ -1,7 +1,7 @@
 {
   "type": "mcp",
   "server_label": "dos_law",
-  "server_description": "DOS Legal Core (Luat.app) — Vietnamese bitemporal legal intelligence, Administrative Procedures (TTHC), Vietnam HS Code & FTA Tariffs, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Regulatory Impact Assessment, and Business Risk MCP server (22 tools, MCP 2025-03-26).",
+  "server_description": "DOS Legal Core (Luat.app) — Vietnamese bitemporal legal intelligence, Administrative Procedures (TTHC), Vietnam HS Code & FTA Tariffs, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Regulatory Impact Assessment, and Business Risk MCP server (25 tools, MCP 2025-03-26).",
   "server_url": "https://api.dos.ai/mcp/law",
   "headers": {
     "Authorization": "Bearer ${DOS_API_KEY}",
@@ -29,7 +29,10 @@
     "search_hs_codes",
     "get_hs_tariff",
     "search_procedures",
-    "get_procedure"
+    "get_procedure",
+    "screen_decree_141",
+    "screen_decree_441",
+    "check_vat_2027"
   ],
   "require_approval": {
     "never": {
@@ -54,7 +57,10 @@
         "search_hs_codes",
         "get_hs_tariff",
         "search_procedures",
-        "get_procedure"
+        "get_procedure",
+        "screen_decree_141",
+        "screen_decree_441",
+        "check_vat_2027"
       ]
     },
     "always": {

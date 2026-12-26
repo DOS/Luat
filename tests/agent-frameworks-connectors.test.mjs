@@ -101,11 +101,11 @@ describe("Agent Frameworks 18-Tool Streamable HTTP MCP Config Pack (Issue #362)"
     .filter((t) => t.annotations?.readOnlyHint === false)
     .map((t) => t.name);
 
-  it("canonical mcp/tools.json defines 22 tools (17 Free + 5 Paid; 21 read-only + 1 write)", () => {
-    assert.equal(canonicalTools.length, 22);
-    assert.equal(canonicalFreeTools.length, 17);
+  it("canonical mcp/tools.json defines 25 tools (20 Free + 5 Paid; 24 read-only + 1 write)", () => {
+    assert.equal(canonicalTools.length, 25);
+    assert.equal(canonicalFreeTools.length, 20);
     assert.equal(canonicalPaidTools.length, 5);
-    assert.equal(canonicalReadOnlyTools.length, 21);
+    assert.equal(canonicalReadOnlyTools.length, 24);
     assert.deepEqual(canonicalWriteTools, ["subscribe_changes"]);
     assertExactToolParity(
       [...canonicalFreeTools, ...canonicalPaidTools],
@@ -134,7 +134,7 @@ describe("Agent Frameworks 18-Tool Streamable HTTP MCP Config Pack (Issue #362)"
       assert.equal(cfg.authentication?.env_var, "DOS_API_KEY", `${relPath} must use DOS_API_KEY env var`);
 
       // 18-tool exact parity
-      assert.equal(cfg.tools?.count, 22, `${relPath} tools.count must be 22`);
+      assert.equal(cfg.tools?.count, 25, `${relPath} tools.count must be 25`);
       assertExactToolParity(cfg.tools?.all, canonicalTools, `${relPath} tools.all`);
       assertExactToolParity(cfg.tools?.free, canonicalFreeTools, `${relPath} tools.free`);
       assertExactToolParity(cfg.tools?.paid, canonicalPaidTools, `${relPath} tools.paid`);

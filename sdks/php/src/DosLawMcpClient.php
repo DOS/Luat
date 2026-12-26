@@ -551,6 +551,39 @@ final class DosLawMcpClient
     }
 
     /**
+     * Call `screen_decree_141` MCP tool for Decree 141/2026/NĐ-CP compliance screening.
+     *
+     * @param array<string, mixed> $arguments
+     * @return array<string, mixed>
+     */
+    public function screenDecree141(array $arguments): array
+    {
+        return $this->callTool('screen_decree_141', $arguments);
+    }
+
+    /**
+     * Call `screen_decree_441` MCP tool for Decree 441/2026/NĐ-CP compliance screening.
+     *
+     * @param array<string, mixed> $arguments
+     * @return array<string, mixed>
+     */
+    public function screenDecree441(array $arguments): array
+    {
+        return $this->callTool('screen_decree_441', $arguments);
+    }
+
+    /**
+     * Call `check_vat_2027` MCP tool for Vietnam VAT 2027 cutover (8% -> 10%) screening.
+     *
+     * @param array<string, mixed> $arguments
+     * @return array<string, mixed>
+     */
+    public function checkVat2027(array $arguments): array
+    {
+        return $this->callTool('check_vat_2027', $arguments);
+    }
+
+    /**
      * Extract structuredContent from a `tools/call` response.
      *
      * @param array<string, mixed> $toolCallResult

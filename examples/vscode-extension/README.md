@@ -25,6 +25,7 @@ Vietnamese guide: [README.vi.md](./README.vi.md)
   - Business Risk & E-Invoice Vendor Risk: `check_business_risk`, `check_invoice_vendor_risk`
   - Vietnam HS Nomenclature & 21-Regime FTA Tariffs: `search_hs_codes`, `get_hs_tariff`
   - DVCQG Administrative Procedures (TTHC): `search_procedures`, `get_procedure`
+  - 2026–2027 Deterministic Tax & VAT Cutover Screeners: `screen_decree_141`, `screen_decree_441`, `check_vat_2027`
 
 ### 2. Command Palette & Runtime Commands
 

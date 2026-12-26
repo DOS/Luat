@@ -37,6 +37,14 @@ All retrieval and verification tools return structured [`EvidencePack`](../specs
 | `get_hs_tariff` | Free | Read-only | Fetch full Vietnam HS code hierarchy, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates with C/O forms and Decree provenance (`hs_code`, `regime?`, `as_of?`) |
 | `search_procedures` | Free | Read-only | Search 7,145 Vietnamese Administrative Procedures (TTHC) from DVCQG by keyword, level (`ministry`/`province`/`ward`), agency code, category, or online full-process availability |
 | `get_procedure` | Free | Read-only | Fetch full Vietnamese Administrative Procedure (TTHC) dossier checklist, fees, processing timelines, steps, attachments, `https://dichvucong.gov.vn/` provenance, and point-in-time legal-basis drift alerts (`code_or_slug`, `as_of_date?`) |
+| 23 | `screen_decree_141` | `screen_decree_141(mode, annual_revenue_vnd, ...)` | Deterministic Decree 141/2026/NĐ-CP tax compliance screener (HKD 1B VND e-invoice mandate & SME CIT exemption eligibility, always `requires_accountant_verification: true`) |
+| 24 | `screen_decree_441` | `screen_decree_441(mode, ...)` | Deterministic Decree 441/2026/NĐ-CP tax compliance screener (high-tech/strategic-tech CIT incentives & 5M VND cash-payment deductibility exceptions, always `requires_accountant_verification: true`) |
+| 25 | `check_vat_2027` | `check_vat_2027(category, supply_date, invoice_date, transaction_type?, tax_method?, net_amount_vnd?, locale?)` | Deterministic Vietnam VAT 2027 cutover (`8% -> 10%` on `2027-01-01`) & Law 48/2024/QH15 rate checker with bitemporal e-invoice rules and exact statutory citations |
+
+> **Free Public 2027 Compliance Tools on Luat.app:** External users can also try our interactive Vietnamese compliance tools directly in the browser without an API key:
+> - **VAT 2027 Cutover Checker (`8% -> 10%`):** [https://luat.app/kiem-tra-vat-2027](https://luat.app/kiem-tra-vat-2027)
+> - **PIT & Social Insurance (`TNCN` / `BHXH`) Checker:** [https://luat.app/kiem-tra-tncn-bhxh](https://luat.app/kiem-tra-tncn-bhxh)
+> - **2027 New Laws & Effective Dates Tracker:** [https://luat.app/luat-moi-2027](https://luat.app/luat-moi-2027)
 
 ---
 
@@ -56,7 +64,7 @@ All retrieval and verification tools return structured [`EvidencePack`](../specs
 
 ### 4. `check_effectiveness`
 - **Parameters:** `doc_uri_or_node_uri` (Canonical URI, required), `as_of_date` (`YYYY-MM-DD`, required).
-- **Returns:** `{ uri, as_of_date, effectiveness_status, valid_range, modifying_edges, warnings }`.
+- **Returns:** `{ uri, as_of_date, effectiveness_status, valid_range, modifying_edges, warnings }`. Each `modifying_edges[]` item carries `{ edge_id, relation_type, source_node_uri, effective_from, notes? }`, where optional `notes` contains statutory transitional exception text (present only on `exception_to` edges that carry one).
 
 ### 5. `compare_versions`
 - **Parameters:** `node_uri` (Canonical URI, required), `date_a` (`YYYY-MM-DD`, required), `date_b` (`YYYY-MM-DD`, required).
@@ -122,3 +130,15 @@ All retrieval and verification tools return structured [`EvidencePack`](../specs
 - **Parameters:** `tax_code` (required), `invoice_date` (`YYYY-MM-DD`, required), `invoice_amount_vnd?` (non-negative number), `same_day_total_vnd?` (non-negative number), `invoice_type?` (`"vat_einvoice" | "sales_einvoice" | "pos_cash_register"`).
 - **Returns:** `{ tax_code, invoice_date, temporal_verdict, applicable_regime, earliest_subsequent_adverse_notice_date, triggering_notices, statutory_citations, explanatory_dossier_checklist, warnings, business_risk_summary }`.
 - **Execution Safety:** Paid tier (`law:risk:read`). Evaluates Gate 4 `human_approved` statutory cashless thresholds (`20,000,000 VND` before `2025-07-01`; `5,000,000 VND` on/after `2025-07-01`) and fails closed (`verification_required_unapproved_rule` + `EXECUTION_GATE_BLOCKED`) whenever Gate 4 approval is absent.
+
+### 23. `screen_decree_141`
+- **Parameters:** `mode` (`"hkd_einvoice" | "sme_cit_exemption"`, required), `annual_revenue_vnd` (integer `0..1_000_000_000_000`, required), plus mode-specific fields (`entity_type`, `enterprise_type`, `tax_period_year?`, `locale?`, etc.).
+- **Returns:** Deterministic Decree 141/2026/NĐ-CP screening result with `verdict`, `matched_rule_codes`, `citations`, `requires_accountant_verification: true`, and `disclaimer`. Free tier (`law:read`).
+
+### 24. `screen_decree_441`
+- **Parameters:** `mode` (`"cit_incentive" | "cash_exception"`, required), plus mode-specific fields (`entity_category`, `has_valid_certificate`, `expense_category`, `same_day_same_seller_amount_vnd`, etc.).
+- **Returns:** Deterministic Decree 441/2026/NĐ-CP screening result with `verdict`, `matched_rule_codes`, `incentive_package?` / `cash_exception_detail?`, `citations`, `requires_accountant_verification: true`, and `disclaimer`. Free tier (`law:read`).
+
+### 25. `check_vat_2027`
+- **Parameters:** `category` (`standard_general | coal_eligible_8 | gasoline_fuel | excluded_telecom_finance_real_estate | excluded_metals_mining | excluded_sct_goods | rate_5_percent | rate_0_percent | vat_exempt | uncertain_mixed_bundle`, required), `supply_date` (`YYYY-MM-DD`, required), `invoice_date` (`YYYY-MM-DD`, required), `transaction_type?`, `tax_method?` (`credit | direct_revenue`), `net_amount_vnd?`, `locale?` (`vi | en`).
+- **Returns:** Deterministic Vietnam VAT 2027 cutover (`8% -> 10%` on `2027-01-01`) & Law 48/2024/QH15 result (`status`, `regime`, `applicable_rate_percent`, `rate_badge`, `matched_rule_codes`, `reasons`, `warnings`, `invoice_action_steps`, `citations`, `calculation?`, `requires_accountant_verification: true`, `disclaimer`). Free tier (`law:read`). Companion web tool: [https://luat.app/kiem-tra-vat-2027](https://luat.app/kiem-tra-vat-2027).
