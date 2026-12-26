@@ -2437,6 +2437,10 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions: 5% VAT + 5% non-resident / 0.5% resident PIT.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nGiao dịch chưa phân loại: 5% GTGT + 0,5% cư trú / 5% không cư trú TNCN.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | VAT + PIT |\n| --- | --- |\n| Goods | 1% + 0.5% |\n| Unclassified | 1% + 0.5% |",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUnclassified transactions from non-resident sellers: 5% VAT + 2% PIT.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | Residency | VAT | PIT |\n| --- | --- | --- | --- |\n| Goods | Non-resident | 1% | 1% |\n| Unclassified | Non-resident | 5% | 2% |",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions: 5% VAT + 2% PIT for non-residents.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | VAT | PIT (non-residents) |\n| --- | --- | --- |\n| Goods | 1% | 1% |\n| Unclassified | 5% | 2% |",
     ]) {
       const res = await auditPolicyDocument({
         content: badArt44Policy,
@@ -2465,6 +2469,8 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions are withheld at the highest rate (5% VAT + 2% PIT), not the goods rate (1% VAT + 0.5% PIT).",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions: 5% VAT + 2% resident / 5% non-resident PIT.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | VAT + PIT |\n| --- | --- |\n| Goods | 1% + 0.5% |\n| Services | 5% + 2% |\n| Unclassified | 5% + 2% |",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | Residency | VAT | PIT |\n| --- | --- | --- | --- |\n| Goods | Non-resident | 1% | 1% |\n| Unclassified | Non-resident | 5% | 5% |",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | VAT | PIT (residents / non-residents) |\n| --- | --- | --- |\n| Goods | 1% | 0.5% / 1% |\n| Services | 5% | 2% / 5% |\n| Unclassified | 5% | 2% / 5% |",
     ]) {
       const lawfulArt44 = await auditPolicyDocument({
         content: lawfulArt44Doc,
@@ -2826,11 +2832,13 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
     assert.equal(manyPassVerbsRes.decision, "HOLD");
     assert.ok(passElapsedMs < 1500, `Repeated 'replaced by' scan took too long: ${passElapsedMs}ms`);
 
-    // Lawful "được thay thế bằng", "ceased to apply ... was replaced by", and 2-sentence Art. 53 transition
+    // Lawful "được thay thế bằng", "ceased to apply ... was replaced by", adjacent doc+URI, deeply indented line, and 2-sentence Art. 53 transition
     for (const lawfulHistOrArt53 of [
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nNghị định 117/2025/NĐ-CP đã được thay thế bằng Nghị định 252/2026/NĐ-CP từ 01/07/2026.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nDecree 117/2025/NĐ-CP ceased to apply on 2026-07-01 and was replaced by Decree 252/2026/NĐ-CP.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nDecree 252/2026/NĐ-CP replaces Decree 117/2025/NĐ-CP (vn/nd/2025/117-nd-cp).",
       "Refund policy follows Law 19/2023/QH15.\nThis platform was registered with MOIT (https://online.gov.vn/) before 2026-07-01 under Decree 52/2013/NĐ-CP. It continues operating under Decree 248/2026/NĐ-CP Art. 53.",
+      `MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n${" ".repeat(80)}Decree 252/2026/NĐ-CP replaces Decree 117/2025/NĐ-CP. Short tail.`,
     ]) {
       const okRes = await auditPolicyDocument({
         content: lawfulHistOrArt53,
@@ -2839,6 +2847,31 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       });
       assert.equal(okRes.decision, "ALLOW", `Lawful historical/Art. 53 wording must ALLOW:\n${lawfulHistOrArt53}`);
     }
+
+    // Unrelated longer number (152/2013/NĐ-CP) or different doc type (52/2013/TT-BTC) in same paragraph
+    // must NOT misclassify a lawful Art. 53 52/2013/NĐ-CP citation as EXPIRED
+    const digitBoundaryRes = await auditPolicyDocument({
+      content:
+        "Refund policy follows Law 19/2023/QH15.\nThis marketplace was confirmed with MOIT (https://online.gov.vn/) prior to 2026-07-01 under Decree 52/2013/NĐ-CP and operates under Decree 248/2026/NĐ-CP Art. 53 transition. Reference note cites 152/2013/NĐ-CP and 52/2013/TT-BTC.",
+      asOfDate: "2026-12-26",
+      offline: true,
+    });
+    assert.equal(
+      digitBoundaryRes.citations.operative.find((c) => c.docNumber === "52/2013/NĐ-CP")?.status,
+      "TRANSITIONAL"
+    );
+
+    // Bounded ART_53_PRIOR_CONFIRMATION_RE must not hang on repeated "đăng ký "
+    const repeatedDangKyDoc = `MOIT online.gov.vn & đổi trả hoàn tiền (Law 19/2023/QH15).\n${"đăng ký ".repeat(5_000)}Nghị định 52/2013/NĐ-CP theo Điều 53 Nghị định 248/2026/NĐ-CP.`;
+    const tDk0 = Date.now();
+    const repeatedDangKyRes = await auditPolicyDocument({
+      content: repeatedDangKyDoc,
+      asOfDate: "2026-12-26",
+      offline: true,
+    });
+    const dkElapsedMs = Date.now() - tDk0;
+    assert.equal(repeatedDangKyRes.decision, "HOLD");
+    assert.ok(dkElapsedMs < 1500, `Repeated 'đăng ký' scan took too long: ${dkElapsedMs}ms`);
 
     // Two-sentence Art. 53 WITHOUT prior registration must still HOLD
     const twoSentenceNoPrior = await auditPolicyDocument({
