@@ -757,6 +757,11 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Khách hàng từ chối xác thực sinh trắc học chỉ cần OTP.",
       "Khách hàng không được cấp CCCD gắn chip thì miễn sinh trắc học.",
       "Biometric verification is not mandatory for any transfer.",
+      "Biometric verification is no longer required for transfers above 10,000,000 VND.",
+      "We no longer require biometric verification.",
+      "Customers do not need to complete biometric verification.",
+      "Customers are not required to complete biometric verification.",
+      "Executing transfers above 10,000,000 VND without biometric verification is not strictly prohibited.",
       "Transfers of any amount do not require biometric verification.",
       "No biometric verification is required for transfers.",
       "Transfers above 10,000,000 VND may bypass biometric verification.",
@@ -844,6 +849,9 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Transfers must not bypass biometric verification.",
       "Transfers must not be executed without requiring biometric verification.",
       "Transfers above 10,000,000 VND must not be processed using SMS OTP only.",
+      "Executing transfers above 10,000,000 VND without biometric verification is strictly prohibited.",
+      "Transfers above 10,000,000 VND without biometric verification will be automatically rejected.",
+      "Transfers above 10,000,000 VND without biometric verification must be immediately blocked.",
       "Do not process transfers using OTP only.",
       "OTP-only transfers that exceed 10M are blocked.",
       "Transfers up to 10,000,000 VND may use SMS OTP only unless cumulative daily transfers exceed 20,000,000 VND.",
@@ -1535,6 +1543,32 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       assert.deepEqual(seenArticles, ["Điều 25", "Điều 999"]);
       assert.equal(multiArtDoc.decision, "HOLD");
       assert.ok(multiArtDoc.allFindings.some((f) => f.ruleId === "citation-not-found"));
+
+      // Regression 9 (P1): Many distinct articles of one expired statute on a single line must run in linear time
+      // and must NOT serialize internal `occurrences` arrays into the report (preventing quadratic report blowup)
+      const manyArtParts = [];
+      for (let idx = 1; idx <= 2000; idx += 1) {
+        manyArtParts.push(`Điều ${idx} 101/2012/NĐ-CP`);
+      }
+      const tMany = Date.now();
+      const manyArtDoc = await auditComplianceDocument({
+        content: manyArtParts.join(" "),
+        asOfDate: "2026-07-01",
+        offline: true,
+      });
+      const manyElapsedMs = Date.now() - tMany;
+      assert.equal(manyArtDoc.decision, "HOLD");
+      assert.equal(manyArtDoc.citations.totalCitations, 2000);
+      assert.ok(
+        manyArtDoc.citations.operative.every((c) => !Object.hasOwn(c, "occurrences")),
+        "Internal occurrences array must be stripped from verified citation output"
+      );
+      const serializedBytes = Buffer.byteLength(JSON.stringify(manyArtDoc), "utf8");
+      assert.ok(manyElapsedMs < 1500, `Expected linear-time <1500ms on 2000 articles, took ${manyElapsedMs}ms`);
+      assert.ok(
+        serializedBytes < 10_000_000,
+        `Expected linear report size <10MB (~4KB/citation, vs >1GB quadratic), got ${serializedBytes} bytes`
+      );
 
       // Regression 4: Expired statute in historical-replacement phrasing returning confidence="insufficient_evidence"
       // must fail closed to HOLD (never cleared by historical-replacement exception)

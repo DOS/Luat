@@ -588,6 +588,8 @@ function isSingleOccurrenceHistoricalReplacement(
   return sawExpired;
 }
 
+const HISTORICAL_REPLACEMENT_CACHE = new WeakMap();
+
 /**
  * Verifies directional, un-negated historical-replacement phrasing against a CONFIRMED successor
  * statute across EVERY occurrence of the expired citation on the line:
@@ -612,18 +614,35 @@ function isHistoricalReplacementContext(
     return false;
   }
 
+  let cacheMap = null;
+  let cacheKey = null;
+  if (Array.isArray(claimOrOccurrences)) {
+    cacheKey = `${expiredIds.join("|")}::${successorIds.join("|")}::${claimOrOccurrences.length}`;
+    cacheMap = HISTORICAL_REPLACEMENT_CACHE.get(claimOrOccurrences);
+    if (cacheMap && cacheMap.has(cacheKey)) {
+      return cacheMap.get(cacheKey);
+    }
+  }
+
   const occurrences = Array.isArray(claimOrOccurrences)
     ? claimOrOccurrences.filter((t) => typeof t === "string" && t.trim().length > 0)
     : typeof claimOrOccurrences === "string" && claimOrOccurrences.trim().length > 0
       ? [claimOrOccurrences]
       : [];
-  if (occurrences.length === 0) {
-    return false;
-  }
+  const result =
+    occurrences.length > 0 &&
+    occurrences.every((occ) =>
+      isSingleOccurrenceHistoricalReplacement(occ, expiredIds, successorIds)
+    );
 
-  return occurrences.every((occ) =>
-    isSingleOccurrenceHistoricalReplacement(occ, expiredIds, successorIds)
-  );
+  if (Array.isArray(claimOrOccurrences) && cacheKey) {
+    if (!cacheMap) {
+      cacheMap = new Map();
+      HISTORICAL_REPLACEMENT_CACHE.set(claimOrOccurrences, cacheMap);
+    }
+    cacheMap.set(cacheKey, result);
+  }
+  return result;
 }
 
 function extractClaimWindow(rawLine, matchIndex, matchLength, maxLen = 320) {
@@ -777,10 +796,20 @@ export function extractLegalCitations(lines) {
   };
 }
 
+function stripInternalCitationFields(cit) {
+  if (!cit || typeof cit !== "object") return cit;
+  const { occurrences: _internalOccurrences, ...publicCit } = cit;
+  return publicCit;
+}
+
 /**
  * Evaluates a single citation deterministically in `--offline` mode at `asOfDate`.
  */
 export function verifyCitationOffline(citation, asOfDate) {
+  return stripInternalCitationFields(verifyCitationOfflineCore(citation, asOfDate));
+}
+
+function verifyCitationOfflineCore(citation, asOfDate) {
   const validDate = validateIsoDate(asOfDate, "as_of_date");
 
   if (citation.invalidSyntax) {
@@ -1564,7 +1593,7 @@ export class DosLawFintechClient {
       };
     }
 
-    return {
+    return stripInternalCitationFields({
       ...citation,
       mode: "live",
       asOfDate: validDate,
@@ -1581,7 +1610,7 @@ export class DosLawFintechClient {
       resolvedUrl,
       warnings,
       finding,
-    };
+    });
   }
 
   /**
@@ -2011,13 +2040,13 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
     /(?:(?:formerly|previously|raised\s+from|increased\s+from|up\s+from|replaced(?:\s+the)?\s+(?:(?:old|prior|previous|former)\s+)?(?:(?:threshold|limit)\s+)?(?:of\s+)?|old\s+threshold(?:\s+of)?|trước\s+đây(?:\s+là)?|tăng\s+từ(?:\s+mức)?|thay\s+thế\s+(?:mức|ngưỡng))\s*(?:vnd\s*)?300(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))|(?<![\d.,])300(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))(?:\s*(?:vnd|đồng|dong))?\s*(?:to|->|→|lên|thành)\s*400(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}])))/iu;
 
   const waivedBioGlobalRe =
-    /(?:(?:sms\s*)?otp[- ]?only|chỉ\s*(?:cần|dùng)\s*(?:mã\s+|sms\s+)?otp|(?:không\s*(?:yêu cầu|bắt buộc|cần|phải)|miễn|bỏ\s*qua)\s*(?:(?:khách\s+hàng|người\s+dùng)\s+)?(?:thực\s+hiện\s+)?(?:xác thực\s+(?:(?:bằng|qua)\s+)?)?sinh trắc học|sinh trắc học\s+(?:là\s+)?không\s+(?:bắt buộc|cần thiết|yêu cầu)|(?:waiv(?:e[sd]?|ing)|bypass(?:ed|ing)?|skip(?:ped|ping)?|exempt(?:ed)?\s+from)\s+(?:mandatory\s+|strong\s+)?biometric|(?:(?<![\p{L}\p{N}])(?:not|never)|n['’]t)\s+(?:require|need|mandate)\s+(?:(?:customers?|users?)\s+to\s+(?:complete|perform|provide|pass)\s+)?(?:any\s+|mandatory\s+)?biometric|(?<![\p{L}\p{N}])no\s+biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:required|needed|necessary|mandatory)|biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are|(?:may|can|will|shall|should|must)\s+be|(?:has|have)\s+been)\s+)?(?:optional|not\s*(?:required|mandatory|compulsory|necessary|needed)|waived|bypassed|skipped)|without\s*(?:(?:requiring|needing|any|the\s+need\s+for)\s+)?(?:mandatory\s+|strong\s+)?biometric)/giu;
+    /(?:(?:sms\s*)?otp[- ]?only|chỉ\s*(?:cần|dùng)\s*(?:mã\s+|sms\s+)?otp|(?:không\s*(?:yêu cầu|bắt buộc|cần|phải)|miễn|bỏ\s*qua)\s*(?:(?:khách\s+hàng|người\s+dùng)\s+)?(?:thực\s+hiện\s+)?(?:xác thực\s+(?:(?:bằng|qua)\s+)?)?sinh trắc học|sinh trắc học\s+(?:là\s+)?không\s+(?:bắt buộc|cần thiết|yêu cầu)|(?:waiv(?:e[sd]?|ing)|bypass(?:ed|ing)?|skip(?:ped|ping)?|exempt(?:ed)?\s+from)\s+(?:mandatory\s+|strong\s+)?biometric|(?:(?<![\p{L}\p{N}])(?:not|never|no\s+longer)|n['’]t)\s+(?:require[d]?|need(?:ed)?|mandate[d]?)\s+(?:(?:(?:customers?|users?)\s+)?to\s+(?:complete|perform|provide|pass|undergo)\s+)?(?:any\s+|mandatory\s+)?biometric|(?<![\p{L}\p{N}])no\s+biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:required|needed|necessary|mandatory)|biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are|(?:may|can|will|shall|should|must)\s+be|(?:has|have)\s+been)\s+)?(?:optional|(?:not|no\s+longer)\s+(?:required|mandatory|compulsory|necessary|needed)|waived|bypassed|skipped)|without\s*(?:(?:requiring|needing|any|the\s+need\s+for)\s+)?(?:mandatory\s+|strong\s+)?biometric)/giu;
   const bioProhibitionAfterWaiverRe =
-    /(?:(?:is|are|(?:will|must|shall|should)\s+be|bị|sẽ\s+bị)\s+(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|từ\s+chối|chặn|(?:nghiêm\s+)?cấm)|(?:is|are|will|shall|should)\s+(?:not|never)\s+(?:be\s+)?(?:permitted|allowed|accepted|used|processed|executed|approved)|(?:must\s+not|may\s+not|cannot|can['’]t|can\s+not)\s+(?:be\s+)?(?:used|accepted|permitted|allowed|processed|executed)|không\s+(?:được(?!\s+(?:cấp|nhận|hưởng|trang\s+bị|hỗ\s+trợ|giao)(?![\p{L}\p{N}]))(?:\s+(?:phép|chấp\s+nhận|thực\s+hiện))?|chấp\s+nhận))/iu;
+    /(?:(?:is|are|(?:will|must|shall|should)\s+be|bị|sẽ\s+bị)\s+(?:(?:strictly|expressly|absolutely|automatically|immediately|always)\s+)?(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|từ\s+chối|chặn|(?:nghiêm\s+)?cấm)|(?:is|are|will|shall|should)\s+(?:not|never|no\s+longer)\s+(?:be\s+)?(?:(?:strictly|automatically|always)\s+)?(?:permitted|allowed|accepted|used|processed|executed|approved)|(?:must\s+not|may\s+not|cannot|can['’]t|can\s+not)\s+(?:be\s+)?(?:used|accepted|permitted|allowed|processed|executed)|không\s+(?:được(?!\s+(?:cấp|nhận|hưởng|trang\s+bị|hỗ\s+trợ|giao)(?![\p{L}\p{N}]))(?:\s+(?:phép|chấp\s+nhận|thực\s+hiện))?|chấp\s+nhận))/iu;
   const bioProhibitionBeforeWaiverRe =
     /(?<![\p{L}\p{N}])(?:prohibit(?:s|ed)?|forbid(?:s|den)?|disallow(?:s|ed)?|reject(?:s|ed)?|block(?:s|ed)?|(?:not|never)\s+(?:be\s+)?(?:allow(?:ed)?|permit(?:ted)?|accept(?:ed)?|authoriz(?:e|ed)|process(?:ed)?|execut(?:e|ed)|approv(?:e|ed)|complet(?:e|ed)|proceed)|cannot|can['’]t|can\s+not|must\s+not|may\s+not|cấm|từ\s+chối|chặn|không\s+(?:được(?!\s+(?:cấp|nhận|hưởng|trang\s+bị|hỗ\s+trợ|giao)(?![\p{L}\p{N}]))(?:\s+phép|\s+thực\s+hiện)?|chấp\s+nhận|cho\s+phép|miễn))(?![\p{L}\p{N}])/iu;
   const negatedProhibitionVerbRe =
-    /(?<![\p{L}\p{N}])(?:not|never|won['’]t|will\s+not|shall\s+not|do\s+not|does\s+not|did\s+not|don['’]t|doesn['’]t|didn['’]t|không)\s+(?:be\s+)?(?:prohibit(?:ed)?|forbid(?:den)?|disallow(?:ed)?|reject(?:ed)?|block(?:ed)?|decline[d]?|deny|denied|cấm|từ\s+chối|chặn)(?![\p{L}\p{N}])/iu;
+    /(?<![\p{L}\p{N}])(?:not|never|won['’]t|will\s+not|shall\s+not|do\s+not|does\s+not|did\s+not|don['’]t|doesn['’]t|didn['’]t|không)\s+(?:be\s+)?(?:(?:strictly|expressly|absolutely|automatically|immediately|always)\s+)?(?:prohibit(?:ed)?|forbid(?:den)?|disallow(?:ed)?|reject(?:ed)?|block(?:ed)?|decline[d]?|deny|denied|cấm|từ\s+chối|chặn)(?![\p{L}\p{N}])/iu;
   const leadingNoSubjectRe =
     /(?:^|[,;])\s*(?:[-*•]\s+)?(?<![\p{L}\p{N}])no\s+(?:transfer|payment|transaction|disbursement|wire)s?(?!\s+(?:limit|cap|fee|charge|threshold|minimum|maximum|rule)s?(?![\p{L}\p{N}]))(?![\p{L}\p{N}])/iu;
   const leadingNoExecutionPredicateRe =
@@ -2573,10 +2602,12 @@ export async function auditComplianceDocument({
         fetchImpl,
       });
 
-  const verifiedCitations = await verifyExtractedCitations(extracted.all, effectiveAsOfDate, {
-    offline,
-    client,
-  });
+  const verifiedCitations = (
+    await verifyExtractedCitations(extracted.all, effectiveAsOfDate, {
+      offline,
+      client,
+    })
+  ).map(stripInternalCitationFields);
   const partitionedVerified = partitionOperativeAndVbhn(verifiedCitations);
 
   const clauseFindings = runPolicyClauseHeuristics(lines, effectiveAsOfDate);
@@ -3625,7 +3656,7 @@ export async function auditPaymentBatch({
             failureCache: citationFailureCache,
           })
         )[0];
-    verifiedCitations.push(res);
+    verifiedCitations.push(stripInternalCitationFields(res));
     if (res.finding) {
       allFindings.push(res.finding);
       const targetTx = normalizedTxs.find((t) => t.row_index === cit.rowIndex);
