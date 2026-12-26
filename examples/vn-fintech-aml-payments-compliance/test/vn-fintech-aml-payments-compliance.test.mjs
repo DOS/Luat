@@ -891,6 +891,8 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Giao dịch không được bỏ qua xác thực sinh trắc học.",
       "OTP-only is permitted up to 10M VND while the daily total stays under 20M VND.",
       "Transfers up to 10,000,000 VND and up to 20,000,000 VND per day may use OTP only.",
+      "Transfers not exceeding 10,000,000 VND per transaction and not exceeding 20,000,000 VND per day may use SMS OTP only.",
+      "Giao dịch không vượt quá 10.000.000 đồng/lần và không vượt quá 20.000.000 đồng/ngày chỉ cần OTP.",
       "Transfers of 10,000,000 VND or less may use OTP only while daily total stays <= 20,000,000 VND.",
       "Giao dịch từ 10.000.000 VND trở xuống không yêu cầu sinh trắc học khi tổng trong ngày không vượt quá 20.000.000 VND.",
       "Giao dịch không vượt quá 10.000.000 VND không yêu cầu sinh trắc học khi tổng trong ngày không vượt quá 20.000.000 VND.",

@@ -2339,6 +2339,8 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
             waiverToSubIdx.set(waiverMatch, subIdx);
           }
 
+          const negatedUpperCapRe =
+            /(?<![\p{L}\p{N}])(?:(?:(?:do|does)\s+)?not\s+(?:exceed(?:ing)?|over|above|more\s+than)|no\s+more\s+than|không\s+(?:vượt(?:\s+quá)?|trên))(?![\p{L}\p{N}])/giu;
           const ownUpperQualifierRe =
             /(?:(?<![\p{L}\p{N}])(?:above|over|exceeding|more\s+than|greater\s+than|not\s+less\s+than|not\s+under|not\s+below|trên|vượt|không\s+dưới|không\s+nhỏ\s+hơn)(?![\p{L}\p{N}])|>)/iu;
           const capInheritSepRe =
@@ -2349,11 +2351,12 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
           for (const waiverMatch of unprohibitedWaivers) {
             const idx = waiverToSubIdx.get(waiverMatch);
             const predicateSegments = [subclauses[idx].text];
+            const ownSubWithoutNegatedCap = subclauses[idx].text.replace(negatedUpperCapRe, " ");
             if (
               idx > 0 &&
               capInheritSepRe.test(subclauses[idx].leadingSep) &&
               !subHasUnprohibitedWaiver.has(idx - 1) &&
-              !ownUpperQualifierRe.test(subclauses[idx].text)
+              !ownUpperQualifierRe.test(ownSubWithoutNegatedCap)
             ) {
               for (let j = idx - 1; j >= 0; j -= 1) {
                 if (subHasUnprohibitedWaiver.has(j) || independentActionVerbRe.test(subclauses[j].text)) {
