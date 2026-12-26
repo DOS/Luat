@@ -2,7 +2,7 @@
  * Repo-level Contract & Hygiene Test Suite for `examples/zalo-miniapp-compliance` (Issue #590).
  *
  * Verifies:
- * 1. Exact file layout, `package.json` @ `0.51.0` (matching repo SDK version), zero runtime
+ * 1. Exact file layout, `package.json` @ `0.52.0` (matching repo SDK version), zero runtime
  *    and dev dependencies, `Apache-2.0` license, Node.js >= 20 ESM, valid `app-config.json`.
  * 2. Zero retired hosts (`law.dos.ai`), zero `tenant_org_id`, zero obsolete TTHC codes,
  *    and zero hardcoded real secrets across the starter directory.
@@ -84,7 +84,7 @@ function collectFiles(dir) {
 }
 
 describe("examples/zalo-miniapp-compliance repo-level contract (Issue #590)", () => {
-  it("ships all required files, zero-dependency package.json at 0.51.0, and valid Zalo app-config.json", () => {
+  it("ships all required files, zero-dependency package.json at 0.52.0, and valid Zalo app-config.json", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(
         existsSync(join(STARTER_DIR, rel)),
@@ -95,7 +95,7 @@ describe("examples/zalo-miniapp-compliance repo-level contract (Issue #590)", ()
     const tsPkg = JSON.parse(readFileSync(join(REPO_ROOT, "sdks/typescript/package.json"), "utf8"));
     const pkg = JSON.parse(readFileSync(join(STARTER_DIR, "package.json"), "utf8"));
     assert.equal(pkg.version, tsPkg.version);
-    assert.equal(pkg.version, "0.51.0");
+    assert.equal(pkg.version, "0.52.0");
     assert.equal(pkg.type, "module");
     assert.equal(pkg.license, "Apache-2.0");
     assert.equal(Object.keys(pkg.dependencies || {}).length, 0);
@@ -103,7 +103,7 @@ describe("examples/zalo-miniapp-compliance repo-level contract (Issue #590)", ()
 
     const appConfig = JSON.parse(readFileSync(join(STARTER_DIR, "app-config.json"), "utf8"));
     assert.equal(appConfig.dosCompliance?.allowClientApiKey, false);
-    assert.equal(appConfig.dosCompliance?.starterVersion, "0.51.0");
+    assert.equal(appConfig.dosCompliance?.starterVersion, "0.52.0");
     assert.equal(appConfig.dosCompliance?.disclaimers?.en, EN_DISCLAIMER);
     assert.equal(appConfig.dosCompliance?.disclaimers?.vi, VI_DISCLAIMER);
     assert.equal(HS_TARIFF_REGIMES.length, 21);

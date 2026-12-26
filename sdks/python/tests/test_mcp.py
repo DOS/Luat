@@ -58,7 +58,7 @@ class DosLawMcpClientTests(unittest.TestCase):
         self.assertEqual(requests[0]["url"], "https://api.dos.ai/mcp/law")
         self.assertEqual(
             requests[0]["body"]["params"]["clientInfo"],
-            {"name": "dos-law", "version": "0.51.0"},
+            {"name": "dos-law", "version": "0.52.0"},
         )
         self.assertEqual(requests[1]["body"]["method"], "notifications/initialized")
         self.assertNotIn("id", requests[1]["body"])

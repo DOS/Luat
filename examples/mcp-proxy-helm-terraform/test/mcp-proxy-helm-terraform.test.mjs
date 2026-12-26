@@ -50,7 +50,7 @@ describe("Enterprise MCP Gateway Helm Chart & Terraform Module static validator"
     assert.equal(result.ok, true, `Unexpected validation errors:\n${result.errors.join("\n")}`);
     assert.equal(result.summary.templatesChecked, REQUIRED_HELM_TEMPLATES.length);
     assert.equal(result.summary.terraformChecked, REQUIRED_TERRAFORM_FILES.length);
-    assert.equal(BLUEPRINT_VERSION, "0.51.0");
+    assert.equal(BLUEPRINT_VERSION, "0.52.0");
     assert.equal(CANONICAL_UPSTREAM_MCP_URL, "https://api.dos.ai/mcp/law");
     assert.equal(CANONICAL_MCP_PROTOCOL_VERSION, "2025-03-26");
     assert.equal(EXPECTED_MCP_TOOL_COUNT, 22);
@@ -84,7 +84,7 @@ describe("Enterprise MCP Gateway Helm Chart & Terraform Module static validator"
     const badApi = RAW_CHART.replace("apiVersion: v2", "apiVersion: v1");
     assert.ok(validateChartManifest(badApi).some((e) => e.includes('apiVersion must be "v2"')));
 
-    const badVersion = RAW_CHART.replace("version: 0.51.0", "version: 0.43.0");
+    const badVersion = RAW_CHART.replace("version: 0.52.0", "version: 0.43.0");
     assert.ok(validateChartManifest(badVersion).some((e) => e.includes("Chart.yaml version")));
   });
 

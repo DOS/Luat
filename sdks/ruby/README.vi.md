@@ -19,7 +19,7 @@ SDK Ruby 3.2+ chính thức **không phụ thuộc thư viện ngoài** (*zero-d
 
 ```ruby
 # Gemfile (RubyGems khi phát hành, hoặc trực tiếp từ Git):
-gem "dos-law", "~> 0.51.0"
+gem "dos-law", "~> 0.52.0"
 # Hoặc cài từ mã nguồn:
 # gem "dos-law", git: "https://github.com/DOS/Luat.git", glob: "sdks/ruby/dos-law.gemspec"
 ```

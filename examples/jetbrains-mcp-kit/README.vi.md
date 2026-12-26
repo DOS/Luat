@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** [English](./README.md) | Tiếng Việt
 
-Bộ khởi tạo **không phụ thuộc thư viện bên thứ ba** (`Node.js >= 20`, v`0.51.0`) dành cho **JetBrains IDEs (IntelliJ IDEA, WebStorm, PyCharm, GoLand, Rider, PhpStorm, CLion, RustRover)**, bao gồm:
+Bộ khởi tạo **không phụ thuộc thư viện bên thứ ba** (`Node.js >= 20`, v`0.52.0`) dành cho **JetBrains IDEs (IntelliJ IDEA, WebStorm, PyCharm, GoLand, Rider, PhpStorm, CLion, RustRover)**, bao gồm:
 
 1. **Cấu hình JSON MCP cho JetBrains AI Assistant / Junie** ([`jetbrains/mcp.json`](./jetbrains/mcp.json)) cố định về `https://api.dos.ai/mcp/law` (`MCP-Protocol-Version: 2025-03-26`), hỗ trợ đầy đủ **22 công cụ MCP pháp luật Việt Nam**.
 2. **External Tools XML** ([`jetbrains/external-tools/DOS_Law_Tools.xml`](./jetbrains/external-tools/DOS_Law_Tools.xml)) kết hợp **CLI Node.js rà soát trích dẫn / mã HS / mã TTHC theo tệp** ([`src/audit-file.mjs`](./src/audit-file.mjs)) có liên kết nhấp trực tiếp `$FILE_PATH$:$LINE$:$COLUMN$` trong cửa sổ Run của JetBrains.

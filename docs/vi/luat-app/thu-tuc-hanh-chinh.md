@@ -30,8 +30,8 @@ Tra cứu Thủ tục hành chính (TTHC) thuộc **nhóm đọc miễn phí (`A
 - **Công cụ MCP 2025-03-26 (`https://api.dos.ai/mcp/law`):**
   - `search_procedures` — Tìm kiếm TTHC trên 7.145 thủ tục DVCQG (miễn phí, chỉ đọc).
   - `get_procedure` — Lấy đầy đủ thành phần hồ sơ, lệ phí, trình tự, tệp đính kèm và cảnh báo độ trễ căn cứ pháp lý (miễn phí, chỉ đọc).
-- **8 SDK Chính thức (Zero-Dependency) & Đồng bộ 7/7 CLI `dos-law-check procedures`:** Có sẵn trên TypeScript (`@dos.ai/law`), Python (`dos-law` sync & async), Go, PHP, .NET, Java, Rust và Ruby (`dos-law` gem, `v0.51.0`), với 7/7 CLI hỗ trợ đầy đủ `dos-law-check procedures` (`--validate-code`, `search`, `detail`, `--mock`).
-- **Hệ sinh thái Starter, Office & Tự động hóa No-Code (`v0.51.0`):**
+- **8 SDK Chính thức (Zero-Dependency) & Đồng bộ 7/7 CLI `dos-law-check procedures`:** Có sẵn trên TypeScript (`@dos.ai/law`), Python (`dos-law` sync & async), Go, PHP, .NET, Java, Rust và Ruby (`dos-law` gem, `v0.52.0`), với 7/7 CLI hỗ trợ đầy đủ `dos-law-check procedures` (`--validate-code`, `search`, `detail`, `--mock`).
+- **Hệ sinh thái Starter, Office & Tự động hóa No-Code (`v0.52.0`):**
   - **Microsoft Word Add-in & Google Docs Add-on Starters (`examples/word-addin/`, `examples/google-docs-addon/`):** Bảng công cụ pháp chế doanh nghiệp kiểm chứng trích dẫn hợp đồng, nhận diện VBHN, Playbook & checklist redline, tra cứu rủi ro MST/HS/FTA và tra cứu TTHC DVCQG.
   - **5 Chat Bot (`/thutuc` / `/luat thutuc`):** Zalo OA, Slack/Lark, Telegram, Discord và Microsoft Teams.
   - **3 Extension:** Chrome/Edge Browser Extension, VS Code Extension và Raycast Extension tự động nhận diện URL `https://dichvucong.gov.vn/` và tra cứu TTHC.

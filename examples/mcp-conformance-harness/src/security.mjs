@@ -14,7 +14,7 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
-export const HARNESS_VERSION = "0.51.0";
+export const HARNESS_VERSION = "0.52.0";
 export const MCP_PROTOCOL_VERSION = "2025-03-26";
 export const DEFAULT_MCP_ENDPOINT = "https://api.dos.ai/mcp/law";
 export const LUAT_APP_ORIGIN_PREFIX = "https://luat.app/";

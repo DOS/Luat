@@ -41,7 +41,7 @@ jobs:
 
       - name: Kiểm tra trích dẫn pháp luật Việt Nam
         id: legal_audit
-        uses: DOS/Luat/actions/audit-citations@v0.51.0 # Nên ghim theo release tag hoặc commit SHA khi chạy production
+        uses: DOS/Luat/actions/audit-citations@v0.52.0 # Nên ghim theo release tag hoặc commit SHA khi chạy production
         with:
           paths: |
             docs/**/*.md
@@ -67,7 +67,7 @@ jobs:
 
 ```yaml
       - uses: actions/checkout@v7
-      - uses: DOS/Luat/actions/audit-citations@v0.51.0 # Nên ghim theo release tag hoặc commit SHA khi chạy production
+      - uses: DOS/Luat/actions/audit-citations@v0.52.0 # Nên ghim theo release tag hoặc commit SHA khi chạy production
         with:
           paths: "README.md docs/*.md"
 ```

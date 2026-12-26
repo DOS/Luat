@@ -21,7 +21,7 @@ import {
 import { syncWatchlistToLarkBase } from "./sync.mjs";
 
 function printHelp() {
-  console.log(`DOS Legal Core -> Lark Base (Bitable) Legal Register Sync (v0.51.0)
+  console.log(`DOS Legal Core -> Lark Base (Bitable) Legal Register Sync (v0.52.0)
 
 Usage:
   node src/cli.mjs [options]

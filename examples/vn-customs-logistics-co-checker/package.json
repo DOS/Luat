@@ -1,6 +1,6 @@
 {
   "name": "vn-customs-logistics-co-checker",
-  "version": "0.51.0",
+  "version": "0.52.0",
   "private": true,
   "description": "Zero-dependency Node.js 20+ ESM Vietnam Customs, Logistics HS & 21-FTA C/O Batch Compliance Checker starter calling DOS Legal Core (https://api.dos.ai/v1/law).",
   "license": "Apache-2.0",

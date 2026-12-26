@@ -260,7 +260,7 @@ export async function handleLawRequest(
     return jsonResponse(200, {
       ok: true,
       service: "nuxt-dos-law-app",
-      version: "0.51.0",
+      version: "0.52.0",
     });
   }
 

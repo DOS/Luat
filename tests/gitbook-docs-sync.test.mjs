@@ -445,7 +445,7 @@ test("English GitBook space (docs/.gitbook.yaml & docs/SUMMARY.md) is valid and 
   }
 });
 
-test("English homepage (docs/README.md) publishes accurate v0.51.0 ecosystem counts and zero ../ links", () => {
+test("English homepage (docs/README.md) publishes accurate v0.52.0 ecosystem counts and zero ../ links", () => {
   const readme = readFileSync(join(REPO_ROOT, "docs", "README.md"), "utf8");
   for (const token of [
     "37 REST",

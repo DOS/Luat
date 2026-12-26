@@ -41,7 +41,7 @@ jobs:
 
       - name: Audit Vietnamese Legal Citations
         id: legal_audit
-        uses: DOS/Luat/actions/audit-citations@v0.51.0 # Pin to a release tag or commit SHA in production
+        uses: DOS/Luat/actions/audit-citations@v0.52.0 # Pin to a release tag or commit SHA in production
         with:
           paths: |
             docs/**/*.md
@@ -67,7 +67,7 @@ jobs:
 
 ```yaml
       - uses: actions/checkout@v7
-      - uses: DOS/Luat/actions/audit-citations@v0.51.0 # Pin to a release tag or commit SHA in production
+      - uses: DOS/Luat/actions/audit-citations@v0.52.0 # Pin to a release tag or commit SHA in production
         with:
           paths: "README.md docs/*.md"
 ```
