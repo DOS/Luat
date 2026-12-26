@@ -2310,6 +2310,7 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nDecree 252/2026/NĐ-CP has not replaced Decree 117/2025/NĐ-CP.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nNghị định 117/2025/NĐ-CP chưa bị bãi bỏ bởi Nghị định 252/2026/NĐ-CP.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nDecree 252/2026/NĐ-CP replaces Decree 117/2025/NĐ-CP. The platform withholds VAT & PIT under vn/nd/2025/117-nd-cp.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nDecree 252/2026/NĐ-CP replaces Decree 117/2025/NĐ-CP, with VAT and PIT withheld in accordance with Decree 117/2025/NĐ-CP.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nThe platform continues to withhold under Decree 117/2025/NĐ-CP, not Decree 252/2026/NĐ-CP, as before 2026-07-01.",
     ]) {
       const res = await auditPolicyDocument({
@@ -2353,6 +2354,20 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
     assert.equal(pluralRepealNegatedHold.decision, "HOLD");
     assert.equal(pluralRepealNegatedHold.citations.expiredOrSupersededCount, 2);
 
+    // 1a2. P2 regression: Arts. and Ch. abbreviations must NOT split lawful historical replacement clauses
+    const artsAbbrevAllow = await auditPolicyDocument({
+      content:
+        "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nDecree 252/2026/NĐ-CP (Ch. III, Arts. 43-46) replaces Decree 117/2025/NĐ-CP.",
+      asOfDate: "2026-12-26",
+      offline: true,
+    });
+    assert.equal(artsAbbrevAllow.decision, "ALLOW");
+    assert.equal(artsAbbrevAllow.summary.totalFindings, 0);
+    assert.equal(
+      artsAbbrevAllow.citations.operative.find((c) => c.docNumber === "117/2025/NĐ-CP")?.status,
+      "HISTORICAL_REFERENCE"
+    );
+
     // 1b. P1/P2 regression: ineligible Art. 53 claims (post-cutover registration, negated 248/2026, negated prior registration, mixed operative clause / URI) MUST HOLD
     for (const badArt53Policy of [
       "MOIT online.gov.vn & refund policy (Law 19/2023/QH15).\nThis platform registered in August 2026 under Decree 52/2013/NĐ-CP pursuant to Decree 248/2026/NĐ-CP Art. 53.",
@@ -2382,7 +2397,9 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions are withheld at the goods rate, not withheld at the highest rate.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nGiao dịch không xác định được áp dụng mức hàng hóa, không khấu trừ theo mức cao nhất.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nGoods 1% VAT + 0.5% PIT, services 5% VAT + 2% PIT, and unclassified transactions 1% VAT + 0.5% PIT.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nGoods 1% VAT + 0.5% PIT, services 5% VAT + 2% PIT and unclassified transactions 1% VAT + 0.5% PIT.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nHàng hóa 1% GTGT + 0,5% TNCN, dịch vụ 5% GTGT + 2% TNCN, giao dịch chưa phân loại 1% GTGT + 0,5% TNCN.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nHàng hóa 1% GTGT + 0,5% TNCN, dịch vụ 5% GTGT + 2% TNCN và giao dịch chưa phân loại 1% GTGT + 0,5% TNCN.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nWhere the platform cannot determine whether a transaction is goods, services, or transport, it defaults to the 1% VAT goods rate.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nGiao dịch không xác định được hàng hóa, dịch vụ áp dụng mức thấp nhất.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nFor undetermined transactions, goods rate applies.",

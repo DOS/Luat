@@ -753,7 +753,7 @@ export const computeDecree117Withholding = computePlatformWithholding;
 // Citation Extraction & Point-in-Time Verification (Offline & Live)
 // ---------------------------------------------------------------------------
 
-const LEGAL_CLAUSE_SPLIT_RE = /(?:;|(?<!\b(?:Art|No|Sec|Cl|Pt))\.(?=\s|$))+/iu;
+const LEGAL_CLAUSE_SPLIT_RE = /(?:;|(?<!\b(?:Arts?|Nos?|Secs?|Cls?|Pts?|Ch))\.(?=\s|$))+/iu;
 const ART_53_LEGACY_DOC_RE = /(?:52\/2013|52-nd-cp|85\/2021|85-nd-cp)/i;
 
 function splitLegalClauses(text) {
@@ -868,11 +868,11 @@ function isHistoricalReplacementContext(
   const expiredIdRe = new RegExp(`(?:${expiredPattern})`, "i");
   const expiredGlobalRe = new RegExp(`(?:${expiredPattern})`, "gi");
   const operativePrefixRe =
-    /(?:\b(?:under|pursuant\s+to|comply\s+with|still\s+(?:applies|apply|uses|use|withholds|withhold|operates|operate|follows|follow)|applies|uses|follows|governs|continues?\s+(?:to\s+)?(?:withhold|apply|use|operate|follow))\b|(?<!\p{L})(?:theo|căn\s+cứ(?:\s+vào)?|vẫn\s+(?:áp\s+dụng|khấu\s+trừ|dùng|thực\s+hiện)|áp\s+dụng|tiếp\s+tục\s+(?:áp\s+dụng|khấu\s+trừ)))\s*(?:(?:the\s+)?(?:decree|law|circular|nghị\s+định|luật|thông\s+tư)\s+)?(?:no\.?\s*)?$/iu;
+    /(?:\b(?:under|pursuant\s+to|in\s+accordance\s+with|based\s+on|per|comply\s+with|withheld\s+(?:at|under|per|by)|deducted\s+(?:at|under|per|by)|applied\s+(?:at|under|per|by)|still\s+(?:applies|apply|uses|use|withholds|withhold|operates|operate|follows|follow)|applies|uses|follows|governs|continues?\s+(?:to\s+)?(?:withhold|apply|use|operate|follow))\b|(?<!\p{L})(?:theo|căn\s+cứ(?:\s+vào)?|dựa\s+trên|phù\s+hợp\s+với|vẫn\s+(?:áp\s+dụng|khấu\s+trừ|dùng|thực\s+hiện)|áp\s+dụng|tiếp\s+tục\s+(?:áp\s+dụng|khấu\s+trừ)))\s*(?:(?:the\s+)?(?:decree|law|circular|nghị\s+định|luật|thông\s+tư)\s+)?(?:no\.?\s*)?$/iu;
   const operativeSuffixRe =
     /^\s*(?:\b(?:governs?|still\s+applies|applies|remains?\s+(?:in\s+force|operative|effective|applicable))\b|(?<!\p{L})(?:vẫn\s+(?:còn\s+)?(?:có\s+hiệu\s+lực|áp\s+dụng)|đang\s+có\s+hiệu\s+lực))/iu;
   const betweenOperativeVerbRe =
-    /(?:\b(?:withholds?|deducts?|appl(?:y|ies)|uses?|follows?|operat(?:es?|ing)|governs?|continues?|still|under|pursuant|not|but|however|yet|while|whereas)\b|(?<!\p{L})(?:khấu\s+trừ|áp\s+dụng|dùng|thực\s+hiện|theo|căn\s+cứ|tiếp\s+tục|vẫn|nhưng|tuy\s+nhiên|không)(?!\p{L}))/iu;
+    /(?:\b(?:withholds?|withheld|withholding|deducts?|deducted|deducting|appl(?:y|ies|ied|ying)|uses?|using|follows?|operat(?:es?|ing)|governs?|continues?|still|under|pursuant|accordance|based|per|not|but|however|yet|while|whereas)\b|(?<!\p{L})(?:khấu\s+trừ|áp\s+dụng|dùng|thực\s+hiện|theo|căn\s+cứ|dựa\s+trên|phù\s+hợp|tiếp\s+tục|vẫn|nhưng|tuy\s+nhiên|không)(?!\p{L}))/iu;
   const forwardVerbRe =
     /(?:\breplac(?:e|es|ed|ing)\b|\bsupersed(?:e|es|ed|ing)\b|\brepeal(?:s|ed|ing)?\b|(?<!\p{L})(?:thay\s+thế|bãi\s+bỏ)(?!\p{L}))/giu;
   const passiveVerbRe =
@@ -928,7 +928,15 @@ function isHistoricalReplacementContext(
     }
     if (expiredOccurrences.length === 0) return false;
 
-    return expiredOccurrences.every(({ idx: expiredIdx, len: expiredLen }) => {
+    return expiredOccurrences.every(({ idx: expiredIdx, len: expiredLen }, occPos) => {
+      const prevExpiredEnd =
+        occPos > 0
+          ? expiredOccurrences[occPos - 1].idx + expiredOccurrences[occPos - 1].len
+          : 0;
+      const nextExpiredStart =
+        occPos + 1 < expiredOccurrences.length
+          ? expiredOccurrences[occPos + 1].idx
+          : clause.length;
       const beforeOcc = clause.slice(Math.max(0, expiredIdx - 80), expiredIdx);
       const afterOcc = clause.slice(expiredIdx + expiredLen, expiredIdx + expiredLen + 80);
       if (operativePrefixRe.test(beforeOcc) || operativeSuffixRe.test(afterOcc)) {
@@ -936,8 +944,9 @@ function isHistoricalReplacementContext(
       }
 
       // Pattern A: <replacement> ... replace(s/d/ing)/repeal(s/ed/ing)/supersede(s/d/ing) ... <this expired occurrence>
+      // Never allow an earlier replacement verb to carry past a prior occurrence of the same expired decree.
       for (const { idx: repIdx } of repIndexes) {
-        if (repIdx < expiredIdx) {
+        if (repIdx >= prevExpiredEnd && repIdx < expiredIdx) {
           const span = clause.slice(repIdx, expiredIdx);
           forwardVerbRe.lastIndex = 0;
           let m;
@@ -953,7 +962,7 @@ function isHistoricalReplacementContext(
 
       // Pattern B: <this expired occurrence> ... replaced/superseded/repealed by ... <replacement>
       for (const { idx: repIdx } of repIndexes) {
-        if (expiredIdx < repIdx) {
+        if (expiredIdx < repIdx && repIdx <= nextExpiredStart) {
           const span = clause.slice(expiredIdx + expiredLen, repIdx);
           passiveVerbRe.lastIndex = 0;
           let m;
@@ -977,7 +986,7 @@ function isHistoricalReplacementContext(
   });
 }
 
-const LEGAL_CLAUSE_SPLIT_GLOBAL_RE = /(?:;|(?<!\b(?:Art|No|Sec|Cl|Pt))\.(?=\s|$))+/giu;
+const LEGAL_CLAUSE_SPLIT_GLOBAL_RE = /(?:;|(?<!\b(?:Arts?|Nos?|Secs?|Cls?|Pts?|Ch))\.(?=\s|$))+/giu;
 
 function computeClauseStarts(text) {
   const starts = [0];
@@ -4483,7 +4492,7 @@ function auditPolicyClauses(text, asOfDate) {
     const hasPositiveLowOrGoodsRate = (str) =>
       hasUnnegatedMatch(str, lowOrGoodsRateRe, prohibitedLowPrefixRe);
     const categorySplitRe =
-      /,\s*(?=(?:(?:and|or|while|whereas|for|và|hoặc|còn|đối\s+với|với)\s+)?(?:(?:any|all|các)\s+)?(?:(?:giao\s+dịch|đơn\s+hàng|transactions?|orders?)\s+)?(?:goods|services|transport|unclassified|undetermined|indeterminate|mixed|cannot\s+determine|unable\s+to\s+determine|hàng\s+hóa|dịch\s+vụ|vận\s+tải|chưa\s+phân\s+loại|không\s+xác\s+định|không\s+phân\s+(?:tách|loại))(?![\p{L}\p{N}]))/iu;
+      /(?:,\s*(?:(?:and|or|while|whereas|for|và|hoặc|còn|đối\s+với|với)\s+)?|\s+(?:and|or|while|whereas|và|hoặc|còn)\s+)(?=(?:(?:any|all|các)\s+)?(?:(?:giao\s+dịch|đơn\s+hàng|transactions?|orders?)\s+)?(?:goods|services|transport|unclassified|undetermined|indeterminate|mixed|cannot\s+determine|unable\s+to\s+determine|hàng\s+hóa|dịch\s+vụ|vận\s+tải|chưa\s+phân\s+loại|không\s+xác\s+định|không\s+phân\s+(?:tách|loại))(?![\p{L}\p{N}]))/iu;
     const ratePctRe = /\d+(?:[.,]\d+)?\s*%/;
     const extractUndeterminedSegments = (clause) => {
       // Split comma-separated category schedule items ONLY when the preceding item already carries
