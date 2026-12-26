@@ -344,7 +344,7 @@ function overlapsAny(start, end, occupiedRanges) {
 }
 
 const NEGATION_PREFIX_RE =
-  /(?:(?<![\p{L}\d])(?:không(?:\s+(?:được|cho\s+phép|có\s+tác\s+dụng|phải\s+là|dùng\s+để|chấp\s+nhận))?|nghiêm\s+cấm|cấm)|(?<![A-Za-z0-9])(?:(?:do|does|did|must|should|shall|may|will|can|cannot)\s+not|don't|doesn't|mustn't|can't|won't|never|prohibit(?:s|ed)?|ban(?:s|ned)?|not(?:\s+(?:intended\s+to|used\s+to|permitted\s+to|allowed\s+to|for))?))\s*$/iu;
+  /(?:(?<![\p{L}\d])(?:không(?:\s+(?:được|cho\s+phép|có\s+tác\s+dụng|phải(?:\s+là)?(?:\s+thuốc)?|dùng(?:\s+để)?|chấp\s+nhận))?|nghiêm\s+cấm|cấm)|(?<![A-Za-z0-9])(?:(?:do|does|did|must|should|shall|may|will|can|cannot)\s+not|don't|doesn't|mustn't|can't|won't|never|prohibit(?:s|ed)?|ban(?:s|ned)?|not(?:\s+(?:intended\s+to|used\s+to|permitted\s+to|allowed\s+to|for))?))\s*$/iu;
 
 function isPrecededByNegation(text, start) {
   const windowStart = Math.max(0, start - 60);
@@ -586,15 +586,34 @@ export function analyzeComplianceDocument(
     if (hasRealEstateContext) {
       // 3a. >5% off-plan deposit cap (Art. 23(5) Law 29/2023/QH15)
       const depositPatterns = [
-        /(?:tiền\s+đặt\s+cọc|đặt\s+cọc|off[-_\s]?plan\s+deposit|deposit\s+rate|deposit)\s*(?:[:=]|là|of|at|tối\s+đa)?\s*(\d+(?:[.,]\d+)?)\s*%/gi,
-        /["']?(?:offPlanDepositPct|off_plan_deposit_pct|depositPercent|deposit_percent|depositPct)["']?\s*[:=]\s*(\d+(?:[.,]\d+)?)/g,
+        {
+          re: /["']?(?:offPlanDepositPct|off_plan_deposit_pct)["']?\s*[:=]\s*(\d+(?:[.,]\d+)?)/g,
+          requiresNearbyOffPlan: false,
+        },
+        {
+          re: /(?:tiền\s+đặt\s+cọc|đặt\s+cọc|off[-_\s]?plan\s+deposit|deposit\s+rate|deposit)\s*(?:[:=]|là|of|at|tối\s+đa)?\s*(\d+(?:[.,]\d+)?)\s*%/gi,
+          requiresNearbyOffPlan: true,
+        },
+        {
+          re: /["']?(?:depositPercent|deposit_percent|depositPct)["']?\s*[:=]\s*(\d+(?:[.,]\d+)?)/g,
+          requiresNearbyOffPlan: true,
+        },
       ];
-      for (const depRe of depositPatterns) {
+      for (const { re: depRe, requiresNearbyOffPlan } of depositPatterns) {
         let depMatch;
         while ((depMatch = depRe.exec(text)) !== null) {
           const pct = Number(depMatch[1].replace(",", "."));
           if (Number.isFinite(pct) && pct > 5 && pct <= 100) {
             const fullMatch = depMatch[0];
+            if (requiresNearbyOffPlan) {
+              const localWindow = text.slice(
+                Math.max(0, depMatch.index - 220),
+                Math.min(text.length, depMatch.index + fullMatch.length + 140)
+              );
+              if (!/(?:hình\s+thành\s+trong\s+tương\s+lai|off[-_\s]?plan)/i.test(localWindow)) {
+                continue;
+              }
+            }
             const numOffsetInMatch = fullMatch.lastIndexOf(depMatch[1]);
             const numStart = depMatch.index + numOffsetInMatch;
             const numEnd = numStart + depMatch[1].length;
@@ -792,11 +811,18 @@ export function analyzeComplianceDocument(
             const localClause = sliceAfterLastSentenceBreak(
               text.slice(Math.max(0, start - 90), start)
             ) + sliceBeforeNextSentenceBreak(text.slice(end, Math.min(text.length, end + 90)));
-            const isCompliantLowValueExemption =
-              /(?:dưới|<=|nhỏ\s+hơn|không\s+quá|tối\s+đa|under|below|up\s+to|at\s+or\s+below|<=)\s*(?:10(?:[.,_]?000){2}|10\s*(?:triệu|M\b)|20(?:[.,_]?000){2}|20\s*(?:triệu|M\b))/i.test(
+            const isLowValue10M =
+              /(?:dưới|<=|nhỏ\s+hơn|không\s+quá|tối\s+đa|under|below|up\s+to|at\s+or\s+below)\s*10(?:(?:[.,_]?000){2}(?![.,_]?\d)|(?![.,_]?\d)\s*(?:triệu|M\b))/i.test(
                 localClause
               );
-            if (isCompliantLowValueExemption) {
+            const isLowValue20MDaily =
+              /(?:dưới|<=|nhỏ\s+hơn|không\s+quá|tối\s+đa|under|below|up\s+to|at\s+or\s+below)\s*20(?:(?:[.,_]?000){2}(?![.,_]?\d)|(?![.,_]?\d)\s*(?:triệu|M\b))/i.test(
+                localClause
+              ) &&
+              /(?:\/\s*ngày|\/\s*day\b|per\s+day\b|trong\s+ngày|\bdaily\b|cumulative)/i.test(
+                localClause
+              );
+            if (isLowValue10M || isLowValue20MDaily) {
               continue;
             }
           }
@@ -969,6 +995,7 @@ export function analyzeComplianceDocument(
       const withholdPatterns = [
         {
           re: /(?:does\s+not\s+withhold|no\s+tax\s+withholding|không\s+khấu\s+trừ\s+thuế)(?:\s+(?:VAT\/PIT|GTGT\/TNCN|thuế))?/gi,
+          proseOnlyFix: true,
           replacement:
             "withholds and remits VAT/PIT for household & individual sellers per Decree 117/2025/NĐ-CP (goods: 1% VAT + 0.5%/1% PIT; services: 5% VAT + 2%/5% PIT; transport/attached: 3% VAT + 1.5%/2% PIT)",
           title: "Enforce Decree 117/2025/NĐ-CP platform VAT/PIT withholding schedule",
@@ -994,12 +1021,15 @@ export function analyzeComplianceDocument(
               "Payment-enabled e-commerce platforms must withhold and remit VAT & PIT for household/individual sellers effective 2025-07-01 under Decree 117/2025/NĐ-CP (goods 1% VAT + 0.5%/1% PIT; services 5% VAT + 2%/5% PIT; transport/attached 3% VAT + 1.5%/2% PIT).",
             start,
             end,
-            quickFix: {
-              title: item.title,
-              replacement,
-              start,
-              end,
-            },
+            quickFix:
+              !item.proseOnlyFix || isProseLanguage
+                ? {
+                    title: item.title,
+                    replacement,
+                    start,
+                    end,
+                  }
+                : null,
           });
         }
       }
@@ -1012,7 +1042,7 @@ export function analyzeComplianceDocument(
       );
     if (hasVatCashlessContext) {
       const legacy20mRe =
-        /(?:(["']?(?:(?:vat)?cashless(?:Vat)?Threshold(?:Vnd)?|vat_cashless_threshold_vnd|cashless_threshold_vnd)["']?\s*[:=]\s*)|(?:>=\s*|\b(?:invoices?\s+of|under|from|từ|dưới)\s+))(?<!\d)(?<!\d[.,_])(20(?:[.,_]?000){2}(?![.,_]?\d)(?:\s*(?:VND|VNĐ|đồng))?|20(?![.,_]?\d)\s*triệu(?:\s+đồng)?)/gi;
+        /(?:(["']?(?:(?:vat)?cashless(?:Vat)?Threshold(?:Vnd)?|(?:vat_)?cashless_threshold(?:_vnd)?)["']?\s*[:=]\s*)|(?:>=\s*|\b(?:invoices?\s+of|under|from|từ|dưới)\s+))(?<!\d)(?<!\d[.,_])(20(?:[.,_]?000){2}(?![.,_]?\d)(?:\s*(?:VND|VNĐ|đồng))?|20(?![.,_]?\d)\s*triệu(?:\s+đồng)?)/gi;
       let m;
       while ((m = legacy20mRe.exec(text)) !== null) {
         const fullMatch = m[0];

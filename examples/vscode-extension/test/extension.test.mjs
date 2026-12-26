@@ -1863,16 +1863,48 @@ describe("End-to-end offline extension integration against loopback mock server"
       'Statutory title "Luật Khám bệnh, chữa bệnh" must be exempted'
     );
 
-    // Compliant negated prohibitions must NOT trigger cash-payment or curative-claim errors
+    // Compliant negated prohibitions & disclaimers must NOT trigger errors
     const negatedDoc = createMockDocument(
       "file:///compliant-negations.md",
       [
         "Hợp đồng căn hộ hình thành trong tương lai: Không thanh toán bằng tiền mặt. Do not accept cash payment.",
+        "Sản phẩm này không phải là thuốc chữa bệnh và không dùng thay thế thuốc chữa bệnh.",
         `Thực phẩm bảo vệ sức khỏe này does not cure disease. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
       ].join("\n")
     );
     const negatedDiags = await ext.auditDocument(negatedDoc, { asOfDate: "2026-07-01" });
-    assert.equal(negatedDiags.length, 0, "Compliant negated prohibitions must have zero false positives");
+    assert.equal(negatedDiags.length, 0, "Compliant negated prohibitions and disclaimers must have zero false positives");
+
+    // Completed/existing property deposit (>5%) must NOT trigger off-plan 5% deposit cap
+    assert.equal(
+      analyzeComplianceDocument(
+        "Đặt cọc 30% mua căn hộ đã bàn giao theo hợp đồng mua bán nhà ở.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "RE_OFFPLAN_DEPOSIT_CAP_EXCEEDED").length,
+      0,
+      "Completed/existing apartment deposit must NOT trigger Art. 23(5) off-plan 5% cap"
+    );
+
+    // SMS OTP only under 20M WITHOUT daily qualifier MUST still trigger biometric error (single >10M needs biometrics)
+    assert.equal(
+      analyzeComplianceDocument(
+        "E-wallet policy: SMS OTP only for transfers under 20,000,000 VND.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      1
+    );
+
+    // vat_cashless_threshold (without _vnd) is detected & YAML prose withholding suppresses prose quickFix
+    const yamlTaxFindings = analyzeComplianceDocument(
+      "marketplace: shopee\npolicy: no tax withholding\nvat_cashless_threshold: 20000000\n",
+      { asOfDate: "2026-07-01", languageId: "yaml" }
+    );
+    const yamlWithhold = yamlTaxFindings.find((f) => f.code === "ECOM_DECREE_117_WITHHOLDING_RISK");
+    assert.ok(yamlWithhold);
+    assert.equal(yamlWithhold.quickFix, null, "YAML prose withholding must not inject unquoted ': ' scalar");
+    const yamlVat = yamlTaxFindings.find((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY");
+    assert.ok(yamlVat);
+    assert.equal(yamlVat.quickFix.replacement, "5000000");
 
     // Text superseded citation with attached Điều / Điều 5.2 / Art. 23(5) withholds automatic replacement Quick Fix
     for (const attachedSample of [
