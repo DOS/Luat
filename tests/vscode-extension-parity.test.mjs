@@ -1,6 +1,10 @@
 /**
  * Repo-level Contract & Parity Test Suite for `examples/vscode-extension` (Issue #675).
  *
+ * Stage A disjoint scope: strictly touches `examples/vscode-extension/**` and
+ * `tests/vscode-extension-parity.test.mjs`; Stage B release-wave Issue #679 wires this
+ * test suite into `.github/workflows/ci.yml`, catalog docs, and the `0.52.0` -> `0.53.0` bump.
+ *
  * Verifies:
  * - Zero-dependency manifest pinned at `0.52.0` (Apache-2.0, 6 manifested commands, SecretStorage-only auth)
  * - 1:1 parity with `mcp/tools.json` (all 22 MCP 2025-03-26 tools) & `docs/openapi-v1.yaml` (all 37 REST v1 ops)

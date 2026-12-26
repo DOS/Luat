@@ -382,14 +382,39 @@ const TRANSITION_TO_5M_RE = new RegExp(
   `^\\s*(?:xuống|thành|->|→|\\bto\\b)\\s*(?:mức\\s+)?${vndAmountSrc(5)}`,
   "iu"
 );
-const LOW_VALUE_10M_RE = new RegExp(
-  `(?:dưới|<=|nhỏ\\s+hơn|không\\s+quá|tối\\s+đa|under|below|up\\s+to|at\\s+or\\s+below)\\s*${vndAmountSrc(10)}|(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(10)}\\s*(?:trở\\s+xuống|or\\s+(?:less|below))`,
-  "iu"
-);
-const LOW_VALUE_20M_RE = new RegExp(
-  `(?:dưới|<=|nhỏ\\s+hơn|không\\s+quá|tối\\s+đa|under|below|up\\s+to|at\\s+or\\s+below)\\s*${vndAmountSrc(20)}|(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(20)}\\s*(?:trở\\s+xuống|or\\s+(?:less|below))`,
-  "iu"
-);
+const LOW_VALUE_PREFIX_AMOUNT_RE =
+  /(?:dưới|<=|nhỏ\s+hơn|không\s+quá|tối\s+đa|\bunder\b|\bbelow\b|\bup\s+to\b|\bat\s+or\s+below\b)\s*(\d+(?:[.,_]\d+)*)\s*(triệu(?:\s+đồng)?(?![\p{L}\p{N}_])|millions?(?:\s*VND)?(?![\p{L}\p{N}_])|M(?:\s*VND)?(?![\p{L}\p{N}_])|(?:VND|VNĐ|đồng)(?![\p{L}\p{N}_]))?/giu;
+const LOW_VALUE_SUFFIX_AMOUNT_RE =
+  /(?<!\d)(?<!\d[.,_])(\d+(?:[.,_]\d+)*)\s*(triệu(?:\s+đồng)?(?![\p{L}\p{N}_])|millions?(?:\s*VND)?(?![\p{L}\p{N}_])|M(?:\s*VND)?(?![\p{L}\p{N}_])|(?:VND|VNĐ|đồng)(?![\p{L}\p{N}_]))?\s*(?:trở\s+xuống|\bor\s+(?:less|below)\b)/giu;
+
+function parseVndAmount(rawDigits, rawUnit) {
+  const unit = String(rawUnit ?? "").trim().toLowerCase();
+  const isMillion = unit.startsWith("triệu") || unit.startsWith("million") || unit === "m" || unit.startsWith("m ");
+  if (isMillion) {
+    const num = Number(rawDigits.replace(",", "."));
+    return Number.isFinite(num) ? num * 1_000_000 : NaN;
+  }
+  const normalized = rawDigits.replace(/[.,_]/g, "");
+  const num = Number(normalized);
+  return Number.isFinite(num) ? num : NaN;
+}
+
+function isClauseWithinBiometricThreshold(localClause) {
+  const hasDailyQualifier =
+    /(?:\/\s*ngày|\/\s*day\b|per\s+day\b|trong\s+ngày|\bdaily\b|cumulative)/i.test(localClause);
+  for (const re of [LOW_VALUE_PREFIX_AMOUNT_RE, LOW_VALUE_SUFFIX_AMOUNT_RE]) {
+    re.lastIndex = 0;
+    let match;
+    while ((match = re.exec(localClause)) !== null) {
+      const vnd = parseVndAmount(match[1], match[2]);
+      if (Number.isFinite(vnd) && vnd > 0) {
+        if (vnd <= 10_000_000) return true;
+        if (hasDailyQualifier && vnd <= 20_000_000) return true;
+      }
+    }
+  }
+  return false;
+}
 const LEGACY_300M_SRC = `(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(300)}`;
 const LEGACY_20M_SRC = `(?:(["']?(?:(?:vat)?cashless(?:Vat)?Threshold(?:Vnd)?|(?:vat_)?cashless_threshold(?:_vnd)?)["']?\\s*[:=]\\s*)|(?:>=\\s*|(?<![\\p{L}\\p{N}_])(?:invoices?\\s+of|under|from|từ|dưới)\\s+))(?<!\\d)(?<!\\d[.,_])(${vndAmountSrc(20)})`;
 
@@ -558,6 +583,11 @@ export function analyzeComplianceDocument(
         continue;
       }
       const hasProvisionRef = hasAttachedArticleOrClauseRef(text, start, end);
+      const afterDocNum = text.slice(end, Math.min(text.length, end + 40));
+      const hasAttachedIssueDate =
+        /^\s*(?:ngày\s+\d{1,2}\/\d{1,2}\/\d{4}|dated\s+[A-Za-z0-9, /.-]{4,24}|\(\s*(?:\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d{2}-\d{2})\s*\))/iu.test(
+          afterDocNum
+        );
       const sentenceContext =
         sliceAfterLastSentenceBreak(text.slice(Math.max(0, start - 120), start)) +
         match[0] +
@@ -567,6 +597,35 @@ export function analyzeComplianceDocument(
         /(?:thay\s+thế|thay\s+bằng|bãi\s+bỏ|hết\s+hiệu\s+lực|\breplaces?\b|\breplaced\s+by\b|\bsupersedes?\b|\bsuperseded\s+by\b|\brepeals?\b|\brepealed\s+by\b)/i.test(
           sentenceContext
         );
+
+      const oldDocType = rule.oldUris[0]?.split("/")[1] ?? "";
+      const newDocType = rule.replacementUri.split("/")[1] ?? "";
+      const docTypeChanged = Boolean(oldDocType && newDocType && oldDocType !== newDocType);
+
+      let quickFix = null;
+      if (!hasProvisionRef && !hasAttachedIssueDate && !isReplacementHistoryNote) {
+        let qfStart = start;
+        let qfReplacement = rule.replacementDocNumber;
+        if (docTypeChanged && oldDocType === "nd" && newDocType === "luat") {
+          const beforeDocNum = text.slice(Math.max(0, start - 24), start);
+          const viDecreePrefix = /(?<![\p{L}\d])Nghị\s+định(?:\s+số)?\s+$/iu.exec(beforeDocNum);
+          const enDecreePrefix = /(?<![A-Za-z0-9])Decree(?:\s+No\.?)?\s+$/i.exec(beforeDocNum);
+          if (viDecreePrefix) {
+            qfStart = start - viDecreePrefix[0].length;
+            qfReplacement = `Luật ${rule.replacementDocNumber}`;
+          } else if (enDecreePrefix) {
+            qfStart = start - enDecreePrefix[0].length;
+            qfReplacement = `Law ${rule.replacementDocNumber}`;
+          }
+        }
+        quickFix = {
+          title: `Replace superseded ${match[0]} with ${qfReplacement}`,
+          replacement: qfReplacement,
+          start: qfStart,
+          end,
+        };
+      }
+
       pushFinding({
         code: "SUPERSEDED_STATUTE",
         severity: isReplacementHistoryNote ? "information" : "error",
@@ -576,18 +635,12 @@ export function analyzeComplianceDocument(
           ? `Historical reference to superseded statute "${match[0]}" (replaced by ${rule.replacementDocNumber} on ${rule.expiredOn}).`
           : hasProvisionRef
             ? `${rule.reason} Review corresponding provision in "${rule.replacementDocNumber}" (${rule.replacementUri}) — article/clause numbering does not carry over automatically.`
-            : `${rule.reason} Replace "${match[0]}" with "${rule.replacementDocNumber}" (${rule.replacementUri}).`,
+            : hasAttachedIssueDate
+              ? `${rule.reason} Update citation and issue date to "${rule.replacementDocNumber}" (${rule.replacementUri}).`
+              : `${rule.reason} Replace "${match[0]}" with "${rule.replacementDocNumber}" (${rule.replacementUri}).`,
         start,
         end,
-        quickFix:
-          hasProvisionRef || isReplacementHistoryNote
-            ? null
-            : {
-                title: `Replace superseded ${match[0]} with ${rule.replacementDocNumber}`,
-                replacement: rule.replacementDocNumber,
-                start,
-                end,
-              },
+        quickFix,
       });
     }
 
@@ -659,7 +712,7 @@ export function analyzeComplianceDocument(
   // -------------------------------------------------------------------------
   if (effectiveDate >= "2024-08-01") {
     const hasRealEstateContext =
-      /(?:hình thành trong tương lai|off[-_\s]?plan|bất động sản|căn hộ|nhà ở|real[-_\s]?estate|chủ đầu tư|29\/2023|66\/2014|31\/2024|45\/2013|27\/2023|65\/2014)/i.test(
+      /(?:hình thành trong tương lai|off[-_\s]?plan|bất động sản|căn hộ|nhà ở|real[-_\s]?estate|chủ đầu tư|(?<![\d/])(?:29\/2023|66\/2014|31\/2024|45\/2013|27\/2023|65\/2014)\/QH1[35])/i.test(
         text
       );
 
@@ -732,7 +785,7 @@ export function analyzeComplianceDocument(
           title: "Replace real-estate cash payment with mandatory bank transfer (Art. 48 Law 29/2023/QH15)",
         },
         {
-          re: /(?<![\p{L}\p{N}_$])(?:accept|allow)\s+cash\s+payment/giu,
+          re: /(?<![\p{L}\p{N}_$])(?:accept|allow)\s+cash\s+payments?(?![\p{L}\p{N}_])/giu,
           proseNegationCheck: true,
           replacement: "require non-cash bank transfer payment (Art. 48 Law 29/2023/QH15)",
           title: "Replace cash payment with mandatory bank transfer (Art. 48 Law 29/2023/QH15)",
@@ -800,7 +853,7 @@ export function analyzeComplianceDocument(
   //    (14/2022/QH15, 11/2023/QĐ-TTg, 52/2024/NĐ-CP, 2345/QĐ-NHNN, 17/2024 & 50/2024/TT-NHNN)
   // -------------------------------------------------------------------------
   const hasFintechAmlContext =
-    /(?:anti[-_\s]?money\s+laundering|\baml\b|rửa\s+tiền|large[-_\s]?value\s+(?:transaction|reporting)|suspicious\s+transaction\s+report|báo\s+cáo\s+giao\s+dịch|trung\s+gian\s+thanh\s+toán|payment\s+intermediary|e[-_\s]?wallet|ví\s+điện\s+tử|52\/2024|101\/2012|14\/2022|11\/2023|2345\/Q[ĐD]|50\/2024\/TT-NHNN|17\/2024\/TT-NHNN)/i.test(
+    /(?:anti[-_\s]?money\s+laundering|\baml\b|rửa\s+tiền|large[-_\s]?value\s+(?:transaction|reporting)|suspicious\s+transaction\s+report|báo\s+cáo\s+giao\s+dịch|trung\s+gian\s+thanh\s+toán|payment\s+intermediary|e[-_\s]?wallet|ví\s+điện\s+tử|(?<![\d/])(?:52\/2024|101\/2012)\/N[ĐD]-CP|(?<![\d/])14\/2022\/QH15|(?<![\d/])11\/2023\/Q[ĐD]-TTg|(?<![\d/])2345\/Q[ĐD]-NHNN|(?<![\d/])(?:50|17)\/2024\/TT-NHNN)/i.test(
       text
     );
 
@@ -914,16 +967,10 @@ export function analyzeComplianceDocument(
             if (isActionProhibitedOrPenalized(text, start, end)) {
               continue;
             }
-            const localClause = sliceAfterLastSentenceBreak(
-              text.slice(Math.max(0, start - 90), start)
-            ) + sliceBeforeNextSentenceBreak(text.slice(end, Math.min(text.length, end + 90)));
-            const isLowValue10M = LOW_VALUE_10M_RE.test(localClause);
-            const isLowValue20MDaily =
-              LOW_VALUE_20M_RE.test(localClause) &&
-              /(?:\/\s*ngày|\/\s*day\b|per\s+day\b|trong\s+ngày|\bdaily\b|cumulative)/i.test(
-                localClause
-              );
-            if (isLowValue10M || isLowValue20MDaily) {
+            const localClause =
+              sliceAfterLastSentenceBreak(text.slice(Math.max(0, start - 90), start)) +
+              sliceBeforeNextSentenceBreak(text.slice(end, Math.min(text.length, end + 90)));
+            if (isClauseWithinBiometricThreshold(localClause)) {
               continue;
             }
           }
@@ -1023,7 +1070,7 @@ export function analyzeComplianceDocument(
     // 5a. Prohibited curative / medical / drug-replacement claims
     const curativePatterns = [
       {
-        re: /tác\s+dụng\s+như\s+thuốc(?:\s+chữa\s+bệnh)?|thay\s+thế\s+thuốc\s+chữa\s+bệnh|điều\s+trị\s+dứt\s+điểm|trị\s+khỏi|chữa\s+bệnh/gi,
+        re: /(?<![\p{L}\p{N}])(?:tác\s+dụng\s+như\s+thuốc(?:\s+chữa\s+bệnh)?|thay\s+thế\s+thuốc\s+chữa\s+bệnh|điều\s+trị\s+dứt\s+điểm|(?:điều\s+|chữa\s+)?trị\s+khỏi|chữa\s+bệnh)(?![\p{L}\p{N}])/giu,
         checkNeutralMedicineNoun: true,
         replacement: "hỗ trợ tăng cường sức khỏe",
         title: "Replace prohibited curative claim with compliant supportive wording (Decree 15/2018/NĐ-CP)",
@@ -1109,7 +1156,7 @@ export function analyzeComplianceDocument(
   // -------------------------------------------------------------------------
   if (effectiveDate >= "2025-07-01") {
     const hasEcommerceContext =
-      /(?:e[-_\s]?commerce|thương\s+mại\s+điện\s+tử|marketplace|sàn\s+tmđt|117\/2025|shopee|tiktok\s+shop|lazada|household\s+(?:business\s+)?seller|hộ\s+kinh\s+doanh)/i.test(
+      /(?:e[-_\s]?commerce|thương\s+mại\s+điện\s+tử|marketplace|sàn\s+tmđt|(?<![\d/])117\/2025\/N[ĐD]-CP|shopee|tiktok\s+shop|lazada|household\s+(?:business\s+)?seller|hộ\s+kinh\s+doanh)/i.test(
         text
       );
 
@@ -1185,7 +1232,7 @@ export function analyzeComplianceDocument(
 
     // 6b. Legacy 20,000,000 VND cashless VAT threshold (replaced by 5,000,000 VND under Law 48/2024/QH15 & Decree 181/2025/NĐ-CP)
     const hasVatCashlessContext =
-      /(?:input\s+vat|vat\s+(?:credit|deduction)|khấu\s+trừ\s+thuế\s+gtgt|thuế\s+gtgt|hóa\s+đơn|invoices?|cashlessThreshold|vatCashless|vat_cashless_threshold|cashless_threshold|48\/2024|13\/2008|181\/2025)/i.test(
+      /(?:input\s+vat|vat\s+(?:credit|deduction)|khấu\s+trừ\s+thuế\s+gtgt|thuế\s+gtgt|hóa\s+đơn|invoices?|cashlessThreshold|vatCashless|vat_cashless_threshold|cashless_threshold|(?<![\d/])48\/2024\/QH15|(?<![\d/])13\/2008\/QH12|(?<![\d/])181\/2025\/N[ĐD]-CP)/i.test(
         text
       );
     if (hasVatCashlessContext) {

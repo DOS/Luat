@@ -774,6 +774,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
   const verificationDiagnostics = api.languages.createDiagnosticCollection("dos-law-verification");
   const hoverCache = new Map();
   const auditGenerations = new Map();
+  let nextAuditGeneration = 0;
   const changeDebounceTimers = new Map();
 
   context.subscriptions.push(outputChannel, diagnosticCollection, verificationDiagnostics, {
@@ -1906,7 +1907,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
       clearTimeout(pendingTimer);
       changeDebounceTimers.delete(uriKey);
     }
-    const gen = (auditGenerations.get(uriKey) ?? 0) + 1;
+    const gen = ++nextAuditGeneration;
     auditGenerations.set(uriKey, gen);
     const isStale = () => auditGenerations.get(uriKey) !== gen;
 
@@ -1968,7 +1969,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
         }
         if (event?.document?.uri) {
           const uriKey = String(event.document.uri);
-          const changeGen = (auditGenerations.get(uriKey) ?? 0) + 1;
+          const changeGen = ++nextAuditGeneration;
           auditGenerations.set(uriKey, changeGen);
           diagnosticCollection.delete(event.document.uri);
           verificationDiagnostics.delete(event.document.uri);

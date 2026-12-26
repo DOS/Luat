@@ -2022,6 +2022,82 @@ describe("End-to-end offline extension integration against loopback mock server"
       0
     );
 
+    // Superseded citation followed by an issue date withholds automatic quick fix (no mismatched date)
+    const datedSuperseded = analyzeComplianceDocument(
+      "Căn cứ Nghị định số 01/2021/NĐ-CP ngày 04/01/2021 của Chính phủ.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "SUPERSEDED_STATUTE");
+    assert.equal(datedSuperseded.length, 1);
+    assert.equal(datedSuperseded[0].quickFix, null);
+
+    // Decree -> Law transition (13/2023/NĐ-CP -> 91/2025/QH15) updates instrument prefix too
+    const viDecreeToLaw = analyzeComplianceDocument(
+      "Xử lý dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "SUPERSEDED_STATUTE");
+    assert.equal(viDecreeToLaw.length, 1);
+    assert.equal(viDecreeToLaw[0].quickFix?.replacement, "Luật 91/2025/QH15");
+
+    const enDecreeToLaw = analyzeComplianceDocument(
+      "Data processing follows Decree 13/2023/NĐ-CP.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "SUPERSEDED_STATUTE");
+    assert.equal(enDecreeToLaw.length, 1);
+    assert.equal(enDecreeToLaw[0].quickFix?.replacement, "Law 91/2025/QH15");
+
+    // "điều trị khỏi" matches full phrase (no stray "điều") & "không điều trị khỏi" is negated
+    const dieuTriKhoi = analyzeComplianceDocument(
+      "Thực phẩm bảo vệ sức khỏe giúp điều trị khỏi bệnh dạ dày.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "HEALTH_PROHIBITED_CURATIVE_CLAIM");
+    assert.equal(dieuTriKhoi.length, 1);
+    assert.equal(
+      "Thực phẩm bảo vệ sức khỏe giúp điều trị khỏi bệnh dạ dày.".slice(
+        dieuTriKhoi[0].quickFix.start,
+        dieuTriKhoi[0].quickFix.end
+      ),
+      "điều trị khỏi"
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        `Thực phẩm bảo vệ sức khỏe không điều trị khỏi bệnh. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "HEALTH_PROHIBITED_CURATIVE_CLAIM").length,
+      0
+    );
+
+    // Plural "accept cash payments" consumes trailing 's'
+    const pluralCash = analyzeComplianceDocument(
+      "Real estate developer policy: We accept cash payments.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "RE_ENTERPRISE_CASH_PAYMENT");
+    assert.equal(pluralCash.length, 1);
+    assert.equal(
+      "Real estate developer policy: We accept cash payments.".slice(
+        pluralCash[0].quickFix.start,
+        pluralCash[0].quickFix.end
+      ),
+      "accept cash payments"
+    );
+
+    // Ordinary date 15/11/2023 + giao dịch điện tử must NOT falsely trigger FinTech context
+    assert.equal(
+      analyzeComplianceDocument(
+        "Hợp đồng dịch vụ ngày 15/11/2023 có phương thức giao dịch điện tử.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      0
+    );
+
+    // Sub-10M biometric exemption ("dưới 5 triệu đồng") must be recognized as compliant
+    assert.equal(
+      analyzeComplianceDocument(
+        "Chính sách ví điện tử: Giao dịch dưới 5 triệu đồng không cần xác thực sinh trắc học.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      0
+    );
+
     // Change -> immediate save -> wait >150ms must NOT let offline debounce overwrite live diagnostics
     const raceDoc = createMockDocument("file:///race.md", "Expired doc: vn/nd/2010/51-nd-cp");
     const raceHost = createMockVscodeHost({ baseUrl, activeDocument: raceDoc });
