@@ -26,7 +26,9 @@ English guide: [README.md](./README.md)
   - Mã HS & 21 biểu thuế FTA Việt Nam: `search_hs_codes`, `get_hs_tariff`
   - Thủ tục hành chính DVCQG (TTHC): `search_procedures`, `get_procedure`
 
-### 2. Lệnh trong Command Palette
+### 2. Lệnh trong Command Palette & Lệnh Runtime
+
+**6 lệnh khai báo trong Command Palette (`package.json` `contributes.commands`):**
 
 - `dosLaw.searchLaws` — Tra cứu pháp luật Việt Nam theo thời điểm (`POST /v1/law/search`), tách biệt văn bản quy phạm đang thi hành với **Văn bản hợp nhất (VBHN)** và xử lý đóng an toàn (`fail-closed`) khi `insufficient_evidence`.
 - `dosLaw.searchPrecedents` — Tra cứu & xem chi tiết **Án lệ TANDTC** (`GET /v1/law/case-law`, `GET /v1/law/case-law/{slug}`), xác thực nghiêm ngặt nguồn `https://anle.toaan.gov.vn/`.
@@ -34,7 +36,8 @@ English guide: [README.md](./README.md)
 - `dosLaw.checkEffectiveness` — Kiểm tra hiệu lực văn bản/điều khoản tại một ngày cụ thể (`POST /v1/law/effectiveness`).
 - `dosLaw.lookupHsTariff` — Tra cứu & tính thuế nhập khẩu/FTA cho **21 chế độ thuế suất** (`MFN`, `NORMAL`, `EXPORT`, `VAT`, `SCT`, `ATIGA`, `ACFTA`, `AJCEP`, `VJEPA`, `AKFTA`, `AANZFTA`, `AIFTA`, `VKFTA`, `VCFTA`, `VN_EAEU`, `CPTPP`, `EVFTA`, `UKVFTA`, `RCEP`, `AHKFTA`, `VIFTA`).
 - `dosLaw.lookupProcedure` — Tra cứu Thủ tục hành chính DVCQG (**TTHC**) và cảnh báo căn cứ pháp lý hết hiệu lực, chỉ chấp nhận liên kết `https://dichvucong.gov.vn/`.
-- Lệnh mở rộng runtime: `dosLaw.configureMcp`, `dosLaw.invokeMcpTool` và `dosLaw.auditVerticalCompliance`.
+
+**Lệnh runtime đăng ký khi kích hoạt (cho phím tắt / gọi API lập trình):** `dosLaw.configureMcp`, `dosLaw.invokeMcpTool` và `dosLaw.auditVerticalCompliance`.
 
 ### 3. Mã TTHC DVCQG chuẩn `#545` & Hover xem trước
 

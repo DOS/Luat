@@ -464,21 +464,25 @@ export function analyzeComplianceDocument(
       );
       if (matchedOldUri) {
         const suffix = lowerUri.slice(matchedOldUri.length);
-        const replacementUri = `${rule.replacementUri}${suffix}`;
+        const isDocumentLevel = suffix.length === 0;
         pushFinding({
           code: "SUPERSEDED_STATUTE",
           severity: "error",
           vertical: rule.vertical,
           statute: rule.replacementDocNumber,
-          message: `${rule.reason} Replace Canonical URI "${uriRange.uri}" with "${replacementUri}".`,
+          message: isDocumentLevel
+            ? `${rule.reason} Replace Canonical URI "${uriRange.uri}" with "${rule.replacementUri}".`
+            : `${rule.reason} Review corresponding provision in "${rule.replacementUri}" (article/clause numbering does not carry over automatically).`,
           start: uriRange.start,
           end: uriRange.end,
-          quickFix: {
-            title: `Replace superseded URI with ${replacementUri}`,
-            replacement: replacementUri,
-            start: uriRange.start,
-            end: uriRange.end,
-          },
+          quickFix: isDocumentLevel
+            ? {
+                title: `Replace superseded URI with ${rule.replacementUri}`,
+                replacement: rule.replacementUri,
+                start: uriRange.start,
+                end: uriRange.end,
+              }
+            : null,
         });
       }
     }
@@ -568,8 +572,9 @@ export function analyzeComplianceDocument(
           title: "Replace cash payment with mandatory bank transfer (Art. 48 Law 29/2023/QH15)",
         },
         {
-          re: /(?:allowCashPayment|allow_cash_payment)\s*[:=]\s*true\b/g,
-          replacement: "allowCashPayment: false",
+          re: /(["']?(?:allowCashPayment|allow_cash_payment)["']?\s*[:=]\s*)true\b/g,
+          replacement: null,
+          useBooleanFalse: true,
           title: "Disable enterprise cash payment (Art. 48 Law 29/2023/QH15)",
         },
         {
@@ -584,7 +589,8 @@ export function analyzeComplianceDocument(
           const start = m.index;
           const end = start + m[0].length;
           const replacement =
-            item.replacement ?? `${m[1]}${m[2]}bank_transfer${m[2]}`;
+            item.replacement ??
+            (item.useBooleanFalse ? `${m[1]}false` : `${m[1]}${m[2]}bank_transfer${m[2]}`);
           pushFinding({
             code: "RE_ENTERPRISE_CASH_PAYMENT",
             severity: "error",
@@ -611,7 +617,7 @@ export function analyzeComplianceDocument(
   //    (14/2022/QH15, 11/2023/QĐ-TTg, 52/2024/NĐ-CP, 2345/QĐ-NHNN, 17/2024 & 50/2024/TT-NHNN)
   // -------------------------------------------------------------------------
   const hasFintechAmlContext =
-    /(?:anti[-_\s]?money\s+laundering|\baml\b|rửa\s+tiền|large[-_\s]?value|báo\s+cáo\s+giao\s+dịch|\bstr\b|\blvr\b|trung\s+gian\s+thanh\s+toán|payment\s+intermediary|e[-_\s]?wallet|ví\s+điện\s+tử|52\/2024|101\/2012|14\/2022|11\/2023|2345\/Q[ĐD]|50\/2024\/TT-NHNN|17\/2024\/TT-NHNN)/i.test(
+    /(?:anti[-_\s]?money\s+laundering|\baml\b|rửa\s+tiền|large[-_\s]?value\s+(?:transaction|reporting)|suspicious\s+transaction\s+report|báo\s+cáo\s+giao\s+dịch|trung\s+gian\s+thanh\s+toán|payment\s+intermediary|e[-_\s]?wallet|ví\s+điện\s+tử|52\/2024|101\/2012|14\/2022|11\/2023|2345\/Q[ĐD]|50\/2024\/TT-NHNN|17\/2024\/TT-NHNN)/i.test(
       text
     );
 
@@ -619,20 +625,14 @@ export function analyzeComplianceDocument(
     // 4a. Legacy 300M VND AML LVR threshold or missing 400M VND LVR/STR check
     if (effectiveDate >= "2023-12-01") {
       const legacy300Re =
-        /\b300[.,_]000[.,_]000\s*(?:VND|VNĐ|đồng)?\b|\b300\s*(?:triệu(?:\s+đồng)?|M\s*VND)\b/gi;
+        /\b300(?:[.,_]?000){2}(?:\s*(?:VND|VNĐ|đồng))?\b|\b300\s*(?:triệu(?:\s+đồng)?|M\s*VND)\b/gi;
       let foundLegacy300 = false;
       let m;
       while ((m = legacy300Re.exec(text)) !== null) {
         foundLegacy300 = true;
         const start = m.index;
         const end = start + m[0].length;
-        const isUnderscoreNum = m[0].includes("_");
-        const isCompactTri = /triệu/i.test(m[0]);
-        const replacement = isUnderscoreNum
-          ? "400_000_000"
-          : isCompactTri
-            ? "400 triệu đồng"
-            : "400,000,000 VND";
+        const replacement = m[0].replace(/^300/, "400");
         pushFinding({
           code: "FINTECH_AML_LEGACY_THRESHOLD",
           severity: "error",
@@ -652,9 +652,9 @@ export function analyzeComplianceDocument(
       }
 
       const mentionsAmlMonitoring =
-        /(?:anti[-_\s]?money\s+laundering|\baml\b|rửa\s+tiền|large[-_\s]?value|báo\s+cáo\s+giao\s+dịch|\bstr\b|\blvr\b)/i.exec(
+        /(?:anti[-_\s]?money\s+laundering|rửa\s+tiền|large[-_\s]?value\s+(?:transaction|reporting)|suspicious\s+transaction\s+report|báo\s+cáo\s+giao\s+dịch)/i.exec(
           text
-        );
+        ) ?? /\b(?:AML|STR|LVR)\b/.exec(text);
       const has400M =
         /(?:400[.,_]?000[.,_]?000|400\s*(?:triệu|M\b))/i.test(text);
       if (!foundLegacy300 && mentionsAmlMonitoring && !has400M) {
@@ -768,12 +768,23 @@ export function analyzeComplianceDocument(
 
   if (hasHealthcareCosmeticsContext) {
     // Exclude matches inside the exact mandatory Art. 27 disclaimer text
+    // and statutory healthcare law titles ("Luật Khám bệnh, chữa bệnh").
     const disclaimerRanges = [];
     const disclaimerRe =
       /thực\s+phẩm\s+này\s+không\s+phải\s+là\s+thuốc\s+và\s+không\s+có\s+tác\s+dụng\s+thay\s+thế\s+thuốc\s+chữa\s+bệnh/gi;
     let dMatch;
     while ((dMatch = disclaimerRe.exec(text)) !== null) {
       disclaimerRanges.push({ start: dMatch.index, end: dMatch.index + dMatch[0].length });
+    }
+    const exemptCurativeRanges = [...disclaimerRanges];
+    const statutoryHealthcareTitleRe =
+      /khám\s+(?:bệnh(?:\s*,\s*|\s+)(?:và\s+)?)?chữa\s+bệnh/giu;
+    let titleMatch;
+    while ((titleMatch = statutoryHealthcareTitleRe.exec(text)) !== null) {
+      exemptCurativeRanges.push({
+        start: titleMatch.index,
+        end: titleMatch.index + titleMatch[0].length,
+      });
     }
 
     // 5a. Prohibited curative / medical / drug-replacement claims
@@ -794,7 +805,7 @@ export function analyzeComplianceDocument(
       while ((m = item.re.exec(text)) !== null) {
         const start = m.index;
         const end = start + m[0].length;
-        if (overlapsAny(start, end, disclaimerRanges)) {
+        if (overlapsAny(start, end, exemptCurativeRanges)) {
           continue;
         }
         // Guard against negated phrasing like "không có tác dụng thay thế thuốc chữa bệnh"

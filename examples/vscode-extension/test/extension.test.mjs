@@ -47,6 +47,7 @@ import {
   formatVietnamIsoDate,
   getConfiguredBaseUrl,
   getConfiguredMcpUrl,
+  parseSseJsonRpcResponse,
   validateIdeMcpConfig,
   validateMcpUrl,
 } from "../src/extension.mjs";
@@ -921,8 +922,107 @@ describe("End-to-end offline extension integration against loopback mock server"
       if (req.method === "POST" && url.pathname === "/v1/law/risk/lookup") {
         sendJson(200, {
           tax_code: body.tax_code,
+          include_industries: body.include_industries ?? false,
+          include_fuzzy_matches: body.include_fuzzy_matches ?? false,
+          force_refresh: body.force_refresh ?? false,
           overall_status: "no_adverse_record",
           enterprise_name: "Cong ty Co phan Demo",
+        });
+        return;
+      }
+
+      // POST /v1/law/risk/invoice-check
+      if (req.method === "POST" && url.pathname === "/v1/law/risk/invoice-check") {
+        sendJson(200, {
+          tax_code: body.tax_code,
+          invoice_date: body.invoice_date,
+          invoice_amount_vnd: body.invoice_amount_vnd ?? null,
+          same_day_total_vnd: body.same_day_total_vnd ?? null,
+          invoice_type: body.invoice_type ?? null,
+          temporal_verdict: "clean_on_invoice_date",
+        });
+        return;
+      }
+
+      // GET /v1/law/article
+      if (req.method === "GET" && url.pathname === "/v1/law/article") {
+        sendJson(200, {
+          node_uri: url.searchParams.get("node_uri"),
+          as_of_date: url.searchParams.get("as_of_date"),
+        });
+        return;
+      }
+
+      // GET /v1/law/as-of
+      if (req.method === "GET" && url.pathname === "/v1/law/as-of") {
+        sendJson(200, {
+          doc_uri: url.searchParams.get("doc_uri"),
+          as_of_date: url.searchParams.get("as_of_date"),
+          locale: url.searchParams.get("locale"),
+        });
+        return;
+      }
+
+      // POST /v1/law/compare
+      if (req.method === "POST" && url.pathname === "/v1/law/compare") {
+        sendJson(200, {
+          node_uri: body.node_uri,
+          date_a: body.date_a,
+          date_b: body.date_b,
+          changed: true,
+        });
+        return;
+      }
+
+      // POST /v1/law/recent-changes
+      if (req.method === "POST" && url.pathname === "/v1/law/recent-changes") {
+        sendJson(200, {
+          since_date: body.since_date,
+          domains: body.domains ?? [],
+          impact_level: body.impact_level ?? null,
+          changes: [],
+        });
+        return;
+      }
+
+      // GET /v1/law/catalog
+      if (req.method === "GET" && url.pathname === "/v1/law/catalog") {
+        sendJson(200, {
+          domain: url.searchParams.get("domain"),
+          as_of_date: url.searchParams.get("as_of_date"),
+          sort: url.searchParams.get("sort"),
+          items: [],
+        });
+        return;
+      }
+
+      // POST /v1/law/wiki/topics
+      if (req.method === "POST" && url.pathname === "/v1/law/wiki/topics") {
+        sendJson(200, {
+          slug_or_query: body.slug_or_query,
+          include_stale: body.include_stale ?? false,
+        });
+        return;
+      }
+
+      // GET /v1/law/risk/watchlist
+      if (req.method === "GET" && url.pathname === "/v1/law/risk/watchlist") {
+        sendJson(200, {
+          limit: Number(url.searchParams.get("limit") || 50),
+          offset: Number(url.searchParams.get("offset") || 0),
+          items: [],
+        });
+        return;
+      }
+
+      // GET /v1/law/templates
+      if (req.method === "GET" && url.pathname === "/v1/law/templates") {
+        sendJson(200, {
+          domain: url.searchParams.get("domain"),
+          source_type: url.searchParams.get("source_type"),
+          status: url.searchParams.get("status"),
+          as_of_date: url.searchParams.get("as_of_date"),
+          items: [],
         });
         return;
       }
@@ -936,10 +1036,15 @@ describe("End-to-end offline extension integration against loopback mock server"
         return;
       }
 
-      // Streamable HTTP MCP 2025-03-26 endpoint (/mcp/law)
-      if (req.method === "POST" && url.pathname === "/mcp/law") {
+      // Streamable HTTP MCP 2025-03-26 endpoint (/mcp/law and /mcp/sse)
+      if (req.method === "POST" && (url.pathname === "/mcp/law" || url.pathname === "/mcp/sse")) {
         if (req.headers["mcp-protocol-version"] !== MCP_PROTOCOL_VERSION) {
           sendJson(400, { error: { code: "BAD_PROTOCOL", message: "Missing MCP-Protocol-Version" } });
+          return;
+        }
+        if (body.method === "notifications/initialized") {
+          res.writeHead(202);
+          res.end();
           return;
         }
         if (body.method === "initialize") {
@@ -971,12 +1076,33 @@ describe("End-to-end offline extension integration against loopback mock server"
           return;
         }
         if (body.method === "tools/call") {
+          const toolResult = {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  tool: body.params?.name,
+                  args: body.params?.arguments ?? {},
+                  session: req.headers["mcp-session-id"] ?? null,
+                }),
+              },
+            ],
+          };
+          if (url.pathname === "/mcp/sse") {
+            res.writeHead(200, { "Content-Type": "text/event-stream" });
+            res.end(
+              [
+                `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { progress: 1 } })}`,
+                `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: body.id, result: toolResult })}`,
+                "",
+              ].join("\n\n")
+            );
+            return;
+          }
           sendJson(200, {
             jsonrpc: "2.0",
             id: body.id,
-            result: {
-              content: [{ type: "text", text: JSON.stringify({ tool: body.params?.name, args: body.params?.arguments ?? {} }) }],
-            },
+            result: toolResult,
           });
           return;
         }
@@ -1397,9 +1523,89 @@ describe("End-to-end offline extension integration against loopback mock server"
       );
     }
 
-    // POST JSON business risk lookup & binary DOCX download + path traversal guard
-    const riskRes = await restClient.checkBusinessRisk({ taxCode: "0101234565" });
+    // Verify OpenAPI v1 request contracts (GET query vs POST body + strict field names)
+    const artRes = await restClient.getArticle({
+      nodeUri: "vn/nd/2020/123-nd-cp/art-10",
+      asOfDate: "2026-07-01",
+    });
+    assert.equal(artRes.node_uri, "vn/nd/2020/123-nd-cp/art-10");
+    assert.equal(artRes.as_of_date, "2026-07-01");
+
+    const asOfRes = await restClient.getLawAsOf({
+      docUri: "vn/nd/2020/123-nd-cp",
+      asOfDate: "2026-07-01",
+      locale: "vi",
+    });
+    assert.equal(asOfRes.doc_uri, "vn/nd/2020/123-nd-cp");
+    assert.equal(asOfRes.locale, "vi");
+
+    const cmpRes = await restClient.compareVersions({
+      nodeUri: "vn/nd/2020/123-nd-cp/art-10",
+      dateA: "2022-07-01",
+      dateB: "2025-06-01",
+    });
+    assert.equal(cmpRes.node_uri, "vn/nd/2020/123-nd-cp/art-10");
+
+    const recentRes = await restClient.getRecentChanges({
+      sinceDate: "2026-01-01",
+      domains: ["tax"],
+      impactLevel: "high",
+    });
+    assert.equal(recentRes.since_date, "2026-01-01");
+    assert.deepEqual(recentRes.domains, ["tax"]);
+    assert.equal(recentRes.impact_level, "high");
+    await assert.rejects(() => restClient.getRecentChanges({ since: "not-a-date" }), /since_date/);
+
+    const catalogRes = await restClient.browseCatalog({
+      domain: "tax",
+      asOfDate: "2026-07-01",
+      sort: "effective_desc",
+    });
+    assert.equal(catalogRes.domain, "tax");
+    assert.equal(catalogRes.as_of_date, "2026-07-01");
+    assert.equal(catalogRes.sort, "effective_desc");
+
+    const wikiRes = await restClient.getWikiTopic({ slugOrQuery: "hoa-don-dien-tu", includeStale: false });
+    assert.equal(wikiRes.slug_or_query, "hoa-don-dien-tu");
+
+    const riskRes = await restClient.checkBusinessRisk({
+      taxCode: "0101234565",
+      includeIndustries: true,
+      forceRefresh: true,
+    });
     assert.equal(riskRes.overall_status, "no_adverse_record");
+    assert.equal(riskRes.include_industries, true);
+    assert.equal(riskRes.force_refresh, true);
+
+    const invRiskRes = await restClient.checkInvoiceVendorRisk({
+      taxCode: "0101234565",
+      invoiceDate: "2026-07-01",
+      invoiceAmountVnd: 15_000_000,
+      sameDayTotalVnd: 20_000_000,
+      invoiceType: "vat",
+    });
+    assert.equal(invRiskRes.tax_code, "0101234565");
+    assert.equal(invRiskRes.invoice_date, "2026-07-01");
+    assert.equal(invRiskRes.invoice_amount_vnd, 15_000_000);
+    await assert.rejects(
+      () => restClient.checkInvoiceVendorRisk({ taxCode: "0101234565" }),
+      /invoice_date/
+    );
+
+    const watchRes = await restClient.listMstWatchlist({ limit: 25, offset: 50 });
+    assert.equal(watchRes.limit, 25);
+    assert.equal(watchRes.offset, 50);
+
+    const tplRes = await restClient.listTemplates({
+      domain: "contracts",
+      sourceType: "curated_contract",
+      status: "valid",
+      asOfDate: "2026-07-01",
+    });
+    assert.equal(tplRes.domain, "contracts");
+    assert.equal(tplRes.source_type, "curated_contract");
+    assert.equal(tplRes.as_of_date, "2026-07-01");
+
     const docxRes = await restClient.downloadTemplateDocx("tpl-001");
     assert.ok(docxRes.data instanceof Uint8Array && docxRes.data.length > 0);
     await assert.rejects(() => restClient.getTemplateById("../secret"), /path traversal/i);
@@ -1429,7 +1635,7 @@ describe("End-to-end offline extension integration against loopback mock server"
     badMcpCfg.mcpServers["dos-law"].headers.Authorization = `Bearer ${["dos", "sk", "1234567890abcdef1234"].join("_")}`;
     assert.equal(validateIdeMcpConfig(badMcpCfg, "cursor").valid, false);
 
-    // Live Streamable HTTP JSON-RPC 2.0 MCP client against loopback mock server
+    // Live Streamable HTTP JSON-RPC 2.0 MCP client (JSON + SSE + initialize->notifications/initialized handshake)
     const mcpUrl = baseUrl.replace(/\/v1\/law$/, "/mcp/law");
     const mcpClient = createDosMcpClient({ mcpUrl, apiKey: FAKE_TEST_KEY });
     const initRes = await mcpClient.initialize();
@@ -1437,7 +1643,23 @@ describe("End-to-end offline extension integration against loopback mock server"
     const listRes = await mcpClient.listTools();
     assert.equal(listRes.canonicalParityCount, 22);
     const callRes = await mcpClient.callTool("get_procedure", { code_or_slug: "2.002043" });
-    assert.ok(callRes.content[0].text.includes("2.002043"));
+    const callPayload = JSON.parse(callRes.content[0].text);
+    assert.equal(callPayload.args.code_or_slug, "2.002043");
+    assert.equal(callPayload.session, "sess_mock_001");
+
+    // SSE (text/event-stream) MCP response support
+    const sseMcpUrl = baseUrl.replace(/\/v1\/law$/, "/mcp/sse");
+    const sseClient = createDosMcpClient({ mcpUrl: sseMcpUrl, apiKey: FAKE_TEST_KEY });
+    await sseClient.initialize();
+    const sseCallRes = await sseClient.callTool("get_hs_tariff", { hs_code: "84713020" });
+    assert.ok(sseCallRes.content[0].text.includes("84713020"));
+    assert.equal(
+      parseSseJsonRpcResponse(
+        `data: {"jsonrpc":"2.0","method":"notifications/log"}\n\ndata: {"jsonrpc":"2.0","id":7,"result":{"ok":true}}\n\n`,
+        7
+      ).result.ok,
+      true
+    );
 
     await assert.rejects(() => mcpClient.callTool("unknown_tool", {}), /Unknown MCP tool/);
     await assert.rejects(
@@ -1462,7 +1684,9 @@ describe("End-to-end offline extension integration against loopback mock server"
       arguments: { query: "Luật Đất đai 31/2024/QH15" },
     });
     assert.equal(invokeOut.toolName, "search_laws");
-    assert.ok(invokeOut.result.content[0].text.includes("search_laws"));
+    const invokePayload = JSON.parse(invokeOut.result.content[0].text);
+    assert.equal(invokePayload.tool, "search_laws");
+    assert.equal(invokePayload.session, "sess_mock_001", "invokeMcpTool must run initialize -> notifications/initialized handshake");
 
     // 401 on MCP endpoint clears stored key and never leaks secret
     const leakMcpUrl = baseUrl.replace(/\/v1\/law$/, "/mcp/error-leak");
@@ -1536,13 +1760,72 @@ describe("End-to-end offline extension integration against loopback mock server"
     assert.ok(reCodes.includes("RE_OFFPLAN_DEPOSIT_CAP_EXCEEDED"));
     assert.ok(reCodes.includes("RE_ENTERPRISE_CASH_PAYMENT"));
 
-    // Verify Quick-Fix CodeActions are generated for Real Estate diagnostics
+    // Verify Quick-Fix CodeActions are generated for Real Estate diagnostics & reject stale versions
     const reActions = ext.codeActionProvider.provideCodeActions(reDoc, null, {
       diagnostics: reDiags,
     });
     assert.ok(reActions.length >= 6);
     assert.ok(reActions.some((a) => a.title.includes("31/2024/QH15") && a.edit.edits[0].newText === "31/2024/QH15"));
     assert.ok(reActions.some((a) => a.title.includes("5%") && a.edit.edits[0].newText === "5"));
+
+    // Stale document version rejects old quick fixes; real edit clears diagnosticCollection
+    reDoc.version = 2;
+    assert.equal(
+      ext.codeActionProvider.provideCodeActions(reDoc, null, { diagnostics: reDiags }).length,
+      0,
+      "Stale quick fixes must be skipped after document version bump"
+    );
+    host.emitChange(reDoc, [{ text: "edited" }]);
+    assert.equal(ext.diagnosticCollection.get("file:///real-estate.md").length, 0);
+
+    // Deep superseded Canonical URI (article-level) flags diagnostic WITHOUT rewriting article number
+    const deepUriDoc = createMockDocument(
+      "file:///deep-uri.md",
+      "Doc-level vn/luat/2013/45-2013-qh13 vs article-level vn/luat/2013/45-2013-qh13/art-10"
+    );
+    const deepDiags = await ext.auditDocument(deepUriDoc, { asOfDate: "2026-07-01" });
+    const supersededUriDiags = deepDiags.filter((d) => d.code === "SUPERSEDED_STATUTE");
+    assert.equal(supersededUriDiags.length, 2);
+    assert.equal(supersededUriDiags[0]._quickFix?.replacement, "vn/luat/2024/31-2024-qh15");
+    assert.equal(supersededUriDiags[1]._quickFix, undefined, "Clause-level superseded URI must NOT auto-copy article number");
+
+    // Syntax-preserving allowCashPayment / allow_cash_payment fixes
+    const reCodeFindings = analyzeComplianceDocument(
+      'const realEstate = true;\nconst allowCashPayment = true;\nconst json = { "allow_cash_payment": true };',
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "RE_ENTERPRISE_CASH_PAYMENT");
+    assert.equal(reCodeFindings.length, 2);
+    assert.equal(reCodeFindings[0].quickFix.replacement, "allowCashPayment = false");
+    assert.equal(reCodeFindings[1].quickFix.replacement, '"allow_cash_payment": false');
+
+    // Ordinary TS/JS code using identifier `str` must NOT trigger AML false positive
+    const normalTs = createMockDocument(
+      "file:///utils.ts",
+      'export function trimStr(str: string): string { return str.trim(); }',
+      "typescript"
+    );
+    const normalTsDiags = await ext.auditDocument(normalTs, { asOfDate: "2026-07-01" });
+    assert.equal(normalTsDiags.length, 0, "Ordinary TS code with `str` variable must have zero false positives");
+
+    // Unseparated 300000000 AML threshold detected and preserves format
+    const raw300Findings = analyzeComplianceDocument(
+      'const aml = { threshold: 300000000 };',
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "FINTECH_AML_LEGACY_THRESHOLD");
+    assert.equal(raw300Findings.length, 1);
+    assert.equal(raw300Findings[0].quickFix.replacement, "400000000");
+
+    // Statutory title "Luật Khám bệnh, chữa bệnh" must NOT trigger prohibited curative claim
+    const medLawDoc = createMockDocument(
+      "file:///med-device.md",
+      "Trang thiết bị y tế theo Nghị định 98/2021/NĐ-CP và Luật Khám bệnh, chữa bệnh 15/2023/QH15."
+    );
+    const medLawDiags = await ext.auditDocument(medLawDoc, { asOfDate: "2026-07-01" });
+    assert.equal(
+      medLawDiags.filter((d) => d.code === "HEALTH_PROHIBITED_CURATIVE_CLAIM").length,
+      0,
+      'Statutory title "Luật Khám bệnh, chữa bệnh" must be exempted'
+    );
 
     // Offline superseded statute hover check
     const statuteHover = await ext.hoverProvider.provideHover(reDoc, new host.vscodeApi.Position(0, 22));

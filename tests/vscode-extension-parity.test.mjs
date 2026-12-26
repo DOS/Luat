@@ -116,21 +116,46 @@ describe("examples/vscode-extension repo-level parity & compliance contract (Iss
     assert.equal(expectedTools.length, 22);
     assert.deepEqual(CANONICAL_MCP_TOOLS, expectedTools);
 
-    // Verify exact 37 REST v1 operationIds from docs/openapi-v1.yaml
+    // Verify exact 37 REST v1 (operationId, method, path) tuples from docs/openapi-v1.yaml
     const openApiRaw = readFileSync(join(REPO_ROOT, "docs", "openapi-v1.yaml"), "utf8");
-    const openApiOps = Array.from(openApiRaw.matchAll(/^\s+operationId:\s+([A-Za-z0-9_]+)\s*$/gm)).map(
-      (m) => m[1]
-    );
-    assert.equal(openApiOps.length, 37);
+    const openApiEntries = [];
+    let currentPath = null;
+    let currentMethod = null;
+    for (const line of openApiRaw.split(/\r?\n/)) {
+      const pathMatch = line.match(/^  (\/[^:\s]+):\s*$/);
+      if (pathMatch) {
+        currentPath = pathMatch[1];
+        currentMethod = null;
+        continue;
+      }
+      const methodMatch = line.match(/^    (get|post|put|patch|delete):\s*$/i);
+      if (methodMatch && currentPath) {
+        currentMethod = methodMatch[1].toUpperCase();
+        continue;
+      }
+      const opMatch = line.match(/^      operationId:\s+([A-Za-z0-9_]+)\s*$/);
+      if (opMatch && currentPath && currentMethod) {
+        openApiEntries.push({
+          operationId: opMatch[1],
+          method: currentMethod,
+          path: currentPath,
+        });
+      }
+    }
+    assert.equal(openApiEntries.length, 37);
     assert.equal(CANONICAL_REST_OPERATIONS.length, 37);
     assert.deepEqual(
-      CANONICAL_REST_OPERATIONS.map((o) => o.operationId),
-      openApiOps
+      CANONICAL_REST_OPERATIONS.map(({ operationId, method, path }) => ({
+        operationId,
+        method,
+        path,
+      })),
+      openApiEntries
     );
 
     const client = createDosLawClient({ baseUrl: "https://api.dos.ai/v1/law" });
-    for (const opId of openApiOps) {
-      assert.equal(typeof client[opId], "function", `createDosLawClient() missing method ${opId}`);
+    for (const { operationId } of openApiEntries) {
+      assert.equal(typeof client[operationId], "function", `createDosLawClient() missing method ${operationId}`);
     }
 
     // Verify bundled & generated VS Code / Cursor MCP configs match canonical repo configs 1:1
@@ -268,6 +293,21 @@ describe("examples/vscode-extension repo-level parity & compliance contract (Iss
     assert.equal(
       MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER,
       "Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh"
+    );
+
+    // Negative false-positive guards (JS/TS `str` identifier & "Luật Khám bệnh, chữa bệnh")
+    assert.equal(
+      analyzeComplianceDocument("const str = 'hello'; export const out = str.trim();", {
+        asOfDate: "2026-07-01",
+      }).length,
+      0
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "Trang thiết bị y tế theo Nghị định 98/2021/NĐ-CP và Luật Khám bệnh, chữa bệnh 15/2023/QH15.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "HEALTH_PROHIBITED_CURATIVE_CLAIM").length,
+      0
     );
   });
 });

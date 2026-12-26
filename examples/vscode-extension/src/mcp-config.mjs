@@ -113,12 +113,12 @@ export const MCP_TOOL_GROUPS = Object.freeze([
  */
 export const CANONICAL_REST_OPERATIONS = Object.freeze([
   Object.freeze({ operationId: "searchLaws", method: "POST", path: "/search", mcpTool: "search_laws" }),
-  Object.freeze({ operationId: "getArticle", method: "POST", path: "/article", mcpTool: "get_article" }),
-  Object.freeze({ operationId: "getLawAsOf", method: "POST", path: "/as-of", mcpTool: "get_law_as_of" }),
+  Object.freeze({ operationId: "getArticle", method: "GET", path: "/article", mcpTool: "get_article" }),
+  Object.freeze({ operationId: "getLawAsOf", method: "GET", path: "/as-of", mcpTool: "get_law_as_of" }),
   Object.freeze({ operationId: "checkEffectiveness", method: "POST", path: "/effectiveness", mcpTool: "check_effectiveness" }),
   Object.freeze({ operationId: "compareVersions", method: "POST", path: "/compare", mcpTool: "compare_versions" }),
   Object.freeze({ operationId: "getRelatedLaws", method: "POST", path: "/related", mcpTool: "get_related_laws" }),
-  Object.freeze({ operationId: "getRecentChanges", method: "GET", path: "/recent-changes", mcpTool: "get_recent_changes" }),
+  Object.freeze({ operationId: "getRecentChanges", method: "POST", path: "/recent-changes", mcpTool: "get_recent_changes" }),
   Object.freeze({ operationId: "browseCatalog", method: "GET", path: "/catalog", mcpTool: null }),
   Object.freeze({ operationId: "getWikiTopic", method: "POST", path: "/wiki/topics", mcpTool: "get_wiki_topic" }),
   Object.freeze({ operationId: "getWikiTopicBySlug", method: "GET", path: "/wiki/topics/{slug}", mcpTool: "get_wiki_topic" }),
@@ -365,6 +365,51 @@ export function validateIdeMcpConfig(config, target = "vscode") {
 }
 
 /**
+ * Parses Server-Sent Events (`text/event-stream`) frames returned by Streamable HTTP MCP servers
+ * and extracts the matching JSON-RPC 2.0 response envelope, ignoring server-to-client requests
+ * and notifications.
+ */
+export function parseSseJsonRpcResponse(rawText, expectedId) {
+  if (typeof rawText !== "string" || rawText.trim().length === 0) {
+    return null;
+  }
+  const normalized = rawText.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const blocks = normalized.split("\n\n");
+  const responses = [];
+
+  for (const block of blocks) {
+    const dataLines = [];
+    for (const line of block.split("\n")) {
+      if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).replace(/^ /, ""));
+      }
+    }
+    if (dataLines.length === 0) continue;
+    const payload = dataLines.join("\n").trim();
+    if (!payload || payload === "[DONE]") continue;
+    try {
+      const msg = JSON.parse(payload);
+      if (msg && typeof msg === "object" && !Array.isArray(msg)) {
+        // Ignore server-to-client requests (`method` present) and notifications (`id` absent)
+        if (!("method" in msg) && "id" in msg && ("result" in msg || "error" in msg)) {
+          responses.push(msg);
+        }
+      }
+    } catch {
+      // Ignore malformed SSE frame
+    }
+  }
+
+  if (responses.length === 0) {
+    return null;
+  }
+  if (expectedId !== undefined) {
+    return responses.find((m) => m.id === expectedId) ?? null;
+  }
+  return responses[responses.length - 1];
+}
+
+/**
  * Creates a zero-dependency Streamable HTTP MCP 2025-03-26 JSON-RPC 2.0 client
  * targeting `https://api.dos.ai/mcp/law` (or loopback mock server in offline tests).
  */
@@ -386,20 +431,12 @@ export function createDosMcpClient({
   let nextId = 1;
   let sessionId = null;
 
-  async function rpc(method, params = undefined) {
+  async function sendRpcPayload(payload, { isNotification = false } = {}) {
     if (!isAllowedEndpointUrl(normalizedUrl)) {
       throw new DosLawApiError("Blocked MCP request to disallowed endpoint URL.", {
         code: "SSRF_BLOCKED",
       });
     }
-
-    const id = nextId++;
-    const payload = {
-      jsonrpc: "2.0",
-      id,
-      method,
-      ...(params !== undefined ? { params } : {}),
-    };
 
     const headers = {
       Accept: "application/json, text/event-stream",
@@ -435,9 +472,17 @@ export function createDosMcpClient({
       sessionId = returnedSession;
     }
 
+    const contentType = (response.headers?.get?.("content-type") ?? "").toLowerCase();
     const rawText = await response.text();
+
+    if (isNotification && response.ok && (response.status === 202 || response.status === 204 || rawText.trim().length === 0)) {
+      return null;
+    }
+
     let parsed = null;
-    if (rawText.trim().length > 0) {
+    if (contentType.includes("text/event-stream") || /^(?:event|data):/m.test(rawText.trim())) {
+      parsed = parseSseJsonRpcResponse(rawText, payload.id);
+    } else if (rawText.trim().length > 0) {
       try {
         parsed = JSON.parse(rawText);
       } catch {
@@ -455,6 +500,10 @@ export function createDosMcpClient({
         code: String(errCode),
         requestId,
       });
+    }
+
+    if (isNotification) {
+      return null;
     }
 
     if (!parsed || typeof parsed !== "object") {
@@ -480,6 +529,26 @@ export function createDosMcpClient({
     return parsed.result;
   }
 
+  async function rpc(method, params = undefined) {
+    const id = nextId++;
+    const payload = {
+      jsonrpc: "2.0",
+      id,
+      method,
+      ...(params !== undefined ? { params } : {}),
+    };
+    return sendRpcPayload(payload, { isNotification: false });
+  }
+
+  async function notify(method, params = undefined) {
+    const payload = {
+      jsonrpc: "2.0",
+      method,
+      ...(params !== undefined ? { params } : {}),
+    };
+    return sendRpcPayload(payload, { isNotification: true });
+  }
+
   return {
     mcpUrl: normalizedUrl,
     restBaseUrl: DEFAULT_BASE_URL,
@@ -487,7 +556,7 @@ export function createDosMcpClient({
     canonicalTools: CANONICAL_MCP_TOOLS,
 
     async initialize() {
-      return rpc("initialize", {
+      const result = await rpc("initialize", {
         protocolVersion: MCP_PROTOCOL_VERSION,
         capabilities: {},
         clientInfo: {
@@ -495,6 +564,8 @@ export function createDosMcpClient({
           version: clientVersion,
         },
       });
+      await notify("notifications/initialized");
+      return result;
     },
 
     async listTools() {

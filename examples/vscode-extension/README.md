@@ -26,7 +26,9 @@ Vietnamese guide: [README.vi.md](./README.vi.md)
   - Vietnam HS Nomenclature & 21-Regime FTA Tariffs: `search_hs_codes`, `get_hs_tariff`
   - DVCQG Administrative Procedures (TTHC): `search_procedures`, `get_procedure`
 
-### 2. Command Palette Commands
+### 2. Command Palette & Runtime Commands
+
+**Manifested Command Palette Commands (`package.json` `contributes.commands`):**
 
 - `dosLaw.searchLaws` — Hybrid bitemporal Vietnamese law search (`POST /v1/law/search`) with operative vs. consolidated **VBHN** (`consolidated_source_doc_*`) separation and fail-closed `insufficient_evidence` handling.
 - `dosLaw.searchPrecedents` — Search & inspect official Supreme People's Court Precedents (`GET /v1/law/case-law`, `GET /v1/law/case-law/{slug}`) with strict `https://anle.toaan.gov.vn/` source URL validation.
@@ -34,7 +36,8 @@ Vietnamese guide: [README.vi.md](./README.vi.md)
 - `dosLaw.checkEffectiveness` — Deterministic point-in-time legal effectiveness check (`POST /v1/law/effectiveness`).
 - `dosLaw.lookupHsTariff` — 21-regime Vietnam HS Code & FTA Tariff lookup/calculator (`MFN`, `NORMAL`, `EXPORT`, `VAT`, `SCT`, `ATIGA`, `ACFTA`, `AJCEP`, `VJEPA`, `AKFTA`, `AANZFTA`, `AIFTA`, `VKFTA`, `VCFTA`, `VN_EAEU`, `CPTPP`, `EVFTA`, `UKVFTA`, `RCEP`, `AHKFTA`, `VIFTA`).
 - `dosLaw.lookupProcedure` — DVCQG Administrative Procedure (**TTHC**) lookup & legal-basis drift detection with strict `https://dichvucong.gov.vn/` URL allowlisting.
-- Runtime helper commands: `dosLaw.configureMcp`, `dosLaw.invokeMcpTool`, and `dosLaw.auditVerticalCompliance`.
+
+**Programmatic Runtime Commands (registered on activation for keybindings / API callers):** `dosLaw.configureMcp`, `dosLaw.invokeMcpTool`, and `dosLaw.auditVerticalCompliance`.
 
 ### 3. Canonical `#545` DVCQG TTHC & Hover Previews
 

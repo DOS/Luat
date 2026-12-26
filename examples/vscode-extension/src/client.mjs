@@ -1341,7 +1341,7 @@ export function createDosLawClient({
     },
 
     /**
-     * POST /v1/law/article
+     * GET /v1/law/article
      */
     async getArticle(params) {
       const uri = typeof params?.nodeUri === "string"
@@ -1353,19 +1353,19 @@ export function createDosLawClient({
       if (!validation.valid) {
         throw new Error(`Invalid Canonical URI "${uri}": ${validation.error}`);
       }
-      const payload = { node_uri: validation.uri };
+      const query = { node_uri: validation.uri };
       const asOfDate = params?.asOfDate ?? params?.as_of_date;
       if (asOfDate) {
         if (!isValidIsoDate(asOfDate)) {
           throw new Error(`Invalid as_of_date "${asOfDate}" (expected YYYY-MM-DD).`);
         }
-        payload.as_of_date = asOfDate;
+        query.as_of_date = asOfDate;
       }
-      return requestJson("POST", "/article", { body: payload });
+      return requestJson("GET", "/article", { query });
     },
 
     /**
-     * POST /v1/law/as-of
+     * GET /v1/law/as-of
      */
     async getLawAsOf(params) {
       const docUri = typeof params?.docUri === "string"
@@ -1381,18 +1381,18 @@ export function createDosLawClient({
       if (!isValidIsoDate(asOfDate)) {
         throw new Error(`Invalid as_of_date "${asOfDate}" (expected YYYY-MM-DD).`);
       }
-      const payload = { doc_uri: validation.uri, as_of_date: asOfDate };
+      const query = { doc_uri: validation.uri, as_of_date: asOfDate };
       if (params?.locale === "vi" || params?.locale === "en") {
-        payload.locale = params.locale;
+        query.locale = params.locale;
       }
-      return requestJson("POST", "/as-of", { body: payload });
+      return requestJson("GET", "/as-of", { query });
     },
 
     /**
      * POST /v1/law/compare
      */
     async compareVersions(params) {
-      const uri = String(params?.docUri ?? params?.doc_uri ?? params?.nodeUri ?? params?.node_uri ?? "").trim();
+      const uri = String(params?.nodeUri ?? params?.node_uri ?? params?.docUri ?? params?.doc_uri ?? "").trim();
       const validation = validateCanonicalUri(uri);
       if (!validation.valid) {
         throw new Error(`Invalid Canonical URI "${uri}": ${validation.error}`);
@@ -1403,7 +1403,7 @@ export function createDosLawClient({
         throw new Error("compareVersions requires valid YYYY-MM-DD date_a and date_b.");
       }
       return requestJson("POST", "/compare", {
-        body: { doc_uri: validation.uri, date_a: dateA, date_b: dateB },
+        body: { node_uri: validation.uri, date_a: dateA, date_b: dateB },
       });
     },
 
@@ -1417,40 +1417,58 @@ export function createDosLawClient({
         throw new Error(`Invalid Canonical URI "${uri}": ${validation.error}`);
       }
       const payload = { doc_uri: validation.uri };
-      const asOfDate = params?.asOfDate ?? params?.as_of_date;
-      if (asOfDate) {
-        if (!isValidIsoDate(asOfDate)) {
-          throw new Error(`Invalid as_of_date "${asOfDate}" (expected YYYY-MM-DD).`);
-        }
-        payload.as_of_date = asOfDate;
+      const relationTypes = params?.relationTypes ?? params?.relation_types;
+      if (Array.isArray(relationTypes) && relationTypes.length > 0) {
+        payload.relation_types = relationTypes;
+      }
+      if (Number.isInteger(params?.depth) && params.depth >= 1 && params.depth <= 3) {
+        payload.depth = params.depth;
       }
       return requestJson("POST", "/related", { body: payload });
     },
 
     /**
-     * GET /v1/law/recent-changes
+     * POST /v1/law/recent-changes
      */
-    async getRecentChanges(params = {}) {
-      const query = {
-        since: params.since && isValidIsoDate(params.since) ? params.since : undefined,
-        domain: params.domain || undefined,
-        limit: Number.isInteger(params.limit) ? params.limit : undefined,
-      };
-      return requestJson("GET", "/recent-changes", { query });
+    async getRecentChanges(params) {
+      const sinceDate = String(params?.sinceDate ?? params?.since_date ?? params?.since ?? "").trim();
+      if (!isValidIsoDate(sinceDate)) {
+        throw new Error(`getRecentChanges requires a valid YYYY-MM-DD since_date (got "${sinceDate}").`);
+      }
+      const payload = { since_date: sinceDate };
+      const domains = params?.domains ?? (params?.domain ? [params.domain] : undefined);
+      if (Array.isArray(domains) && domains.length > 0) {
+        payload.domains = domains;
+      }
+      const impactLevel = params?.impactLevel ?? params?.impact_level;
+      if (impactLevel) {
+        if (!["low", "medium", "high", "critical"].includes(impactLevel)) {
+          throw new Error(`Invalid impact_level "${impactLevel}".`);
+        }
+        payload.impact_level = impactLevel;
+      }
+      return requestJson("POST", "/recent-changes", { body: payload });
     },
 
     /**
      * GET /v1/law/catalog
      */
     async browseCatalog(params = {}) {
+      const asOfDate = params.asOfDate ?? params.as_of_date;
+      if (asOfDate !== undefined && asOfDate !== null && asOfDate !== "" && !isValidIsoDate(asOfDate)) {
+        throw new Error(`Invalid as_of_date "${asOfDate}" (expected YYYY-MM-DD).`);
+      }
       const query = {
         q: params.q?.trim() || undefined,
+        domain: params.domain?.trim() || undefined,
         doc_type: params.docType ?? params.doc_type ?? undefined,
+        as_of_date: asOfDate || undefined,
         status: params.status || undefined,
         issuer: params.issuer || undefined,
         year: Number.isInteger(params.year) ? params.year : undefined,
         scope: params.scope || undefined,
         province: params.province || undefined,
+        sort: params.sort || undefined,
         page: Number.isInteger(params.page) ? params.page : undefined,
         limit: Number.isInteger(params.limit) ? params.limit : undefined,
       };
@@ -1461,19 +1479,28 @@ export function createDosLawClient({
      * POST /v1/law/wiki/topics
      */
     async getWikiTopic(params) {
-      const topic = String(params?.topic ?? params?.query ?? "").trim();
-      if (!topic) {
-        throw new Error("getWikiTopic requires a non-empty topic or query.");
+      const slugOrQuery = String(
+        params?.slugOrQuery ?? params?.slug_or_query ?? params?.topic ?? params?.query ?? ""
+      ).trim();
+      if (!slugOrQuery) {
+        throw new Error("getWikiTopic requires a non-empty slug_or_query.");
       }
-      return requestJson("POST", "/wiki/topics", { body: { topic } });
+      const payload = { slug_or_query: slugOrQuery };
+      const includeStale = params?.includeStale ?? params?.include_stale;
+      if (typeof includeStale === "boolean") {
+        payload.include_stale = includeStale;
+      }
+      return requestJson("POST", "/wiki/topics", { body: payload });
     },
 
     /**
      * GET /v1/law/wiki/topics/{slug}
      */
-    async getWikiTopicBySlug(slug) {
+    async getWikiTopicBySlug(slug, params = {}) {
       const safeSlug = assertSafePathSegment(slug, "wiki topic slug");
-      return requestJson("GET", `/wiki/topics/${encodeURIComponent(safeSlug)}`);
+      const includeStale = params?.includeStale ?? params?.include_stale;
+      const query = typeof includeStale === "boolean" ? { include_stale: includeStale } : undefined;
+      return requestJson("GET", `/wiki/topics/${encodeURIComponent(safeSlug)}`, { query });
     },
 
     /**
@@ -1571,31 +1598,63 @@ export function createDosLawClient({
         throw new Error("checkBusinessRisk requires a valid 10-digit, 10-3 branch, or 12-digit tax_code.");
       }
       const payload = { tax_code: taxCode };
-      if (params?.includeNotices !== undefined || params?.include_notices !== undefined) {
-        payload.include_notices = Boolean(params.includeNotices ?? params.include_notices);
+      const includeIndustries = params?.includeIndustries ?? params?.include_industries;
+      if (typeof includeIndustries === "boolean") {
+        payload.include_industries = includeIndustries;
+      }
+      const includeFuzzyMatches = params?.includeFuzzyMatches ?? params?.include_fuzzy_matches;
+      if (typeof includeFuzzyMatches === "boolean") {
+        payload.include_fuzzy_matches = includeFuzzyMatches;
+      }
+      const forceRefresh = params?.forceRefresh ?? params?.force_refresh;
+      if (typeof forceRefresh === "boolean") {
+        payload.force_refresh = forceRefresh;
       }
       return requestJson("POST", "/risk/lookup", { body: payload });
     },
 
     /**
-     * POST /v1/law/risk/invoice-check (POST JSON only)
+     * POST /v1/law/risk/invoice-check (POST JSON only; strict CheckInvoiceVendorRiskRequest schema)
      */
     async checkInvoiceVendorRisk(params) {
-      const sellerTaxCode = String(
-        params?.sellerTaxCode ?? params?.seller_tax_code ?? params?.tax_code ?? ""
+      const taxCode = String(
+        params?.taxCode ?? params?.tax_code ?? params?.sellerTaxCode ?? params?.seller_tax_code ?? ""
       ).trim();
-      if (!TAX_CODE_RE.test(sellerTaxCode)) {
-        throw new Error("checkInvoiceVendorRisk requires a valid seller_tax_code.");
+      if (!TAX_CODE_RE.test(taxCode)) {
+        throw new Error("checkInvoiceVendorRisk requires a valid 10-digit, 10-3 branch, or 12-digit tax_code.");
+      }
+      const invoiceDate = String(params?.invoiceDate ?? params?.invoice_date ?? "").trim();
+      if (!isValidIsoDate(invoiceDate)) {
+        throw new Error(
+          `checkInvoiceVendorRisk requires a valid YYYY-MM-DD invoice_date (got "${invoiceDate}").`
+        );
       }
       const payload = {
-        seller_tax_code: sellerTaxCode,
-        ...(params?.invoiceDate || params?.invoice_date
-          ? { invoice_date: params.invoiceDate ?? params.invoice_date }
-          : {}),
-        ...(params?.invoiceNumber || params?.invoice_number
-          ? { invoice_number: params.invoiceNumber ?? params.invoice_number }
-          : {}),
+        tax_code: taxCode,
+        invoice_date: invoiceDate,
       };
+      const amountVnd = params?.invoiceAmountVnd ?? params?.invoice_amount_vnd;
+      if (amountVnd !== undefined && amountVnd !== null) {
+        if (typeof amountVnd !== "number" || !Number.isFinite(amountVnd) || amountVnd < 0) {
+          throw new Error("invoice_amount_vnd must be a finite number >= 0.");
+        }
+        payload.invoice_amount_vnd = amountVnd;
+      }
+      const sameDayTotalVnd = params?.sameDayTotalVnd ?? params?.same_day_total_vnd;
+      if (sameDayTotalVnd !== undefined && sameDayTotalVnd !== null) {
+        if (
+          typeof sameDayTotalVnd !== "number" ||
+          !Number.isFinite(sameDayTotalVnd) ||
+          sameDayTotalVnd < 0
+        ) {
+          throw new Error("same_day_total_vnd must be a finite number >= 0.");
+        }
+        payload.same_day_total_vnd = sameDayTotalVnd;
+      }
+      const invoiceType = params?.invoiceType ?? params?.invoice_type;
+      if (typeof invoiceType === "string" && invoiceType.trim()) {
+        payload.invoice_type = invoiceType.trim();
+      }
       return requestJson("POST", "/risk/invoice-check", { body: payload });
     },
 
@@ -1604,8 +1663,8 @@ export function createDosLawClient({
      */
     async listMstWatchlist(params = {}) {
       const query = {
-        page: Number.isInteger(params.page) ? params.page : undefined,
         limit: Number.isInteger(params.limit) ? params.limit : undefined,
+        offset: Number.isInteger(params.offset) && params.offset >= 0 ? params.offset : undefined,
       };
       return requestJson("GET", "/risk/watchlist", { query });
     },
@@ -1638,9 +1697,16 @@ export function createDosLawClient({
      * GET /v1/law/templates
      */
     async listTemplates(params = {}) {
+      const asOfDate = params.asOfDate ?? params.as_of_date;
+      if (asOfDate !== undefined && asOfDate !== null && asOfDate !== "" && !isValidIsoDate(asOfDate)) {
+        throw new Error(`Invalid as_of_date "${asOfDate}" (expected YYYY-MM-DD).`);
+      }
       const query = {
         q: params.q?.trim() || undefined,
-        category: params.category || undefined,
+        domain: params.domain?.trim() || undefined,
+        source_type: params.sourceType ?? params.source_type ?? undefined,
+        status: params.status || undefined,
+        as_of_date: asOfDate || undefined,
         page: Number.isInteger(params.page) ? params.page : undefined,
         limit: Number.isInteger(params.limit) ? params.limit : undefined,
       };

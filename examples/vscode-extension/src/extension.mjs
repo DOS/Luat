@@ -51,6 +51,7 @@ import {
   buildVsCodeMcpConfig,
   buildWindsurfMcpConfig,
   createDosMcpClient,
+  parseSseJsonRpcResponse,
   validateIdeMcpConfig,
   validateMcpUrl,
 } from "./mcp-config.mjs";
@@ -86,6 +87,7 @@ export {
   findSupersededStatuteRule,
   formatVietnamIsoDate,
   getCanonicalOfflineProcedure,
+  parseSseJsonRpcResponse,
   validateIdeMcpConfig,
   validateMcpUrl,
 };
@@ -662,6 +664,7 @@ export async function auditDocumentCitations(
       diag.code = finding.code;
       diag._vertical = finding.vertical;
       diag._statute = finding.statute;
+      diag._docVersion = document.version;
       if (finding.quickFix) {
         const qfStartPos = finding.quickFix.start;
         const qfEndPos = finding.quickFix.end;
@@ -720,6 +723,13 @@ export function createComplianceCodeActionProvider(vscodeApi, diagnosticCollecti
       const actions = [];
       for (const diag of candidates) {
         if (diag?.source !== DIAGNOSTIC_SOURCE || !diag?._quickFix) {
+          continue;
+        }
+        if (
+          diag._docVersion !== undefined &&
+          document.version !== undefined &&
+          diag._docVersion !== document.version
+        ) {
           continue;
         }
         const qf = diag._quickFix;
@@ -1532,6 +1542,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
           timeoutMs: options.timeoutMs,
         });
 
+        await mcpClient.initialize();
         const result = await mcpClient.callTool(toolName, arg?.arguments ?? {});
         logSafe(`[invokeMcpTool] tool=${toolName} url=${mcpUrl} ok=true`, apiKey);
         api.window.showInformationMessage(`DOS Law MCP (${toolName}): completed.`);
@@ -1875,6 +1886,9 @@ export async function activate(context, vscodeApi = null, options = {}) {
           return;
         }
         if (event?.document?.uri) {
+          const uriKey = String(event.document.uri);
+          auditGenerations.set(uriKey, (auditGenerations.get(uriKey) ?? 0) + 1);
+          diagnosticCollection.delete(event.document.uri);
           verificationDiagnostics.delete(event.document.uri);
         }
       })
