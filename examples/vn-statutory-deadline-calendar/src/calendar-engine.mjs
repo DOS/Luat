@@ -3,13 +3,16 @@
  * for `examples/vn-statutory-deadline-calendar`.
  *
  * Covers:
- * - Tax Administration (`vn/luat/2019/38-2019-qh14` through `2026-06-30`; Tax Administration Law
- *   `vn/luat/2025/108-2025-qh15` effective `2026-07-01`, `vn/nd/2020/126-nd-cp`,
- *   `vn/nd/2022/91-nd-cp`, `vn/tt/2021/80-tt-btc` Art. 86 holiday/weekend rollover):
+ * - Tax Administration (`vn/luat/2019/38-2019-qh14`, `vn/nd/2020/126-nd-cp`, `vn/nd/2022/91-nd-cp`
+ *   through `2026-06-30`; Tax Administration Law `vn/luat/2025/108-2025-qh15` & Decree
+ *   `vn/nd/2026/252-nd-cp` effective `2026-07-01` replacing `126/2020/NĐ-CP` & `91/2022/NĐ-CP` per
+ *   Art. 74(3)(a)–(b); `vn/tt/2021/80-tt-btc` Art. 86 holiday/weekend rollover):
  *   - Monthly VAT & PIT filing (20th of following month)
  *   - Quarterly VAT & PIT filing (last day of 1st month of next quarter)
- *   - Quarterly provisional CIT payment for corporate entities (30th of 1st month of next quarter,
- *     with Fiscal Q4 80% cumulative threshold aligned to `fiscal_year_end_month`)
+ *   - Quarterly provisional CIT payment for corporate entities (30th of 1st month of next quarter
+ *     before `2026-07-01`; last day of 1st month of next quarter on/after `2026-07-01` per Art. 24(2)
+ *     Decree `252/2026/NĐ-CP`, retaining the Fiscal Q4 `>= 80%` cumulative threshold per Art. 24(3)(a)
+ *     aligned to `fiscal_year_end_month`)
  *   - Separate calendar-year Annual PIT finalization (Mar 31 for organizations/employers; Apr 30
  *     for individual self-finalization) and FYE-anchored Annual CIT finalization & audited
  *     financial statements for corporate entities
@@ -53,6 +56,7 @@ export const SUPPORTED_YEARS = Object.freeze([2025, 2026, 2027]);
 export const MIN_SUPPORTED_YEAR = 2025;
 export const MAX_SUPPORTED_YEAR = 2027;
 export const LAW_108_2025_EFFECTIVE_DATE = "2026-07-01";
+export const DECREE_252_2026_EFFECTIVE_DATE = "2026-07-01";
 
 export const ALLOWED_CADENCES = Object.freeze(["monthly", "quarterly"]);
 export const ALLOWED_ENTITY_TYPES = Object.freeze([
@@ -252,6 +256,21 @@ export const STATUTORY_TRANSITIONS = Object.freeze([
     alarm_days: [30, 14, 7, 1],
   }),
   Object.freeze({
+    id: "transition-2026-07-01-decree-252-2026-tax-admin-guidance",
+    date: "2026-07-01",
+    category: "regulatory_cutover",
+    categories: ["REGULATORY_CUTOVER", "TAX"],
+    title_en: "Cutover: Decree 252/2026/ND-CP Tax Administration Guidance Effective (Replacing 126/2020 & 91/2022)",
+    title_vi: "Mốc hiệu lực: Nghị định 252/2026/NĐ-CP hướng dẫn Luật Quản lý thuế (thay thế 126/2020 & 91/2022)",
+    description_en:
+      "Decree 252/2026/ND-CP (issued 2026-06-30, effective 2026-07-01) takes effect guiding Tax Administration Law 108/2025/QH15, replacing Decree 126/2020/ND-CP and Decree 91/2022/ND-CP (Art. 74(3)(a)-(b)). Quarterly provisional CIT due dates shift to the last day of the first month of the following quarter (Art. 24(2)), retaining the >= 80% 4-quarter floor (Art. 24(3)(a)), while monthly (20th) and quarterly (month-end) VAT/PIT filing dates continue under Art. 10.",
+    description_vi:
+      "Nghị định 252/2026/NĐ-CP (ban hành 2026-06-30, hiệu lực 2026-07-01) hướng dẫn Luật Quản lý thuế 108/2025/QH15 chính thức có hiệu lực, thay thế Nghị định 126/2020/NĐ-CP và Nghị định 91/2022/NĐ-CP (Điều 74(3)(a)-(b)). Thời hạn tạm nộp thuế TNDN theo quý chuyển sang ngày cuối cùng của tháng đầu quý tiếp theo (Điều 24(2)), giữ nguyên ngưỡng tối thiểu 80% của 4 quý (Điều 24(3)(a)); thời hạn khai thuế GTGT/TNCN theo tháng (ngày 20) và quý (cuối tháng đầu quý sau) tiếp tục áp dụng theo Điều 10.",
+    legal_basis: ["vn/nd/2026/252-nd-cp", "vn/luat/2025/108-2025-qh15"],
+    official_url: "https://thuedientu.gdt.gov.vn/",
+    alarm_days: [30, 14, 7, 1],
+  }),
+  Object.freeze({
     id: "transition-2026-07-01-decree-254-2026-einvoice-cutover",
     date: "2026-07-01",
     category: "regulatory_cutover",
@@ -347,6 +366,51 @@ export function resolveOperativeTaxAdminLaw(asOfDate, legacyArticleAnchor = "", 
       : "vn/luat/2019/38-2019-qh14",
     label_en: "Law 38/2019/QH14",
     label_vi: "Luật Quản lý thuế 38/2019/QH14",
+  };
+}
+
+/**
+ * Resolve the operative Vietnam Tax Administration implementing decree as of `asOfDate`:
+ * - Prior to `2026-07-01`: Decree `126/2020/NĐ-CP` (`vn/nd/2020/126-nd-cp`), amended by
+ *   Decree `91/2022/NĐ-CP` (`vn/nd/2022/91-nd-cp`) for provisional CIT
+ * - On/after `2026-07-01`: Decree `252/2026/NĐ-CP` (`vn/nd/2026/252-nd-cp`, issued
+ *   `2026-06-30`, effective `2026-07-01`, replacing `126/2020/NĐ-CP` and `91/2022/NĐ-CP`
+ *   per Art. 74(3)(a)–(b))
+ */
+export function resolveOperativeTaxAdminDecree(asOfDate, { includeProvisionalCit = false } = {}) {
+  if (asOfDate >= DECREE_252_2026_EFFECTIVE_DATE) {
+    return {
+      isNewDecree: true,
+      uri: "vn/nd/2026/252-nd-cp",
+      uris: ["vn/nd/2026/252-nd-cp"],
+      label_en: "Decree 252/2026/ND-CP",
+      label_vi: "Nghị định 252/2026/NĐ-CP",
+      filing_label_en: "Decree 252/2026/ND-CP (Art. 10)",
+      filing_label_vi: "Nghị định 252/2026/NĐ-CP (Điều 10)",
+      provisional_cit_label_en: "Decree 252/2026/ND-CP (Art. 24(2))",
+      provisional_cit_label_vi: "Nghị định 252/2026/NĐ-CP (Điều 24(2))",
+      provisional_cit_q4_rule_en:
+        " Cumulative 4-quarter provisional CIT payments must be at least 80% of annual CIT payable under Art. 24(3)(a) Decree 252/2026/ND-CP.",
+      provisional_cit_q4_rule_vi:
+        " Tổng số thuế TNDN đã tạm nộp 4 quý tối thiểu phải đạt 80% số thuế TNDN phải nộp theo quyết toán năm theo Điều 24(3)(a) Nghị định 252/2026/NĐ-CP.",
+    };
+  }
+  return {
+    isNewDecree: false,
+    uri: "vn/nd/2020/126-nd-cp",
+    uris: includeProvisionalCit
+      ? ["vn/nd/2020/126-nd-cp", "vn/nd/2022/91-nd-cp"]
+      : ["vn/nd/2020/126-nd-cp"],
+    label_en: "Decree 126/2020/ND-CP",
+    label_vi: "Nghị định 126/2020/NĐ-CP",
+    filing_label_en: "Decree 126/2020/ND-CP",
+    filing_label_vi: "Nghị định 126/2020/NĐ-CP",
+    provisional_cit_label_en: "Decree 126/2020/ND-CP (amended by Decree 91/2022/ND-CP)",
+    provisional_cit_label_vi: "Nghị định 126/2020/NĐ-CP (sửa đổi bởi Nghị định 91/2022/NĐ-CP)",
+    provisional_cit_q4_rule_en:
+      " Cumulative 4-quarter provisional CIT payments must be at least 80% of annual CIT payable under Decree 91/2022/ND-CP.",
+    provisional_cit_q4_rule_vi:
+      " Tổng số thuế TNDN đã tạm nộp 4 quý tối thiểu phải đạt 80% số thuế TNDN phải nộp theo quyết toán năm theo Nghị định 91/2022/NĐ-CP.",
   };
 }
 
@@ -655,6 +719,7 @@ function buildMonthlyTaxEvents(year, entityType, holidayMap) {
     const nominal = formatIsoDate(year, dueMonth, 20);
     const rollover = rolloverForwardToBusinessDay(nominal, holidayMap);
     const taxLaw = resolveOperativeTaxAdminLaw(nominal, "dieu_44", entityType);
+    const taxDecree = resolveOperativeTaxAdminDecree(nominal);
 
     events.push({
       id: `vn-tax-monthly-vat-pit-${periodLabel}-due-${year}-${String(dueMonth).padStart(2, "0")}`,
@@ -668,12 +733,12 @@ function buildMonthlyTaxEvents(year, entityType, holidayMap) {
         ? `Hộ kinh doanh kê khai & nộp thuế GTGT, TNCN tháng ${String(periodMonth).padStart(2, "0")}/${periodYear}`
         : `Kê khai & nộp thuế GTGT, TNCN tháng ${String(periodMonth).padStart(2, "0")}/${periodYear}`,
       description_en:
-        `Monthly VAT and PIT tax declaration and payment for period ${periodLabel} — due by the 20th day of the following month under ${taxLaw.label_en} and Decree 126/2020/ND-CP.`,
+        `Monthly VAT and PIT tax declaration and payment for period ${periodLabel} — due by the 20th day of the following month under ${taxLaw.label_en} and ${taxDecree.filing_label_en}.`,
       description_vi:
-        `Hạn nộp hồ sơ khai thuế và nộp thuế GTGT, TNCN theo tháng cho kỳ ${periodLabel} — chậm nhất ngày 20 tháng tiếp theo theo ${taxLaw.label_vi} và Nghị định 126/2020/NĐ-CP.`,
+        `Hạn nộp hồ sơ khai thuế và nộp thuế GTGT, TNCN theo tháng cho kỳ ${periodLabel} — chậm nhất ngày 20 tháng tiếp theo theo ${taxLaw.label_vi} và ${taxDecree.filing_label_vi}.`,
       legal_basis: [
         taxLaw.uri,
-        "vn/nd/2020/126-nd-cp",
+        ...taxDecree.uris,
         ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
       ],
       official_url: "https://thuedientu.gdt.gov.vn/",
@@ -698,6 +763,7 @@ function buildQuarterlyVatPitEvents(year, entityType, holidayMap) {
     const nominal = lastDayOfMonthIso(year, dueMonth);
     const rollover = rolloverForwardToBusinessDay(nominal, holidayMap);
     const taxLaw = resolveOperativeTaxAdminLaw(nominal, "dieu_44", entityType);
+    const taxDecree = resolveOperativeTaxAdminDecree(nominal);
 
     return {
       id: `vn-tax-quarterly-vat-pit-${periodYear}-q${q}`,
@@ -711,12 +777,12 @@ function buildQuarterlyVatPitEvents(year, entityType, holidayMap) {
         ? `Hộ kinh doanh kê khai & nộp thuế GTGT, TNCN Quý ${q}/${periodYear}`
         : `Kê khai & nộp thuế GTGT, TNCN Quý ${q}/${periodYear}`,
       description_en:
-        `Quarterly VAT and PIT tax declaration and payment for ${periodLabel} — due by the last day of the first month of the following quarter under ${taxLaw.label_en} and Decree 126/2020/ND-CP.`,
+        `Quarterly VAT and PIT tax declaration and payment for ${periodLabel} — due by the last day of the first month of the following quarter under ${taxLaw.label_en} and ${taxDecree.filing_label_en}.`,
       description_vi:
-        `Hạn nộp hồ sơ khai thuế và nộp thuế GTGT, TNCN theo quý cho Quý ${q}/${periodYear} — chậm nhất ngày cuối cùng của tháng đầu quý tiếp theo theo ${taxLaw.label_vi} và Nghị định 126/2020/NĐ-CP.`,
+        `Hạn nộp hồ sơ khai thuế và nộp thuế GTGT, TNCN theo quý cho Quý ${q}/${periodYear} — chậm nhất ngày cuối cùng của tháng đầu quý tiếp theo theo ${taxLaw.label_vi} và ${taxDecree.filing_label_vi}.`,
       legal_basis: [
         taxLaw.uri,
-        "vn/nd/2020/126-nd-cp",
+        ...taxDecree.uris,
         ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
       ],
       official_url: "https://thuedientu.gdt.gov.vn/",
@@ -759,7 +825,13 @@ function buildQuarterlyProvisionalCitEvents(year, fyeMonth, holidayMap) {
     const qEndMonth = ((fyeMonth + fq * 3 - 1) % 12) + 1;
     const dueMonth = (qEndMonth % 12) + 1;
     const periodYear = dueMonth === 1 ? year - 1 : year;
-    const nominal = dueMonth === 2 ? lastDayOfMonthIso(year, 2) : formatIsoDate(year, dueMonth, 30);
+    const monthEndIso = lastDayOfMonthIso(year, dueMonth);
+    const taxDecree = resolveOperativeTaxAdminDecree(monthEndIso, { includeProvisionalCit: true });
+    const nominal = taxDecree.isNewDecree
+      ? monthEndIso
+      : dueMonth === 2
+        ? lastDayOfMonthIso(year, 2)
+        : formatIsoDate(year, dueMonth, 30);
     const rollover = rolloverForwardToBusinessDay(nominal, holidayMap);
     const taxLaw = resolveOperativeTaxAdminLaw(nominal, "dieu_55");
     const isFiscalQ4 = fq === 4;
@@ -767,12 +839,14 @@ function buildQuarterlyProvisionalCitEvents(year, fyeMonth, holidayMap) {
       fyeMonth === 12
         ? `Q${fq}/${periodYear}`
         : `FQ${fq} (ending ${periodYear}-${String(qEndMonth).padStart(2, "0")})`;
-    const q4RuleNoteEn = isFiscalQ4
-      ? " Cumulative 4-quarter provisional CIT payments must be at least 80% of annual CIT payable under Decree 91/2022/ND-CP."
-      : "";
-    const q4RuleNoteVi = isFiscalQ4
-      ? " Tổng số thuế TNDN đã tạm nộp 4 quý tối thiểu phải đạt 80% số thuế TNDN phải nộp theo quyết toán năm theo Nghị định 91/2022/NĐ-CP."
-      : "";
+    const dueRuleEn = taxDecree.isNewDecree
+      ? "due by the last day of the first month of the following quarter"
+      : "due by the 30th day of the first month of the following quarter";
+    const dueRuleVi = taxDecree.isNewDecree
+      ? "chậm nhất ngày cuối cùng của tháng đầu quý tiếp theo"
+      : "chậm nhất ngày 30 tháng đầu quý tiếp theo";
+    const q4RuleNoteEn = isFiscalQ4 ? taxDecree.provisional_cit_q4_rule_en : "";
+    const q4RuleNoteVi = isFiscalQ4 ? taxDecree.provisional_cit_q4_rule_vi : "";
 
     entries.push({
       id: `vn-tax-provisional-cit-${periodYear}-q${fq}`,
@@ -783,13 +857,12 @@ function buildQuarterlyProvisionalCitEvents(year, fyeMonth, holidayMap) {
       title_en: `Quarterly Provisional CIT Payment (${periodLabel})`,
       title_vi: `Tạm nộp thuế TNDN ${fyeMonth === 12 ? `Quý ${fq}/${periodYear}` : `Quý tài chính ${fq} (${periodYear}-${String(qEndMonth).padStart(2, "0")})`}`,
       description_en:
-        `Quarterly provisional Corporate Income Tax (CIT) payment for ${periodLabel} — due by the 30th day of the first month of the following quarter under ${taxLaw.label_en} and Decree 126/2020/ND-CP (amended by Decree 91/2022/ND-CP).${q4RuleNoteEn}`,
+        `Quarterly provisional Corporate Income Tax (CIT) payment for ${periodLabel} — ${dueRuleEn} under ${taxLaw.label_en} and ${taxDecree.provisional_cit_label_en}.${q4RuleNoteEn}`,
       description_vi:
-        `Hạn tạm nộp thuế TNDN kỳ ${periodLabel} — chậm nhất ngày 30 tháng đầu quý tiếp theo theo ${taxLaw.label_vi} và Nghị định 126/2020/NĐ-CP (sửa đổi bởi Nghị định 91/2022/NĐ-CP).${q4RuleNoteVi}`,
+        `Hạn tạm nộp thuế TNDN kỳ ${periodLabel} — ${dueRuleVi} theo ${taxLaw.label_vi} và ${taxDecree.provisional_cit_label_vi}.${q4RuleNoteVi}`,
       legal_basis: [
         taxLaw.uri,
-        "vn/nd/2020/126-nd-cp",
-        "vn/nd/2022/91-nd-cp",
+        ...taxDecree.uris,
         ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
       ],
       official_url: "https://thuedientu.gdt.gov.vn/",
@@ -806,6 +879,7 @@ function buildAnnualPitFinalizationEvent(year, entityType, holidayMap) {
   const nominal = isIndividual ? formatIsoDate(year, 4, 30) : formatIsoDate(year, 3, 31);
   const rollover = rolloverForwardToBusinessDay(nominal, holidayMap);
   const taxLaw = resolveOperativeTaxAdminLaw(nominal, "dieu_44");
+  const taxDecree = resolveOperativeTaxAdminDecree(nominal);
 
   return {
     id: isIndividual
@@ -821,14 +895,18 @@ function buildAnnualPitFinalizationEvent(year, entityType, holidayMap) {
       ? `Cá nhân tự quyết toán thuế TNCN năm ${calendarYear}`
       : `Quyết toán thuế TNCN năm dương lịch ${calendarYear} (tổ chức trả thu nhập)`,
     description_en: isIndividual
-      ? `Annual Personal Income Tax (PIT) self-finalization return for calendar year ${calendarYear} — due by the last day of the 4th month after calendar year-end under ${taxLaw.label_en}.`
-      : `Annual Personal Income Tax (PIT) finalization return for calendar year ${calendarYear} — always assessed on the calendar year and due by the last day of March under ${taxLaw.label_en} and Decree 126/2020/ND-CP.`,
+      ? taxDecree.isNewDecree
+        ? `Annual Personal Income Tax (PIT) self-finalization return for calendar year ${calendarYear} — due by the last day of the 4th month after calendar year-end under ${taxLaw.label_en} and ${taxDecree.label_en}.`
+        : `Annual Personal Income Tax (PIT) self-finalization return for calendar year ${calendarYear} — due by the last day of the 4th month after calendar year-end under ${taxLaw.label_en}.`
+      : `Annual Personal Income Tax (PIT) finalization return for calendar year ${calendarYear} — always assessed on the calendar year and due by the last day of March under ${taxLaw.label_en} and ${taxDecree.label_en}.`,
     description_vi: isIndividual
-      ? `Hạn cá nhân trực tiếp quyết toán thuế TNCN năm ${calendarYear} — chậm nhất ngày cuối cùng của tháng thứ 4 kể từ ngày kết thúc năm dương lịch theo ${taxLaw.label_vi}.`
-      : `Hạn tổ chức trả thu nhập nộp hồ sơ quyết toán thuế TNCN cho năm dương lịch ${calendarYear} — luôn tính theo năm dương lịch, chậm nhất ngày cuối tháng 3 theo ${taxLaw.label_vi} và Nghị định 126/2020/NĐ-CP.`,
+      ? taxDecree.isNewDecree
+        ? `Hạn cá nhân trực tiếp quyết toán thuế TNCN năm ${calendarYear} — chậm nhất ngày cuối cùng của tháng thứ 4 kể từ ngày kết thúc năm dương lịch theo ${taxLaw.label_vi} và ${taxDecree.label_vi}.`
+        : `Hạn cá nhân trực tiếp quyết toán thuế TNCN năm ${calendarYear} — chậm nhất ngày cuối cùng của tháng thứ 4 kể từ ngày kết thúc năm dương lịch theo ${taxLaw.label_vi}.`
+      : `Hạn tổ chức trả thu nhập nộp hồ sơ quyết toán thuế TNCN cho năm dương lịch ${calendarYear} — luôn tính theo năm dương lịch, chậm nhất ngày cuối tháng 3 theo ${taxLaw.label_vi} và ${taxDecree.label_vi}.`,
     legal_basis: [
       taxLaw.uri,
-      "vn/nd/2020/126-nd-cp",
+      ...taxDecree.uris,
       ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
     ],
     official_url: "https://thuedientu.gdt.gov.vn/",
@@ -847,6 +925,7 @@ function buildCorporateAnnualCitAndFsEvents(year, fyeMonth, holidayMap) {
   const citNominal = lastDayOfMonthIso(year, dueMonth);
   const citRollover = rolloverForwardToBusinessDay(citNominal, holidayMap);
   const taxLaw = resolveOperativeTaxAdminLaw(citNominal, "dieu_44");
+  const taxDecree = resolveOperativeTaxAdminDecree(citNominal);
 
   // Annual Financial Statements & Statutory Audit Filing: strictly 90 days after fiscal year-end
   // under Art. 29(3) Law on Accounting 88/2015/QH13 (differs from end-of-3rd-month for Mar/Jun/Sep FYEs!)
@@ -862,12 +941,12 @@ function buildCorporateAnnualCitAndFsEvents(year, fyeMonth, holidayMap) {
       title_en: `Annual CIT Finalization Return (${fyeLabel})`,
       title_vi: `Quyết toán thuế TNDN năm (${fyeLabel})`,
       description_en:
-        `Annual Corporate Income Tax (CIT) finalization return and balance payment for ${fyeLabel} — due by the last day of the 3rd month after fiscal year-end under ${taxLaw.label_en} and Decree 126/2020/ND-CP.`,
+        `Annual Corporate Income Tax (CIT) finalization return and balance payment for ${fyeLabel} — due by the last day of the 3rd month after fiscal year-end under ${taxLaw.label_en} and ${taxDecree.label_en}.`,
       description_vi:
-        `Hạn nộp hồ sơ quyết toán thuế TNDN và nộp số thuế còn thiếu cho ${fyeLabel} — chậm nhất ngày cuối cùng của tháng thứ 3 kể từ ngày kết thúc năm tài chính theo ${taxLaw.label_vi} và Nghị định 126/2020/NĐ-CP.`,
+        `Hạn nộp hồ sơ quyết toán thuế TNDN và nộp số thuế còn thiếu cho ${fyeLabel} — chậm nhất ngày cuối cùng của tháng thứ 3 kể từ ngày kết thúc năm tài chính theo ${taxLaw.label_vi} và ${taxDecree.label_vi}.`,
       legal_basis: [
         taxLaw.uri,
-        "vn/nd/2020/126-nd-cp",
+        ...taxDecree.uris,
         ...(citRollover.rollover_applied ? ["vn/tt/2021/80-tt-btc#dieu_86"] : []),
       ],
       official_url: "https://thuedientu.gdt.gov.vn/",

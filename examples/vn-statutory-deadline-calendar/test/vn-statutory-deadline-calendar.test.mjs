@@ -18,6 +18,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  DECREE_252_2026_EFFECTIVE_DATE,
   buildUpcomingDigest,
   buildVietnamHolidayMap,
   formatScheduleJson,
@@ -28,6 +29,7 @@ import {
   getTodayVietnamIsoDate,
   normalizeEnterpriseProfile,
   resolveLastWorkingDayOfMonth,
+  resolveOperativeTaxAdminDecree,
   rolloverForwardToBusinessDay,
   sendWebhookDigest,
 } from "../src/calendar-engine.mjs";
@@ -67,27 +69,187 @@ async function listenLoopback(server) {
 }
 
 describe("Vietnam Statutory Calendar Engine, Entity Gating, Law 108/2025/QH15 & Holiday Rollover", () => {
-  it("generates deterministic 2026 quarterly & monthly corporate schedules with 2026-07-01 Law 108/2025/QH15 & Decree 254/2026 cutovers", () => {
+  it("generates deterministic 2026 quarterly & monthly corporate schedules with 2026-07-01 Law 108/2025/QH15, Decree 252/2026 & Decree 254/2026 cutovers", () => {
     const q2026 = generateStatutorySchedule({ year: 2026, filing_cadence: "quarterly" });
     const q2026Again = generateStatutorySchedule({ year: 2026, filing_cadence: "quarterly" });
     assert.deepEqual(q2026, q2026Again, "Schedule generation must be 100% deterministic");
 
-    // 4 quarterly VAT/PIT + 4 provisional CIT + 1 annual PIT + 1 annual CIT + 1 audited FS + 12 BHXH + 2 transitions (108/2025 + 254/2026) = 25
+    // 4 quarterly VAT/PIT + 4 provisional CIT + 1 annual PIT + 1 annual CIT + 1 audited FS + 12 BHXH + 3 transitions (108/2025 + 252/2026 + 254/2026) = 26
     assert.equal(q2026.summary.tax_events, 10);
     assert.equal(q2026.summary.accounting_events, 1);
     assert.equal(q2026.summary.bhxh_events, 12);
-    assert.equal(q2026.summary.transition_events, 2);
-    assert.equal(q2026.summary.total_events, 25);
+    assert.equal(q2026.summary.transition_events, 3);
+    assert.equal(q2026.summary.total_events, 26);
 
-    // Pre-2026-07-01 cites Law 38/2019/QH14; post-2026-07-01 cites Law 108/2025/QH15!
+    // Pre-2026-07-01 cites Law 38/2019/QH14 + Decree 126/2020; post-2026-07-01 cites Law 108/2025/QH15 + Decree 252/2026!
     const q1Vat2026 = q2026.events.find((e) => e.id === "vn-tax-quarterly-vat-pit-2026-q1");
     const q2Vat2026 = q2026.events.find((e) => e.id === "vn-tax-quarterly-vat-pit-2026-q2");
     assert.ok(q1Vat2026.legal_basis.includes("vn/luat/2019/38-2019-qh14#dieu_44"));
+    assert.ok(q1Vat2026.legal_basis.includes("vn/nd/2020/126-nd-cp"));
     assert.ok(q2Vat2026.legal_basis.includes("vn/luat/2025/108-2025-qh15"));
+    assert.ok(q2Vat2026.legal_basis.includes("vn/nd/2026/252-nd-cp"));
 
     const m2026 = generateStatutorySchedule({ year: 2026, filing_cadence: "monthly" });
     assert.equal(m2026.summary.tax_events, 18);
-    assert.equal(m2026.summary.total_events, 33);
+    assert.equal(m2026.summary.total_events, 34);
+  });
+
+  it("enforces Decree 252/2026/ND-CP cutover on 2026-07-01: month-end provisional CIT dates & zero replaced 126/2020 or 91/2022 operative citations (#673)", () => {
+    assert.equal(DECREE_252_2026_EFFECTIVE_DATE, "2026-07-01");
+
+    // Direct resolver check across cutover boundary
+    const preDecree = resolveOperativeTaxAdminDecree("2026-06-30", { includeProvisionalCit: true });
+    assert.equal(preDecree.isNewDecree, false);
+    assert.deepEqual(preDecree.uris, ["vn/nd/2020/126-nd-cp", "vn/nd/2022/91-nd-cp"]);
+
+    const postDecree = resolveOperativeTaxAdminDecree("2026-07-01", { includeProvisionalCit: true });
+    assert.equal(postDecree.isNewDecree, true);
+    assert.deepEqual(postDecree.uris, ["vn/nd/2026/252-nd-cp"]);
+
+    // Pre-cutover events (2025 & 2026 < 2026-07-01) remain completely unchanged
+    const q2025 = generateStatutorySchedule({ year: 2025, filing_cadence: "quarterly" });
+    assert.equal(
+      q2025.events.find((e) => e.id === "vn-tax-provisional-cit-2025-q2").nominal_date,
+      "2025-07-30",
+    );
+    assert.equal(
+      q2025.events.find((e) => e.id === "vn-tax-provisional-cit-2025-q3").nominal_date,
+      "2025-10-30",
+    );
+    for (const ev of q2025.events.filter((e) => e.category.startsWith("tax_"))) {
+      assert.ok(ev.legal_basis.includes("vn/nd/2020/126-nd-cp"), `${ev.id} must retain 126/2020 in 2025`);
+    }
+
+    const q2026 = generateStatutorySchedule({ year: 2026, filing_cadence: "quarterly" });
+    const q4Cit2025 = q2026.events.find((e) => e.id === "vn-tax-provisional-cit-2025-q4");
+    assert.equal(q4Cit2025.nominal_date, "2026-01-30");
+    assert.ok(q4Cit2025.legal_basis.includes("vn/nd/2020/126-nd-cp"));
+    assert.ok(q4Cit2025.legal_basis.includes("vn/nd/2022/91-nd-cp"));
+    assert.ok(q4Cit2025.description_en.includes("Decree 91/2022/ND-CP"));
+
+    const q1Cit2026 = q2026.events.find((e) => e.id === "vn-tax-provisional-cit-2026-q1");
+    assert.equal(q1Cit2026.nominal_date, "2026-04-30");
+    assert.equal(q1Cit2026.effective_due_date, "2026-05-04");
+    assert.ok(q1Cit2026.legal_basis.includes("vn/nd/2020/126-nd-cp"));
+    assert.ok(q1Cit2026.legal_basis.includes("vn/nd/2022/91-nd-cp"));
+
+    // Post-cutover provisional CIT nominal & rolled-over dates per Decree 252/2026 Art. 24(2) & Art. 24(3)(a)
+    const q2Cit2026 = q2026.events.find((e) => e.id === "vn-tax-provisional-cit-2026-q2");
+    assert.equal(q2Cit2026.nominal_date, "2026-07-31");
+    assert.equal(q2Cit2026.effective_due_date, "2026-07-31");
+    assert.equal(q2Cit2026.rollover_applied, false);
+    assert.deepEqual(q2Cit2026.legal_basis, ["vn/luat/2025/108-2025-qh15", "vn/nd/2026/252-nd-cp"]);
+    assert.ok(q2Cit2026.description_en.includes("last day of the first month"));
+    assert.ok(q2Cit2026.description_en.includes("Art. 24(2)"));
+
+    const q3Cit2026 = q2026.events.find((e) => e.id === "vn-tax-provisional-cit-2026-q3");
+    assert.equal(q3Cit2026.nominal_date, "2026-10-31");
+    assert.equal(q3Cit2026.effective_due_date, "2026-11-02");
+    assert.equal(q3Cit2026.rollover_applied, true);
+    assert.deepEqual(q3Cit2026.legal_basis, [
+      "vn/luat/2025/108-2025-qh15",
+      "vn/nd/2026/252-nd-cp",
+      "vn/tt/2021/80-tt-btc#dieu_86",
+    ]);
+
+    const q2027 = generateStatutorySchedule({ year: 2027, filing_cadence: "quarterly" });
+    const q4Cit2026 = q2027.events.find((e) => e.id === "vn-tax-provisional-cit-2026-q4");
+    assert.equal(q4Cit2026.nominal_date, "2027-01-31");
+    assert.equal(q4Cit2026.effective_due_date, "2027-02-01");
+    assert.equal(q4Cit2026.rollover_applied, true);
+    assert.ok(q4Cit2026.description_en.includes("80%"));
+    assert.ok(q4Cit2026.description_en.includes("Art. 24(3)(a) Decree 252/2026/ND-CP"));
+    assert.ok(q4Cit2026.description_vi.includes("Điều 24(3)(a) Nghị định 252/2026/NĐ-CP"));
+
+    assert.equal(
+      q2027.events.find((e) => e.id === "vn-tax-provisional-cit-2027-q1").nominal_date,
+      "2027-04-30",
+    );
+    assert.equal(
+      q2027.events.find((e) => e.id === "vn-tax-provisional-cit-2027-q2").nominal_date,
+      "2027-07-31",
+    );
+    assert.equal(
+      q2027.events.find((e) => e.id === "vn-tax-provisional-cit-2027-q3").nominal_date,
+      "2027-10-31",
+    );
+
+    // Decree 252/2026 cutover milestone on 2026-07-01
+    const decree252Cutover = q2026.events.find(
+      (e) => e.id === "transition-2026-07-01-decree-252-2026-tax-admin-guidance",
+    );
+    assert.ok(decree252Cutover, "2026 schedule must include Decree 252/2026/ND-CP cutover milestone");
+    assert.equal(decree252Cutover.nominal_date, "2026-07-01");
+    assert.equal(decree252Cutover.effective_due_date, "2026-07-01");
+    assert.deepEqual(decree252Cutover.legal_basis, [
+      "vn/nd/2026/252-nd-cp",
+      "vn/luat/2025/108-2025-qh15",
+    ]);
+
+    // Exhaustive invariant: across all entity types, cadences, and FYEs in 2026 & 2027,
+    // ZERO events on/after 2026-07-01 cite 126/2020 or 91/2022 as operative legal_basis,
+    // and ZERO tax_* events on/after 2026-07-01 mention 126/2020 or 91/2022 anywhere.
+    const replacedRe = /126\/2020|126-nd-cp|91\/2022|91-nd-cp/i;
+    const profilesToCheck = [
+      { year: 2026, filing_cadence: "monthly", entity_type: "sme", fiscal_year_end_month: 12 },
+      { year: 2026, filing_cadence: "quarterly", entity_type: "sme", fiscal_year_end_month: 6 },
+      { year: 2026, filing_cadence: "quarterly", entity_type: "sme", fiscal_year_end_month: 9 },
+      { year: 2026, filing_cadence: "monthly", entity_type: "hkd" },
+      { year: 2026, filing_cadence: "quarterly", entity_type: "hkd" },
+      { year: 2027, filing_cadence: "monthly", entity_type: "sme", fiscal_year_end_month: 12 },
+      { year: 2027, filing_cadence: "quarterly", entity_type: "sme", fiscal_year_end_month: 3 },
+      { year: 2027, filing_cadence: "quarterly", entity_type: "hkd" },
+      { year: 2027, entity_type: "individual" },
+    ];
+    for (const prof of profilesToCheck) {
+      const sched = generateStatutorySchedule(prof);
+      for (const ev of sched.events) {
+        if (ev.nominal_date >= "2026-07-01") {
+          for (const uri of ev.legal_basis) {
+            assert.ok(
+              !replacedRe.test(uri),
+              `${ev.id} (${ev.nominal_date}) must not cite replaced decree URI "${uri}"`,
+            );
+          }
+          if (ev.category.startsWith("tax_")) {
+            assert.ok(
+              ev.legal_basis.includes("vn/luat/2025/108-2025-qh15"),
+              `${ev.id} (${ev.nominal_date}) must cite vn/luat/2025/108-2025-qh15`,
+            );
+            assert.ok(
+              ev.legal_basis.includes("vn/nd/2026/252-nd-cp"),
+              `${ev.id} (${ev.nominal_date}) must cite vn/nd/2026/252-nd-cp`,
+            );
+            const combined = `${ev.title_en} ${ev.title_vi} ${ev.description_en} ${ev.description_vi}`;
+            assert.ok(
+              !replacedRe.test(combined),
+              `${ev.id} (${ev.nominal_date}) text must not cite replaced 126/2020 or 91/2022`,
+            );
+          }
+        } else if (ev.category.startsWith("tax_") && ev.category !== "tax_hkd_presumptive") {
+          assert.ok(
+            ev.legal_basis.includes("vn/nd/2020/126-nd-cp"),
+            `Pre-cutover ${ev.id} (${ev.nominal_date}) must keep vn/nd/2020/126-nd-cp`,
+          );
+        }
+      }
+    }
+
+    // RFC 5545 .ics validity for both 2026 and 2027 schedules
+    for (const sched of [q2026, q2027]) {
+      const ics = serializeScheduleToIcs(sched);
+      assert.ok(!ics.replace(/\r\n/g, "").includes("\n"), "ICS must use strict CRLF");
+      for (const line of ics.split("\r\n")) {
+        assert.ok(Buffer.byteLength(line, "utf8") <= 75, `ICS line exceeds 75 UTF-8 octets: ${line}`);
+      }
+      const unfolded = unfoldIcs(ics);
+      assert.ok(unfolded.includes("vn/nd/2026/252-nd-cp"));
+    }
+    const unfolded2026 = unfoldIcs(serializeScheduleToIcs(q2026));
+    assert.ok(unfolded2026.includes("X-DOS-NOMINAL-DATE:2026-07-31"));
+    assert.ok(unfolded2026.includes("X-DOS-NOMINAL-DATE:2026-10-31"));
+    const unfolded2027 = unfoldIcs(serializeScheduleToIcs(q2027));
+    assert.ok(unfolded2027.includes("X-DOS-NOMINAL-DATE:2027-01-31"));
   });
 
   it("gates corporate CIT & audited FS obligations by entity_type (hkd, individual) and validates tax_method", () => {
@@ -220,6 +382,7 @@ describe("Vietnam Statutory Calendar Engine, Entity Gating, Law 108/2025/QH15 & 
       .filter((e) => e.category === "regulatory_cutover")
       .map((e) => e.id);
     assert.ok(cutoverIds2026.includes("transition-2026-07-01-law-108-2025-tax-administration"));
+    assert.ok(cutoverIds2026.includes("transition-2026-07-01-decree-252-2026-tax-admin-guidance"));
     assert.ok(cutoverIds2026.includes("transition-2026-07-01-decree-254-2026-einvoice-cutover"));
 
     assert.equal(
@@ -480,6 +643,16 @@ describe("Live DOS Legal Core Enrichment (12 Months, Live DTSTAMP, BHXH Backward
                   impact_level: "high",
                   preliminary: true,
                   domains: ["e-invoices", "tax"],
+                },
+                {
+                  doc_uri: "vn/nd/2026/252-nd-cp",
+                  doc_number: "252/2026/NĐ-CP",
+                  title: "Duplicate built-in Decree 252/2026 cutover must be deduplicated",
+                  change_type: "upcoming_effective",
+                  effective_from: "2026-07-01",
+                  impact_level: "critical",
+                  preliminary: false,
+                  domains: ["tax"],
                 },
                 {
                   doc_uri: "vn/nd/2026/254-nd-cp",
