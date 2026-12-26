@@ -208,6 +208,7 @@ export const I18N = Object.freeze({
     complianceLiveHeading: "Kết quả xác minh trực tuyến DOS.AI API:",
     complianceLiveVerifiedBadge: "Đã xác minh trực tuyến",
     complianceLiveErrorsHeading: "Lỗi xác minh trực tuyến (chế độ fail-safe):",
+    complianceLiveSkippedHeading: "Mã chưa xác minh trực tuyến (vượt giới hạn 3 mã/loại):",
   }),
   en: Object.freeze({
     appTitle: "Luat.app",
@@ -379,6 +380,7 @@ export const I18N = Object.freeze({
     complianceLiveHeading: "Live DOS.AI API Verification Results:",
     complianceLiveVerifiedBadge: "Live Verified",
     complianceLiveErrorsHeading: "Live Verification Errors (fail-safe):",
+    complianceLiveSkippedHeading: "Unverified codes skipped (exceeded 3-code live batch cap):",
   }),
 });
 
@@ -1752,6 +1754,9 @@ function renderComplianceResults(doc, container, data, dict, locale) {
   const liveErrors = Array.isArray(data.live_verification_errors)
     ? data.live_verification_errors
     : [];
+  const liveSkipped = Array.isArray(data.live_skipped_codes)
+    ? data.live_skipped_codes
+    : [];
   const liveDriftDetected = liveProcedures.some(
     (p) =>
       p?.has_drift_alert === true ||
@@ -1762,7 +1767,10 @@ function renderComplianceResults(doc, container, data, dict, locale) {
   let rawDecision = String(data.decision ?? "HOLD").toUpperCase();
   if (liveDriftDetected) {
     rawDecision = "HOLD";
-  } else if ((liveErrors.length > 0 || data.truncated === true) && rawDecision === "ALLOW") {
+  } else if (
+    (liveErrors.length > 0 || liveSkipped.length > 0 || data.truncated === true) &&
+    rawDecision === "ALLOW"
+  ) {
     rawDecision = "WARN";
   }
   const cssClass =
@@ -1806,6 +1814,18 @@ function renderComplianceResults(doc, container, data, dict, locale) {
     }
     errCard.appendChild(errList);
     container.appendChild(errCard);
+  }
+
+  if (liveSkipped.length > 0) {
+    const skipBox = createEl(doc, "div", "notice-box");
+    skipBox.setAttribute("role", "note");
+    skipBox.appendChild(createEl(doc, "p", "notice-title", dict.complianceLiveSkippedHeading));
+    const skipList = createEl(doc, "ul", "meta-list");
+    for (const skipped of liveSkipped) {
+      skipList.appendChild(createEl(doc, "li", "", redactDisplayText(String(skipped))));
+    }
+    skipBox.appendChild(skipList);
+    container.appendChild(skipBox);
   }
 
   if (liveProcedures.length > 0 || liveHsCodes.length > 0) {

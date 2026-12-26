@@ -45,6 +45,8 @@ export const MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER_VI =
   "Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh";
 
 export const CUTOVER_DATES = Object.freeze({
+  DECREE_98_2021: "2022-01-01",
+  DECREE_123_2020_FULL: "2022-07-01",
   AML_LAW_14_2022: "2023-03-01",
   DECISION_11_2023: "2023-12-01",
   DECREE_52_2024: "2024-07-01",
@@ -416,7 +418,10 @@ function isCompactIsoDate8(digits8) {
  * @param {string} [asOfDate]
  */
 export function detect545TthcAndHsInText(text, asOfDate) {
-  const safeText = typeof text === "string" ? text.slice(0, MAX_SCAN_TEXT_LENGTH) : "";
+  const safeText =
+    typeof text === "string"
+      ? text.slice(0, MAX_SCAN_TEXT_LENGTH).normalize("NFC")
+      : "";
   const effectiveDate = resolveAsOfDate(asOfDate);
 
   const tthcSet = new Set();
@@ -426,17 +431,28 @@ export function detect545TthcAndHsInText(text, asOfDate) {
   }
 
   const hsSet = new Set();
-  // 1. Dotted/spaced 8-digit HS codes (e.g. 8471.30.20, 0101.21.00, 8471 30 20)
-  const hsFormattedRe = /(?<!\d)(\d{4}\.\d{2}\.\d{2}|\d{4}\.\d{4}|\d{4}\s\d{2}\s\d{2})(?!\d)/g;
-  for (const m of safeText.matchAll(hsFormattedRe)) {
-    const digits = m[1].replace(/[. ]+/g, "");
+  const hasHsContext = HS_CUSTOMS_CONTEXT_RE.test(safeText);
+  // 1a. Standard 4.2.2 dotted 8-digit HS codes (e.g. 8471.30.20, 0101.21.00) — reject phone-number chains
+  const hsDotted422Re = /(?<![\d.])(\d{4}\.\d{2}\.\d{2})(?![\s.]?\d)/g;
+  for (const m of safeText.matchAll(hsDotted422Re)) {
+    const digits = m[1].replace(/\./g, "");
     if (!isCompactIsoDate8(digits)) {
       hsSet.add(digits);
     }
   }
+  // 1b. 4.4 dotted or spaced 4-2-2 HS codes require explicit HS/customs context (avoid phone numbers like 0912 34 56 78 / 028.3822.1234)
+  if (hasHsContext) {
+    const hsAltRe = /(?<![\d.])(\d{4}\.\d{4}|\d{4}\s\d{2}\s\d{2})(?![\s.]?\d)/g;
+    for (const m of safeText.matchAll(hsAltRe)) {
+      const digits = m[1].replace(/[. ]+/g, "");
+      if (!isCompactIsoDate8(digits)) {
+        hsSet.add(digits);
+      }
+    }
+  }
   // 2. Explicitly prefixed bare 8-digit HS codes (e.g. "HS 84713020", "Mã HS: 01012100")
   const hsPrefixedRe =
-    /(?:m[aã]\s*(?:s[oố]\s*)?hs|hs\s*(?:code)?)\s*[:#-]?\s*(\d{8})(?!\d)/gi;
+    /(?:m[aã]\s*(?:s[oố]\s*)?hs|hs\s*(?:code)?)\s*[:#-]?\s*(\d{8})(?!\d)/giu;
   for (const m of safeText.matchAll(hsPrefixedRe)) {
     if (!isCompactIsoDate8(m[1])) {
       hsSet.add(m[1]);
@@ -496,49 +512,123 @@ export function detect545TthcAndHsInText(text, asOfDate) {
  * @returns {Array<{ amountVnd: number, matchedText: string, index: number }>}
  */
 export function extractVndAmounts(text) {
-  const safeText = typeof text === "string" ? text.slice(0, MAX_SCAN_TEXT_LENGTH) : "";
+  const safeText =
+    typeof text === "string"
+      ? text.slice(0, MAX_SCAN_TEXT_LENGTH).normalize("NFC")
+      : "";
   const results = [];
+  const seenSpans = new Set();
 
-  // 1. Unit-scaled forms: tỷ / tỉ / billion / triệu / tr / M + optional VND/đồng or /tx|/day
-  //    Strictly enforce Unicode trailing boundary so "63 tỉnh" never matches "63 tỉ".
-  const scaledRe =
-    /(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{1,6}(?:[.,]\d{1,3})?)\s*(t[ỷỉ]|billion|bn|tri[eệ]u|tr|m(?=\s*(?:vnd|vn[đd]|[đd][oồ]ng|\/(?:tx|day|gd|ng[aà]y|l[aầ]n))))(?![\p{L}\p{M}\p{N}])\s*(?:vnd|vn[đd]|[đd][oồ]ng|[đd](?![\p{L}\p{M}\p{N}]))?/giu;
-  for (const m of safeText.matchAll(scaledRe)) {
-    const unit = m[2].toLowerCase();
+  function pushAmount(amountVnd, matchedText, index) {
+    if (!Number.isFinite(amountVnd) || amountVnd <= 0) return;
+    const key = `${index}:${amountVnd}`;
+    if (seenSpans.has(key)) return;
+    seenSpans.add(key);
+    results.push({ amountVnd, matchedText, index });
+  }
+
+  function computeScaled(numToken, unitToken) {
+    const unit = unitToken.toLowerCase();
     const isBillion =
       (unit.startsWith("t") && unit !== "tr" && !unit.startsWith("tri")) ||
       unit === "billion" ||
       unit === "bn";
-    // Grouped thousands before triệu/tr/M (e.g. "1.200 triệu" or "1,500 triệu" = 1.2B / 1.5B)
+    // Grouped thousands before triệu/million/tr/M (e.g. "1.200 triệu" or "1,500 million")
     const rawNum =
-      !isBillion && /^\d{1,3}(?:[.,]\d{3})+$/.test(m[1])
-        ? m[1].replace(/[.,]/g, "")
-        : m[1].replace(",", ".");
+      !isBillion && /^\d{1,3}(?:[.,]\d{3})+$/.test(numToken)
+        ? numToken.replace(/[.,]/g, "")
+        : numToken.replace(",", ".");
     const num = Number(rawNum);
-    if (!Number.isFinite(num) || num <= 0) continue;
-    const multiplier = isBillion ? 1_000_000_000 : 1_000_000;
-    results.push({
-      amountVnd: Math.round(num * multiplier),
-      matchedText: m[0].trim(),
-      index: m.index ?? 0,
-    });
+    if (!Number.isFinite(num) || num <= 0) return Number.NaN;
+    return Math.round(num * (isBillion ? 1_000_000_000 : 1_000_000));
   }
 
-  // 2. Full digit / grouped forms: 400.000.000 VND, 15,000,000 đồng, 5000000 VND
-  const fullRe =
-    /(?<![\d.,])(\d{1,3}(?:[.,]\d{3}){1,4}|\d{6,15})\s*(?:vnd|vn[đd]|[đd][oồ]ng|[đd](?![\p{L}\p{N}]))/giu;
-  for (const m of safeText.matchAll(fullRe)) {
+  // 1a. Prefix-currency scaled forms: "VND 450 million", "VND 450M", "₫ 1.5 tỷ"
+  const prefixScaledRe =
+    /(?:(?<![\p{L}\p{M}\p{N}])(?:vnd|vn[đd])|₫)\s*(\d{1,3}(?:[.,]\d{3})+|\d{1,6}(?:[.,]\d{1,3})?)\s*(t[ỷỉ]|billion|bn|million|mn|tri[eệ]u|tr|m)(?![\p{L}\p{M}\p{N}])/giu;
+  const coveredRanges = [];
+  for (const m of safeText.matchAll(prefixScaledRe)) {
+    const amountVnd = computeScaled(m[1], m[2]);
+    const start = m.index ?? 0;
+    const end = start + m[0].length;
+    if (Number.isFinite(amountVnd) && amountVnd > 0) {
+      coveredRanges.push([start, end]);
+      pushAmount(amountVnd, m[0].trim(), start);
+    }
+  }
+
+  const isCovered = (idx) =>
+    coveredRanges.some(([s, e]) => idx >= s && idx < e);
+
+  // 1b. Suffix/unit-scaled forms: "450 million VND", "400 triệu đồng", "1,5 tỷ", "400M VND", "15M/tx"
+  //     Strictly enforce Unicode trailing boundary so "63 tỉnh" never matches "63 tỉ".
+  const scaledRe =
+    /(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{1,6}(?:[.,]\d{1,3})?)\s*(t[ỷỉ]|billion|bn|million|mn|tri[eệ]u|tr|m(?=\s*(?:vnd|vn[đd]|₫|[đd][oồ]ng|\/(?:tx|day|gd|ng[aà]y|l[aầ]n))))(?![\p{L}\p{M}\p{N}])\s*(?:vnd|vn[đd]|₫|[đd][oồ]ng|[đd](?![\p{L}\p{M}\p{N}]))?/giu;
+  for (const m of safeText.matchAll(scaledRe)) {
+    const start = m.index ?? 0;
+    if (isCovered(start)) continue;
+    const amountVnd = computeScaled(m[1], m[2]);
+    if (Number.isFinite(amountVnd) && amountVnd > 0) {
+      coveredRanges.push([start, start + m[0].length]);
+      pushAmount(amountVnd, m[0].trim(), start);
+    }
+  }
+
+  // 2a. Prefix-currency full numeric forms: "VND 450,000,000", "VNĐ 5.000.000", "₫450.000.000"
+  const prefixFullRe =
+    /(?:(?<![\p{L}\p{M}\p{N}])(?:vnd|vn[đd])|₫)\s*(\d{1,3}(?:[.,]\d{3}){1,4}|\d{6,15})(?!(?:\d|[.,]\d))/giu;
+  for (const m of safeText.matchAll(prefixFullRe)) {
+    const start = m.index ?? 0;
+    if (isCovered(start)) continue;
     const digits = m[1].replace(/[.,]/g, "");
     const num = Number(digits);
-    if (!Number.isFinite(num) || num <= 0) continue;
-    results.push({
-      amountVnd: num,
-      matchedText: m[0].trim(),
-      index: m.index ?? 0,
-    });
+    if (Number.isFinite(num) && num > 0) {
+      coveredRanges.push([start, start + m[0].length]);
+      pushAmount(num, m[0].trim(), start);
+    }
+  }
+
+  // 2b. Suffix-currency full numeric forms: "400.000.000 VND", "15,000,000 đồng", "5.000.000₫"
+  const fullRe =
+    /(?<![\d.,])(\d{1,3}(?:[.,]\d{3}){1,4}|\d{6,15})\s*(?:vnd|vn[đd]|₫|[đd][oồ]ng|[đd](?![\p{L}\p{M}\p{N}]))/giu;
+  for (const m of safeText.matchAll(fullRe)) {
+    const start = m.index ?? 0;
+    if (isCovered(start)) continue;
+    const digits = m[1].replace(/[.,]/g, "");
+    const num = Number(digits);
+    pushAmount(num, m[0].trim(), start);
   }
 
   return results;
+}
+
+function extractClauseAt(text, matchIndex) {
+  let start = 0;
+  for (let i = matchIndex - 1; i >= 0; i -= 1) {
+    const ch = text[i];
+    if (ch === ";" || ch === "\n" || ch === "\r") {
+      start = i + 1;
+      break;
+    }
+    // Treat sentence-ending period (not decimal/thousand separator between digits) as clause break
+    if (ch === "." && !(/\d/.test(text[i - 1] ?? "") && /\d/.test(text[i + 1] ?? ""))) {
+      start = i + 1;
+      break;
+    }
+  }
+  let end = text.length;
+  for (let i = matchIndex; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === ";" || ch === "\n" || ch === "\r") {
+      end = i;
+      break;
+    }
+    if (ch === "." && !(/\d/.test(text[i - 1] ?? "") && /\d/.test(text[i + 1] ?? ""))) {
+      end = i;
+      break;
+    }
+  }
+  return text.slice(start, end);
 }
 
 function parsePercentage(raw) {
@@ -628,7 +718,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
   const truncated = typeof rawText === "string" && rawText.length > MAX_SCAN_TEXT_LENGTH;
   const text =
     typeof rawText === "string"
-      ? rawText.slice(0, MAX_SCAN_TEXT_LENGTH).trim()
+      ? rawText.slice(0, MAX_SCAN_TEXT_LENGTH).normalize("NFC").trim()
       : "";
   const vertical = VERTICAL_IDS.includes(options.vertical)
     ? options.vertical
@@ -801,9 +891,9 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         }
       }
 
-      // Off-plan initial payment > 30% (Art. 25(1) Law 29/2023/QH15)
+      // Off-plan initial payment > 30% (Art. 25(1) Law 29/2023/QH15) — exclude "Đợt 10..19" via (?!\d)
       const initialPayRe =
-        /(?:thanh\s+to[aá]n\s+(?:l[aầ]n|[đd][oợ]t)\s+[đd][aầ]u|[đd][oợ]t\s+1|[đd][oợ]t\s+[đd][aầ]u|initial\s+payment|first\s+(?:installment|payment))[^,;%\n]{0,45}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
+        /(?:thanh\s+to[aá]n\s+(?:l[aầ]n|[đd][oợ]t)\s+[đd][aầ]u|[đd][oợ]t\s+1(?!\d)|[đd][oợ]t\s+[đd][aầ]u|initial\s+payment|first\s+(?:installment|payment))[^,;%\n]{0,45}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
       for (const m of text.matchAll(initialPayRe)) {
         const pct = parsePercentage(m[1]);
         if (pct > REAL_ESTATE_CAPS.OFFPLAN_INITIAL_PCT && pct <= 100) {
@@ -1072,18 +1162,44 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
     if (asOfDate >= CUTOVER_DATES.SBV_BIOMETRIC_2345) {
       const hasElectronicTransferContext =
         vertical === "fintech_aml" || ELECTRONIC_TRANSFER_CONTEXT_RE.test(text);
-      const hasBiometricBypass =
-        /(?:kh[oô]ng\s+(?:c[aầ]n|y[eê]u\s+c[aầ]u|b[aắ]t\s+bu[oộ]c)\s+(?:x[aá]c\s+th[uự]c\s+)?sinh\s+tr[aắ]c\s+h[oọ]c|b[oỏ]\s+qua\s+sinh\s+tr[aắ]c|ch[iỉ]\s+(?:c[aầ]n|d[uù]ng)\s+otp|no\s+biometric|without\s+biometric|skip\s+biometric|otp[- ]only)/iu.exec(
-          text
+      const bypassRe =
+        /(?:kh[oô]ng\s+(?:c[aầ]n|y[eê]u\s+c[aầ]u|b[aắ]t\s+bu[oộ]c)\s+(?:x[aá]c\s+th[uự]c\s+)?sinh\s+tr[aắ]c\s+h[oọ]c|b[oỏ]\s+qua\s+sinh\s+tr[aắ]c|ch[iỉ]\s+(?:c[aầ]n|d[uù]ng)\s+otp|no\s+biometric|without\s+biometric|skip\s+biometric|otp[- ]only)/giu;
+      const exemptSub10mRe =
+        /(?:[đd][eế]n|d[uư][oớ]i|kh[oô]ng\s+qu[aá]|t[oố]i\s+[đd]a|<=|≤|under|below|up\s+to|at\s+most)\s*(?:10\s*(?:tri[eệ]u|tr|million|m\b)|10[.,]000[.,]000)/iu;
+
+      let activeBypassMatch = null;
+      let bypassClauseExceeds10m = false;
+      for (const bm of text.matchAll(bypassRe)) {
+        const clause = extractClauseAt(text, bm.index ?? 0);
+        const clauseAmounts = extractVndAmounts(clause);
+        const clauseMax = clauseAmounts.reduce(
+          (best, cur) => (!best || cur.amountVnd > best.amountVnd ? cur : best),
+          null
         );
+        // Compliant restatement of <= 10M exemption (e.g. "không yêu cầu sinh trắc học với giao dịch đến 10 triệu đồng")
+        if (
+          exemptSub10mRe.test(clause) ||
+          (clauseMax && clauseMax.amountVnd <= FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_SINGLE_TX_VND)
+        ) {
+          continue;
+        }
+        activeBypassMatch = bm;
+        if (
+          clauseMax &&
+          clauseMax.amountVnd > FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_SINGLE_TX_VND
+        ) {
+          bypassClauseExceeds10m = true;
+          break;
+        }
+      }
+
       const bioTx =
         maxVndAmount &&
         maxVndAmount.amountVnd > FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_SINGLE_TX_VND
           ? maxVndAmount
           : null;
-      const hasOnlySubThresholdAmount = !bioTx && vndAmounts.length > 0;
-      if (hasElectronicTransferContext && (bioTx || (hasBiometricBypass && !hasOnlySubThresholdAmount))) {
-        const isCriticalBypass = Boolean(hasBiometricBypass && bioTx);
+      if (hasElectronicTransferContext && (bioTx || activeBypassMatch)) {
+        const isCriticalBypass = Boolean(activeBypassMatch && bypassClauseExceeds10m);
         const exceedsDaily =
           Boolean(bioTx && bioTx.amountVnd > FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_DAILY_VND);
         addFinding({
@@ -1100,14 +1216,14 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
               : "2345/QĐ-NHNN; 17/2024/TT-NHNN",
           title_vi: isCriticalBypass
             ? "Vi phạm yêu cầu xác thực sinh trắc học NHNN (>10 triệu/gd hoặc >20 triệu/ngày)"
-            : hasBiometricBypass
+            : activeBypassMatch
               ? "Chính sách bỏ qua sinh trắc học — cần đối chiếu ngưỡng >10 triệu/gd & >20 triệu/ngày"
               : exceedsDaily
                 ? `Cần xác thực sinh trắc học NHNN (>10 triệu/gd & >20 triệu/ngày — ${bioTx.matchedText})`
                 : `Cần xác thực sinh trắc học NHNN (>10 triệu/gd — ${bioTx.matchedText})`,
           title_en: isCriticalBypass
             ? "SBV Biometric Authentication Bypass Detected (>10M/tx or >20M/day)"
-            : hasBiometricBypass
+            : activeBypassMatch
               ? "Biometric bypass clause — verify >10M/tx & >20M/day SBV thresholds"
               : exceedsDaily
                 ? `SBV Biometric Verification Required (>10M/tx & >20M/day — ${bioTx.matchedText})`
@@ -1116,7 +1232,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
             "Theo QĐ 2345/QĐ-NHNN (chuẩn hóa tại TT 50/2024/TT-NHNN) & TT 17/2024/TT-NHNN, giao dịch chuyển tiền điện tử trên 10.000.000 VND/lần hoặc tổng trên 20.000.000 VND/ngày bắt buộc xác thực sinh trắc học khớp CCCD gắn chip / VNeID.",
           detail_en:
             "Under SBV Decision 2345/QĐ-NHNN (codified in Circular 50/2024/TT-NHNN) & Circular 17/2024/TT-NHNN, electronic transfers > 10,000,000 VND per transaction or > 20,000,000 VND cumulative daily require strong biometric matching against chip-ID / VNeID.",
-          matched_text: (hasBiometricBypass ? hasBiometricBypass[0] : bioTx.matchedText).trim(),
+          matched_text: (isCriticalBypass || !bioTx ? activeBypassMatch[0] : bioTx.matchedText).trim(),
           recommended_endpoint: "POST /v1/law/citations/verify",
         });
       }
@@ -1126,10 +1242,12 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
   if ((shouldScan("fintech_aml") || shouldScan("ecommerce_tax")) && text.length > 0 && asOfDate >= CUTOVER_DATES.VAT_LAW_48_2024) {
     const vatFindingVertical =
       vertical === "ecommerce_tax" ? "ecommerce_tax" : "fintech_aml";
-    const legacy20mVat =
-      /(?:(?:h[oó]a\s+[đd][oơ]n|thu[eế]\s+gtgt|vat|kh[aấ]u\s+tr[uừ]\s+thu[eế])[^\n]{0,60}?(?:20\s*tri[eệ]u|20[.,]000[.,]000)|(?:20\s*tri[eệ]u|20[.,]000[.,]000)[^\n]{0,60}?(?:kh[oô]ng\s+d[uù]ng\s+ti[eề]n\s+m[aặ]t|chuy[eể]n\s+kho[aả]n|kh[aấ]u\s+tr[uừ]\s+gtgt|vat\s+deduct|cashless))/iu.exec(
-        text
-      );
+    const legacy20mToken = "(?<![\\d.,])(?:20\\s*(?:tri[eệ]u|million|m\\b)|20[.,]000[.,]000)(?!(?:\\d|[.,]\\d))";
+    const thresholdCue = "(?:ng[uư][oỡ]ng|t[uừ]\\s+|tr[eê]n\\s+|>=|≥|threshold|minimum|above|from)";
+    const legacy20mVat = new RegExp(
+      `(?:(?:h[oó]a\\s+[đd][oơ]n|thu[eế]\\s+gtgt|vat|kh[aấ]u\\s+tr[uừ]\\s+(?:thu[eế]|gtgt))[^.;\\n]{0,65}?${thresholdCue}[^.;\\n]{0,25}?${legacy20mToken}|${thresholdCue}[^.;\\n]{0,20}?${legacy20mToken}[^.;\\n]{0,55}?(?:kh[oô]ng\\s+d[uù]ng\\s+ti[eề]n\\s+m[aặ]t|kh[aấ]u\\s+tr[uừ]\\s+(?:thu[eế]|gtgt)|vat\\s+deduct|cashless\\s+threshold|input\\s+vat))`,
+      "iu"
+    ).exec(text);
     if (legacy20mVat) {
       addFinding({
         id: "fintech-vat-5m-legacy-20m",
@@ -1151,35 +1269,36 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
 
     const cashPaymentRe =
       /(?:thanh\s+to[aá]n\s+(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t|tr[aả]\s+ti[eề]n\s+m[aặ]t|h[oó]a\s+[đd][oơ]n\s+ti[eề]n\s+m[aặ]t|cod\s+ti[eề]n\s+m[aặ]t|cash\s+invoice|paid\s+in\s+cash|cash\s+payment|cod\s+cash)/giu;
-    const vatCashTx = vndAmounts.reduce(
-      (best, cur) =>
-        cur.amountVnd >= FINTECH_AML_THRESHOLDS_VND.VAT_CASHLESS_VND &&
-        (!best || cur.amountVnd > best.amountVnd)
-          ? cur
-          : best,
-      null
-    );
-    if (vatCashTx) {
-      for (const cashPaymentMatch of text.matchAll(cashPaymentRe)) {
-        if (isNegatedCashPhrase(text, cashPaymentMatch.index ?? 0)) continue;
-        addFinding({
-          id: "fintech-vat-5m-cash-invoice",
-          vertical: vatFindingVertical,
-          severity: "high",
-          decision: "HOLD",
-          code: "VAT_CASHLESS_5M_THRESHOLD_RISK",
-          statute: "48/2024/QH15; 181/2025/NĐ-CP",
-          title_vi: `Thanh toán tiền mặt ≥ 5 triệu VND (${vatCashTx.matchedText}) — không đủ điều kiện khấu trừ VAT`,
-          title_en: `Cash payment >= 5M VND (${vatCashTx.matchedText}) — Input VAT deduction at risk`,
-          detail_vi:
-            "Khoản chi/hóa đơn từ 5.000.000 VND trở lên thanh toán bằng tiền mặt không đáp ứng điều kiện khấu trừ thuế GTGT đầu vào theo Luật 48/2024/QH15 & NĐ 181/2025/NĐ-CP.",
-          detail_en:
-            "Cash payments >= 5,000,000 VND fail the mandatory non-cash payment proof rule for input VAT credit under Law 48/2024/QH15 & Decree 181/2025/NĐ-CP.",
-          matched_text: `${cashPaymentMatch[0].trim()} (${vatCashTx.matchedText})`,
-          recommended_endpoint: "POST /v1/law/risk/invoice-check",
-        });
-        break;
-      }
+    for (const cashPaymentMatch of text.matchAll(cashPaymentRe)) {
+      if (isNegatedCashPhrase(text, cashPaymentMatch.index ?? 0)) continue;
+      const clause = extractClauseAt(text, cashPaymentMatch.index ?? 0);
+      const clauseAmounts = extractVndAmounts(clause);
+      const clauseVatCashTx = clauseAmounts.reduce(
+        (best, cur) =>
+          cur.amountVnd >= FINTECH_AML_THRESHOLDS_VND.VAT_CASHLESS_VND &&
+          (!best || cur.amountVnd > best.amountVnd)
+            ? cur
+            : best,
+        null
+      );
+      if (!clauseVatCashTx) continue;
+      addFinding({
+        id: "fintech-vat-5m-cash-invoice",
+        vertical: vatFindingVertical,
+        severity: "high",
+        decision: "HOLD",
+        code: "VAT_CASHLESS_5M_THRESHOLD_RISK",
+        statute: "48/2024/QH15; 181/2025/NĐ-CP",
+        title_vi: `Thanh toán tiền mặt ≥ 5 triệu VND (${clauseVatCashTx.matchedText}) — không đủ điều kiện khấu trừ VAT`,
+        title_en: `Cash payment >= 5M VND (${clauseVatCashTx.matchedText}) — Input VAT deduction at risk`,
+        detail_vi:
+          "Khoản chi/hóa đơn từ 5.000.000 VND trở lên thanh toán bằng tiền mặt không đáp ứng điều kiện khấu trừ thuế GTGT đầu vào theo Luật 48/2024/QH15 & NĐ 181/2025/NĐ-CP.",
+        detail_en:
+          "Cash payments >= 5,000,000 VND fail the mandatory non-cash payment proof rule for input VAT credit under Law 48/2024/QH15 & Decree 181/2025/NĐ-CP.",
+        matched_text: `${cashPaymentMatch[0].trim()} (${clauseVatCashTx.matchedText})`,
+        recommended_endpoint: "POST /v1/law/risk/invoice-check",
+      });
+      break;
     }
   }
 
@@ -1240,9 +1359,9 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       });
     }
 
-    // Superseded medical device Decree 36/2016/NĐ-CP -> 98/2021/NĐ-CP
+    // Superseded medical device Decree 36/2016/NĐ-CP -> 98/2021/NĐ-CP (eff. 2022-01-01)
     const legacyMedDeviceMatch = /\b(?:36\/2016\/N[ĐD]-CP|169\/2018\/N[ĐD]-CP)\b/i.exec(text);
-    if (legacyMedDeviceMatch) {
+    if (legacyMedDeviceMatch && asOfDate >= CUTOVER_DATES.DECREE_98_2021) {
       addFinding({
         id: "hc-med-device-decree-superseded",
         vertical: "healthcare_cosmetics",
@@ -1301,7 +1420,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
 
     // Legacy e-invoice decrees (51/2010/NĐ-CP, 119/2018/NĐ-CP) & unamended 123/2020/NĐ-CP vs 70/2025 & 254/2026
     const legacyEinvoiceMatch = /\b(?:51\/2010\/N[ĐD]-CP|119\/2018\/N[ĐD]-CP)\b/i.exec(text);
-    if (legacyEinvoiceMatch) {
+    if (legacyEinvoiceMatch && asOfDate >= CUTOVER_DATES.DECREE_123_2020_FULL) {
       addFinding({
         id: "ecom-legacy-einvoice-decree",
         vertical: "ecommerce_tax",

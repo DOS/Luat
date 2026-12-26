@@ -1621,5 +1621,86 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     const truncScan = scanVietnamVerticalCompliance(huge, { asOfDate: "2026-07-01" });
     assert.equal(truncScan.truncated, true);
     assert.equal(truncScan.decision, "WARN");
+
+    // 9. Legacy 20M VAT regex must NOT match 120.000.000 VND or ordinary 20M transfer without threshold wording
+    for (const compliantVatText of [
+      "Hóa đơn GTGT 120.000.000 VND, thanh toán chuyển khoản qua ngân hàng.",
+      "Hóa đơn GTGT số tiền 20 triệu đồng bằng chuyển khoản.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(compliantVatText, { asOfDate: "2026-07-01" });
+      assert.equal(
+        res.findings.some((f) => f.code === "VAT_CASHLESS_LEGACY_20M_THRESHOLD"),
+        false,
+        `Must not flag legacy 20M VAT threshold on: ${compliantVatText}`
+      );
+    }
+
+    // 10. Biometric bypass clause scoping: compliant <= 10M exemption restatement must NOT trigger critical bypass HOLD
+    const compliantBioRule = scanVietnamVerticalCompliance(
+      "Không yêu cầu sinh trắc học với giao dịch đến 10 triệu đồng; chuyển khoản trên 20 triệu đồng/ngày phải xác thực sinh trắc học.",
+      { vertical: "fintech_aml", asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      compliantBioRule.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION"),
+      false
+    );
+
+    // 11. English "450 million VND", prefix "VND 450,000,000", and "₫" symbol parsing
+    const enAmounts = extractVndAmounts(
+      "Bank transfer of 450 million VND, wire VND 450,000,000, and invoice 5.000.000₫"
+    ).map((a) => a.amountVnd);
+    assert.deepEqual(enAmounts, [450_000_000, 450_000_000, 5_000_000]);
+    const enAml = scanVietnamVerticalCompliance("Bank transfer of 450 million VND.", {
+      asOfDate: "2026-07-01",
+    });
+    assert.ok(enAml.findings.some((f) => f.code === "FINTECH_AML_400M_LVR_TRIGGERED"));
+
+    // 12. Decomposed Unicode (NFD) Vietnamese text must normalize to NFC and match identically
+    const nfdCosmetic = "Kem dưỡng chữa bệnh ung thư".normalize("NFD");
+    assert.ok(
+      scanVietnamVerticalCompliance(nfdCosmetic, { asOfDate: "2026-07-01" }).findings.some(
+        (f) => f.code === "HC_PROHIBITED_CURATIVE_CLAIM"
+      )
+    );
+    const nfdTransfer = "Chuyển khoản 450 triệu đồng".normalize("NFD");
+    assert.ok(
+      scanVietnamVerticalCompliance(nfdTransfer, { asOfDate: "2026-07-01" }).findings.some(
+        (f) => f.code === "FINTECH_AML_400M_LVR_TRIGGERED"
+      )
+    );
+
+    // 13. "Đợt 10: 70%" must NOT match "Đợt 1" initial payment cap
+    const dot10 = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Đợt 10 thanh toán 70% giá trị hợp đồng.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      dot10.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"),
+      false
+    );
+
+    // 14. Clause-scoped VAT cash check: 200k cash parking fee + 3B bank transfer must NOT pair cash with 3B
+    const parkingAndContract = scanVietnamVerticalCompliance(
+      "Phí gửi xe 200.000 đồng thanh toán tiền mặt. Giá hợp đồng 3 tỷ đồng chuyển khoản ngân hàng.",
+      { vertical: "fintech_aml", asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      parkingAndContract.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+      false
+    );
+
+    // 15. Phone numbers must NOT be detected as HS codes
+    const phones = detect545TthcAndHsInText(
+      "Liên hệ hotline 0912 34 56 78 hoặc 028.3822.1234 để được hỗ trợ.",
+      "2026-07-01"
+    );
+    assert.deepEqual(phones.hs, []);
+
+    // 16. Pre-cutover 2019 date must NOT flag 36/2016/NĐ-CP or 119/2018/NĐ-CP as expired
+    const pre2019 = scanVietnamVerticalCompliance(
+      "Áp dụng Nghị định 36/2016/NĐ-CP về trang thiết bị y tế và Nghị định 119/2018/NĐ-CP về hóa đơn điện tử.",
+      { asOfDate: "2019-06-01" }
+    );
+    assert.equal(pre2019.decision, "ALLOW");
   });
 });

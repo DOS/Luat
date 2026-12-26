@@ -821,6 +821,7 @@ describe("Safe DOM Builder & XSS Immunity", () => {
           as_of_date: "2026-07-01",
           truncated: true,
           live_verified: false,
+          live_skipped_codes: ["TTHC 1.004699"],
           live_verification_errors: ["HS 84713020: 401 Bearer secret_live_tok_999"],
           live_procedures: [
             {
@@ -841,6 +842,8 @@ describe("Safe DOM Builder & XSS Immunity", () => {
     assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceDecisionHold));
     assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceTruncatedTitle));
     assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceLiveErrorsHeading));
+    assert.ok(container.textContent.includes(SIDEPANEL_I18N.en.complianceLiveSkippedHeading));
+    assert.ok(container.textContent.includes("TTHC 1.004699"));
     assert.ok(container.textContent.includes("2.002057"));
     assert.equal(container.textContent.includes("secret_live_tok_999"), false);
   });

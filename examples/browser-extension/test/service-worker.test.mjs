@@ -980,5 +980,43 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     assert.equal(liveErr.response.data.live_verified, false);
     assert.equal(liveErr.response.data.decision, "WARN");
     assert.equal(liveErr.response.data.live_verification_errors.length, 1);
+
+    // >3 TTHC codes: 4th code is reported in live_skipped_codes, live_verified: false, decision escalated to WARN
+    const { chromeApi: capChrome, listeners: capListeners } = createMockChrome();
+    registerServiceWorker(capChrome, {
+      async fetchImpl(url) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "x-request-id": "req-sw-cap" }),
+          async text() {
+            const code = url.split("/procedures/")[1]?.split("?")[0] ?? "";
+            return JSON.stringify({
+              procedure_code: code,
+              name: "Clean procedure",
+              has_drift_alert: false,
+              source_url: `https://dichvucong.gov.vn/p/home/dvc.html?ma=${code}`,
+            });
+          },
+        };
+      },
+    });
+    const capOnMessage = capListeners.onMessage[0];
+    await sendMockMessage(capOnMessage, {
+      type: MESSAGE_TYPES.SAVE_CONFIG,
+      baseUrl: "https://api.dos.ai",
+      apiKey: "dos_sk_sw_cap_key",
+    });
+    const fourCodes = await sendMockMessage(capOnMessage, {
+      type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+      text: "Tra cứu 4 mã: 1.001193, 1.004602, 1.004628 và 1.004699.",
+      vertical: "all",
+      asOfDate: "2026-07-01",
+      liveVerify: true,
+    });
+    assert.equal(fourCodes.response.ok, true);
+    assert.equal(fourCodes.response.data.live_verified, false);
+    assert.equal(fourCodes.response.data.decision, "WARN");
+    assert.deepEqual(fourCodes.response.data.live_skipped_codes, ["TTHC 1.004699"]);
   });
 });

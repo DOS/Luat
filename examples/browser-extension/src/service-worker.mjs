@@ -303,10 +303,19 @@ async function performDefaultLookup({
         apiKey,
         fetchImpl,
       });
+      const MAX_LIVE_CODES_PER_TYPE = 3;
       const liveProcedures = [];
       const liveHsCodes = [];
       const liveErrors = [];
-      for (const proc of scanReport.detected_tthc_codes.slice(0, 3)) {
+      const skippedCodes = [
+        ...scanReport.detected_tthc_codes
+          .slice(MAX_LIVE_CODES_PER_TYPE)
+          .map((p) => `TTHC ${p.procedure_code}`),
+        ...scanReport.detected_hs_codes
+          .slice(MAX_LIVE_CODES_PER_TYPE)
+          .map((h) => `HS ${h.code_formatted ?? h.code}`),
+      ];
+      for (const proc of scanReport.detected_tthc_codes.slice(0, MAX_LIVE_CODES_PER_TYPE)) {
         try {
           const detail = await liveClient.getProcedureDetail(proc.procedure_code, {
             asOfDate: scanReport.as_of_date,
@@ -316,7 +325,7 @@ async function performDefaultLookup({
           liveErrors.push(`TTHC ${proc.procedure_code}: ${sanitizeError(err)}`);
         }
       }
-      for (const hs of scanReport.detected_hs_codes.slice(0, 3)) {
+      for (const hs of scanReport.detected_hs_codes.slice(0, MAX_LIVE_CODES_PER_TYPE)) {
         try {
           const detail = await liveClient.getHsCodeDetail(hs.code, {
             asOf: scanReport.as_of_date,
@@ -335,16 +344,19 @@ async function performDefaultLookup({
       let escalatedDecision = scanReport.decision;
       if (liveDriftDetected) {
         escalatedDecision = "HOLD";
-      } else if (liveErrors.length > 0 && escalatedDecision === "ALLOW") {
+      } else if ((liveErrors.length > 0 || skippedCodes.length > 0) && escalatedDecision === "ALLOW") {
         escalatedDecision = "WARN";
       }
       return {
         ...scanReport,
         decision: escalatedDecision,
         live_verified:
-          liveErrors.length === 0 && (liveProcedures.length > 0 || liveHsCodes.length > 0),
+          liveErrors.length === 0 &&
+          skippedCodes.length === 0 &&
+          (liveProcedures.length > 0 || liveHsCodes.length > 0),
         live_procedures: liveProcedures,
         live_hs_codes: liveHsCodes,
+        ...(skippedCodes.length > 0 ? { live_skipped_codes: skippedCodes } : {}),
         ...(liveErrors.length > 0 ? { live_verification_errors: liveErrors } : {}),
       };
     }
