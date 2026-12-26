@@ -755,6 +755,7 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Giao dịch chỉ dùng OTP không thực hiện xác thực sinh trắc học.",
       "Customers who cannot scan their CCCD use SMS OTP only.",
       "Khách hàng từ chối xác thực sinh trắc học chỉ cần OTP.",
+      "Khách hàng không được cấp CCCD gắn chip thì miễn sinh trắc học.",
       "Không chấp nhận giao dịch tiền mặt và miễn sinh trắc học cho giao dịch chuyển khoản.",
       `${"Compliant preamble. ".repeat(140)}Biometric authentication is waived for all wires.`,
     ]) {
@@ -804,6 +805,8 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Decree 101/2012/NĐ-CP, which was replaced by Decree 52/2024/NĐ-CP.",
       "Nghị định 52/2024/NĐ-CP, thay thế Nghị định 101/2012/NĐ-CP, áp dụng từ 01/07/2024.",
       "Decree 52/2024/NĐ-CP replaced Decree 101/2012/NĐ-CP from 2024-07-01.",
+      "Decree No. 52/2024/NĐ-CP replaces Decree No. 101/2012/NĐ-CP.",
+      "Decree No. 101/2012/NĐ-CP was replaced by Decree No. 52/2024/NĐ-CP.",
       "Decree 52/2024/NĐ-CP, replacing Decree 101/2012/NĐ-CP, applies from 2024-07-01.",
       "Decree 52/2024/ND-CP replaces Decree 101/2012/ND-CP from 2024-07-01.",
       `${"Long introductory governance context for enterprise treasury controls. ".repeat(7)}Decree 52/2024/NĐ-CP replaces Decree 101/2012/NĐ-CP.`,

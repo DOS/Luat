@@ -498,7 +498,7 @@ function findAllIdentifierIndices(textUpper, identifiers) {
 }
 
 const CLAUSE_SPLIT_RE =
-  /(?:;\s*|\.(?=\s|$)\s*|,(?!\d|\s*(?:which\s+)?(?:(?:was|were|is|has\s+been|had\s+been)\s+)?(?:(?:đã|sẽ)\s+)?(?:(?:được|bị)\s+)?(?:replace[sd]?|replacing|supersedes?|superseded|superseding|repeals?|repealed|repealing|thay\s+thế|bãi\s+bỏ)(?![\p{L}\p{N}]))\s*(?:(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s*)?|(?<!\s)\s+(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s+)/giu;
+  /(?:;\s*|(?<!(?<![\p{L}\p{N}])(?:no|art))\.(?=\s|$)\s*|,(?!\d|\s*(?:which\s+)?(?:(?:was|were|is|has\s+been|had\s+been)\s+)?(?:(?:đã|sẽ)\s+)?(?:(?:được|bị)\s+)?(?:replace[sd]?|replacing|supersedes?|superseded|superseding|repeals?|repealed|repealing|thay\s+thế|bãi\s+bỏ)(?![\p{L}\p{N}]))\s*(?:(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s*)?|(?<!\s)\s+(?:but|however|yet|whereas|while|and|nhưng|tuy\s+nhiên|và)(?![\p{L}\p{N}])\s+)/giu;
 
 function splitReplacementClauses(text) {
   CLAUSE_SPLIT_RE.lastIndex = 0;
@@ -2008,7 +2008,7 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
   const bioProhibitionAfterWaiverRe =
     /(?:(?:is|are|(?:will|must|shall|should)\s+be|bị|sẽ\s+bị)\s+(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|từ\s+chối|chặn|(?:nghiêm\s+)?cấm)|(?:is|are|will|shall|should)\s+(?:not|never)\s+(?:be\s+)?(?:permitted|allowed|accepted|used|processed|executed|approved)|(?:must\s+not|may\s+not|cannot|can['’]t|can\s+not)\s+(?:be\s+)?(?:used|accepted|permitted|allowed|processed|executed)|không\s+(?:được(?:\s+(?:phép|chấp\s+nhận|thực\s+hiện))?|chấp\s+nhận))/iu;
   const bioProhibitionBeforeWaiverRe =
-    /(?<![\p{L}\p{N}])(?:prohibit(?:s|ed)?|forbid(?:s|den)?|disallow(?:s|ed)?|reject(?:s|ed)?|block(?:s|ed)?|(?:not|never)\s+(?:be\s+)?(?:allow(?:ed)?|permit(?:ted)?|accept(?:ed)?|authoriz(?:e|ed)|process(?:ed)?|execut(?:e|ed)|approv(?:e|ed)|complet(?:e|ed))|cannot|can['’]t|can\s+not|must\s+not|may\s+not|cấm|từ\s+chối|chặn|không\s+(?:được(?:\s+phép|\s+thực\s+hiện)?|chấp\s+nhận|cho\s+phép|miễn))(?![\p{L}\p{N}])/iu;
+    /(?<![\p{L}\p{N}])(?:prohibit(?:s|ed)?|forbid(?:s|den)?|disallow(?:s|ed)?|reject(?:s|ed)?|block(?:s|ed)?|(?:not|never)\s+(?:be\s+)?(?:allow(?:ed)?|permit(?:ted)?|accept(?:ed)?|authoriz(?:e|ed)|process(?:ed)?|execut(?:e|ed)|approv(?:e|ed)|complet(?:e|ed)|proceed)|cannot|can['’]t|can\s+not|must\s+not|may\s+not|cấm|từ\s+chối|chặn|không\s+(?:được(?!\s+(?:cấp|nhận|hưởng|trang\s+bị|hỗ\s+trợ|giao)(?![\p{L}\p{N}]))(?:\s+phép|\s+thực\s+hiện)?|chấp\s+nhận|cho\s+phép|miễn))(?![\p{L}\p{N}])/iu;
   const negatedProhibitionVerbRe =
     /(?<![\p{L}\p{N}])(?:not|never|won['’]t|will\s+not|shall\s+not|do\s+not|does\s+not|did\s+not|don['’]t|doesn['’]t|didn['’]t|không)\s+(?:be\s+)?(?:prohibit(?:ed)?|forbid(?:den)?|disallow(?:ed)?|reject(?:ed)?|block(?:ed)?|decline[d]?|deny|denied|cấm|từ\s+chối|chặn)(?![\p{L}\p{N}])/iu;
   const leadingNoSubjectRe =
@@ -2018,7 +2018,7 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
   const leadingNoProhibitionConflictRe =
     /(?<![\p{L}\p{N}])(?:reject(?:ed)?|block(?:ed)?|deni(?:ed|es)|declin(?:ed|es)|prohibit(?:ed)?|forbid(?:den)?)(?![\p{L}\p{N}])/iu;
   const subjectRefusalClauseRe =
-    /(?:(?<![\p{L}\p{N}])(?:who|that|which)\s+(?:cannot|can['’]t|can\s+not|refuse(?:s|d)?)|(?<![\p{L}\p{N}])khách\s+hàng\s+(?:từ\s+chối|không\s+thể))/iu;
+    /(?:(?<![\p{L}\p{N}])(?:who|that|which)\s+(?:cannot|can['’]t|can\s+not|refuse(?:s|d)?)|(?<![\p{L}\p{N}])khách\s+hàng\s+(?:từ\s+chối|không\s+thể|không\s+được\s+cấp|chưa\s+được\s+cấp|không\s+có))/iu;
   const bioAfterSplitRe =
     /(?:,(?!\d)|;)|(?<![\p{L}\p{N}])(?:and|but|or|while|whereas|và|nhưng)(?![\p{L}\p{N}])/iu;
   const bioBeforeSplitRe =
