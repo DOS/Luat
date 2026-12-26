@@ -1568,7 +1568,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
         await mcp.PingAsync(ct);
 
         var toolsRes = await mcp.ListToolsAsync(ct);
-        rep.Check(toolsRes.Tools.Count is 11 or 13 or 14 or 16 or 18 or 20 or 22, $"MCP ListTools count = {toolsRes.Tools.Count}, want 11, 13, 14, 16, 18, 20, or 22");
+        rep.Check(toolsRes.Tools.Count is 11 or 13 or 14 or 16 or 18 or 20 or 22 or 25, $"MCP ListTools count = {toolsRes.Tools.Count}, want 11, 13, 14, 16, 18, 20, 22, or 25");
         if (toolsRes.Tools.Any(t => string.Equals(t.Name, "check_business_risk", StringComparison.Ordinal)))
         {
             hasBusinessRisk = true;

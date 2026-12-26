@@ -970,8 +970,8 @@ def verify_mcp(
 
     tools_res = mcp.list_tools
     tools = tools_res["tools"] || []
-    check_cond(errors, tools.is_a?(Array) && [11, 13, 14, 16, 18, 20, 22].include?(tools.length),
-               "MCP tools/list expected 11..22 tools, got #{tools.length}")
+    check_cond(errors, tools.is_a?(Array) && [11, 13, 14, 16, 18, 20, 22, 25].include?(tools.length),
+               "MCP tools/list expected 11..25 tools, got #{tools.length}")
     got_names = tools.map { |t| t["name"].to_s }
     if !expected_tools.empty?
       check_cond(errors, got_names == expected_tools, "MCP tools/list names diverged")

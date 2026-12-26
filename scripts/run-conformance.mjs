@@ -1328,7 +1328,7 @@ for (const peerRunner of [
     assert(tsInit.protocolVersion === MCP_PROTOCOL_VERSION, "TS MCP initialize failed");
     await tsMcp.ping();
     const tsTools = await tsMcp.listTools();
-    assert(tsTools.tools.length === 22, `TS MCP tools/list expected 22, got ${tsTools.tools.length}`);
+    assert(tsTools.tools.length === 25, `TS MCP tools/list expected 25, got ${tsTools.tools.length}`);
 
     const tsToolCalls = [
       ["search_laws", () => tsMcp.searchLaws({ query: "hóa đơn điện tử" })],
@@ -1353,13 +1353,16 @@ for (const peerRunner of [
       ["get_hs_tariff", () => tsMcp.getHsTariff({ hs_code: "09012110", regime: "EVFTA", as_of: "2026-12-21" })],
       ["search_procedures", () => tsMcp.searchProcedures({ q: "đăng ký doanh nghiệp", level: "province", agency_code: "G12", full_process: true, page: 1, page_size: 10 })],
       ["get_procedure", () => tsMcp.getProcedure({ code_or_slug: "1.002044", as_of_date: "2025-07-01" })],
+      ["screen_decree_141", () => tsMcp.screenDecree141({ mode: "hkd_einvoice", entity_type: "hkd", annual_revenue_vnd: 1_200_000_000 })],
+      ["screen_decree_441", () => tsMcp.screenDecree441({ mode: "cash_exception", expense_category: "agri_direct_producer", same_day_same_seller_amount_vnd: 8_000_000 })],
+      ["check_vat_2027", () => tsMcp.checkVat2027({ category: "standard_general", supply_date: "2027-01-05", invoice_date: "2027-01-05" })],
     ];
     for (const [name, fn] of tsToolCalls) {
       const res = await fn();
       assert(res?.structuredContent?.tool === name && res?.structuredContent?.session === "seen", `TS MCP tool ${name} failed`);
       calledToolsByClient.ts.add(name);
     }
-    assert(calledToolsByClient.ts.size === 22, "TS MCP did not cover all 22 tools");
+    assert(calledToolsByClient.ts.size === 25, "TS MCP did not cover all 25 tools");
 
     // 6b. Python DosLawMcpClient across all 22 tools against the same live loopback mock server
     const pyMcpScript = `
@@ -1372,7 +1375,7 @@ init_res = mcp.initialize()
 assert init_res["protocolVersion"] == MCP_PROTOCOL_VERSION
 mcp.ping()
 tools_res = mcp.list_tools()
-assert len(tools_res["tools"]) == 22
+assert len(tools_res["tools"]) == 25
 
 calls = [
     ("search_laws", lambda: mcp.search_laws(query="hóa đơn điện tử")),
@@ -1397,6 +1400,9 @@ calls = [
     ("get_hs_tariff", lambda: mcp.get_hs_tariff(hs_code="09012110", regime="EVFTA", as_of="2026-12-21")),
     ("search_procedures", lambda: mcp.search_procedures(q="đăng ký doanh nghiệp", level="province", agency_code="G12", full_process=True, page=1, page_size=10)),
     ("get_procedure", lambda: mcp.get_procedure(code_or_slug="1.002044", as_of_date="2025-07-01")),
+    ("screen_decree_141", lambda: mcp.screen_decree_141({"mode": "hkd_einvoice", "entity_type": "hkd", "annual_revenue_vnd": 1200000000})),
+    ("screen_decree_441", lambda: mcp.screen_decree_441({"mode": "cash_exception", "expense_category": "agri_direct_producer", "same_day_same_seller_amount_vnd": 8000000})),
+    ("check_vat_2027", lambda: mcp.check_vat_2027(category="standard_general", supply_date="2027-01-05", invoice_date="2027-01-05")),
 ]
 seen = []
 for name, fn in calls:
@@ -1428,7 +1434,7 @@ print(json.dumps({"called": seen}))
     } else {
       const pyMcpOut = JSON.parse(pyMcpProc.stdout.trim());
       for (const n of pyMcpOut.called) calledToolsByClient.py.add(n);
-      assert(calledToolsByClient.py.size === 22, "Python MCP did not cover all 22 tools");
+      assert(calledToolsByClient.py.size === 25, "Python MCP did not cover all 25 tools");
     }
 
     // 6c. Go + PHP + .NET + Java + Rust + Ruby MCP clients across all 22 tools against the same live loopback mock server

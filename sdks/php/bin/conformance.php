@@ -1434,8 +1434,8 @@ function verifyMcp(
         $tools = $toolsRes['tools'] ?? [];
         checkCondition(
             $errors,
-            is_array($tools) && (count($tools) === 11 || count($tools) === 13 || count($tools) === 14 || count($tools) === 16 || count($tools) === 18 || count($tools) === 20 || count($tools) === 22),
-            sprintf('MCP tools/list expected 11, 13, 14, 16, 18, 20, or 22 tools, got %d', is_array($tools) ? count($tools) : 0)
+            is_array($tools) && (count($tools) === 11 || count($tools) === 13 || count($tools) === 14 || count($tools) === 16 || count($tools) === 18 || count($tools) === 20 || count($tools) === 22 || count($tools) === 25),
+            sprintf('MCP tools/list expected 11, 13, 14, 16, 18, 20, 22, or 25 tools, got %d', is_array($tools) ? count($tools) : 0)
         );
         $gotNames = is_array($tools)
             ? array_map(static fn (array $t): string => (string) ($t['name'] ?? ''), $tools)
