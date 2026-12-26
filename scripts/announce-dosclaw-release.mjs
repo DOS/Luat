@@ -7,9 +7,9 @@ export const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 export const DEFAULT_BASE_URL = "https://api.dos.ai";
 export const DEFAULT_CHANGELOG_PATH = "CHANGELOG.md";
 export const DEFAULT_MODE = "auto";
-export const DEFAULT_TIMEOUT_MS = 120_000;
+export const DEFAULT_TIMEOUT_MS = 300_000;
 export const MIN_TIMEOUT_MS = 100;
-export const MAX_TIMEOUT_MS = 300_000;
+export const MAX_TIMEOUT_MS = 600_000;
 export const MAX_CHANGELOG_CHARS = 6_000;
 export const MAX_RESPONSE_BYTES = 512 * 1024;
 export const MAX_ERROR_READ_BYTES = 8 * 1024;
@@ -637,7 +637,8 @@ export async function announceRelease(options) {
     throw new Error("Global fetch API is not available (Node.js >= 20 required)");
   }
 
-  // Step 1: Create Session
+  // Step 1: Create Session (fast control call, capped at 60s when timeoutMs is larger)
+  const sessionTimeoutMs = Math.min(timeoutMs, 60_000);
   let sessionRes;
   try {
     sessionRes = await fetchImpl(sessionReq.url, {
@@ -645,7 +646,7 @@ export async function announceRelease(options) {
       headers: buildAuthHeaders(apiKey),
       body: JSON.stringify(sessionReq.body),
       redirect: "error",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(sessionTimeoutMs),
     });
   } catch (err) {
     const reason = redactSecrets(err?.message ?? String(err), activeSecrets);
@@ -855,7 +856,7 @@ export function getUsageText() {
     "  --if-configured             Exit 0 with notice if DOSCLAW_LUAT_* credentials are unset",
     "  --base-url <url>            API base URL (default: https://api.dos.ai)",
     "  --allow-loopback-for-test   Allow http/https loopback --base-url for unit tests only",
-    "  --timeout-ms <ms>           Per-request timeout in ms (default: 120000)",
+    "  --timeout-ms <ms>           Per-request timeout in ms (default: 300000)",
     "  -h, --help                  Show this help message",
     "",
     "Environment:",

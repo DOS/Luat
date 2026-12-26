@@ -433,7 +433,7 @@ jobs:
     if: always() && !cancelled() && needs.github-release.result == 'success' && (needs.publish-npm.result == 'success' || needs.publish-npm.result == 'skipped') && (needs.publish-pypi.result == 'success' || needs.publish-pypi.result == 'skipped') && vars.ENABLE_DOSCLAW_RELEASE_ANNOUNCE == 'true'
     continue-on-error: true
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     permissions:
       contents: read
     steps:

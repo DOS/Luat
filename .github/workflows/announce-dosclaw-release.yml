@@ -28,7 +28,7 @@ jobs:
   announce-dosclaw:
     name: Announce Release via DOS Claw
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     permissions:
       contents: read
     steps:

@@ -5635,12 +5635,76 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(q1Vat2026.effective_due_date, "2026-05-04");
       assert.equal(q1Vat2026.rollover_applied, true);
       assert.equal(q1Vat2026.rollover_legal_basis, "vn/tt/2021/80-tt-btc/art-86");
-      // Tax Administration Law 38/2019 -> 108/2025/QH15 cutover on 2026-07-01
+      // Tax Administration Law 38/2019 -> 108/2025/QH15 & Decree 126/2020, 91/2022 -> 252/2026/NĐ-CP cutover on 2026-07-01
       const q2Vat2026 = s2026Q.events.find((e) => e.id === "vn-tax-quarterly-vat-pit-2026-q2");
       assert.ok(q2Vat2026.legal_basis.includes("vn/luat/2025/108-2025-qh15"));
+      assert.ok(q2Vat2026.legal_basis.includes("vn/nd/2026/252-nd-cp"));
+      assert.ok(q2Vat2026.legal_basis.includes("vn/nd/2026/252-nd-cp/art-10"));
+      assert.ok(q2Vat2026.legal_basis.includes("vn/nd/2026/252-nd-cp/art-74/cl-3/pt-a"));
+      assert.ok(q2Vat2026.legal_basis.includes("vn/nd/2026/252-nd-cp/art-74/cl-3/pt-b"));
+      assert.equal(q2Vat2026.legal_basis.includes("vn/nd/2020/126-nd-cp"), false);
+      assert.equal(q2Vat2026.description_en.includes("126/2020"), false);
+      assert.equal(q2Vat2026.description_vi.includes("126/2020"), false);
       assert.ok(q1Vat2026.legal_basis.includes("vn/luat/2019/38-2019-qh14/art-44"));
-      // 2026-07-01 statutory cutovers present
+      assert.ok(q1Vat2026.legal_basis.includes("vn/nd/2020/126-nd-cp"));
+      assert.equal(q1Vat2026.legal_basis.includes("vn/nd/2026/252-nd-cp"), false);
+
+      // Quarterly provisional CIT cutover: pre-2026-07-01 keeps 30th + 126/2020 & 91/2022; on/after 2026-07-01 uses last day of 1st month of following quarter (Art. 24(2) Decree 252/2026/NĐ-CP)
+      const provQ4_2025 = s2026Q.events.find((e) => e.id === "vn-tax-provisional-cit-2025-q4");
+      const provQ1_2026 = s2026Q.events.find((e) => e.id === "vn-tax-provisional-cit-2026-q1");
+      const provQ2_2026 = s2026Q.events.find((e) => e.id === "vn-tax-provisional-cit-2026-q2");
+      const provQ3_2026 = s2026Q.events.find((e) => e.id === "vn-tax-provisional-cit-2026-q3");
+      assert.equal(provQ4_2025.nominal_date, "2026-01-30");
+      assert.ok(provQ4_2025.legal_basis.includes("vn/nd/2020/126-nd-cp"));
+      assert.ok(provQ4_2025.legal_basis.includes("vn/nd/2022/91-nd-cp"));
+      assert.equal(provQ1_2026.nominal_date, "2026-04-30");
+      assert.equal(provQ1_2026.effective_due_date, "2026-05-04");
+      assert.ok(provQ1_2026.legal_basis.includes("vn/nd/2022/91-nd-cp"));
+      assert.equal(provQ2_2026.nominal_date, "2026-07-31");
+      assert.equal(provQ2_2026.effective_due_date, "2026-07-31");
+      assert.ok(provQ2_2026.legal_basis.includes("vn/luat/2025/108-2025-qh15"));
+      assert.ok(provQ2_2026.legal_basis.includes("vn/nd/2026/252-nd-cp/art-24/cl-2"));
+      assert.ok(provQ2_2026.legal_basis.includes("vn/nd/2026/252-nd-cp/art-24/cl-3/pt-a"));
+      assert.equal(provQ2_2026.legal_basis.includes("vn/nd/2020/126-nd-cp"), false);
+      assert.equal(provQ2_2026.legal_basis.includes("vn/nd/2022/91-nd-cp"), false);
+      assert.equal(provQ3_2026.nominal_date, "2026-10-31");
+      assert.equal(provQ3_2026.effective_due_date, "2026-11-02");
+      assert.equal(provQ3_2026.rollover_applied, true);
+
+      // 2027 full-year schedule: Q4/2026 provisional CIT due 2027-01-31 -> rolls over to 2027-02-01; zero 126/2020 or 91/2022 on/after 2026-07-01
+      const s2027Q = portal.generatePortalStatutorySchedule({
+        year: 2027,
+        entityOption: "corp_quarterly",
+        fyeMonth: 12,
+      });
+      const provQ4_2026 = s2027Q.events.find((e) => e.id === "vn-tax-provisional-cit-2026-q4");
+      assert.equal(provQ4_2026.nominal_date, "2027-01-31");
+      assert.equal(provQ4_2026.effective_due_date, "2027-02-01");
+      assert.equal(provQ4_2026.rollover_applied, true);
+      assert.ok(provQ4_2026.legal_basis.includes("vn/nd/2026/252-nd-cp/art-24/cl-2"));
+      const s2026M = portal.generatePortalStatutorySchedule({
+        year: 2026,
+        entityOption: "corp_monthly",
+        fyeMonth: 12,
+      });
+      for (const sched of [s2026Q, s2026M, s2027Q]) {
+        for (const ev of sched.events) {
+          if ((ev.group === "tax" || ev.group === "annual") && ev.nominal_date >= "2026-07-01" && ev.category !== "financial_statements") {
+            assert.equal(ev.legal_basis.includes("vn/nd/2020/126-nd-cp"), false, `${ev.id} must not cite 126/2020 on/after 2026-07-01`);
+            assert.equal(ev.legal_basis.includes("vn/nd/2022/91-nd-cp"), false, `${ev.id} must not cite 91/2022 on/after 2026-07-01`);
+            assert.equal(ev.description_en.includes("126/2020"), false, `${ev.id} EN desc must not cite 126/2020 on/after 2026-07-01`);
+            assert.equal(ev.description_en.includes("91/2022"), false, `${ev.id} EN desc must not cite 91/2022 on/after 2026-07-01`);
+            assert.equal(ev.description_vi.includes("126/2020"), false, `${ev.id} VI desc must not cite 126/2020 on/after 2026-07-01`);
+            assert.equal(ev.description_vi.includes("91/2022"), false, `${ev.id} VI desc must not cite 91/2022 on/after 2026-07-01`);
+            assert.ok(ev.legal_basis.includes("vn/luat/2025/108-2025-qh15"), `${ev.id} must cite Law 108/2025/QH15`);
+            assert.ok(ev.legal_basis.includes("vn/nd/2026/252-nd-cp"), `${ev.id} must cite Decree 252/2026/NĐ-CP`);
+          }
+        }
+      }
+
+      // 2026-07-01 statutory cutovers present (including Decree 252/2026/NĐ-CP milestone)
       assert.ok(s2026Q.events.some((e) => e.id === "transition-2026-07-01-law-108-2025-tax-administration"));
+      assert.ok(s2026Q.events.some((e) => e.id === "transition-2026-07-01-decree-252-2026-tax-administration"));
       assert.ok(s2026Q.events.some((e) => e.id === "transition-2026-07-01-decree-254-2026-einvoice-cutover"));
       assert.equal(s2026Q.summary.bhxh_events, 12);
 
@@ -5676,7 +5740,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(pitMar.nominal_date, "2026-03-31", "PIT finalization must stay calendar-year anchored (Mar 31)");
 
       // P2 #2: Every legal_basis URI across schedules must be a valid Canonical ELI/AKN URI (zero # fragments)
-      for (const sched of [s2026Q, s2025M, sFyeMar]) {
+      for (const sched of [s2026Q, s2026M, s2027Q, s2025M, sFyeMar]) {
         for (const ev of sched.events) {
           for (const uri of ev.legal_basis || []) {
             assert.equal(uri.includes("#"), false, `Event ${ev.id} emitted # fragment URI: ${uri}`);
@@ -6303,7 +6367,107 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(ecCorp.withholding_applies, false);
       assert.equal(ecCorp.total_withheld_vnd, 0);
       assert.equal(ecCorp.net_seller_payout_vnd, 500_000_000);
+      assert.equal(ecCorp.is_post_2026_cutover, true);
+      assert.equal(ecCorp.in_decree_248_transition, true);
+      assert.equal(ecCorp.withholding_regime, "252/2026/NĐ-CP");
+      assert.equal(ecCorp.ecommerce_governance_regime, "122/2025/QH15 & 248/2026/NĐ-CP");
       assert.ok(ecCorp.legal_basis.includes("vn/nd/2026/254-nd-cp"));
+      assert.ok(ecCorp.legal_basis.includes("vn/nd/2026/252-nd-cp"));
+      assert.ok(ecCorp.legal_basis.includes("vn/nd/2026/252-nd-cp/art-74/cl-3/pt-d"));
+      assert.ok(ecCorp.legal_basis.includes("vn/luat/2025/122-2025-qh15"));
+      assert.ok(ecCorp.legal_basis.includes("vn/nd/2026/248-nd-cp"));
+      assert.ok(ecCorp.legal_basis.includes("vn/nd/2026/248-nd-cp/art-53"));
+      assert.equal(ecCorp.legal_basis.includes("vn/nd/2025/117-nd-cp"), false);
+      assert.equal(ecCorp.legal_basis.includes("vn/nd/2013/52-nd-cp"), false);
+      assert.equal(ecCorp.legal_basis.includes("vn/nd/2021/85-nd-cp"), false);
+
+      // Verify bounded timeline on both sides of 2026-07-01 for E-Commerce tab
+      assert.equal(ecGoodsRes.is_post_2026_cutover, false);
+      assert.equal(ecGoodsRes.withholding_regime, "117/2025/NĐ-CP");
+      assert.equal(ecGoodsRes.ecommerce_governance_regime, "52/2013/NĐ-CP & 85/2021/NĐ-CP");
+      assert.ok(ecGoodsRes.legal_basis.includes("vn/nd/2025/117-nd-cp"));
+      assert.ok(ecGoodsRes.legal_basis.includes("vn/nd/2013/52-nd-cp"));
+      assert.ok(ecGoodsRes.legal_basis.includes("vn/nd/2021/85-nd-cp"));
+      assert.equal(ecGoodsRes.legal_basis.includes("vn/nd/2026/252-nd-cp"), false);
+      assert.equal(ecGoodsRes.legal_basis.includes("vn/luat/2025/122-2025-qh15"), false);
+      assert.equal(ecGoodsRes.legal_basis.includes("vn/nd/2026/248-nd-cp"), false);
+
+      const ecPost2026Goods = portal.evaluateEcommerceTaxCompliance({
+        category: "goods",
+        residency: "resident",
+        revenueVnd: 100_000_000,
+        paymentEnabled: "yes",
+        txDate: "2026-07-01",
+      });
+      assert.equal(ecPost2026Goods.gate, "ALLOW");
+      assert.equal(ecPost2026Goods.is_post_2026_cutover, true);
+      assert.equal(ecPost2026Goods.in_decree_248_transition, true);
+      assert.equal(ecPost2026Goods.withholding_regime, "252/2026/NĐ-CP");
+      assert.equal(ecPost2026Goods.ecommerce_governance_regime, "122/2025/QH15 & 248/2026/NĐ-CP");
+      assert.equal(ecPost2026Goods.total_withheld_vnd, 1_500_000);
+      assert.ok(ecPost2026Goods.legal_basis.includes("vn/nd/2026/252-nd-cp"));
+      assert.ok(ecPost2026Goods.legal_basis.includes("vn/nd/2026/252-nd-cp/art-44/cl-2/pt-b"));
+      assert.ok(ecPost2026Goods.legal_basis.includes("vn/nd/2026/252-nd-cp/art-74/cl-3/pt-d"));
+      assert.ok(ecPost2026Goods.legal_basis.includes("vn/luat/2025/122-2025-qh15"));
+      assert.ok(ecPost2026Goods.legal_basis.includes("vn/nd/2026/248-nd-cp"));
+      assert.ok(ecPost2026Goods.legal_basis.includes("vn/nd/2026/248-nd-cp/art-53"));
+      assert.equal(ecPost2026Goods.legal_basis.includes("vn/nd/2025/117-nd-cp"), false);
+      assert.equal(ecPost2026Goods.legal_basis.includes("vn/nd/2013/52-nd-cp"), false);
+      assert.equal(ecPost2026Goods.legal_basis.includes("vn/nd/2021/85-nd-cp"), false);
+      assert.ok(ecPost2026Goods.cutover_note_en.includes("2027-06-30"));
+      assert.ok(ecPost2026Goods.cutover_note_vi.includes("2027-06-30"));
+
+      // Art. 44(2)(b) highest-rate fallback for unclassified goods/services + post-2027-06-30 transition end
+      const ecUnclassifiedRes = portal.evaluateEcommerceTaxCompliance({
+        category: "unclassified",
+        residency: "resident",
+        revenueVnd: 100_000_000,
+        paymentEnabled: "yes",
+        txDate: "2026-07-15",
+      });
+      assert.equal(ecUnclassifiedRes.gate, "ALLOW");
+      assert.equal(ecUnclassifiedRes.vat_withheld_vnd, 5_000_000);
+      assert.equal(ecUnclassifiedRes.pit_withheld_vnd, 2_000_000);
+      assert.equal(ecUnclassifiedRes.total_withheld_vnd, 7_000_000);
+      assert.equal(ecUnclassifiedRes.checks[0].uri, "vn/nd/2026/252-nd-cp/art-44/cl-2/pt-b");
+
+      const ecUnclassifiedNonResPostTrans = portal.evaluateEcommerceTaxCompliance({
+        category: "unclassified",
+        residency: "non_resident",
+        revenueVnd: 100_000_000,
+        paymentEnabled: "yes",
+        txDate: "2027-07-01",
+      });
+      assert.equal(ecUnclassifiedNonResPostTrans.vat_withheld_vnd, 5_000_000);
+      assert.equal(ecUnclassifiedNonResPostTrans.pit_withheld_vnd, 5_000_000);
+      assert.equal(ecUnclassifiedNonResPostTrans.in_decree_248_transition, false);
+
+      const ecPost2026NoPay = portal.evaluateEcommerceTaxCompliance({
+        category: "goods",
+        residency: "resident",
+        revenueVnd: 100_000_000,
+        paymentEnabled: "no",
+        txDate: "2026-07-15",
+      });
+      assert.equal(ecPost2026NoPay.gate, "WARN");
+      assert.equal(ecPost2026NoPay.checks[0].uri, "vn/nd/2026/252-nd-cp/art-43");
+
+      const ecBlankRevPost2026 = portal.evaluateEcommerceTaxCompliance({
+        category: "goods",
+        residency: "resident",
+        revenueVnd: "",
+        paymentEnabled: "yes",
+        txDate: "2026-07-15",
+      });
+      assert.equal(ecBlankRevPost2026.gate, "HOLD");
+      assert.equal(ecBlankRevPost2026.legal_basis[0], "vn/nd/2026/252-nd-cp");
+      assert.equal(ecBlankRevPost2026.legal_basis.includes("vn/nd/2025/117-nd-cp"), false);
+
+      const ecPost2026Snips = portal.buildVnIndustrySnippets("ecommerce_tax", ecPost2026Goods, { env: "prod" });
+      assert.ok(ecPost2026Snips.snippets.cli.includes("252/2026/NĐ-CP"));
+      assert.ok(ecPost2026Snips.snippets.cli.includes("122/2025/QH15"));
+      assert.ok(ecPost2026Snips.snippets.cli.includes("248/2026/NĐ-CP"));
+      assert.ok(ecPost2026Snips.snippets.rest.includes('"doc_uri_or_node_uri":"vn/nd/2026/252-nd-cp"'));
 
       // Verify dynamic as_of_date propagation in effectiveness snippets
       const rePreSnips = portal.buildVnIndustrySnippets("real_estate", rePreCutover, { env: "prod" });
@@ -6311,10 +6475,29 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(rePreSnips.snippets.mcp.includes('"as_of_date":"2024-07-01"'));
 
       // Validate EVERY Canonical ELI/AKN URI emitted across all 4 domains
-      for (const res of [reAllow, reFdiHold, rePreCutover, ftBioHold, ftAmlWarn, ftCashHold, hcBreach, ecGoodsRes, ecCorp]) {
+      for (const res of [
+        reAllow,
+        reFdiHold,
+        rePreCutover,
+        ftBioHold,
+        ftAmlWarn,
+        ftCashHold,
+        hcBreach,
+        ecGoodsRes,
+        ecCorp,
+        ecPost2026Goods,
+        ecUnclassifiedRes,
+        ecUnclassifiedNonResPostTrans,
+        ecPost2026NoPay,
+      ]) {
         for (const uri of res.legal_basis) {
           assert.equal(uri.includes("#"), false, `Unexpected # fragment URI: ${uri}`);
           assert.equal(portal.parseAndValidateCanonicalUri(uri).valid, true, `Invalid Canonical URI: ${uri}`);
+        }
+        for (const chk of res.checks || []) {
+          if (chk.uri) {
+            assert.equal(portal.parseAndValidateCanonicalUri(chk.uri).valid, true, `Invalid Check Canonical URI: ${chk.uri}`);
+          }
         }
       }
 
@@ -6361,6 +6544,13 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       depositInput.dispatchEvent({ type: "change", target: depositInput });
       const firstPresetAfter = presetsBarEl.querySelector(".vn-ind-preset-btn");
       assert.equal(firstPresetAfter, firstPresetBefore, "Preset button node must not be detached on input/change");
+
+      // Post-2026-07-01 unclassified preset applies Art. 44(2)(b) highest-rate fallback in DOM
+      portal.applyVnIndustryPreset("ec_unclassified_2026", true);
+      assert.equal(document.getElementById("vn-ind-ec-category").value, "unclassified");
+      assert.ok(resultOut.textContent.includes("252/2026"));
+      assert.ok(resultOut.textContent.includes("122/2025/QH15"));
+      assert.ok(resultOut.textContent.includes("248/2026/NĐ-CP"));
 
       // Corporate MST disables residency selector & routes REST snippet to canonical POST /v1/law/risk/lookup
       portal.applyVnIndustryPreset("ec_corporate_mst", true);
