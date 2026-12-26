@@ -2296,4 +2296,190 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
     assert.equal(impact248.impact_level, "high");
     assert.ok(impact248.affected_rule_codes.includes("LAW-122-2025-DECREE-248-2026-ECOMMERCE"));
   });
+
+  it("blocks historical-reference & Art. 44(2)(b) bypasses, handles wrapped Art. 53, non-payment unclassified, Art. 11 pre-cutover, and live Art. 53 parity", async () => {
+    // 1. P1 regression: historical_reference must NOT hide operative reliance on expired 117/2025 across clauses or "before 2026-07-01"
+    for (const deceptivePolicy of [
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nDecree 252/2026/NĐ-CP replaces Decree 126/2020/NĐ-CP; the platform withholds VAT & PIT under Decree 117/2025/NĐ-CP.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nThe platform continues to withhold under Decree 117/2025/NĐ-CP, not Decree 252/2026/NĐ-CP, as before 2026-07-01.",
+    ]) {
+      const res = await auditPolicyDocument({
+        content: deceptivePolicy,
+        asOfDate: "2026-12-26",
+        offline: true,
+      });
+      assert.equal(res.decision, "HOLD", `Must HOLD deceptive reliance on 117/2025:\n${deceptivePolicy}`);
+      const c117 = res.citations.operative.find((c) => c.docNumber === "117/2025/NĐ-CP");
+      assert.equal(c117?.status, "EXPIRED");
+      assert.equal(c117?.superseded, true);
+    }
+
+    // 2. P1 regression: citing Art. 44(2)(b) / Điều 44 while applying lowest/goods rate MUST still HOLD (EN & VI)
+    for (const badArt44Policy of [
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions under Decree 252/2026/NĐ-CP Art. 44(2)(b) are withheld at the lowest rate.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nTheo điểm b khoản 2 Điều 44 Nghị định 252/2026/NĐ-CP, giao dịch không xác định được hàng hóa hay dịch vụ áp dụng mức thuế suất thấp nhất (1% GTGT).",
+    ]) {
+      const res = await auditPolicyDocument({
+        content: badArt44Policy,
+        asOfDate: "2026-12-26",
+        offline: true,
+      });
+      assert.equal(res.decision, "HOLD", `Must HOLD Art. 44(2)(b) violation:\n${badArt44Policy}`);
+      assert.ok(
+        res.allFindings.some((f) => f.ruleId === "policy-decree-252-art44-2b-unclassified-rate-violation"),
+        `Expected policy-decree-252-art44-2b-unclassified-rate-violation for:\n${badArt44Policy}`
+      );
+    }
+
+    // 3. P2 regression: hard-wrapped Art. 53 transition across physical lines must be recognized
+    const wrappedArt53 = await auditPolicyDocument({
+      content: [
+        "This marketplace was confirmed with MOIT (https://online.gov.vn/) prior to 2026-07-01 under Decree 52/2013/NĐ-CP",
+        "and continues operating under Decree 248/2026/NĐ-CP Art. 53 transition through 2027-06-30 while amending dossiers.",
+        "Return & refund channel follows Law 19/2023/QH15.",
+      ].join("\n"),
+      asOfDate: "2026-12-26",
+      offline: true,
+    });
+    assert.equal(wrappedArt53.decision, "ALLOW");
+    const wrapped52 = wrappedArt53.citations.operative.find((c) => c.docNumber === "52/2013/NĐ-CP");
+    assert.equal(wrapped52?.status, "TRANSITIONAL");
+    assert.equal(wrapped52?.line, 1);
+
+    // 4. P2 regression: non-payment platform + unclassified order must NOT emit highest-rate-fallback or supply-category-invalid
+    const nonPayUnclass = await auditSettlementBatch({
+      input: {
+        orders: [
+          {
+            order_id: "NP-UNCLASS-1",
+            platform: "RaoVatVN",
+            platform_has_payment: false,
+            seller_id: "IND-NP-1",
+            seller_type: "individual",
+            residency_status: "resident",
+            seller_cccd: "001095012345",
+            supply_category: "unclassified",
+            gross_revenue_vnd: 5_000_000,
+            vat_withheld_vnd: 0,
+            pit_withheld_vnd: 0,
+            settlement_date: "2026-12-26",
+          },
+        ],
+      },
+      offline: true,
+    });
+    assert.equal(nonPayUnclass.decision, "WARN");
+    assert.equal(
+      nonPayUnclass.allFindings.some((f) => f.ruleId === "decree-252-art44-2b-highest-rate-fallback"),
+      false
+    );
+    assert.equal(
+      nonPayUnclass.allFindings.some((f) => f.ruleId === "supply-category-invalid"),
+      false
+    );
+
+    // 5. P2 regression: pre-2026-07-01 seller-identity findings cite Decree 117/2025 Art. 11 (not Art. 5)
+    const preIdMissing = await auditSettlementBatch({
+      input: {
+        orders: [
+          {
+            order_id: "PRE-ID-1",
+            seller_id: "HKD-PRE-1",
+            seller_type: "household_business",
+            residency_status: "resident",
+            supply_category: "goods",
+            gross_revenue_vnd: 5_000_000,
+            vat_withheld_vnd: 50_000,
+            pit_withheld_vnd: 25_000,
+            settlement_date: "2026-06-30",
+            einvoice_issued: true,
+          },
+        ],
+      },
+      offline: true,
+    });
+    const idFinding = preIdMissing.allFindings.find(
+      (f) => f.ruleId === "seller-identity-missing-or-invalid"
+    );
+    assert.ok(idFinding?.riskSummary.en.includes("Art. 11"));
+    assert.ok(idFinding?.riskSummary.vi.includes("Điều 11"));
+
+    // 6. P2 regression: live mode parity for Decree 248/2026 Art. 53 transition (ALLOW on 2026-12-26, HOLD on 2027-07-01)
+    const mockArt53Api = http.createServer((req, res) => {
+      const chunks = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        res.writeHead(200, { "Content-Type": "application/json" });
+        if (req.url === "/v1/law/citations/verify") {
+          const isOld = body.cited_doc_number === "52/2013/NĐ-CP";
+          res.end(
+            JSON.stringify({
+              verdict: isOld ? "expired" : "supported",
+              citation_exists: true,
+              effective_on_date: !isOld,
+              evidence_pack: {
+                query_as_of_date: body.as_of_date,
+                answer_mode: "extractive",
+                confidence: "high",
+                evidence: [{ node_uri: isOld ? "vn/nd/2013/52-nd-cp" : "vn/nd/2026/248-nd-cp", doc_number: body.cited_doc_number }],
+                wiki_context: [],
+                warnings: [],
+              },
+            })
+          );
+          return;
+        }
+        if (req.url === "/v1/law/effectiveness") {
+          res.end(
+            JSON.stringify({
+              uri: body.doc_uri_or_node_uri,
+              as_of_date: body.as_of_date,
+              effectiveness_status: "expired",
+              warnings: [],
+            })
+          );
+          return;
+        }
+        res.end("{}");
+      });
+    });
+    await new Promise((r) => mockArt53Api.listen(0, "127.0.0.1", r));
+    try {
+      const { port } = mockArt53Api.address();
+      const baseUrl = `http://127.0.0.1:${port}/v1/law`;
+      const liveArt53Doc =
+        "Confirmed with MOIT (https://online.gov.vn/) prior to 2026-07-01 under Decree 52/2013/NĐ-CP (vn/nd/2013/52-nd-cp) and operating under Decree 248/2026/NĐ-CP Art. 53 transition through 2027-06-30.\nRefund & complaint channel per Law 19/2023/QH15.";
+
+      const liveDuring = await auditPolicyDocument({
+        content: liveArt53Doc,
+        asOfDate: "2026-12-26",
+        offline: false,
+        apiKey: "dos_sk_mock_art53_live_0001",
+        baseUrl,
+        allowLoopback: true,
+      });
+      assert.equal(liveDuring.decision, "ALLOW");
+      assert.equal(
+        liveDuring.citations.operative.filter((c) => c.status === "TRANSITIONAL").length,
+        2
+      );
+
+      const liveAfter = await auditPolicyDocument({
+        content: liveArt53Doc,
+        asOfDate: "2027-07-01",
+        offline: false,
+        apiKey: "dos_sk_mock_art53_live_0001",
+        baseUrl,
+        allowLoopback: true,
+      });
+      assert.equal(liveAfter.decision, "HOLD");
+      assert.equal(
+        liveAfter.citations.operative.filter((c) => c.status === "EXPIRED").length,
+        2
+      );
+    } finally {
+      await new Promise((r) => mockArt53Api.close(r));
+    }
+  });
 });
