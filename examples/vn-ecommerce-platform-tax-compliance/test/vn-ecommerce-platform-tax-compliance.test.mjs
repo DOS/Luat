@@ -2446,6 +2446,7 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\nUnclassified transactions:\n- 1% VAT + 0.5% PIT",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | Withholding rate |\n| --- | --- |\n| Goods | 1% VAT + 0.5% PIT |\n| Services | 5% VAT + 2% PIT |\n| Unclassified | 1% VAT + 0.5% PIT |",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUnclassified transactions are withheld at the goods rate even though the law prescribes the highest applicable rate.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nGiao dịch không xác định được: sàn không khấu trừ theo mức cao nhất.",
     ]) {
       const res = await auditPolicyDocument({
         content: badArt44Policy,
@@ -2479,6 +2480,10 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nThe platform withholds 1% VAT + 0.5% PIT for goods and 5% VAT + 2% PIT for services. When the supply category cannot be determined, the highest applicable rate applies.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\nUnclassified transactions:\n- 5% VAT + 2% PIT",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | Withholding rate |\n| --- | --- |\n| Goods | 1% VAT + 0.5% PIT |\n| Services | 5% VAT + 2% PIT |\n| Unclassified | 5% VAT + 2% PIT |",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUnclassified transactions: 5% VAT + 5% PIT for non-residents and 2% PIT for residents.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nGiao dịch chưa phân loại: 5% GTGT + 5% TNCN đối với cá nhân không cư trú và 2% TNCN đối với cá nhân cư trú.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUnclassified transactions shall not be exempt from withholding and are withheld at the highest rate.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nGiao dịch không xác định được: sàn không khấu trừ theo mức thấp nhất mà áp dụng mức cao nhất.",
     ]) {
       const lawfulArt44 = await auditPolicyDocument({
         content: lawfulArt44Doc,
@@ -2848,6 +2853,7 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nDecree 117/2025/NĐ-CP ceased to apply on 2026-07-01 and was replaced by Decree 252/2026/NĐ-CP.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nDecree 252/2026/NĐ-CP replaces Decree 117/2025/NĐ-CP (vn/nd/2025/117-nd-cp).",
       "Refund policy follows Law 19/2023/QH15.\nThis platform was registered with MOIT (https://online.gov.vn/) before 2026-07-01 under Decree 52/2013/NĐ-CP. It continues operating under Decree 248/2026/NĐ-CP Art. 53.",
+      "Chính sách đổi trả hoàn tiền theo Luật 19/2023/QH15.\nSàn đã đăng ký với Bộ Công Thương (online.gov.vn) trước ngày 01 tháng 7 năm 2026 theo Nghị định 52/2013/NĐ-CP và tiếp tục hoạt động chuyển tiếp theo Điều 53 Nghị định 248/2026/NĐ-CP.",
       `MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n${" ".repeat(80)}Decree 252/2026/NĐ-CP replaces Decree 117/2025/NĐ-CP. Short tail.`,
     ]) {
       const okRes = await auditPolicyDocument({
@@ -2871,7 +2877,7 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       "TRANSITIONAL"
     );
 
-    // Bounded ART_53_PRIOR_CONFIRMATION_RE must not hang on repeated "đăng ký "
+    // Bounded ART_53_PRIOR_CONFIRMATION_RE and bounded rate regexes must not hang on adversarial inputs
     const repeatedDangKyDoc = `MOIT online.gov.vn & đổi trả hoàn tiền (Law 19/2023/QH15).\n${"đăng ký ".repeat(5_000)}Nghị định 52/2013/NĐ-CP theo Điều 53 Nghị định 248/2026/NĐ-CP.`;
     const tDk0 = Date.now();
     const repeatedDangKyRes = await auditPolicyDocument({
@@ -2882,6 +2888,18 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
     const dkElapsedMs = Date.now() - tDk0;
     assert.equal(repeatedDangKyRes.decision, "HOLD");
     assert.ok(dkElapsedMs < 1500, `Repeated 'đăng ký' scan took too long: ${dkElapsedMs}ms`);
+
+    const longDigitsDoc = `MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUnclassified: ${"1".repeat(200_000)}`;
+    const tDig0 = Date.now();
+    await auditPolicyDocument({ content: longDigitsDoc, asOfDate: "2026-12-26", offline: true });
+    const digElapsedMs = Date.now() - tDig0;
+    assert.ok(digElapsedMs < 1500, `200k digits scan took too long: ${digElapsedMs}ms`);
+
+    const longPitSpacesDoc = `MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUnclassified: PIT${" ".repeat(200_000)}`;
+    const tPit0 = Date.now();
+    await auditPolicyDocument({ content: longPitSpacesDoc, asOfDate: "2026-12-26", offline: true });
+    const pitElapsedMs = Date.now() - tPit0;
+    assert.ok(pitElapsedMs < 1500, `PIT + 200k spaces scan took too long: ${pitElapsedMs}ms`);
 
     // Two-sentence Art. 53 WITHOUT prior registration, bare "before 2026-07-01", and VI negated replacement must HOLD
     for (const invalidArt53Doc of [
