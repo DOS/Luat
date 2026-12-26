@@ -1,0 +1,40 @@
+meta {
+  name: 02. Get Cosmetics HS Code & FTA Tariff Detail (33049930)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base_url}}/hs-codes/:code
+  body: none
+  auth: bearer
+}
+
+params:query {
+  ~regime: EVFTA
+  as_of: 2026-07-01
+  ~as_of_date: 2026-07-01
+}
+
+params:path {
+  code: 33049930
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Step 2/4 (Y tế/Mỹ phẩm & Thuế TMĐT): Inspect Vietnam 8-digit HS code 33049930 (cosmetics/skincare regulated under Circular 06/2011/TT-BYT; compare with 21069072 health supplements under Decree 15/2018/NĐ-CP and 90189090 medical devices under Decree 98/2021/NĐ-CP) and active MFN, EVFTA, ATIGA, AKFTA, and VAT rates as of 2026-07-01.
+
+  Fetch full HS code hierarchy breadcrumb, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates
+
+  Retrieve complete HS code detail including parent hierarchy breadcrumb, child subheadings, all active point-in-time MFN, NORMAL, EXPORT, VAT, SCT, and preferential FTA tariff rates with C/O forms and statutory Decree provenance. Free-read tier (AccessFreeRead).
+
+  Operation ID: getHsCodeDetail
+  Access: Free & Paid tiers
+}

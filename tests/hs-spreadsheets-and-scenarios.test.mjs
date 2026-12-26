@@ -229,7 +229,7 @@ describe("Scenario 6 — Import/Export HS Code & FTA Tariff Comparison across Po
     const postman = JSON.parse(readFileSync(POSTMAN_PATH, "utf8"));
     const pmScenarios = postman.item.find((f) => f.name === "Scenarios");
     assert.ok(pmScenarios, "Postman missing Scenarios folder");
-    assert.equal(pmScenarios.item.length, 7);
+    assert.equal(pmScenarios.item.length, 9);
     const pmS6 = pmScenarios.item[5];
     assert.ok(pmS6.name.includes("Import/Export HS Code & FTA Tariff Comparison"));
     assert.ok(pmS6.description.includes(DISCLAIMER_TEXT));

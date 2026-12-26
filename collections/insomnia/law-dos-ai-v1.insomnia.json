@@ -115,7 +115,7 @@
       "modified": 1765584000000,
       "created": 1765584000000,
       "name": "Scenarios",
-      "description": "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, Legal Watch monitoring, Business Risk & invoice vendor audit, Import/Export HS Code & FTA Tariff comparison, and Administrative Procedures & Legal-Basis Drift Audit).",
+      "description": "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, Legal Watch monitoring, Business Risk & invoice vendor audit, Import/Export HS Code & FTA Tariff comparison, Administrative Procedures & Legal-Basis Drift Audit, Vietnam Real Estate & FinTech/AML compliance, and Healthcare/Cosmetics DVCQG & E-Commerce Platform Tax).",
       "environment": {},
       "environmentPropertyOrder": null,
       "metaSortKey": 7000,
@@ -203,6 +203,30 @@
       "environment": {},
       "environmentPropertyOrder": null,
       "metaSortKey": 7000,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_2a24543c93ad355d72cf1cea",
+      "parentId": "fld_741e5ec828d845a69788a814",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "name": "Scenario 8 — Vietnam Real Estate & FinTech/AML Compliance (Bất động sản & Thanh toán AML)",
+      "description": "End-to-end Vietnam Real Estate (Land Law 31/2024/QH15 & Real Estate Business Law 29/2023/QH15) and FinTech/AML (AML Law 14/2022/QH15, effective 2023-03-01, & Cashless Payments Decree 52/2024/NĐ-CP, effective 2024-07-01) compliance workflow: verify the off-plan housing deposit cap citation (29/2023/QH15 Art. 23), check Land Law 31/2024/QH15 effectiveness (vn/luat/2024/31-2024-qh15), assess before-vs-after regulatory impact across the 2024-07-01 Decree 52/2024/NĐ-CP cutover (date_a <= date_b), and run AML Law 14/2022/QH15 counterparty MST risk due diligence via POST JSON only. Not legal advice, not tax advice, and not professional advice.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 8000,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_437502d864f4156cf2a55910",
+      "parentId": "fld_741e5ec828d845a69788a814",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "name": "Scenario 9 — Vietnam Healthcare/Cosmetics DVCQG & E-Commerce Tax (Y tế/Mỹ phẩm & Thuế TMĐT)",
+      "description": "End-to-end Vietnam Healthcare/Cosmetics DVCQG (06/2011/TT-BYT, 15/2018/NĐ-CP, 98/2021/NĐ-CP) and E-Commerce Platform Tax (Decree 117/2025/NĐ-CP) workflow: inspect DVCQG procedure 2.002043 (Enterprise Registration #545 drift — preserving exact non-swapped #545 codes 2.002043 Enterprise, 1.001193 Birth Registration, and 1.004602 International Travel), inspect cosmetics HS 33049930 & FTA tariff rates, verify Decree 117/2025/NĐ-CP platform VAT/PIT withholding citation, and run point-in-time e-invoice vendor risk audit against the 5,000,000 VND cashless threshold. Not legal advice, not medical advice, not tax advice, and not professional advice.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 9000,
       "_type": "request_group"
     },
     {
@@ -3085,6 +3109,340 @@
       "body": {
         "mimeType": "application/json",
         "text": "{\n  \"claim_text\": \"Người thành lập doanh nghiệp hoặc người được ủy quyền thực hiện đăng ký doanh nghiệp với Cơ quan đăng ký kinh doanh theo quy định của Luật Doanh nghiệp.\",\n  \"cited_doc_number\": \"59/2020/QH14\",\n  \"cited_article\": \"Điều 26\",\n  \"as_of_date\": \"2026-01-01\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_9b154121f0814d7ad7bafb63",
+      "parentId": "fld_2a24543c93ad355d72cf1cea",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/citations/verify",
+      "name": "01. Verify Real Estate Deposit Cap Citation (29/2023/QH15 Art. 23)",
+      "description": "Step 1/4 (Bất động sản & Thanh toán AML): Anti-hallucination verification of the <= 5% off-plan housing deposit cap under Real Estate Business Law 29/2023/QH15 Điều 23 Khoản 5 (vn/luat/2023/29-2023-qh15, effective 2024-08-01) as of 2026-07-01. Not legal advice, not tax advice, and not professional advice.\n\nAnti-hallucination citation verification\n\nOperation ID: verifyCitation\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"claim_text\": \"Chủ đầu tư dự án bất động sản chỉ được thu tiền đặt cọc không quá 5% giá bán, cho thuê mua nhà ở, công trình xây dựng hình thành trong tương lai khi đã có đủ các điều kiện đưa vào kinh doanh theo Luật Kinh doanh bất động sản 29/2023/QH15.\",\n  \"cited_doc_number\": \"29/2023/QH15\",\n  \"cited_article\": \"Điều 23\",\n  \"as_of_date\": \"2026-07-01\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_5078729ee680b94044c4f946",
+      "parentId": "fld_2a24543c93ad355d72cf1cea",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/effectiveness",
+      "name": "02. Check Land Law Effectiveness (31/2024/QH15 on 2026-07-01)",
+      "description": "Step 2/4 (Bất động sản & Thanh toán AML): Deterministically verify point-in-time effectiveness of Land Law 31/2024/QH15 (vn/luat/2024/31-2024-qh15, replacing 45/2013/QH13 from 2024-08-01) as of 2026-07-01.\n\nDeterministic point-in-time legal effectiveness check\n\nOperation ID: checkEffectiveness\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"doc_uri_or_node_uri\": \"vn/luat/2024/31-2024-qh15\",\n  \"as_of_date\": \"2026-07-01\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_bd9d0e69455a6d2ddbe156c9",
+      "parentId": "fld_2a24543c93ad355d72cf1cea",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/compliance/impact",
+      "name": "03. Assess Cashless Payments Regulatory Impact (52/2024/ND-CP)",
+      "description": "Step 3/4 (Bất động sản & Thanh toán AML): Assess before-vs-after regulatory impact across the 2024-07-01 Cashless Payments Decree 52/2024/NĐ-CP (vn/nd/2024/52-nd-cp, replacing 101/2012/NĐ-CP) cutover from 2024-01-01 to 2026-07-01 alongside AML Law 14/2022/QH15 (in force since 2023-03-01; date_a <= date_b; Paid tier; tenant organization ID is server-bound). Not legal advice, not tax advice, and not professional advice.\n\nDeterministic before-vs-after regulatory impact assessment correlating legal diffs with human-approved compliance obligations\n\nPaid tenant endpoint that correlates clause-level legal diffs between date_a and date_b (date_a <= date_b) with human_approved compliance obligation deltas for an inline entity_profile, saved entity_profile_id, or project_id. Always returns human_review_required: true.\n\nOperation ID: assessRegulatoryImpact\nAccess: Paid tier",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"doc_uri\": \"vn/nd/2024/52-nd-cp\",\n  \"date_a\": \"2024-01-01\",\n  \"date_b\": \"2026-07-01\",\n  \"entity_profile\": {\n    \"entity_type\": \"jsc\",\n    \"industry_code\": \"6810\",\n    \"annual_revenue_vnd\": 120000000000,\n    \"employee_count\": 85,\n    \"tax_method\": \"deduction\"\n  },\n  \"domains\": [\n    \"real_estate\",\n    \"banking\",\n    \"aml\"\n  ]\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_8a3a57c4ad6607b60cec3b60",
+      "parentId": "fld_2a24543c93ad355d72cf1cea",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/risk/lookup",
+      "name": "04. Check Developer / Payment Counterparty Risk (AML 14/2022/QH15)",
+      "description": "Step 4/4 (Bất động sản & Thanh toán AML): Strictly POST JSON body (never GET) to run counterparty enterprise MST registration and adverse public bulletin due diligence supporting AML Law 14/2022/QH15 CDD and Decree 52/2024/NĐ-CP cashless disbursement controls (Paid tier).\n\nLook up Vietnamese taxpayer registration status and public business risk bulletins (POST JSON only)\n\nStrictly POST with a JSON body (never GET, keeping MST/CCCD tax codes out of URLs and access logs). Returns official taxpayer status, confirmed active adverse bulletins, upcoming notices, optional fuzzy candidates, 1-click official portal deep links, and coverage disclaimers. Requires paid tier.\n\nOperation ID: checkBusinessRisk\nAccess: Paid tier",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tax_code\": \"0101234567\",\n  \"include_industries\": true,\n  \"include_fuzzy_matches\": false,\n  \"force_refresh\": false\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_4ca55b149b7394c4c1af289c",
+      "parentId": "fld_437502d864f4156cf2a55910",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/procedures/:codeOrSlug",
+      "name": "01. Get DVCQG Procedure Detail & #545 Drift (2.002043)",
+      "description": "Step 1/4 (Y tế/Mỹ phẩm & Thuế TMĐT): Fetch DVCQG administrative procedure 2.002043 (Enterprise Registration — #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP legal-basis drift on/after 2025-07-01; https://dichvucong.gov.vn/) as of 2026-07-01 before filing MOH dossiers under 06/2011/TT-BYT, 15/2018/NĐ-CP, and 98/2021/NĐ-CP. Preserves exact non-swapped #545 DVCQG codes: 2.002043 (Enterprise Registration), 1.001193 (Birth Registration), 1.004602 (International Travel). Not legal advice, not medical advice, not tax advice, and not professional advice.\n\nFetch full Vietnamese Administrative Procedure (TTHC) detail with dossier checklist, fees, and legal-basis drift alerts\n\nRetrieve complete Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG procedure code (e.g., 1.000123 or 2.002043.H26) or slug, including executing agencies, execution methods, processing timelines, statutory fees, step-by-step workflow, dossier profile components, downloadable attachment metadata, and deterministic point-in-time legal-basis drift alerts against linked VBQPPL documents. Free-read tier (AccessFreeRead).\n\nOperation ID: getProcedure\nAccess: Free & Paid tiers",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "name": "as_of_date",
+          "value": "2026-07-01",
+          "disabled": false,
+          "description": "Optional ISO date (YYYY-MM-DD) for point-in-time legal-basis effectiveness and drift evaluation."
+        }
+      ],
+      "pathParameters": [
+        {
+          "name": "codeOrSlug",
+          "value": "2.002043"
+        }
+      ],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_0942325b888f277cc4bc7565",
+      "parentId": "fld_437502d864f4156cf2a55910",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/hs-codes/:code",
+      "name": "02. Get Cosmetics HS Code & FTA Tariff Detail (33049930)",
+      "description": "Step 2/4 (Y tế/Mỹ phẩm & Thuế TMĐT): Inspect Vietnam 8-digit HS code 33049930 (cosmetics/skincare regulated under Circular 06/2011/TT-BYT; compare with 21069072 health supplements under Decree 15/2018/NĐ-CP and 90189090 medical devices under Decree 98/2021/NĐ-CP) and active MFN, EVFTA, ATIGA, AKFTA, and VAT rates as of 2026-07-01.\n\nFetch full HS code hierarchy breadcrumb, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates\n\nRetrieve complete HS code detail including parent hierarchy breadcrumb, child subheadings, all active point-in-time MFN, NORMAL, EXPORT, VAT, SCT, and preferential FTA tariff rates with C/O forms and statutory Decree provenance. Free-read tier (AccessFreeRead).\n\nOperation ID: getHsCodeDetail\nAccess: Free & Paid tiers",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "name": "regime",
+          "value": "EVFTA",
+          "disabled": true,
+          "description": "Optional tariff regime filter (21 canonical regimes)."
+        },
+        {
+          "name": "as_of",
+          "value": "2026-07-01",
+          "disabled": false,
+          "description": "Point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity."
+        },
+        {
+          "name": "as_of_date",
+          "value": "2026-07-01",
+          "disabled": true,
+          "description": "Alias for as_of point-in-time ISO date (YYYY-MM-DD)."
+        }
+      ],
+      "pathParameters": [
+        {
+          "name": "code",
+          "value": "33049930"
+        }
+      ],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_55789ee4a6b4817cc78c290a",
+      "parentId": "fld_437502d864f4156cf2a55910",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/citations/verify",
+      "name": "03. Verify E-Commerce Platform Tax Citation (117/2025/ND-CP Art. 5)",
+      "description": "Step 3/4 (Y tế/Mỹ phẩm & Thuế TMĐT): Anti-hallucination citation verification for payment-enabled e-commerce platform VAT/PIT withholding rates (1% VAT, 0.5% resident PIT for goods) on household/individual sellers under Decree 117/2025/NĐ-CP Điều 5 (vn/nd/2025/117-nd-cp, effective 2025-07-01) as of 2026-07-01.\n\nAnti-hallucination citation verification\n\nOperation ID: verifyCitation\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"claim_text\": \"Tổ chức quản lý nền tảng thương mại điện tử có chức năng thanh toán thực hiện khấu trừ, nộp thuế thay thuế giá trị gia tăng và thuế thu nhập cá nhân đối với giao dịch bán hàng hóa, cung cấp dịch vụ của hộ, cá nhân kinh doanh trên nền tảng theo tỷ lệ quy định tại Điều 5 Nghị định 117/2025/NĐ-CP.\",\n  \"cited_doc_number\": \"117/2025/NĐ-CP\",\n  \"cited_article\": \"Điều 5\",\n  \"as_of_date\": \"2026-07-01\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_de5ab3f47378939e63b0a6e3",
+      "parentId": "fld_437502d864f4156cf2a55910",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/risk/invoice-check",
+      "name": "04. Check E-Commerce Seller Invoice Risk (2026-07-01)",
+      "description": "Step 4/4 (Y tế/Mỹ phẩm & Thuế TMĐT): Evaluate point-in-time e-invoice vendor risk for a 12,000,000 VND corporate marketplace seller VAT invoice on 2026-07-01 against adverse tax notice windows and the 5,000,000 VND cashless threshold under Law 48/2024/QH15 and Decree 117/2025/NĐ-CP corporate-seller rules (Paid tier). Not legal advice, not tax advice, and not professional advice.\n\nEvaluate point-in-time Vietnamese e-invoice vendor legal risk against historical tax notice windows\n\nCross-checks a seller tax_code and invoice_date against historical adverse tax notice windows and Gate 4 human-approved statutory cashless-payment thresholds (20,000,000 VND before 2025-07-01; 5,000,000 VND on/after 2025-07-01). Requires paid tier.\n\nOperation ID: checkInvoiceVendorRisk\nAccess: Paid tier",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tax_code\": \"0101234567\",\n  \"invoice_date\": \"2026-07-01\",\n  \"invoice_amount_vnd\": 12000000,\n  \"invoice_type\": \"vat_einvoice\"\n}"
       },
       "parameters": [],
       "pathParameters": [],

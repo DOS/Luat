@@ -1,0 +1,38 @@
+meta {
+  name: 01. Get DVCQG Procedure Detail & #545 Drift (2.002043)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/procedures/:codeOrSlug
+  body: none
+  auth: bearer
+}
+
+params:query {
+  as_of_date: 2026-07-01
+}
+
+params:path {
+  codeOrSlug: 2.002043
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Step 1/4 (Y tế/Mỹ phẩm & Thuế TMĐT): Fetch DVCQG administrative procedure 2.002043 (Enterprise Registration — #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP legal-basis drift on/after 2025-07-01; https://dichvucong.gov.vn/) as of 2026-07-01 before filing MOH dossiers under 06/2011/TT-BYT, 15/2018/NĐ-CP, and 98/2021/NĐ-CP. Preserves exact non-swapped #545 DVCQG codes: 2.002043 (Enterprise Registration), 1.001193 (Birth Registration), 1.004602 (International Travel). Not legal advice, not medical advice, not tax advice, and not professional advice.
+
+  Fetch full Vietnamese Administrative Procedure (TTHC) detail with dossier checklist, fees, and legal-basis drift alerts
+
+  Retrieve complete Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG procedure code (e.g., 1.000123 or 2.002043.H26) or slug, including executing agencies, execution methods, processing timelines, statutory fees, step-by-step workflow, dossier profile components, downloadable attachment metadata, and deterministic point-in-time legal-basis drift alerts against linked VBQPPL documents. Free-read tier (AccessFreeRead).
+
+  Operation ID: getProcedure
+  Access: Free & Paid tiers
+}

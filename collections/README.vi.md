@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-Bộ sưu tập sẵn sàng import cho **Postman**, **Insomnia** và **Bruno**, được sinh tất định (*deterministic*) từ [`docs/openapi-v1.yaml`](../docs/openapi-v1.yaml) (bao gồm đầy đủ **19 thao tác REST v1** và **`GET /openapi.json`** = **20 request endpoint** chia theo 5 nhóm nghiệp vụ, cộng thêm **4 bộ kịch bản pháp lý thực tế đầu-cuối** = **16 request kịch bản** trong thư mục `Scenarios`).
+Bộ sưu tập sẵn sàng import cho **Postman**, **Insomnia** và **Bruno**, được sinh tất định (*deterministic*) từ [`docs/openapi-v1.yaml`](../docs/openapi-v1.yaml) (bao gồm đầy đủ **37 thao tác REST v1** và **`GET /openapi.json`** = **38 request endpoint** chia theo 6 nhóm nghiệp vụ, cộng thêm **9 bộ kịch bản pháp lý thực tế đầu-cuối** = **36 request kịch bản** trong thư mục `Scenarios`).
 
 ---
 
@@ -43,15 +43,16 @@ Tất cả bộ sưu tập đều đặt sẵn `base_url` là `https://api.dos.a
 
 ---
 
-## Phân nhóm Endpoint (20 Request)
+## Phân nhóm Endpoint (38 Request)
 
 | Nhóm thư mục | Các endpoint | Xác thực & Gói dịch vụ |
 |---|---|---|
 | **Discovery** | `GET /v1/law/openapi.json` (`{{base_url}}/openapi.json`) | Công khai (không cần xác thực, tải đặc tả OpenAPI 3.1.0) |
-| **Laws & Bitemporal** | `POST /v1/law/search`, `GET /v1/law/article`, `GET /v1/law/as-of`, `POST /v1/law/effectiveness`, `POST /v1/law/compare`, `POST /v1/law/related`, `POST /v1/law/recent-changes`, `GET /v1/law/catalog` | Bearer `{{api_key}}` — Gói Free & Paid |
+| **Laws & Bitemporal** | `POST /v1/law/search`, `GET /v1/law/article`, `GET /v1/law/as-of`, `POST /v1/law/effectiveness`, `POST /v1/law/compare`, `POST /v1/law/related`, `POST /v1/law/recent-changes`, `GET /v1/law/catalog`, `GET /v1/law/case-law`, `GET /v1/law/case-law/{slug}`, `GET /v1/law/templates`, `GET /v1/law/templates/{id}`, `GET /v1/law/templates/{id}/docx`, `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}`, `POST /v1/law/hs-codes/calculate`, `GET /v1/law/procedures`, `GET /v1/law/procedures/{codeOrSlug}` | Bearer `{{api_key}}` — Gói Free & Paid |
 | **Citations & Wiki** | `POST /v1/law/wiki/topics`, `GET /v1/law/wiki/topics/{slug}`, `POST /v1/law/citations/verify` | Bearer `{{api_key}}` — Gói Free & Paid |
-| **Compliance & Watch** | `POST /v1/law/compliance/obligations`, `POST /v1/law/watch/subscriptions`, `GET /v1/law/watch/subscriptions`, `DELETE /v1/law/watch/subscriptions/{id}` | Bearer `{{api_key}}` — Gói Paid (thao tác ghi yêu cầu quyền khác viewer) |
+| **Compliance & Watch** | `POST /v1/law/compliance/obligations`, `POST /v1/law/compliance/impact`, `POST /v1/law/watch/subscriptions`, `GET /v1/law/watch/subscriptions`, `DELETE /v1/law/watch/subscriptions/{id}` | Bearer `{{api_key}}` — Gói Paid (thao tác ghi yêu cầu quyền khác viewer) |
 | **Feedback & Annotations** | `POST /v1/law/feedback`, `GET /v1/law/annotations`, `POST /v1/law/annotations`, `DELETE /v1/law/annotations/{id}` | Bearer `{{api_key}}` — Gói Paid (thao tác ghi yêu cầu quyền khác viewer) |
+| **Business Risk & Entitlements** | `GET /v1/law/entitlements`, `POST /v1/law/risk/lookup`, `POST /v1/law/risk/invoice-check`, `GET /v1/law/risk/watchlist`, `POST /v1/law/risk/watchlist`, `DELETE /v1/law/risk/watchlist/{id}`, `POST /v1/law/risk/corrections` | Bearer `{{api_key}}` — `GET /entitlements` gói Free & Paid; `/risk/*` gói Paid (chỉ POST JSON; thao tác ghi yêu cầu quyền ghi) |
 
 > **Lưu ý về tham số tùy chọn & bảo mật:**
 > - Các tham số query tùy chọn chưa có giá trị mặc định đang bật (như `locale` ở `/v1/law/as-of`, `as_of_date`/`status`/`issuer`/`year`/`scope`/`province` ở `/v1/law/catalog`, hay `include_stale` ở `/v1/law/wiki/topics/{slug}`) đều được điền sẵn mẫu hợp lệ ở trạng thái tắt (*disabled*) để request chạy được ngay và có thể bật lên chỉ với một cú nhấp chuột. Lưu ý không kết hợp `province` với `scope=central` (sẽ trả về lỗi `400`).
@@ -60,9 +61,9 @@ Tất cả bộ sưu tập đều đặt sẵn `base_url` là `https://api.dos.a
 
 ---
 
-## 4 Bộ Kịch bản Pháp lý Việt Nam Đầu-Cuối (`Scenarios/`, 16 Request)
+## 9 Bộ Kịch bản Pháp lý Việt Nam Đầu-Cuối (`Scenarios/`, 36 Request)
 
-Bên cạnh 5 nhóm endpoint OpenAPI, cả 3 bộ sưu tập đều đi kèm thư mục **`Scenarios`** (`collections/bruno/scenarios/`) gồm **4 bộ kịch bản quy trình thực tế** (mỗi bộ 4 bước nối tiếp) minh họa truy vấn lưỡng thời (*bitemporal*), đối chiếu trích dẫn chống ảo giác, kiểm tra nghĩa vụ tuân thủ và theo dõi biến động qua webhook:
+Bên cạnh 6 nhóm endpoint OpenAPI, cả 3 bộ sưu tập đều đi kèm thư mục **`Scenarios`** (`collections/bruno/scenarios/`) gồm **9 bộ kịch bản quy trình thực tế** (mỗi bộ 4 bước nối tiếp) minh họa truy vấn lưỡng thời (*bitemporal*), đối chiếu trích dẫn chống ảo giác, kiểm tra nghĩa vụ tuân thủ, theo dõi biến động qua webhook, kiểm tra rủi ro doanh nghiệp, thuế quan HS/FTA, kiểm toán TTHC DVCQG, tuân thủ Bất động sản & FinTech/AML, và Y tế/Mỹ phẩm & Thuế sàn TMĐT:
 
 | Bộ kịch bản | Trọng tâm nghiệp vụ | Chuỗi API nối tiếp | Gói dịch vụ & Lưu ý |
 |---|---|---|---|
@@ -73,6 +74,8 @@ Bên cạnh 5 nhóm endpoint OpenAPI, cả 3 bộ sưu tập đều đi kèm th�
 | **5. Business Risk & Invoice Vendor Audit (`Rủi ro doanh nghiệp & Hóa đơn`)** | Rà soát MST người bán & rủi ro hóa đơn điện tử | `GET /entitlements` → `POST /risk/lookup` → `POST /risk/invoice-check` → `POST /risk/watchlist` | Bước 1 Free & Paid; Bước 2–4 gói Paid (Bước 4 cần quyền ghi) |
 | **6. Import/Export HS Code & FTA Tariff Comparison (`Mã HS & Thuế quan FTA`)** | Tra cứu mã HS, so sánh thuế MFN/EVFTA/ATIGA & xác minh Nghị định `26/2023/NĐ-CP` | `GET /hs-codes` → `GET /hs-codes/{code}` → `POST /hs-codes/calculate` → `POST /citations/verify` | Gói Free & Paid (`as_of`: `2026-01-01`, mã HS `09012110`, so sánh EVFTA và MFN). *Không phải tư vấn pháp lý, không phải tư vấn thuế và không phải tư vấn chuyên môn.* |
 | **7. Administrative Procedures & Legal-Basis Drift Audit (`Thủ tục hành chính TTHC`)** | Tra cứu TTHC từ Cổng DVCQG (`https://dichvucong.gov.vn/`), thành phần hồ sơ, lệ phí & kiểm toán cảnh báo biến động căn cứ pháp lý (`59/2020/QH14`) | `GET /procedures` → `GET /procedures/{codeOrSlug}` → `POST /effectiveness` → `POST /citations/verify` | Gói Free & Paid (`as_of_date`: `2026-01-01`, mã TTHC `1.000123`, Luật Doanh nghiệp `59/2020/QH14`). *Không phải tư vấn pháp lý, không phải tư vấn thuế và không phải tư vấn chuyên môn.* |
+| **8. Vietnam Real Estate & FinTech/AML Compliance (`Bất động sản & Thanh toán AML`)** | Luật Đất đai (`31/2024/QH15`), Luật Kinh doanh BĐS (`29/2023/QH15`), Luật Phòng chống rửa tiền (`14/2022/QH15`) & Thanh toán không dùng tiền mặt (`52/2024/NĐ-CP`) | `POST /citations/verify` → `POST /effectiveness` → `POST /compliance/impact` → `POST /risk/lookup` | Bước 1–2 Free & Paid; Bước 3–4 gói Paid (`date_a`: `2024-01-01` ≤ `date_b`: `2026-07-01`, `as_of_date`: `2026-07-01`, tra cứu MST bằng POST JSON). *Không phải tư vấn pháp lý, không phải tư vấn thuế và không phải tư vấn chuyên môn.* |
+| **9. Vietnam Healthcare/Cosmetics DVCQG & E-Commerce Tax (`Y tế/Mỹ phẩm & Thuế TMĐT`)** | Mỹ phẩm/Thực phẩm/TTBYT (`06/2011/TT-BYT`, `15/2018/NĐ-CP`, `98/2021/NĐ-CP`), mã DVCQG chuẩn `#545` (`2.002043` Đăng ký DN / `1.001193` Khai sinh / `1.004602` Lữ hành quốc tế) & Thuế sàn TMĐT (`117/2025/NĐ-CP`) | `GET /procedures/{codeOrSlug}` → `GET /hs-codes/{code}` → `POST /citations/verify` → `POST /risk/invoice-check` | Bước 1–3 Free & Paid; Bước 4 gói Paid (`as_of_date`: `2026-07-01`, mã TTHC `2.002043`, mã HS `33049930`, ngưỡng không dùng tiền mặt `5.000.000 VNĐ`). *Không phải tư vấn pháp lý, không phải tư vấn y tế, không phải tư vấn thuế và không phải tư vấn chuyên môn.* |
 
 > **Cách chạy một bộ kịch bản:**
 > - **Postman:** Chọn thư mục con bất kỳ trong **Scenarios** và nhấn **Run folder** trên Collection Runner. Ở Kịch bản 4, Bước 2 tự động lưu `subscription_id` vào biến collection `watch_subscription_id` để Bước 4 xóa đúng subscription vừa tạo (hãy thay `https://example.com/webhooks/dos-law` ở Bước 2 bằng endpoint HTTPS của bạn trước khi chạy live).

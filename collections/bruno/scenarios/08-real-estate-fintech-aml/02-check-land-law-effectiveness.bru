@@ -1,0 +1,36 @@
+meta {
+  name: 02. Check Land Law Effectiveness (31/2024/QH15 on 2026-07-01)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/effectiveness
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "doc_uri_or_node_uri": "vn/luat/2024/31-2024-qh15",
+    "as_of_date": "2026-07-01"
+  }
+}
+
+docs {
+  Step 2/4 (Bất động sản & Thanh toán AML): Deterministically verify point-in-time effectiveness of Land Law 31/2024/QH15 (vn/luat/2024/31-2024-qh15, replacing 45/2013/QH13 from 2024-08-01) as of 2026-07-01.
+
+  Deterministic point-in-time legal effectiveness check
+
+  Operation ID: checkEffectiveness
+  Access: Free & Paid tiers
+}
