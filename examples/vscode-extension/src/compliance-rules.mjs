@@ -344,7 +344,7 @@ function overlapsAny(start, end, occupiedRanges) {
 }
 
 const NEGATION_PREFIX_RE =
-  /(?:(?<![\p{L}\d])(?:không(?:\s+(?:được|cho\s+phép|có\s+tác\s+dụng|phải(?:\s+là)?(?:\s+thuốc)?|dùng(?:\s+để)?|chấp\s+nhận))?|nghiêm\s+cấm|cấm)|(?<![A-Za-z0-9])(?:(?:do|does|did|must|should|shall|may|will|can|cannot)\s+not|don't|doesn't|mustn't|can't|won't|never|prohibit(?:s|ed)?|ban(?:s|ned)?|not(?:\s+(?:intended\s+to|used\s+to|permitted\s+to|allowed\s+to|for))?))\s*$/iu;
+  /(?:(?<![\p{L}\d])(?:không(?:\s+(?:được(?:\s+(?:phép|nhận|thu))?|cho\s+phép|nhận|thu|có\s+tác\s+dụng|phải(?:\s+là)?(?:\s+thuốc)?|dùng(?:\s+để)?|chấp\s+nhận))?|nghiêm\s+cấm|cấm)|(?<![A-Za-z0-9])(?:(?:do|does|did|must|should|shall|may|will|can)\s+not|cannot|don't|doesn't|mustn't|can't|won't|never|prohibit(?:s|ed)?|ban(?:s|ned)?|not(?:\s+(?:intended\s+to|used\s+to|permitted\s+to|allowed\s+to|for))?))\s*$/iu;
 
 function isPrecededByNegation(text, start) {
   const windowStart = Math.max(0, start - 60);
@@ -847,10 +847,20 @@ export function analyzeComplianceDocument(
         }
       }
 
-      const transferTrigger =
-        /(?:electronic\s+transfer|retail\s+transfer|chuyển\s+khoản\s+điện\s+tử|giao\s+dịch\s+điện\s+tử|e[-_\s]?wallet\s+transfer|disbursement)/i.exec(
-          text
-        );
+      const transferTriggerRe =
+        /(?:electronic\s+transfer|retail\s+transfer|chuyển\s+khoản\s+điện\s+tử|giao\s+dịch\s+điện\s+tử|e[-_\s]?wallet\s+transfer|disbursement)/gi;
+      let transferTrigger = null;
+      let tMatch;
+      while ((tMatch = transferTriggerRe.exec(text)) !== null) {
+        if (/^giao\s+dịch\s+điện\s+tử$/i.test(tMatch[0])) {
+          const before = text.slice(Math.max(0, tMatch.index - 12), tMatch.index);
+          if (/(?<![\p{L}\d])luật\s+$/iu.test(before)) {
+            continue;
+          }
+        }
+        transferTrigger = tMatch;
+        break;
+      }
       const has10M = /(?:10[.,_]?000[.,_]?000|10\s*(?:triệu|M\b))/i.test(text);
       const has20M = /(?:20[.,_]?000[.,_]?000|20\s*(?:triệu|M\b))/i.test(text);
       const hasBioKeyword = /(?:biometric|sinh\s+trắc\s+học)/i.test(text);

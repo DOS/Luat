@@ -1867,13 +1867,22 @@ describe("End-to-end offline extension integration against loopback mock server"
     const negatedDoc = createMockDocument(
       "file:///compliant-negations.md",
       [
-        "Hợp đồng căn hộ hình thành trong tương lai: Không thanh toán bằng tiền mặt. Do not accept cash payment.",
+        "Hợp đồng căn hộ hình thành trong tương lai: Không thanh toán bằng tiền mặt. Khách hàng không được phép thanh toán bằng tiền mặt và Chủ đầu tư không nhận thanh toán bằng tiền mặt. Do not accept cash payment. We cannot accept cash payment.",
         "Sản phẩm này không phải là thuốc chữa bệnh và không dùng thay thế thuốc chữa bệnh.",
-        `Thực phẩm bảo vệ sức khỏe này does not cure disease. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
+        `Thực phẩm bảo vệ sức khỏe này does not cure disease and cannot cure disease. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
       ].join("\n")
     );
     const negatedDiags = await ext.auditDocument(negatedDoc, { asOfDate: "2026-07-01" });
     assert.equal(negatedDiags.length, 0, "Compliant negated prohibitions and disclaimers must have zero false positives");
+
+    // Statute title "Luật Giao dịch điện tử" must NOT trigger FINTECH_BIOMETRIC_AUTH_MISSING
+    assert.equal(
+      analyzeComplianceDocument(
+        "Chính sách trung gian thanh toán (52/2024/NĐ-CP) tuân thủ Luật Giao dịch điện tử 20/2023/QH15.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      0
+    );
 
     // Completed/existing property deposit (>5%) must NOT trigger off-plan 5% deposit cap
     assert.equal(
