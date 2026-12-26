@@ -506,7 +506,7 @@ export function createDosMcpClient({
       return null;
     }
 
-    if (!parsed || typeof parsed !== "object") {
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new DosLawApiError("DOS Law MCP server returned invalid JSON-RPC payload.", {
         status: response.status,
         code: "INVALID_RESPONSE",
@@ -514,13 +514,24 @@ export function createDosMcpClient({
       });
     }
 
-    if (parsed.error) {
+    if ("error" in parsed && parsed.error) {
       const safeMsg = redactSecrets(parsed.error.message || "MCP JSON-RPC error", [trimmedKey]);
       throw new DosLawApiError(
         `DOS Law MCP JSON-RPC error (${parsed.error.code ?? "UNKNOWN"}): ${safeMsg}`,
         {
           status: response.status,
           code: String(parsed.error.code ?? "MCP_RPC_ERROR"),
+          requestId,
+        }
+      );
+    }
+
+    if (!("result" in parsed) || parsed.id !== payload.id) {
+      throw new DosLawApiError(
+        "DOS Law MCP server returned malformed JSON-RPC response (missing result or mismatched id).",
+        {
+          status: response.status,
+          code: "INVALID_RESPONSE",
           requestId,
         }
       );

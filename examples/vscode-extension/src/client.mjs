@@ -1533,12 +1533,8 @@ export function createDosLawClient({
     /**
      * GET /v1/law/watch/subscriptions
      */
-    async listWatchSubscriptions(params = {}) {
-      const query = {
-        page: Number.isInteger(params.page) ? params.page : undefined,
-        limit: Number.isInteger(params.limit) ? params.limit : undefined,
-      };
-      return requestJson("GET", "/watch/subscriptions", { query });
+    async listWatchSubscriptions() {
+      return requestJson("GET", "/watch/subscriptions");
     },
 
     /**
@@ -1560,13 +1556,8 @@ export function createDosLawClient({
     /**
      * GET /v1/law/annotations
      */
-    async listAnnotations(params = {}) {
-      const query = {
-        node_uri: params.nodeUri ?? params.node_uri ?? undefined,
-        page: Number.isInteger(params.page) ? params.page : undefined,
-        limit: Number.isInteger(params.limit) ? params.limit : undefined,
-      };
-      return requestJson("GET", "/annotations", { query });
+    async listAnnotations() {
+      return requestJson("GET", "/annotations");
     },
 
     /**

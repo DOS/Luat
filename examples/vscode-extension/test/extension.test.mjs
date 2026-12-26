@@ -1128,6 +1128,12 @@ describe("End-to-end offline extension integration against loopback mock server"
         }
       }
 
+      // Malformed MCP 200 payload check (/mcp/malformed)
+      if (req.method === "POST" && url.pathname === "/mcp/malformed") {
+        sendJson(200, { message: "not-a-jsonrpc-envelope" });
+        return;
+      }
+
       // MCP 401 leak check (/mcp/error-leak)
       if (req.method === "POST" && url.pathname === "/mcp/error-leak") {
         sendJson(401, {
@@ -1691,6 +1697,16 @@ describe("End-to-end offline extension integration against loopback mock server"
       /Forbidden parameter/
     );
 
+    // Malformed HTTP 200 MCP payload without result/matching id throws INVALID_RESPONSE
+    const malformedClient = createDosMcpClient({
+      mcpUrl: baseUrl.replace(/\/v1\/law$/, "/mcp/malformed"),
+      apiKey: FAKE_TEST_KEY,
+    });
+    await assert.rejects(
+      () => malformedClient.callTool("search_laws", { query: "test" }),
+      (err) => err.code === "INVALID_RESPONSE"
+    );
+
     // Runtime commands dosLaw.configureMcp & dosLaw.invokeMcpTool (+ 401 key clear)
     const host = createMockVscodeHost({ baseUrl, mcpUrl });
     await host.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
@@ -1948,6 +1964,60 @@ describe("End-to-end offline extension integration against loopback mock server"
       ).filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY").length,
       0
     );
+
+    // English "million" amounts across 5/10/20/300/400 million VND
+    assert.equal(
+      analyzeComplianceDocument(
+        "E-wallet policy: SMS OTP only for transfers under 10 million VND.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      0
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "AML large-value transaction threshold: 400 million VND.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_AML_LEGACY_THRESHOLD").length,
+      0
+    );
+    const leg300Million = analyzeComplianceDocument(
+      "AML large-value transaction threshold: 300 million VND.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "FINTECH_AML_LEGACY_THRESHOLD");
+    assert.equal(leg300Million.length, 1);
+    assert.equal(leg300Million[0].quickFix.replacement, "400 million VND");
+
+    const leg20Million = analyzeComplianceDocument(
+      "Input VAT cashless deduction applies to invoices of 20 million VND.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY");
+    assert.equal(leg20Million.length, 1);
+    assert.equal(leg20Million[0].quickFix.replacement, "5 million VND");
+
+    // Biometric & curative-claim prohibitions must NOT be inverted
+    assert.equal(
+      analyzeComplianceDocument(
+        "E-wallet: Do not allow SMS OTP only for transfers above 10,000,000 VND.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      0
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "Nghiêm cấm quảng cáo thực phẩm chức năng có tác dụng chữa bệnh. Quảng cáo mỹ phẩm chữa bệnh bị nghiêm cấm.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "HEALTH_PROHIBITED_CURATIVE_CLAIM").length,
+      0
+    );
+
+    // Adjacent sentences ending in digits (QH13. / QH15.) must NOT suppress superseded-statute Error + QuickFix
+    const twoSentenceLaw = analyzeComplianceDocument(
+      "Thuê đất theo Luật 45/2013/QH13. Chuyển nhượng theo Luật 31/2024/QH15.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "SUPERSEDED_STATUTE");
+    assert.equal(twoSentenceLaw.length, 1);
+    assert.equal(twoSentenceLaw[0].severity, "error");
+    assert.equal(twoSentenceLaw[0].quickFix?.replacement, "31/2024/QH15");
 
     // Unseparated `>= 20000000 VND` preserves original unit suffix (`5000000 VND`)
     const unsepVat = analyzeComplianceDocument(

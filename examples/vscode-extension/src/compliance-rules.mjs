@@ -364,8 +364,39 @@ function isPrecededByNegation(text, start) {
   return NEGATION_PREFIX_RE.test(clause);
 }
 
+const MILLION_UNIT_SRC = "(?:triệu(?:\\s+đồng)?|millions?(?:\\s*VND)?\\b|M(?:\\s*VND)?\\b)";
+
+function vndAmountSrc(n) {
+  return `${n}(?:(?:[.,_]?000){2}(?![.,_]?\\d)(?:\\s*(?:VND|VNĐ|đồng))?|(?![.,_]?\\d)\\s*${MILLION_UNIT_SRC})`;
+}
+
+const AMOUNT_400M_RE = new RegExp(`(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(400)}`, "i");
+const AMOUNT_10M_RE = new RegExp(`(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(10)}`, "i");
+const AMOUNT_20M_RE = new RegExp(`(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(20)}`, "i");
+const TRANSITION_TO_400M_RE = new RegExp(
+  `^\\s*(?:lên|thành|->|→|\\bto\\b)\\s*(?:mức\\s+)?${vndAmountSrc(400)}`,
+  "i"
+);
+const TRANSITION_TO_5M_RE = new RegExp(
+  `^\\s*(?:xuống|thành|->|→|\\bto\\b)\\s*(?:mức\\s+)?${vndAmountSrc(5)}`,
+  "i"
+);
+const LOW_VALUE_10M_RE = new RegExp(
+  `(?:dưới|<=|nhỏ\\s+hơn|không\\s+quá|tối\\s+đa|under|below|up\\s+to|at\\s+or\\s+below)\\s*${vndAmountSrc(10)}|(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(10)}\\s*(?:trở\\s+xuống|or\\s+(?:less|below))`,
+  "i"
+);
+const LOW_VALUE_20M_RE = new RegExp(
+  `(?:dưới|<=|nhỏ\\s+hơn|không\\s+quá|tối\\s+đa|under|below|up\\s+to|at\\s+or\\s+below)\\s*${vndAmountSrc(20)}|(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(20)}\\s*(?:trở\\s+xuống|or\\s+(?:less|below))`,
+  "i"
+);
+const LEGACY_300M_SRC = `(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(300)}`;
+const LEGACY_20M_SRC = `(?:(["']?(?:(?:vat)?cashless(?:Vat)?Threshold(?:Vnd)?|(?:vat_)?cashless_threshold(?:_vnd)?)["']?\\s*[:=]\\s*)|(?:>=\\s*|\\b(?:invoices?\\s+of|under|from|từ|dưới)\\s+))(?<!\\d)(?<!\\d[.,_])(${vndAmountSrc(20)})`;
+
 const DIRECT_PROHIBITION_PREFIX_RE =
-  /(?:(?<![\p{L}\d])(?:nghiêm\s+cấm|cấm|không(?:\s+(?:được(?:\s+(?:phép|nhận|thu))?|cho\s+phép|hỗ\s+trợ|chấp\s+nhận|thực\s+hiện|áp\s+dụng|nhận|thu|có\s+tác\s+dụng|phải(?:\s+là)?(?:\s+thuốc)?|dùng(?:\s+để)?))?)(?:\s+(?:mọi\s+hình\s+thức|các\s+hình\s+thức|hình\s+thức|hành\s+vi|việc|thu|nhận|nhận\s+tiền))?|(?<![A-Za-z0-9])(?:(?:do|does|did|must|should|shall|may|will|can)\s+not|cannot|don't|doesn't|mustn't|can't|won't|never|prohibit(?:s|ed|ing)?|forbid(?:s|den|ding)?|ban(?:s|ned|ning)?|not(?:\s+(?:intended\s+to|used\s+to|permitted\s+to|allowed\s+to|for))?)(?:\s+(?:any|all|forms\s+of|accepting|allowing|receiving))?)\s*$/iu;
+  /(?:(?<![\p{L}\d])(?:nghiêm\s+cấm|cấm|không(?:\s+(?:được(?:\s+(?:phép|nhận|thu))?|cho\s+phép|hỗ\s+trợ|chấp\s+nhận|thực\s+hiện|áp\s+dụng|nhận|thu|có\s+tác\s+dụng|phải(?:\s+là)?(?:\s+thuốc)?|dùng(?:\s+để)?))?)(?:\s+(?:mọi\s+hình\s+thức|các\s+hình\s+thức|hình\s+thức|hành\s+vi|việc|thu|nhận|nhận\s+tiền|sử\s+dụng|dùng))?|(?<![A-Za-z0-9])(?:(?:do|does|did|must|should|shall|may|will|can)\s+not|cannot|don't|doesn't|mustn't|can't|won't|never|prohibit(?:s|ed|ing)?|forbid(?:s|den|ding)?|ban(?:s|ned|ning)?|not(?:\s+(?:intended\s+to|used\s+to|permitted\s+to|allowed\s+to|for))?)(?:\s+(?:any|all|forms\s+of|accept|accepting|allow|allowing|permit|permitting|use|using|rely\s+on|relying\s+on|receiving))?)\s*$/iu;
+
+const CURATIVE_AD_BAN_CLAUSE_RE =
+  /(?<![\p{L}\d])(?:nghiêm\s+cấm|cấm|không\s+được(?:\s+phép)?)\s+(?:quảng\s+cáo|ghi|công\s+bố|trình\s+bày|tuyên\s+bố|nêu)\b|\b(?:prohibit(?:s|ed)?|forbid(?:s|den)?|ban(?:s|ned)?|(?:do|does|must|may)\s+not\s+(?:advertise|claim|market))\b/iu;
 
 const TRAILING_PROHIBITION_OR_PENALTY_RE =
   /^\s*(?:(?:bị\s+(?:nghiêm\s+)?cấm|không\s+được(?:\s+(?:phép|chấp\s+nhận|áp\s+dụng))?(?=\s*$)|(?:sẽ\s+)?bị\s+(?:xử\s+)?phạt|là\s+vi\s+phạm)(?![\p{L}\d])|(?:is\s+(?:strictly\s+)?(?:prohibited|forbidden|banned|not\s+(?:allowed|permitted))|will\s+be\s+(?:penalized|fined|sanctioned)|is\s+(?:illegal|unlawful))\b)/iu;
@@ -385,11 +416,22 @@ function isActionProhibitedOrPenalized(text, start, end) {
   return TRAILING_PROHIBITION_OR_PENALTY_RE.test(afterClause);
 }
 
+function isCurativeClaimProhibitedInClause(text, start, end) {
+  if (isPrecededByNegation(text, start) || isActionProhibitedOrPenalized(text, start, end)) {
+    return true;
+  }
+  const beforeClause = getPrecedingClause(text, start, 95);
+  if (/(?<![\p{L}\d])không\s+chỉ(?![\p{L}\d])|\bnot\s+only\b/iu.test(beforeClause)) {
+    return false;
+  }
+  return CURATIVE_AD_BAN_CLAUSE_RE.test(beforeClause);
+}
+
 const ARTICLE_CLAUSE_REF_RE =
   /(?<![\p{L}\d])(?:điều|khoản|điểm|articles?|arts?\.?|clauses?|sections?)\s+\d+(?:[.,]\d+)?[a-z]?(?:\(\d+\))?(?![\p{L}\d])/iu;
 
 function sliceAfterLastSentenceBreak(snippet) {
-  const breakRe = /[\n;]|(?<!\b(?:art|arts|sec|cl|no))(?<!\d)\.(?!\d)(?=\s|$)/gi;
+  const breakRe = /[\n;]|(?<!\b(?:art|arts|sec|cl|no))\.(?!\d)(?=\s|$)/gi;
   let lastIdx = -1;
   let m;
   while ((m = breakRe.exec(snippet)) !== null) {
@@ -399,7 +441,7 @@ function sliceAfterLastSentenceBreak(snippet) {
 }
 
 function sliceBeforeNextSentenceBreak(snippet) {
-  const breakRe = /[\n;]|(?<!\b(?:art|arts|sec|cl|no))(?<!\d)\.(?!\d)(?=\s|$)/gi;
+  const breakRe = /[\n;]|(?<!\b(?:art|arts|sec|cl|no))\.(?!\d)(?=\s|$)/gi;
   const m = breakRe.exec(snippet);
   return m ? snippet.slice(0, m.index) : snippet;
 }
@@ -764,8 +806,7 @@ export function analyzeComplianceDocument(
   if (hasFintechAmlContext) {
     // 4a. Legacy 300M VND AML LVR threshold or missing 400M VND LVR/STR check
     if (effectiveDate >= "2023-12-01") {
-      const legacy300Re =
-        /(?<!\d)(?<!\d[.,_])300(?:(?:[.,_]?000){2}(?![.,_]?\d)(?:\s*(?:VND|VNĐ|đồng))?|(?![.,_]?\d)\s*(?:triệu(?:\s+đồng)?|M\s*VND))/gi;
+      const legacy300Re = new RegExp(LEGACY_300M_SRC, "gi");
       let foundLegacy300 = false;
       let m;
       while ((m = legacy300Re.exec(text)) !== null) {
@@ -787,11 +828,7 @@ export function analyzeComplianceDocument(
           continue;
         }
         const after300 = text.slice(end, Math.min(text.length, end + 60));
-        if (
-          /^\s*(?:lên|thành|->|→|\bto\b)\s*(?:mức\s+)?400(?:(?:[.,_]?000){2}(?![.,_]?\d)|(?![.,_]?\d)\s*(?:triệu|M\b))/i.test(
-            after300
-          )
-        ) {
+        if (TRANSITION_TO_400M_RE.test(after300)) {
           continue;
         }
         foundLegacy300 = true;
@@ -818,10 +855,7 @@ export function analyzeComplianceDocument(
         /(?:anti[-_\s]?money\s+laundering|rửa\s+tiền|large[-_\s]?value\s+(?:transaction|reporting)|suspicious\s+transaction\s+report|báo\s+cáo\s+giao\s+dịch)/i.exec(
           text
         ) ?? /\b(?:AML|STR|LVR)\b/.exec(text);
-      const has400M =
-        /(?<!\d)(?<!\d[.,_])400(?:(?:[.,_]?000){2}(?![.,_]?\d)|(?![.,_]?\d)\s*(?:triệu|M\b))/i.test(
-          text
-        );
+      const has400M = AMOUNT_400M_RE.test(text);
       if (!foundLegacy300 && mentionsAmlMonitoring && !has400M) {
         const start = mentionsAmlMonitoring.index;
         const end = start + mentionsAmlMonitoring[0].length;
@@ -876,17 +910,15 @@ export function analyzeComplianceDocument(
           const start = m.index;
           const end = start + m[0].length;
           if (item.proseLowValueCheck) {
+            if (isActionProhibitedOrPenalized(text, start, end)) {
+              continue;
+            }
             const localClause = sliceAfterLastSentenceBreak(
               text.slice(Math.max(0, start - 90), start)
             ) + sliceBeforeNextSentenceBreak(text.slice(end, Math.min(text.length, end + 90)));
-            const isLowValue10M =
-              /(?:dưới|<=|nhỏ\s+hơn|không\s+quá|tối\s+đa|under|below|up\s+to|at\s+or\s+below)\s*10(?:(?:[.,_]?000){2}(?![.,_]?\d)|(?![.,_]?\d)\s*(?:triệu|M\b))|(?<!\d)(?<!\d[.,_])10(?:(?:[.,_]?000){2}(?![.,_]?\d)|(?![.,_]?\d)\s*(?:triệu|M\b))(?:\s*(?:VND|VNĐ|đồng))?\s*(?:trở\s+xuống|or\s+(?:less|below))/i.test(
-                localClause
-              );
+            const isLowValue10M = LOW_VALUE_10M_RE.test(localClause);
             const isLowValue20MDaily =
-              /(?:(?:dưới|<=|nhỏ\s+hơn|không\s+quá|tối\s+đa|under|below|up\s+to|at\s+or\s+below)\s*20(?:(?:[.,_]?000){2}(?![.,_]?\d)|(?![.,_]?\d)\s*(?:triệu|M\b))|(?<!\d)(?<!\d[.,_])20(?:(?:[.,_]?000){2}(?![.,_]?\d)|(?![.,_]?\d)\s*(?:triệu|M\b))(?:\s*(?:VND|VNĐ|đồng))?\s*(?:trở\s+xuống|or\s+(?:less|below)))/i.test(
-                localClause
-              ) &&
+              LOW_VALUE_20M_RE.test(localClause) &&
               /(?:\/\s*ngày|\/\s*day\b|per\s+day\b|trong\s+ngày|\bdaily\b|cumulative)/i.test(
                 localClause
               );
@@ -929,14 +961,8 @@ export function analyzeComplianceDocument(
         transferTrigger = tMatch;
         break;
       }
-      const has10M =
-        /(?<!\d)(?<!\d[.,_])10(?:(?:[.,_]?000){2}(?![.,_]?\d)|(?![.,_]?\d)\s*(?:triệu|M\b))/i.test(
-          text
-        );
-      const has20M =
-        /(?<!\d)(?<!\d[.,_])20(?:(?:[.,_]?000){2}(?![.,_]?\d)|(?![.,_]?\d)\s*(?:triệu|M\b))/i.test(
-          text
-        );
+      const has10M = AMOUNT_10M_RE.test(text);
+      const has20M = AMOUNT_20M_RE.test(text);
       const hasBioKeyword = /(?:biometric|sinh\s+trắc\s+học)/i.test(text);
       if (!foundBioBypass && transferTrigger && !(has10M && has20M && hasBioKeyword)) {
         const start = transferTrigger.index;
@@ -1015,8 +1041,8 @@ export function analyzeComplianceDocument(
         if (overlapsAny(start, end, exemptCurativeRanges)) {
           continue;
         }
-        // Guard against negated phrasing ("không có tác dụng...", "does not cure disease", etc.)
-        if (isPrecededByNegation(text, start)) {
+        // Guard against negated phrasing or clauses prohibiting curative advertising
+        if (isCurativeClaimProhibitedInClause(text, start, end)) {
           continue;
         }
         // Exempt neutral noun phrase "thuốc chữa bệnh" (e.g. "Người đang dùng thuốc chữa bệnh cần hỏi ý kiến bác sĩ")
@@ -1162,8 +1188,7 @@ export function analyzeComplianceDocument(
         text
       );
     if (hasVatCashlessContext) {
-      const legacy20mRe =
-        /(?:(["']?(?:(?:vat)?cashless(?:Vat)?Threshold(?:Vnd)?|(?:vat_)?cashless_threshold(?:_vnd)?)["']?\s*[:=]\s*)|(?:>=\s*|\b(?:invoices?\s+of|under|from|từ|dưới)\s+))(?<!\d)(?<!\d[.,_])(20(?:[.,_]?000){2}(?![.,_]?\d)(?:\s*(?:VND|VNĐ|đồng))?|20(?![.,_]?\d)\s*triệu(?:\s+đồng)?)/gi;
+      const legacy20mRe = new RegExp(LEGACY_20M_SRC, "gi");
       let m;
       while ((m = legacy20mRe.exec(text)) !== null) {
         const fullMatch = m[0];
@@ -1194,11 +1219,7 @@ export function analyzeComplianceDocument(
             continue;
           }
           const after20m = text.slice(amountEnd, Math.min(text.length, amountEnd + 60));
-          if (
-            /^\s*(?:xuống|thành|->|→|\bto\b)\s*(?:mức\s+)?5(?:(?:[.,_]?000){2}(?![.,_]?\d)|(?![.,_]?\d)\s*(?:triệu|M\b))/i.test(
-              after20m
-            )
-          ) {
+          if (TRANSITION_TO_5M_RE.test(after20m)) {
             continue;
           }
         }

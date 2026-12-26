@@ -774,8 +774,14 @@ export async function activate(context, vscodeApi = null, options = {}) {
   const verificationDiagnostics = api.languages.createDiagnosticCollection("dos-law-verification");
   const hoverCache = new Map();
   const auditGenerations = new Map();
+  const changeDebounceTimers = new Map();
 
-  context.subscriptions.push(outputChannel, diagnosticCollection, verificationDiagnostics);
+  context.subscriptions.push(outputChannel, diagnosticCollection, verificationDiagnostics, {
+    dispose() {
+      for (const timer of changeDebounceTimers.values()) clearTimeout(timer);
+      changeDebounceTimers.clear();
+    },
+  });
 
   function logSafe(line, secret = "") {
     outputChannel.appendLine(redactSecrets(line, [secret]));
@@ -1960,6 +1966,22 @@ export async function activate(context, vscodeApi = null, options = {}) {
           auditGenerations.set(uriKey, (auditGenerations.get(uriKey) ?? 0) + 1);
           diagnosticCollection.delete(event.document.uri);
           verificationDiagnostics.delete(event.document.uri);
+          const existingTimer = changeDebounceTimers.get(uriKey);
+          if (existingTimer) clearTimeout(existingTimer);
+          const doc = event.document;
+          const timer = setTimeout(() => {
+            changeDebounceTimers.delete(uriKey);
+            auditDocumentCitations(doc, diagnosticCollection, {
+              client: null,
+              vscodeApi: api,
+              asOfDate: formatVietnamIsoDate(),
+              enableVerticalDiagnostics: getVerticalDiagnosticsEnabled(api, doc.uri),
+            }).catch((err) => {
+              logSafe(`[auditDocument:change] ERROR: ${err?.message ?? err}`);
+            });
+          }, 150);
+          timer.unref?.();
+          changeDebounceTimers.set(uriKey, timer);
         }
       })
     );
@@ -1967,7 +1989,13 @@ export async function activate(context, vscodeApi = null, options = {}) {
   if (typeof api.workspace.onDidCloseTextDocument === "function") {
     context.subscriptions.push(
       api.workspace.onDidCloseTextDocument((doc) => {
-        auditGenerations.delete(String(doc.uri));
+        const uriKey = String(doc.uri);
+        const existingTimer = changeDebounceTimers.get(uriKey);
+        if (existingTimer) {
+          clearTimeout(existingTimer);
+          changeDebounceTimers.delete(uriKey);
+        }
+        auditGenerations.delete(uriKey);
         diagnosticCollection.delete(doc.uri);
         verificationDiagnostics.delete(doc.uri);
       })
