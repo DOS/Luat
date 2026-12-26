@@ -691,17 +691,71 @@ function lookupOfflineFixture(citation) {
   return null;
 }
 
+const LOGICAL_BLOCK_BREAK_RE =
+  /^\s*(?:#{1,6}\s|[-*+•]\s|\d+[.)]\s|>\s|\||```|---+|===+)/;
+
+function buildLogicalBlocks(lines, normalizeLine = (s) => String(s ?? "")) {
+  const blocks = [];
+  let currentText = "";
+  let currentOffsets = [];
+
+  const flush = () => {
+    if (currentOffsets.length > 0) {
+      blocks.push({ text: currentText, offsets: currentOffsets });
+      currentText = "";
+      currentOffsets = [];
+    }
+  };
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = normalizeLine(lines[i] ?? "");
+    const lineNum = i + 1;
+    if (raw.trim().length === 0) {
+      flush();
+      continue;
+    }
+    if (LOGICAL_BLOCK_BREAK_RE.test(raw)) {
+      flush();
+    }
+    if (currentOffsets.length > 0) {
+      currentText += " ";
+    }
+    currentOffsets.push({ start: currentText.length, lineNum });
+    currentText += raw;
+  }
+  flush();
+  return blocks;
+}
+
+function resolveLineFromBlockOffsets(offsets, charIndex) {
+  let lo = 0;
+  let hi = offsets.length - 1;
+  let best = offsets[0]?.lineNum ?? 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (offsets[mid].start <= charIndex) {
+      best = offsets[mid].lineNum;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best;
+}
+
 /**
  * Extracts Vietnamese statutory numbers and Canonical ELI/AKN URIs from lines of text.
+ * Joins soft-wrapped Markdown paragraph lines while preserving exact 1-based physical line numbers.
  * Linear-time and ReDoS-safe.
  */
 export function extractLegalCitations(lines) {
   const all = [];
   const byDedupeKey = new Map();
+  const blocks = buildLogicalBlocks(lines, normalizeCitationText);
 
-  for (let i = 0; i < lines.length; i += 1) {
-    const rawLine = normalizeCitationText(lines[i] ?? "");
-    const lineNum = i + 1;
+  for (let bIdx = 0; bIdx < blocks.length; bIdx += 1) {
+    const block = blocks[bIdx];
+    const rawLine = block.text;
     let clauseSpans = null;
     const getLocalClause = (matchIndex, matchLength = 0) => {
       if (!clauseSpans) {
@@ -714,9 +768,10 @@ export function extractLegalCitations(lines) {
     let uriMatch;
     while ((uriMatch = CANONICAL_URI_RE.exec(rawLine)) !== null) {
       const candidate = uriMatch[1].toLowerCase();
+      const lineNum = resolveLineFromBlockOffsets(block.offsets, uriMatch.index);
       const excerpt = extractClaimWindow(rawLine, uriMatch.index, uriMatch[0].length, 320);
       const localClause = getLocalClause(uriMatch.index, uriMatch[0].length);
-      const dedupeKey = `uri:${lineNum}:${candidate}`;
+      const dedupeKey = `uri:${bIdx}:${candidate}`;
       if (byDedupeKey.has(dedupeKey)) {
         byDedupeKey.get(dedupeKey).occurrences.push(localClause);
         continue;
@@ -745,6 +800,7 @@ export function extractLegalCitations(lines) {
     const lineDocOccurrences = new Map();
     while ((docMatch = STATUTORY_NUMBER_RE.exec(rawLine)) !== null) {
       const docNumber = normalizeDocNumber(docMatch[1]);
+      const lineNum = resolveLineFromBlockOffsets(block.offsets, docMatch.index);
       const excerpt = extractClaimWindow(rawLine, docMatch.index, docMatch[0].length, 320);
       const localClause = getLocalClause(docMatch.index, docMatch[0].length);
 
@@ -765,7 +821,7 @@ export function extractLegalCitations(lines) {
       }
       sharedOccurrences.push(localClause);
 
-      const dedupeKey = `doc:${lineNum}:${docNumber}:${citedArticle ? citedArticle.toLowerCase() : ""}`;
+      const dedupeKey = `doc:${bIdx}:${docNumber}:${citedArticle ? citedArticle.toLowerCase() : ""}`;
       if (byDedupeKey.has(dedupeKey)) {
         continue;
       }
@@ -2128,7 +2184,7 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
     return matches;
   };
   const bioSubclauseSepRe =
-    /(?:,(?!\d)\s*(?:(?:but|however|yet|whereas|while|and|or(?!\s+(?:less|below)(?![\p{L}\p{N}]))|nhưng|tuy\s+nhiên|và|hoặc)(?![\p{L}\p{N}])\s*)?|\(\s*|(?<!\s)\s+(?:but|however|yet|whereas|while|and|or(?!\s+(?:less|below)(?![\p{L}\p{N}]))|nhưng|tuy\s+nhiên|và|hoặc)(?![\p{L}\p{N}])\s+)/giu;
+    /(?:,(?!\d)\s*(?:(?:but|however|yet|whereas|while|and|or(?!\s+(?:less|below|equal)(?![\p{L}\p{N}]))|nhưng|tuy\s+nhiên|và|hoặc(?!\s+bằng(?![\p{L}\p{N}])))(?![\p{L}\p{N}])\s*)?|\(\s*|(?<!\s)\s+(?:but|however|yet|whereas|while|and|or(?!\s+(?:less|below|equal)(?![\p{L}\p{N}]))|nhưng|tuy\s+nhiên|và|hoặc(?!\s+bằng(?![\p{L}\p{N}])))(?![\p{L}\p{N}])\s+)/giu;
   const bioContrastiveSepRe =
     /(?<![\p{L}\p{N}])(?:but|however|yet|whereas|nhưng|tuy\s+nhiên)(?![\p{L}\p{N}])/iu;
   const plainCommaSepRe = /^\s*,\s*$/;
@@ -2157,11 +2213,11 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
     return parts;
   };
   const below10mCapRe =
-    /(?:(?:(?<!(?<![\p{L}\p{N}])(?:không|not|no)\s+)(?:dưới|under|below|less\s+than|nhỏ\s+hơn)|up\s*to|at\s+most|not\s+exceeding|no\s+more\s+than|tối\s*đa|<=|≤|<|không\s+(?:vượt\s+)?quá)\s*(?:vnd\s*)?10(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))|(?<![\d.,])10(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))(?:\s*(?:vnd|vnđ|đồng|dong))?\s*(?:trở\s+xuống|or\s+less|or\s+below)(?![\p{L}\p{N}]))/iu;
+    /(?:(?:(?<!(?<![\p{L}\p{N}])(?:không|not|no)\s+)(?:dưới(?:\s+hoặc\s+bằng)?|under|below|less\s+than(?:\s+or\s+equal\s+to)?|nhỏ\s+hơn(?:\s+hoặc\s+bằng)?)|up\s*to|at\s+most|(?:(?:do|does)\s+)?not\s+exceed(?:ing)?|no\s+more\s+than|tối\s*đa|<=|≤|<|không\s+(?:vượt\s+)?quá)\s*(?:vnd\s*)?10(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))|(?<![\d.,])10(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))(?:\s*(?:vnd|vnđ|đồng|dong))?\s*(?:trở\s+xuống|or\s+less|or\s+below)(?![\p{L}\p{N}]))/iu;
   const daily20mCapRe =
     /(?<![\d.,])20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))/iu;
   const daily20mUpperBoundRe =
-    /(?:(?:(?<!(?<![\p{L}\p{N}])(?:không|not|no)\s+)(?:dưới|under|below|less\s+than|nhỏ\s+hơn)|up\s*to|at\s+most|not\s+exceeding|no\s+more\s+than|within|tối\s*đa|<=|≤|<|không\s+(?:vượt\s+)?quá)\s*(?:vnd\s*)?20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))|(?<![\d.,])20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))(?:\s*(?:vnd|vnđ|đồng|dong))?\s*(?:trở\s+xuống|or\s+less|or\s+below)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])(?:unless|until|trừ\s+khi|cho\s+đến\s+khi)(?![\p{L}\p{N}])[^,.;]{0,60}(?:exceed(?:s|ing|ed)?|above|over|reach(?:es|ing)?|more\s+than|greater\s+than|trên|vượt(?:\s+quá)?|đạt|>)\s*(?:vnd\s*)?20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}])))/iu;
+    /(?:(?:(?<!(?<![\p{L}\p{N}])(?:không|not|no)\s+)(?:dưới(?:\s+hoặc\s+bằng)?|under|below|less\s+than(?:\s+or\s+equal\s+to)?|nhỏ\s+hơn(?:\s+hoặc\s+bằng)?)|up\s*to|at\s+most|(?:(?:do|does)\s+)?not\s+exceed(?:ing)?|no\s+more\s+than|within|tối\s*đa|<=|≤|<|không\s+(?:vượt\s+)?quá)\s*(?:vnd\s*)?20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))|(?<![\d.,])20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))(?:\s*(?:vnd|vnđ|đồng|dong))?\s*(?:trở\s+xuống|or\s+less|or\s+below)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])(?:unless|until|trừ\s+khi|cho\s+đến\s+khi)(?![\p{L}\p{N}])[^,.;]{0,60}(?:exceed(?:s|ing|ed)?|above|over|reach(?:es|ing)?|more\s+than|greater\s+than|trên|vượt(?:\s+quá)?|đạt|>)\s*(?:vnd\s*)?20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}])))/iu;
   const daily20mOverrunRe =
     /(?:(?<![\p{L}\p{N}])(?:even\s+(?:when|if)|regardless|kể\s+cả\s+khi|ngay\s+cả\s+khi|bất\s+kể|exceed(?:s|ing|ed)?|above|over|more\s+than|greater\s+than|trên|vượt(?:\s+quá)?)(?![\p{L}\p{N}])|>)/iu;
   const bioRequirementVerbRe =
@@ -2179,21 +2235,23 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
   let flaggedStaleVat = false;
 
   const WINDOW_STEP_CHARS = MAX_HEURISTIC_LINE_CHARS - 200;
+  const blocks = buildLogicalBlocks(lines, (l) => String(l ?? "").normalize("NFC"));
 
-  for (let i = 0; i < lines.length; i += 1) {
-    const rawLine = String(lines[i] ?? "").normalize("NFC");
-    const lineNum = i + 1;
+  for (const block of blocks) {
+    const rawLine = block.text;
     const windows = [];
     if (rawLine.length <= MAX_HEURISTIC_LINE_CHARS) {
-      windows.push(rawLine);
+      windows.push({ text: rawLine, offset: 0 });
     } else {
       for (let pos = 0; pos < rawLine.length; pos += WINDOW_STEP_CHARS) {
-        windows.push(rawLine.slice(pos, pos + MAX_HEURISTIC_LINE_CHARS));
+        windows.push({ text: rawLine.slice(pos, pos + MAX_HEURISTIC_LINE_CHARS), offset: pos });
         if (pos + MAX_HEURISTIC_LINE_CHARS >= rawLine.length) break;
       }
     }
 
-    for (const sample of windows) {
+    for (const win of windows) {
+      const sample = win.text;
+      const lineNum = resolveLineFromBlockOffsets(block.offsets, win.offset);
       const clauses = sample.split(/(?:[;\n]+|\.(?=\s|$))+/).filter((c) => c.trim().length > 0);
 
       // 1. Stale 300,000,000 VND AML large-value reporting threshold after 2023-12-01 (per clause)
