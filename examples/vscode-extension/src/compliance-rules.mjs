@@ -682,10 +682,13 @@ const REPEAL_BEFORE_DIRECT_OBJ_RE =
   /(?<!(?:không|chưa|\bnot|\bnever|n't)\s+)(?:thay\s+thế(?:\s+cho)?|bãi\s+bỏ|\breplac(?:es?|ed|ing)\b|\bsupersed(?:es?|ed|ing)\b|\brepeal(?:s|ed|ing)\b)\s+(?:(?:toàn\s+bộ|các|the|former|old|prior|legacy)\s+){0,3}(?:(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})(?:\s*,\s*(?:và|and)\s+|\s*,\s*|\s+(?:và|and)\s+)){0,6}(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?$/iu;
 
 const REPEAL_AFTER_SUBJECT_RE =
-  /^(?:(?:\s*,\s*(?:và|and)\s+|\s*,\s*|\s+(?:và|and)\s+)(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})){0,6}(?:\s*(?:về\s+[^,;()]{2,40}|của\s+chính\s+phủ|của\s+quốc\s+hội|\([^)]{1,30}\)))?\s*(?:(?:đã\s+|sẽ\s+)?hết\s+hiệu\s+lực|(?:đã\s+|sẽ\s+)?(?:được|bị)\s+(?:bãi\s+bỏ|thay\s+thế|thay\s+bằng)|(?:thay\s+thế|bãi\s+bỏ)\s+bởi|(?:->|→)\s*(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})|(?:is|are|was|were|has\s+been|have\s+been|will\s+be)?\s*(?:replaced\s+by|superseded\s+by|repealed(?:\s+by)?|expired|no\s+longer\s+(?:in\s+effect|effective|applicable)))/iu;
+  /^(?:(?:\s*,\s*(?:và|and)\s+|\s*,\s*|\s+(?:và|and)\s+)(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})){0,6}(?:\s*(?:về\s+[^,;()]{2,40}|của\s+chính\s+phủ|của\s+quốc\s+hội|\([^)]{1,30}\)))?\s*(?:\(\s*)?(?:(?:đã\s+|sẽ\s+)?hết\s+hiệu\s+lực|(?:đã\s+|sẽ\s+)?(?:được|bị)\s+(?:bãi\s+bỏ|thay\s+thế|thay\s+bằng)|(?:thay\s+thế|bãi\s+bỏ)\s+bởi|(?:->|→)\s*(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})|(?:is|are|was|were|has\s+been|have\s+been|will\s+be)?\s*(?:replaced\s+by|superseded\s+by|repealed(?:\s+by)?|expired|no\s+longer\s+(?:in\s+effect|effective|applicable)))/iu;
 
 const HISTORICAL_STATUTE_CUE_RE =
   /(?:(?<![\p{L}\p{M}\p{N}])(?:trước\s+đây|cũ)(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously|prior)\b)/iu;
+
+const ACTIVE_OLD_STATUTE_USE_RE =
+  /(?<![\p{L}\p{M}\p{N}])(?:vẫn|tiếp\s+tục|thay\s+vì|still|continue\s+to|continues\s+to|instead\s+of|rather\s+than)(?![\p{L}\p{M}\p{N}])/iu;
 
 function isArt53TransitionClause(clause) {
   if (NEGATED_ART53_TRANSITION_RE.test(clause)) {
@@ -730,7 +733,10 @@ function classifySupersededClauseContext(text, start, end, rule, effectiveDate) 
     hasArt53Cue && effectiveDate > rule.transitionUntil && !hasExplicitRepeal;
   const isReplacementHistoryNote =
     !isExpiredArt53Transition &&
-    (hasExplicitRepeal || (mentionsReplacement && HISTORICAL_STATUTE_CUE_RE.test(clause)));
+    (hasExplicitRepeal ||
+      (mentionsReplacement &&
+        HISTORICAL_STATUTE_CUE_RE.test(clause) &&
+        !ACTIVE_OLD_STATUTE_USE_RE.test(clause)));
 
   return { isArt53TransitionNote, isReplacementHistoryNote };
 }
@@ -743,6 +749,12 @@ const PAYMENT_ENABLED_PLATFORM_CUE_RE =
 
 const CONTRAST_SPLIT_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:while|whereas|but|however|còn|nhưng|trong\s+khi)(?![\p{L}\p{M}\p{N}])/giu;
+
+const NAMED_MARKETPLACE_BRAND_RE =
+  /(?<![\p{L}\p{M}\p{N}])(?:shopee|tiktok\s+shop|lazada|tiki|sendo)(?![\p{L}\p{M}\p{N}])/iu;
+
+const NAMED_PLATFORM_LABEL_RE =
+  /(?<![\p{L}\p{M}\p{N}])(?:[Ss][aà]n|[Nn][eề]n\s+t[aả]ng|[Pp]latform)\s+[A-Z0-9](?![\p{L}\p{M}\p{N}])/u;
 
 const RETIRED_20M_AFTER_RE =
   /(?:no\s+longer\s+(?:applies?|valid|in\s+effect|used|enforced|applicable)\b|(?:is|was|has\s+been)\s+(?:replaced|superseded|retired|abolished|reduced|lowered|repealed|eliminated)\b|(?:reduced|lowered|cut|changed|updated)\s+to\s+(?:5\s*(?:million|m\b|triệu)|5[.,]000[.,]000)|không\s+còn\s+(?:áp\s+dụng|hiệu\s+lực)(?![\p{L}\p{M}\p{N}])|đã\s+(?:hết\s+hiệu\s+lực|(?:bị|được)\s+(?:bãi\s+bỏ|thay\s+thế|giảm|hạ))(?![\p{L}\p{M}\p{N}])|(?:đã\s+)?(?:giảm|hạ|xuống|thành)\s+(?:(?:xuống|còn)\s+)?(?:mức\s+)?(?:5\s*(?:triệu|tr|million|m\b)|5[.,]000[.,]000))/iu;
@@ -1535,7 +1547,8 @@ export function analyzeComplianceDocument(
               continue;
             }
             // Exclude explicit non-payment platforms (no ordering + payment intermediation)
-            // scoped to the contrast sub-clause containing this omission match.
+            // scoped to the contrast sub-clause containing this omission match, with named-platform
+            // isolation and full-sentence semicolon fallback matching the browser extension scanner.
             const beforeSeg = sliceAfterLastSentenceBreak(text.slice(Math.max(0, start - 160), start));
             const afterSeg = sliceBeforeNextSentenceBreak(text.slice(end, Math.min(text.length, end + 120)));
             const localClause = beforeSeg + m[0] + afterSeg;
@@ -1554,9 +1567,43 @@ export function analyzeComplianceDocument(
               }
             }
             const scopedClause = localClause.slice(cStart, cEnd);
+            const matchEndInScoped = Math.max(0, relMatchEnd - cStart);
+            const hasContrastSplit = cStart > 0 || cEnd < localClause.length;
+            const hasScopedPaymentEnabled = PAYMENT_ENABLED_PLATFORM_CUE_RE.test(scopedClause);
+            const scopedNonPayMatch = NON_PAYMENT_PLATFORM_RE.exec(scopedClause);
+            const introducesNamedPlatform =
+              NAMED_MARKETPLACE_BRAND_RE.test(scopedClause) ||
+              NAMED_PLATFORM_LABEL_RE.test(scopedClause);
+            let scopedNonPayApplies = false;
+            if (scopedNonPayMatch) {
+              const betweenNonPayAndMatch = scopedClause.slice(
+                scopedNonPayMatch.index + scopedNonPayMatch[0].length,
+                matchEndInScoped
+              );
+              const switchedNamedPlatform =
+                NAMED_MARKETPLACE_BRAND_RE.test(betweenNonPayAndMatch) ||
+                NAMED_PLATFORM_LABEL_RE.test(betweenNonPayAndMatch);
+              scopedNonPayApplies = !switchedNamedPlatform;
+            }
+            // Full sentence (spanning ';' but stopping at '.' / newline) for semicolon-continued exemption
+            const rawSentBefore = text.slice(Math.max(0, start - 180), start);
+            const rawSentAfter = text.slice(end, Math.min(text.length, end + 120));
+            const sentBreakRe = /[\n\r]|(?<!\b(?:art|arts|sec|cl|no))\.(?!\d)(?=\s|$)/gi;
+            let lastSentBreak = -1;
+            let sbm;
+            while ((sbm = sentBreakRe.exec(rawSentBefore)) !== null) lastSentBreak = sbm.index;
+            const sentBefore = lastSentBreak >= 0 ? rawSentBefore.slice(lastSentBreak + 1) : rawSentBefore;
+            sentBreakRe.lastIndex = 0;
+            const nextSentBreak = sentBreakRe.exec(rawSentAfter);
+            const sentAfter = nextSentBreak ? rawSentAfter.slice(0, nextSentBreak.index) : rawSentAfter;
+            const fullSentence = sentBefore + m[0] + sentAfter;
             if (
-              !PAYMENT_ENABLED_PLATFORM_CUE_RE.test(scopedClause) &&
-              NON_PAYMENT_PLATFORM_RE.test(scopedClause)
+              !hasScopedPaymentEnabled &&
+              (scopedNonPayApplies ||
+                (!scopedNonPayMatch &&
+                  !hasContrastSplit &&
+                  !introducesNamedPlatform &&
+                  NON_PAYMENT_PLATFORM_RE.test(fullSentence)))
             ) {
               continue;
             }
@@ -1627,6 +1674,8 @@ export function analyzeComplianceDocument(
           const before20m = sliceAfterLastSentenceBreak(
             text.slice(Math.max(0, m.index - 120), m.index)
           );
+          const before20mParts = before20m.split(/,(?!\d)/);
+          const before20mSameSegment = before20mParts[before20mParts.length - 1] ?? "";
           const after20m = sliceBeforeNextSentenceBreak(
             text.slice(amountEnd, Math.min(text.length, amountEnd + 120))
           );
@@ -1649,7 +1698,7 @@ export function analyzeComplianceDocument(
           if (
             TRANSITION_TO_5M_RE.test(after20mSameSegment) ||
             RETIRED_20M_AFTER_RE.test(after20mSameSegment) ||
-            RETIRED_20M_BEFORE_RE.test(before20m) ||
+            RETIRED_20M_BEFORE_RE.test(before20mSameSegment) ||
             (!hasActiveOldUse &&
               RETIRED_20M_ADJECTIVE_RE.test(clause20m) &&
               AMOUNT_5M_RE.test(sentence20m))

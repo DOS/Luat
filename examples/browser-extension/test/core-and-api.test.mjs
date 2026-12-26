@@ -1590,6 +1590,8 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     for (const validHistoricalOrTransition of [
       "Nghị định 252/2026/NĐ-CP thay thế Nghị định 117/2025/NĐ-CP, Nghị định 126/2020/NĐ-CP và Nghị định 91/2022/NĐ-CP từ ngày 01/07/2026.",
       "Decree 252/2026/NĐ-CP replaces Decree No. 117/2025/NĐ-CP.",
+      "Decree 117/2025/NĐ-CP (replaced by Decree 252/2026/NĐ-CP) previously applied to platforms.",
+      "Nghị định 117/2025/NĐ-CP (được thay thế bởi Nghị định 252/2026/NĐ-CP) áp dụng đến 30/06/2026.",
       "Under Art. 53 of Decree 248/2026/NĐ-CP, existing platforms continue applying Decree 52/2013/NĐ-CP.",
     ]) {
       const res = scanVietnamVerticalCompliance(validHistoricalOrTransition, { asOfDate: "2026-07-01" });
@@ -1642,6 +1644,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       ["Nghị định 252/2026/NĐ-CP không thay thế Nghị định 126/2020/NĐ-CP.", "TAX_DECREE_126_2020_SUPERSEDED"],
       ["Decree 252/2026/NĐ-CP does not replace Decree 126/2020/NĐ-CP.", "TAX_DECREE_126_2020_SUPERSEDED"],
       ["Nghị định 117/2025/NĐ-CP → khấu trừ 1% GTGT.", "ECOM_DECREE_117_2025_SUPERSEDED"],
+      ["Chúng tôi vẫn áp dụng Nghị định 117/2025/NĐ-CP cũ thay vì Nghị định 252/2026/NĐ-CP.", "ECOM_DECREE_117_2025_SUPERSEDED"],
     ]) {
       const res = scanVietnamVerticalCompliance(sampleText, { asOfDate: "2026-07-01" });
       assert.equal(res.decision, "HOLD", `Expected HOLD for: ${sampleText}`);
@@ -1731,6 +1734,8 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Phương thức: chuyển khoản\nNgười nhận: A\nSố tiền: 500.000.000 VND",
       "Phương thức: chuyển khoản\nPhí: 11.000 VND\nSố tiền: 500.000.000 VND",
       "Khách hàng chuyển khoản qua ngân hàng. Số tiền 500 triệu đồng.",
+      "Chuyển khoản đợt 1: 5 triệu đồng, đợt 2: 500 triệu đồng.",
+      "Chuyển khoản 20.000 USD, tương đương 500 triệu đồng.",
     ]) {
       const formRes = scanVietnamVerticalCompliance(multiLineForm, { asOfDate: "2026-07-01" });
       assert.equal(formRes.decision, "HOLD", `Multi-line transfer form must preserve AML LVR/EFT: ${multiLineForm}`);
@@ -1785,6 +1790,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     for (const mustStillFlagWithholding of [
       "Sàn A không có chức năng thanh toán nên không khấu trừ thuế. Sàn B có chức năng thanh toán nhưng không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn A không có chức năng thanh toán; Shopee không khấu trừ thuế thay hộ kinh doanh.",
+      "Sàn A không có chức năng thanh toán, Shopee không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn A không có chức năng thanh toán, còn Shopee không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn TMĐT không hỗ trợ thanh toán tiền mặt và không khấu trừ thuế thay hộ kinh doanh.",
       "Shopee e-commerce platform does not withhold VAT/PIT when there is no payment receipt.",
@@ -1823,6 +1829,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Hóa đơn từ 20 triệu đồng đã hạch toán phải thanh toán không dùng tiền mặt để khấu trừ thuế GTGT.",
       "Hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT, thuế suất đã được giảm còn 8%.",
       "Thuế GTGT giảm từ 10% xuống 8%, hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",
+      "Công ty không còn áp dụng hóa đơn giấy, hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",
       "Nghị định 252/2026/NĐ-CP thay thế Nghị định 117/2025/NĐ-CP; doanh nghiệp vẫn áp dụng ngưỡng 20 triệu đồng không dùng tiền mặt để khấu trừ thuế GTGT.",
     ]) {
       const res = scanVietnamVerticalCompliance(activeOld20mCase, { asOfDate: "2026-07-01" });

@@ -937,15 +937,16 @@ function isAmountInTransactionContext(
   if (contextRe.test(subText)) {
     return true;
   }
-  // Allow an earlier amountless transaction header in the same clause (e.g. "Chuyển khoản ngân hàng, số tiền 500 triệu đồng")
-  // without letting a separate earlier transaction with its own amount ("Bank transfer 5M, account balance 500M") govern this segment.
+  // Allow an earlier transaction segment in the same clause to govern later instalments
+  // (e.g. "Chuyển khoản đợt 1: 5 triệu đồng, đợt 2: 500 triệu đồng" or
+  // "Chuyển khoản 20.000 USD, tương đương 500 triệu đồng"), stopping if an intervening
+  // segment is a non-transaction balance (so "Bank transfer 5M, account balance 500M" stays excluded).
   for (let i = segIdx - 1; i >= 0; i -= 1) {
     const prevSegText = segments[i].text;
-    if (
-      contextRe.test(prevSegText) &&
-      extractVndAmounts(prevSegText).length === 0 &&
-      extractUsdAmounts(prevSegText).length === 0
-    ) {
+    if (NON_TX_BALANCE_RE.test(prevSegText)) {
+      break;
+    }
+    if (contextRe.test(prevSegText)) {
       return true;
     }
   }
@@ -1023,10 +1024,13 @@ const REPEAL_BEFORE_DIRECT_OBJ_RE =
   /(?<!(?:kh[oô]ng|ch[uư]a|\bnot|\bnever|n't)\s+)(?:thay\s+th[eế](?:\s+cho)?|b[aã]i\s+b[oỏ]|\breplac(?:es?|ed|ing)\b|\bsupersed(?:es?|ed|ing)\b|\brepeal(?:s|ed|ing)\b)\s+(?:(?:to[aà]n\s+b[oộ]|c[aá]c|the|former|old|prior|legacy)\s+){0,3}(?:(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})(?:\s*,\s*(?:v[aà]|and)\s+|\s*,\s*|\s+(?:v[aà]|and)\s+)){0,6}(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?$/iu;
 
 const REPEAL_AFTER_SUBJECT_RE =
-  /^(?:(?:\s*,\s*(?:v[aà]|and)\s+|\s*,\s*|\s+(?:v[aà]|and)\s+)(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})){0,6}(?:\s*(?:v[eề]\s+[^,;()]{2,40}|c[uủ]a\s+ch[ií]nh\s+ph[uủ]|c[uủ]a\s+qu[oố]c\s+h[oộ]i|\([^)]{1,30}\)))?\s*(?:(?:[đd][aã]\s+|s[eẽ]\s+)?h[eế]t\s+hi[eệ]u\s+l[uự]c|(?:[đd][aã]\s+|s[eẽ]\s+)?(?:[đd][uư][oợ]c|b[iị])\s+(?:b[aã]i\s+b[oỏ]|thay\s+th[eế]|thay\s+b[aằ]ng)|(?:thay\s+th[eế]|b[aã]i\s+b[oỏ])\s+b[oở]i|(?:->|→)\s*(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})|(?:is|are|was|were|has\s+been|have\s+been|will\s+be)?\s*(?:replaced\s+by|superseded\s+by|repealed(?:\s+by)?|expired|no\s+longer\s+(?:in\s+effect|effective|applicable)))/iu;
+  /^(?:(?:\s*,\s*(?:v[aà]|and)\s+|\s*,\s*|\s+(?:v[aà]|and)\s+)(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})){0,6}(?:\s*(?:v[eề]\s+[^,;()]{2,40}|c[uủ]a\s+ch[ií]nh\s+ph[uủ]|c[uủ]a\s+qu[oố]c\s+h[oộ]i|\([^)]{1,30}\)))?\s*(?:\(\s*)?(?:(?:[đd][aã]\s+|s[eẽ]\s+)?h[eế]t\s+hi[eệ]u\s+l[uự]c|(?:[đd][aã]\s+|s[eẽ]\s+)?(?:[đd][uư][oợ]c|b[iị])\s+(?:b[aã]i\s+b[oỏ]|thay\s+th[eế]|thay\s+b[aằ]ng)|(?:thay\s+th[eế]|b[aã]i\s+b[oỏ])\s+b[oở]i|(?:->|→)\s*(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})|(?:is|are|was|were|has\s+been|have\s+been|will\s+be)?\s*(?:replaced\s+by|superseded\s+by|repealed(?:\s+by)?|expired|no\s+longer\s+(?:in\s+effect|effective|applicable)))/iu;
 
 const HISTORICAL_STATUTE_CUE_RE =
   /(?:(?<![\p{L}\p{M}\p{N}])(?:tr[uư][oớ]c\s+[đd][aâ]y|c[uũ])(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously|prior)\b)/iu;
+
+const ACTIVE_OLD_STATUTE_USE_RE =
+  /(?<![\p{L}\p{M}\p{N}])(?:v[aẫ]n|ti[eế]p\s+t[uụ]c|thay\s+v[iì]|still|continue\s+to|continues\s+to|instead\s+of|rather\s+than)(?![\p{L}\p{M}\p{N}])/iu;
 
 const NEGATED_ART53_TRANSITION_RE =
   /(?:kh[oô]ng\s+(?:thu[oộ]c\s+(?:di[eệ]n|tr[uư][oờ]ng\s+h[oợ]p)|[đd][uư][oợ]c\s+(?:h[uư][oở]ng|[aá]p\s+d[uụ]ng)|[aá]p\s+d[uụ]ng)\s+(?:quy\s+[đd][iị]nh\s+)?chuy[eể]n\s+ti[eế]p|h[eế]t\s+th[oờ]i\s+h[aạ]n\s+chuy[eể]n\s+ti[eế]p|(?:ch[uư]a|kh[oô]ng)\s+(?:[đd][uư][oợ]c\s+)?(?:x[aá]c\s+nh[aậ]n|[đd][aă]ng\s+k[yý])|(?:(?:\b(?:not|never)|n't)\s+(?:yet\s+)?(?:been\s+)?(?:confirmed|registered)\b)|\b(?:unregistered|unconfirmed)\b|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*53\s+)?transition(?:al)?\b)/iu;
@@ -1055,7 +1059,11 @@ function isHistoricalStatuteReference(text, matchIndex, matchLength, replacement
   const mentionsReplacement = replacementTokens.some((tok) =>
     lower.includes(tok.toLowerCase())
   );
-  return mentionsReplacement && HISTORICAL_STATUTE_CUE_RE.test(clause);
+  return (
+    mentionsReplacement &&
+    HISTORICAL_STATUTE_CUE_RE.test(clause) &&
+    !ACTIVE_OLD_STATUTE_USE_RE.test(clause)
+  );
 }
 
 function isArt53TransitionContext(clause) {
@@ -2161,10 +2169,11 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       const relEnd = Math.min(clause20m.length, matchEnd - clauseStart);
       const inner20m = token20mRe.exec(legacy20mVat[0]);
       const amountRelStart = inner20m ? relStart + inner20m.index : relStart;
-      const beforeInClause = clause20m.slice(0, relEnd);
-      const beforeAmountInClause = clause20m.slice(0, amountRelStart);
-      // Scope post-20M retirement verbs to the same comma segment so a trailing clause
-      // about an unrelated subject ("..., thuế suất đã được giảm còn 8%") never masks an active 20M rule.
+      // Scope both pre-20M and post-20M retirement verbs to the comma segment containing the 20M amount
+      // so an unrelated earlier/later comma segment never masks an active 20M threshold rule.
+      const beforeParts = clause20m.slice(0, amountRelStart).split(/,(?!\d)/);
+      const beforeAmountInClause = beforeParts[beforeParts.length - 1] ?? "";
+      const beforeInClause = beforeAmountInClause + clause20m.slice(amountRelStart, relEnd);
       const afterInClause = clause20m.slice(relStart).split(/,(?!\d)/)[0];
       const hasActiveOldUse =
         activeUseOld20mRe.test(clause20m) || reject5mCueRe.test(sentence);
@@ -2538,16 +2547,31 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
           }
         }
         const scopedClause = immediateClause.slice(cStart, cEnd);
+        const matchEndInScoped = Math.max(0, relMatchEnd - cStart);
         const hasContrastSplit = cStart > 0 || cEnd < immediateClause.length;
         const hasScopedPaymentEnabled = PAYMENT_ENABLED_PLATFORM_CUE_RE.test(scopedClause);
-        const hasScopedNonPayment = NON_PAYMENT_PLATFORM_RE.test(scopedClause);
+        const scopedNonPayMatch = NON_PAYMENT_PLATFORM_RE.exec(scopedClause);
         const introducesNamedPlatform =
           NAMED_MARKETPLACE_BRAND_RE.test(scopedClause) ||
           NAMED_PLATFORM_LABEL_RE.test(scopedClause);
+        // Reject same-clause non-payment exemption if a different named platform appears between
+        // the non-payment cue and the withholding omission ("Sàn A không có chức năng thanh toán, Shopee không khấu trừ thuế").
+        let scopedNonPayApplies = false;
+        if (scopedNonPayMatch) {
+          const betweenNonPayAndMatch = scopedClause.slice(
+            scopedNonPayMatch.index + scopedNonPayMatch[0].length,
+            matchEndInScoped
+          );
+          const switchedNamedPlatform =
+            NAMED_MARKETPLACE_BRAND_RE.test(betweenNonPayAndMatch) ||
+            NAMED_PLATFORM_LABEL_RE.test(betweenNonPayAndMatch);
+          scopedNonPayApplies = !switchedNamedPlatform;
+        }
         if (
           !hasScopedPaymentEnabled &&
-          (hasScopedNonPayment ||
-            (!hasContrastSplit &&
+          (scopedNonPayApplies ||
+            (!scopedNonPayMatch &&
+              !hasContrastSplit &&
               !introducesNamedPlatform &&
               NON_PAYMENT_PLATFORM_RE.test(fullSentence)))
         ) {

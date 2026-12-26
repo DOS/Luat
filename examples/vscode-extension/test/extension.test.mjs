@@ -2584,14 +2584,20 @@ describe("End-to-end offline extension integration against loopback mock server"
     assert.equal(attached117.length, 1);
     assert.equal(attached117[0].quickFix, null);
 
-    // Historical replacement note downgrades to information with quickFix: null
-    const history252 = analyzeComplianceDocument(
+    // Historical replacement notes (including parenthetical & legacy rules) downgrade to information with quickFix: null
+    for (const histSample of [
       "Nghị định 252/2026/NĐ-CP thay thế Nghị định 117/2025/NĐ-CP từ 01/07/2026.",
-      { asOfDate: "2026-07-01" }
-    ).filter((f) => f.code === "SUPERSEDED_STATUTE");
-    assert.equal(history252.length, 1);
-    assert.equal(history252[0].severity, "information");
-    assert.equal(history252[0].quickFix, null);
+      "Decree 117/2025/NĐ-CP (replaced by Decree 252/2026/NĐ-CP).",
+      "Nghị định 117/2025/NĐ-CP (được thay thế bởi Nghị định 252/2026/NĐ-CP).",
+      "Decree 01/2021/NĐ-CP (replaced by 168/2025/NĐ-CP).",
+    ]) {
+      const h = analyzeComplianceDocument(histSample, { asOfDate: "2026-07-01" }).filter(
+        (f) => f.code === "SUPERSEDED_STATUTE"
+      );
+      assert.equal(h.length, 1, `Expected 1 historical finding for: ${histSample}`);
+      assert.equal(h[0].severity, "information", `Expected information severity for: ${histSample}`);
+      assert.equal(h[0].quickFix, null, `Expected quickFix: null for: ${histSample}`);
+    }
 
     // Art. 53 transition for 52/2013 & 85/2021 through 2027-06-30 downgrades to information (error after 2027-06-30)
     const art53Text =
@@ -2644,6 +2650,7 @@ describe("End-to-end offline extension integration against loopback mock server"
       "Nghị định 252/2026/NĐ-CP không thay thế Nghị định 126/2020/NĐ-CP.",
       "Decree 252/2026/NĐ-CP does not replace Decree 126/2020/NĐ-CP.",
       "Nghị định 117/2025/NĐ-CP → khấu trừ 1% GTGT.",
+      "Chúng tôi vẫn áp dụng Nghị định 117/2025/NĐ-CP cũ thay vì Nghị định 252/2026/NĐ-CP.",
     ]) {
       const f = analyzeComplianceDocument(mustBeErrorText, { asOfDate: "2026-07-01" }).filter(
         (x) => x.code === "SUPERSEDED_STATUTE"
@@ -2671,9 +2678,10 @@ describe("End-to-end offline extension integration against loopback mock server"
       0
     );
 
-    // Non-payment platform exclusion ("không"/"chưa") & negative guards (partial method ban, no payment receipt, contrast clause)
+    // Non-payment platform exclusion ("không"/"chưa" + semicolon parity) & negative guards
     for (const nonPaymentText of [
       "Sàn TMĐT không có chức năng thanh toán, sàn không khấu trừ thuế; người bán tự kê khai và nộp thuế.",
+      "Sàn TMĐT không có chức năng thanh toán; sàn không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn TMĐT chưa có chức năng thanh toán nên không khấu trừ thuế thay người bán.",
     ]) {
       assert.equal(
@@ -2685,6 +2693,8 @@ describe("End-to-end offline extension integration against loopback mock server"
       );
     }
     for (const mustFlagWithholding of [
+      "Sàn A không có chức năng thanh toán, Shopee không khấu trừ thuế thay hộ kinh doanh.",
+      "Sàn A không có chức năng thanh toán; Shopee không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn TMĐT không hỗ trợ thanh toán tiền mặt và không khấu trừ thuế thay hộ kinh doanh.",
       "Shopee e-commerce platform does not withhold VAT/PIT when there is no payment receipt.",
       "Shopee platform does not withhold VAT/PIT without payment receipt.",
@@ -2721,6 +2731,7 @@ describe("End-to-end offline extension integration against loopback mock server"
       "Hóa đơn từ 20 triệu đồng đã hạch toán phải thanh toán không dùng tiền mặt để khấu trừ thuế GTGT.",
       "Hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT, thuế suất đã được giảm còn 8%.",
       "Thuế GTGT giảm từ 10% xuống 8%, hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",
+      "Công ty không còn áp dụng hóa đơn giấy, hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",
     ]) {
       assert.equal(
         analyzeComplianceDocument(crossSentence20m, { asOfDate: "2026-07-01" }).filter(
