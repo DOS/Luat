@@ -51,8 +51,10 @@ describe("DOS/Luat 16 Vietnam Enterprise Agent Skills Parity (Issue #653)", () =
       .filter((d) => d.isDirectory())
       .map((d) => d.name)
       .sort();
-    assert.deepEqual(actualDirs, EXPECTED_16_SKILLS);
-    assert.equal(actualDirs.length, 16);
+    assert.ok(actualDirs.length >= 16, `Expected at least 16 skills, found ${actualDirs.length}`);
+    for (const expected of EXPECTED_16_SKILLS) {
+      assert.ok(actualDirs.includes(expected), `skills/ missing baseline skill '${expected}'`);
+    }
 
     for (const dirName of EXPECTED_16_SKILLS) {
       const rel = `skills/${dirName}/SKILL.md`;
@@ -305,9 +307,9 @@ describe("DOS/Luat 16 Vietnam Enterprise Agent Skills Parity (Issue #653)", () =
     ]) {
       assert.ok(md.includes("@dos.ai/law@0.52.0"), `${label} must preserve @dos.ai/law@0.52.0 anchor`);
       assert.equal(/\b12 (?:skills|kỹ năng)\b/i.test(md), false, `${label} still has stale 12-skill count`);
-      assert.match(md, /\b16 (?:skills|kỹ năng)/i, `${label} must announce 16 skills`);
+      assert.match(md, /\b(?:16|20) (?:skills|kỹ năng)/i, `${label} must announce at least 16 skills`);
       const tableRows = md.split(/\r?\n/).filter((line) => line.startsWith("| **`vn-"));
-      assert.equal(tableRows.length, 16, `${label} expected 16 skill table rows`);
+      assert.ok(tableRows.length >= 16, `${label} expected at least 16 skill table rows, got ${tableRows.length}`);
       for (const skill of EXPECTED_16_SKILLS) {
         assert.ok(md.includes(`\`${skill}\``), `${label} missing ${skill}`);
         assert.ok(md.includes(`./${skill}/SKILL.md`), `${label} missing link to ./${skill}/SKILL.md`);

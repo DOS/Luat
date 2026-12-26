@@ -1814,6 +1814,10 @@ if (existsSync(skillsDir)) {
     "vn-hr-bhxh-41-2024",
     "vn-statutory-calendar",
     "vn-cloud-drive-legal-audit",
+    "vn-real-estate-land-31-2024",
+    "vn-fintech-aml-52-2024",
+    "vn-healthcare-cosmetics-dvcqg",
+    "vn-ecommerce-tax-117-2025",
   ]) {
     assert(
       skillDirs.includes(expectedSkill),
@@ -1840,6 +1844,29 @@ if (existsSync(skillsDir)) {
           Boolean(descMatch?.[1]?.trim()),
           `${rel} frontmatter must define a non-empty description`
         );
+        if (descMatch?.[1]) {
+          const rawDesc = descMatch[1].trim();
+          const isDoubleQuoted =
+            rawDesc.startsWith('"') && rawDesc.endsWith('"') && rawDesc.length >= 2;
+          const isSingleQuoted =
+            rawDesc.startsWith("'") && rawDesc.endsWith("'") && rawDesc.length >= 2;
+          if (!isDoubleQuoted && !isSingleQuoted) {
+            assert(
+              !(/:\s/.test(rawDesc) || rawDesc.endsWith(":")),
+              `${rel} unquoted YAML description contains ': ' mapping syntax — wrap in double quotes`
+            );
+            assert(
+              !/^[[\]{}*&!|>%@`]/.test(rawDesc),
+              `${rel} unquoted YAML description starts with YAML indicator character`
+            );
+          } else if (isDoubleQuoted) {
+            const inner = rawDesc.slice(1, -1).replace(/\\"/g, "");
+            assert(
+              !inner.includes('"'),
+              `${rel} double-quoted YAML description contains unescaped double quote`
+            );
+          }
+        }
       }
     }
   }
@@ -2017,5 +2044,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All canonical specs, benchmark schema, 22-tool MCP manifest, 17 MCP client configs, 37-route OpenAPI v1, 16 Agent Skills, and Closed-Core boundary checks PASSED."
+  "All canonical specs, benchmark schema, 22-tool MCP manifest, 17 MCP client configs, 37-route OpenAPI v1, 20 Agent Skills, and Closed-Core boundary checks PASSED."
 );

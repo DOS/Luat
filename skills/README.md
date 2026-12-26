@@ -2,9 +2,9 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed around **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, and [`@dos.ai/law@0.52.0`](../sdks/typescript/README.md)) for accurate Vietnamese legal research, Vietnamese Administrative Procedures (*Thủ tục hành chính — TTHC*) lookup, Vietnam HS Code & 21-regime FTA C/O customs audits, Supreme Court Precedents (*Án lệ TANDTC*) research, Official Legal Templates & Forms (*Biểu mẫu pháp lý*) verification, anti-hallucination citation checks, contract review, tax deadline & RFC 5545 `.ics` statutory calendar planning, Labor Code `45/2019` & BHXH `41/2024/QH15` HR audits, e-invoice vendor risk audits, batch `.docx`/Cloud Drive legal folder auditing, regulatory impact assessments, and enterprise compliance monitoring.
+Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed around **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, and [`@dos.ai/law@0.52.0`](../sdks/typescript/README.md)) for accurate Vietnamese legal research, Vietnamese Administrative Procedures (*Thủ tục hành chính — TTHC*) lookup, Vietnam HS Code & 21-regime FTA C/O customs audits, Supreme Court Precedents (*Án lệ TANDTC*) research, Official Legal Templates & Forms (*Biểu mẫu pháp lý*) verification, anti-hallucination citation checks, contract review, tax deadline & RFC 5545 `.ics` statutory calendar planning, Labor Code `45/2019` & BHXH `41/2024/QH15` HR audits, e-invoice vendor risk audits, batch `.docx`/Cloud Drive legal folder auditing, Vietnam vertical compliance workflows (Real Estate `31/2024/QH15`, FinTech & AML `52/2024/NĐ-CP`, Healthcare/Cosmetics DVCQG, E-Commerce Platform Tax `117/2025/NĐ-CP`), regulatory impact assessments, and enterprise compliance monitoring.
 
-## Included Skills (16)
+## Included Skills (20)
 
 | Skill | Directory | MCP Tools Used | Primary Workflow |
 |---|---|---|---|
@@ -24,12 +24,16 @@ Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed arou
 | **`vn-hr-bhxh-41-2024`** | [`vn-hr-bhxh-41-2024/SKILL.md`](./vn-hr-bhxh-41-2024/SKILL.md) | `search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `verify_citation`, `assess_regulatory_impact`, `check_obligations`, `search_templates`, `get_template` | Labor Code `45/2019/QH14`, Decree `145/2020/NĐ-CP`, Resolution `17/2022/UBTVQH15` (probation/overtime/termination caps) & BHXH `58/2014` -> `41/2024/QH15` (`2025-07-01`) 4-cohort HR contract and onboarding batch audit |
 | **`vn-statutory-calendar`** | [`vn-statutory-calendar/SKILL.md`](./vn-statutory-calendar/SKILL.md) | `check_obligations`, `get_recent_changes`, `check_effectiveness`, `verify_citation`, `assess_regulatory_impact`, `subscribe_changes` | Vietnam Statutory Tax (Law `38/2019` -> `108/2025/QH15`, Circular `80/2021` Art. 86 holiday rollover), 90-day audited FS (`88/2015` Art. 29(3)), BHXH `41/2024` Art. 34(4), and RFC 5545 `.ics` deadline calendar planning |
 | **`vn-cloud-drive-legal-audit`** | [`vn-cloud-drive-legal-audit/SKILL.md`](./vn-cloud-drive-legal-audit/SKILL.md) | `verify_citation`, `check_effectiveness`, `get_procedure`, `search_procedures`, `get_hs_tariff`, `search_hs_codes`, `assess_regulatory_impact` | Batch `.docx`/`.md`/`.txt` legal folder & Google Drive/SharePoint citation, non-operative `VBHN`, `#545` DVCQG TTHC (`2.002043` / `1.001193` / `1.004602`) & HS tariff audit with SARIF 2.1.0 & formula-safe CSV outputs |
+| **`vn-real-estate-land-31-2024`** | [`vn-real-estate-land-31-2024/SKILL.md`](./vn-real-estate-land-31-2024/SKILL.md) | `search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `verify_citation`, `assess_regulatory_impact`, `check_obligations`, `search_templates`, `get_template`, `get_procedure` | Real Estate `2024-08-01` triple-law cutover (Land Law `31/2024/QH15`, Housing `27/2023/QH15`, RE Business `29/2023/QH15`), off-plan payment caps (`5%`/`30%`/`70%`/`50%`/`95%`), Art. 48 non-cash & VAT `48/2024/QH15` audit |
+| **`vn-fintech-aml-52-2024`** | [`vn-fintech-aml-52-2024/SKILL.md`](./vn-fintech-aml-52-2024/SKILL.md) | `search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `verify_citation`, `check_business_risk`, `assess_regulatory_impact`, `check_obligations`, `get_procedure` | FinTech & AML audit: Law `14/2022/QH15` & `11/2023/QĐ-TTg` (`400M VND` LVR/STR), Decree `52/2024/NĐ-CP`, SBV biometric (`2345/QĐ-NHNN`/`50/2024`/`17/2024`: `10M/tx`, `20M/day`), Circular `27/2025/TT-NHNN` (`500M VND`/`USD 1,000` EFT), and PDPA `91/2025/QH15` |
+| **`vn-healthcare-cosmetics-dvcqg`** | [`vn-healthcare-cosmetics-dvcqg/SKILL.md`](./vn-healthcare-cosmetics-dvcqg/SKILL.md) | `search_procedures`, `get_procedure`, `search_hs_codes`, `get_hs_tariff`, `search_laws`, `get_article`, `check_effectiveness`, `verify_citation`, `assess_regulatory_impact` | MOH & DVCQG dossier/ad audit: Cosmetics (`06/2011/TT-BYT`), Food vs Health Supplements + Art. 27 disclaimer (`15/2018/NĐ-CP`), Class A–D Medical Devices (`98/2021` & `07/2023`), Pharmacy (`44/2024/QH15`), and prohibited curative claims (`16/2012/QH13`) |
+| **`vn-ecommerce-tax-117-2025`** | [`vn-ecommerce-tax-117-2025/SKILL.md`](./vn-ecommerce-tax-117-2025/SKILL.md) | `search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `verify_citation`, `check_business_risk`, `check_invoice_vendor_risk`, `assess_regulatory_impact`, `check_obligations`, `get_procedure` | E-Commerce platform VAT+PIT withholding (`117/2025/NĐ-CP` `goods`/`services`/`transport_or_attached_services`, `resident`/`non_resident`, `corporate` MST exclusion), Decrees `52/2013` & `85/2021`, Consumer Protection `19/2023/QH15`, E-Invoices `70/2025`->`254/2026`, and Law `108/2025/QH15` Art. 52 |
 
 ---
 
 ## Quick Install (`npx skills`)
 
-Install all 16 skills directly from `DOS/Luat`:
+Install all 20 skills directly from `DOS/Luat`:
 
 ```bash
 # List available skills in DOS/Luat
@@ -37,7 +41,7 @@ npx skills add DOS/Luat --list
 
 # Install all skills interactively or specify individual skills
 npx skills add DOS/Luat
-npx skills add DOS/Luat --skill vn-law-research --skill vn-citation-verify --skill vn-compliance-check --skill vn-contract-review --skill vn-tax-deadline-check --skill vn-labor-hr-check --skill vn-invoice-vendor-risk-check --skill vn-regulatory-impact --skill vn-precedent-research --skill vn-legal-templates --skill vn-hs-tariff --skill vn-admin-procedures --skill vn-customs-co-audit --skill vn-hr-bhxh-41-2024 --skill vn-statutory-calendar --skill vn-cloud-drive-legal-audit
+npx skills add DOS/Luat --skill vn-law-research --skill vn-citation-verify --skill vn-compliance-check --skill vn-contract-review --skill vn-tax-deadline-check --skill vn-labor-hr-check --skill vn-invoice-vendor-risk-check --skill vn-regulatory-impact --skill vn-precedent-research --skill vn-legal-templates --skill vn-hs-tariff --skill vn-admin-procedures --skill vn-customs-co-audit --skill vn-hr-bhxh-41-2024 --skill vn-statutory-calendar --skill vn-cloud-drive-legal-audit --skill vn-real-estate-land-31-2024 --skill vn-fintech-aml-52-2024 --skill vn-healthcare-cosmetics-dvcqg --skill vn-ecommerce-tax-117-2025
 ```
 
 ---
@@ -54,7 +58,7 @@ These skills instruct your agent to call the **22 tools** exposed by `https://ap
 
 ## Install Manually by AI Coding Client
 
-Copy the desired skill folders (`vn-law-research/`, `vn-citation-verify/`, `vn-compliance-check/`, `vn-contract-review/`, `vn-tax-deadline-check/`, `vn-labor-hr-check/`, `vn-invoice-vendor-risk-check/`, `vn-regulatory-impact/`, `vn-precedent-research/`, `vn-legal-templates/`, `vn-hs-tariff/`, `vn-admin-procedures/`, `vn-customs-co-audit/`, `vn-hr-bhxh-41-2024/`, `vn-statutory-calendar/`, `vn-cloud-drive-legal-audit/`) into your client's skills directory, and pair with the matching MCP config template from [`../mcp/configs/`](../mcp/configs/):
+Copy the desired skill folders (`vn-law-research/`, `vn-citation-verify/`, `vn-compliance-check/`, `vn-contract-review/`, `vn-tax-deadline-check/`, `vn-labor-hr-check/`, `vn-invoice-vendor-risk-check/`, `vn-regulatory-impact/`, `vn-precedent-research/`, `vn-legal-templates/`, `vn-hs-tariff/`, `vn-admin-procedures/`, `vn-customs-co-audit/`, `vn-hr-bhxh-41-2024/`, `vn-statutory-calendar/`, `vn-cloud-drive-legal-audit/`, `vn-real-estate-land-31-2024/`, `vn-fintech-aml-52-2024/`, `vn-healthcare-cosmetics-dvcqg/`, `vn-ecommerce-tax-117-2025/`) into your client's skills directory, and pair with the matching MCP config template from [`../mcp/configs/`](../mcp/configs/):
 
 ### Claude Code
 - **Project scope:** `.claude/skills/<skill-name>/SKILL.md`
