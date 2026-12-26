@@ -249,12 +249,21 @@ export const OFFLINE_STATUTE_FIXTURES = Object.freeze({
     expired_on: PDPL_91_2025_EFFECTIVE_DATE,
     replaced_by_doc_number: "91/2025/QH15",
     replaced_by_uri: "vn/luat/2025/91-2025-qh15",
+    replaced_by_additional: Object.freeze(["356/2025/NĐ-CP", "vn/nd/2025/356-nd-cp"]),
     is_vbhn: false,
   }),
   "91/2025/QH15": Object.freeze({
     doc_number: "91/2025/QH15",
     canonical_uri: "vn/luat/2025/91-2025-qh15",
     title: "Luật Bảo vệ dữ liệu cá nhân 2025 (hiệu lực từ 01/01/2026)",
+    valid_from: PDPL_91_2025_EFFECTIVE_DATE,
+    expired_on: null,
+    is_vbhn: false,
+  }),
+  "356/2025/NĐ-CP": Object.freeze({
+    doc_number: "356/2025/NĐ-CP",
+    canonical_uri: "vn/nd/2025/356-nd-cp",
+    title: "Nghị định quy định chi tiết một số điều của Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (hiệu lực từ 01/01/2026)",
     valid_from: PDPL_91_2025_EFFECTIVE_DATE,
     expired_on: null,
     is_vbhn: false,
@@ -856,6 +865,15 @@ export function extractLegalCitations(lines) {
   };
 }
 
+function getFixtureSuccessors(fixture) {
+  if (!fixture) return [];
+  return [
+    fixture.replaced_by_doc_number,
+    fixture.replaced_by_uri,
+    ...(Array.isArray(fixture.replaced_by_additional) ? fixture.replaced_by_additional : []),
+  ].filter(Boolean);
+}
+
 function stripInternalCitationFields(cit) {
   if (!cit || typeof cit !== "object") return cit;
   const { occurrences: _internalOccurrences, ...publicCit } = cit;
@@ -1028,12 +1046,13 @@ function verifyCitationOfflineCore(citation, asOfDate) {
       const replacementText = fixture.replaced_by_doc_number
         ? ` (replaced by ${fixture.replaced_by_doc_number} effective ${fixture.expired_on})`
         : ` (expired on ${fixture.expired_on})`;
+      const fixtureSuccessors = getFixtureSuccessors(fixture);
       const citesReplacementInContext =
-        Boolean(fixture.replaced_by_doc_number) &&
+        fixtureSuccessors.length > 0 &&
         isHistoricalReplacementContext(
           citation.occurrences || citation.claimText || "",
           [fixture.doc_number, fixture.canonical_uri],
-          [fixture.replaced_by_doc_number, fixture.replaced_by_uri]
+          fixtureSuccessors
         );
 
       if (citesReplacementInContext) {
@@ -1395,10 +1414,7 @@ export class DosLawFintechClient {
 
     const isInsufficientEvidence = apiData.evidence_pack.confidence === "insufficient_evidence";
     const knownFixture = verdict === "expired" ? lookupOfflineFixture(citation) : null;
-    const confirmedSuccessors = [
-      knownFixture?.replaced_by_doc_number,
-      knownFixture?.replaced_by_uri,
-    ].filter(Boolean);
+    const confirmedSuccessors = getFixtureSuccessors(knownFixture);
     const isHistoricalReplacement =
       verdict === "expired" &&
       confirmedSuccessors.length > 0 &&
@@ -1743,8 +1759,7 @@ export class DosLawFintechClient {
             .filter(Boolean)
         : [];
       const confirmedSuccessors = [
-        knownFixture?.replaced_by_doc_number,
-        knownFixture?.replaced_by_uri,
+        ...getFixtureSuccessors(knownFixture),
         ...edgeSuccessors,
       ].filter(Boolean);
       if (
@@ -2102,7 +2117,7 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
   const waivedBioGlobalRe =
     /(?:(?:sms\s*)?otp[- ]?only|(?:sms\s+)?otp\s+alone|(?<![\p{L}\p{N}])only\s+(?:an?\s+)?(?:sms\s+)?otp(?![\p{L}\p{N}])|chỉ\s*(?:cần|dùng|sử\s+dụng|yêu\s+cầu|xác\s+thực)\s*(?:(?:nhập|xác\s+thực)\s+)?(?:(?:bằng|qua)\s+)?(?:(?:mã|sms)\s+){0,2}otp|(?:không\s*(?:yêu cầu|bắt buộc|cần|phải)|miễn|bỏ\s*qua)\s*(?:(?:khách\s+hàng|người\s+dùng)\s+)?(?:thực\s+hiện\s+)?(?:xác thực\s+(?:(?:bằng|qua)\s+)?)?sinh trắc học|sinh trắc học\s+(?:là\s+)?không\s+(?:bắt buộc|cần thiết|yêu cầu)|(?:waiv(?:e[sd]?|ing)|bypass(?:ed|ing)?|skip(?:ped|ping)?|exempt(?:ed)?\s+from)\s+(?:(?:any|mandatory|strong)\s+)*biometric|(?:(?<![\p{L}\p{N}])(?:not|never|no\s+longer)|n['’]t)\s+(?:require[d]?|need(?:ed)?|mandate[d]?)\s+(?:(?:(?:customers?|users?)\s+)?to\s+(?:complete|perform|provide|pass|undergo)\s+)?(?:(?:any|mandatory|strong)\s+)*biometric|(?<![\p{L}\p{N}])no\s+biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:required|needed|necessary|mandatory)|biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:(?:will|shall|should|must|may|need|does|do)\s+not|(?:wo|need|should)n['’]t)\s+(?:be\s+)?(?:required|mandatory|compulsory|necessary|needed)|(?:(?:is|are|(?:may|can|will|shall|should|must)\s+be|(?:has|have)\s+been)\s+)?(?:optional|(?:not|no\s+longer)\s+(?:required|mandatory|compulsory|necessary|needed)|waived|bypassed|skipped))|without\s*(?:(?:requiring|needing|any|the\s+need\s+for)\s+)?(?:(?:any|mandatory|strong)\s+)*biometric)/giu;
   const bioProhibitionAfterWaiverRe =
-    /(?:(?:is|are|(?:will|must|shall|should)\s+be|bị|sẽ\s+bị)\s+(?:(?:strictly|expressly|absolutely|automatically|immediately|always)\s+)?(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|từ\s+chối|chặn|(?:nghiêm\s+)?cấm)|(?:is|are|will|shall|should)\s+(?:not|never|no\s+longer)\s+(?:be\s+)?(?:(?:strictly|automatically|always)\s+)?(?:permitted|allowed|accepted|used|processed|executed|approved)|(?:must\s+not|may\s+not|cannot|can['’]t|can\s+not)\s+(?:be\s+)?(?:used|accepted|permitted|allowed|processed|executed)|không\s+(?:được(?!\s+(?:cấp|nhận|hưởng|trang\s+bị|hỗ\s+trợ|giao)(?![\p{L}\p{N}]))(?:\s+(?:phép|chấp\s+nhận|thực\s+hiện))?|chấp\s+nhận))/iu;
+    /(?:(?:is|are|(?:will|must|shall|should)\s+be|bị|sẽ\s+bị)\s+(?:(?:strictly|expressly|absolutely|automatically|immediately|always)\s+)?(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|insufficient|inadequate|từ\s+chối|chặn|(?:nghiêm\s+)?cấm)|(?:is|are|will|shall|should)\s+(?:not|never|no\s+longer)\s+(?:be\s+)?(?:(?:strictly|automatically|always)\s+)?(?:permitted|allowed|accepted|used|processed|executed|approved|sufficient|enough|adequate|acceptable)|(?:must\s+not|may\s+not|cannot|can['’]t|can\s+not)\s+(?:be\s+)?(?:used|accepted|permitted|allowed|processed|executed)|không\s+(?:đủ|được(?!\s+(?:cấp|nhận|hưởng|trang\s+bị|hỗ\s+trợ|giao)(?![\p{L}\p{N}]))(?:\s+(?:phép|chấp\s+nhận|thực\s+hiện))?|chấp\s+nhận))/iu;
   const bioProhibitionBeforeWaiverRe =
     /(?<![\p{L}\p{N}])(?:prohibit(?:s|ed)?|forbid(?:s|den)?|disallow(?:s|ed)?|reject(?:s|ed)?|block(?:s|ed)?|(?:not|never)\s+(?:be\s+)?(?:allow(?:ed)?|permit(?:ted)?|accept(?:ed)?|authoriz(?:e|ed)|process(?:ed)?|execut(?:e|ed)|approv(?:e|ed)|complet(?:e|ed)|proceed)|cannot|can['’]t|can\s+not|must\s+not|may\s+not|cấm|từ\s+chối|chặn|không\s+(?:được(?!\s+(?:cấp|nhận|hưởng|trang\s+bị|hỗ\s+trợ|giao)(?![\p{L}\p{N}]))(?:\s+phép|\s+thực\s+hiện)?|chấp\s+nhận|cho\s+phép|miễn))(?![\p{L}\p{N}])/iu;
   const negatedProhibitionVerbRe =
@@ -2134,8 +2149,13 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
       return true;
     }
 
-    // Handle direct negation immediately preceding verb/adjective waivers:
-    // "Do not waive/bypass...", "shall not skip...", "Never bypass...", "No customer is exempt from...", "Không miễn/bỏ qua..."
+    // Handle direct negation immediately preceding verb/adjective or "only"/"chỉ" waivers:
+    // "Do not waive/bypass...", "not only SMS OTP", "không chỉ dùng OTP", "No customer is exempt from...", "Không miễn/bỏ qua..."
+    if (/^(?:only|chỉ)(?![\p{L}\p{N}])/iu.test(match[0])) {
+      if (/(?<![\p{L}\p{N}])(?:not|không)\s+$/iu.test(before)) {
+        return true;
+      }
+    }
     if (/^(?:waiv(?:e[sd]?|ing)|bypass|skip|exempt|miễn|bỏ\s*qua)(?![\p{L}\p{N}])/iu.test(match[0])) {
       const beforeNegSegs = before.split(bioAfterSplitRe);
       const localBefore = beforeNegSegs[beforeNegSegs.length - 1] || "";
@@ -2152,8 +2172,9 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
       }
     }
 
-    // Carry a leading "No transfer/payment ..." subject negation ONLY when governed by an execution/permission predicate
-    // If paired with a prohibition verb ("No transfer is rejected without biometric"), it is a double-negative waiver -> false
+    // Carry a leading "No transfer/payment ..." subject negation when governed by an execution/permission predicate
+    // OR a verbless "No transfers above 10M without biometric verification" ban.
+    // If paired with a prohibition verb ("No transfer is rejected without biometric"), it is a double-negative waiver -> false.
     const beforeConjunctionSegs = before.split(bioAfterSplitRe);
     const currentSubclauseBefore = beforeConjunctionSegs[beforeConjunctionSegs.length - 1] || "";
     if (leadingNoSubjectRe.test(currentSubclauseBefore)) {
@@ -2161,6 +2182,14 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
         return false;
       }
       if (leadingNoExecutionPredicateRe.test(currentSubclauseBefore)) {
+        return true;
+      }
+      if (
+        /^without(?![\p{L}\p{N}])/iu.test(match[0]) &&
+        !/(?<![\p{L}\p{N}])(?:is|are|was|were|be|being|been|may|can|will|shall|should|must|do|does|did|has|have|had)(?![\p{L}\p{N}])/iu.test(
+          currentSubclauseBefore
+        )
+      ) {
         return true;
       }
     }

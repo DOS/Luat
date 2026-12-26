@@ -865,6 +865,10 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Executing transfers above 10,000,000 VND without biometric verification is strictly prohibited.",
       "Transfers above 10,000,000 VND without biometric verification will be automatically rejected.",
       "Transfers above 10,000,000 VND without biometric verification must be immediately blocked.",
+      "SMS OTP alone is not sufficient for transfers above 10,000,000 VND.",
+      "Transfers above 10,000,000 VND require not only SMS OTP but also biometric verification.",
+      "Giao dịch trên 10.000.000 VND không chỉ dùng OTP mà còn phải xác thực sinh trắc học.",
+      "No transfers above 10,000,000 VND without biometric verification.",
       "Transfers above 10,000,000 VND without biometric verification\nare prohibited.",
       "Circular 50/2024/TT-NHNN (which superseded\nDecision 2345/QĐ-NHNN) applies to all electronic transfers.",
       "Transfers less than or equal to 10,000,000 VND may use OTP only while the daily total does not exceed 20,000,000 VND.",
@@ -910,6 +914,7 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Decree No. 101/2012/NĐ-CP was replaced by Decree No. 52/2024/NĐ-CP.",
       "Decree 52/2024/NĐ-CP, replacing Decree 101/2012/NĐ-CP, applies from 2024-07-01.",
       "Decree 52/2024/ND-CP replaces Decree 101/2012/ND-CP from 2024-07-01.",
+      "Decree 356/2025/NĐ-CP replaces Decree 13/2023/NĐ-CP from 2026-01-01.",
       `${"Long introductory governance context for enterprise treasury controls. ".repeat(7)}Decree 52/2024/NĐ-CP replaces Decree 101/2012/NĐ-CP.`,
     ]) {
       const r = await auditComplianceDocument({
