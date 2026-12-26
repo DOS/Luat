@@ -638,7 +638,7 @@ const TOOL_I18N = {
       dependents_count: 1,
       locale: "vi",
     },
-    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-test --tool check_pit_bhxh_2026',
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-test --tool check_pit_bhxh_2026 --args \'{"as_of_date":"2026-07-15","gross_salary_vnd":30000000}\'',
   },
 };
 

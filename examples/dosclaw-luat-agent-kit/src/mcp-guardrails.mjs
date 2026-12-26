@@ -464,7 +464,42 @@ export function validateMcpToolCall(toolName, args = {}, options = {}) {
       break;
     }
     case "check_pit_bhxh_2026": {
+      const validWorkerTypes = new Set([
+        "vn_employee_contract_3m_plus",
+        "vn_employee_contract_1m_to_3m",
+        "vn_part_time_3m_plus",
+        "vn_part_time_1m_to_3m",
+        "foreign_employee_contract_12m_plus",
+        "short_term_service_under_1m",
+      ]);
+      const validTaxResidencies = new Set(["resident", "non_resident"]);
+      const validRegions = new Set(["I", "II", "III", "IV"]);
       validateIsoDate(args.as_of_date, "as_of_date");
+      if (
+        args.worker_type !== undefined &&
+        (typeof args.worker_type !== "string" || !validWorkerTypes.has(args.worker_type))
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 worker_type must be a canonical worker_type enum");
+      }
+      if (
+        args.tax_residency !== undefined &&
+        (typeof args.tax_residency !== "string" || !validTaxResidencies.has(args.tax_residency))
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 tax_residency must be 'resident' or 'non_resident'");
+      }
+      if (
+        args.region !== undefined &&
+        (typeof args.region !== "string" || !validRegions.has(args.region))
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 region must be 'I', 'II', 'III', or 'IV'");
+      }
+      if (
+        args.locale !== undefined &&
+        args.locale !== "vi" &&
+        args.locale !== "en"
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 locale must be 'vi' or 'en'");
+      }
       if (
         typeof args.gross_salary_vnd !== "number" ||
         !Number.isFinite(args.gross_salary_vnd) ||

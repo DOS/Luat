@@ -143,7 +143,10 @@
       "method": "MCP",
       "path": "/mcp/law#check_vat_2027"
     },
-    "check_pit_bhxh_2026": "MCP https://api.dos.ai/mcp/law (tools/call: check_pit_bhxh_2026)"
+    "check_pit_bhxh_2026": {
+      "method": "MCP",
+      "path": "/mcp/law#check_pit_bhxh_2026"
+    }
   },
   "tools": [
     {

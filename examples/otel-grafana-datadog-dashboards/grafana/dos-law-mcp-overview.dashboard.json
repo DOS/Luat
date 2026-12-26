@@ -487,7 +487,7 @@
       {
         "name": "mcp_tool",
         "type": "custom",
-        "query": "search_laws,get_article,get_law_as_of,check_effectiveness,compare_versions,get_related_laws,get_recent_changes,get_wiki_topic,verify_citation,check_obligations,subscribe_changes,assess_regulatory_impact,search_precedents,get_precedent,search_templates,get_template,check_business_risk,check_invoice_vendor_risk,search_hs_codes,get_hs_tariff,search_procedures,get_procedure,screen_decree_141,screen_decree_441,check_vat_2027",
+        "query": "search_laws,get_article,get_law_as_of,check_effectiveness,compare_versions,get_related_laws,get_recent_changes,get_wiki_topic,verify_citation,check_obligations,subscribe_changes,assess_regulatory_impact,search_precedents,get_precedent,search_templates,get_template,check_business_risk,check_invoice_vendor_risk,search_hs_codes,get_hs_tariff,search_procedures,get_procedure,screen_decree_141,screen_decree_441,check_vat_2027,check_pit_bhxh_2026",
         "current": { "selected": true, "text": "All", "value": "$__all" },
         "includeAll": true,
         "allValue": ".*",
