@@ -733,6 +733,26 @@ export function evaluateAgentGuardrail(toolName, payload) {
     }
   }
 
+  // Deterministic 2026-2027 tax & VAT cutover screeners fail-closed gate
+  if (
+    toolName === "screen_decree_141" ||
+    toolName === "screen_decree_441" ||
+    toolName === "check_vat_2027"
+  ) {
+    if (
+      payload.requires_accountant_verification !== true ||
+      !Array.isArray(payload.citations) ||
+      payload.citations.length === 0 ||
+      typeof payload.disclaimer !== "string" ||
+      payload.disclaimer.trim().length === 0
+    ) {
+      escalate("HOLD");
+      reasons.push(
+        `Compliance screener ${toolName} missing requires_accountant_verification=true, citations, or disclaimer; failing closed to HOLD.`
+      );
+    }
+  }
+
   return { action, reasons, isVbhn, warnings };
 }
 

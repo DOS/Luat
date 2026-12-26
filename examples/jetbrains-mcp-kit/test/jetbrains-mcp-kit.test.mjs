@@ -774,13 +774,13 @@ describe("JetBrains MCP Kit — Live Loopback HTTP & Redirect/Redaction Guards",
 
 describe("JetBrains MCP Kit — Bundled Configs, XML & CLI Subprocess", () => {
   it("validates bundled MCP JSON, 22 canonical tools, External Tools XML, and Live Templates XML", () => {
-    assert.equal(CANONICAL_MCP_TOOLS.length, 22);
+    assert.equal(CANONICAL_MCP_TOOLS.length, 25);
     const groupedTools = MCP_TOOL_GROUPS.flatMap((g) => g.tools);
     assert.deepEqual(groupedTools, CANONICAL_MCP_TOOLS);
 
     const assetsCheck = validateBundledJetBrainsAssets(KIT_ROOT);
     assert.equal(assetsCheck.valid, true, assetsCheck.errors.join("; "));
-    assert.equal(assetsCheck.mcpToolCount, 22);
+    assert.equal(assetsCheck.mcpToolCount, 25);
 
     // Expand every Live Template default and assert canonical URI parity with specs/canonical-uri.md
     const templatesXml = readFileSync(
@@ -842,7 +842,7 @@ describe("JetBrains MCP Kit — Bundled Configs, XML & CLI Subprocess", () => {
       encoding: "utf8",
     });
     assert.equal(cfgRes.status, 0, cfgRes.stderr);
-    assert.match(cfgRes.stdout, /22 canonical MCP tools/);
+    assert.match(cfgRes.stdout, /25 canonical MCP tools/);
 
     const jsonRes = spawnSync(
       process.execPath,
