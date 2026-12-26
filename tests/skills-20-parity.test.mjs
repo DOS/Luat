@@ -195,6 +195,11 @@ describe("DOS/Luat 20 Vietnam Enterprise & Vertical Agent Skills Parity (Issue #
         /never pass `tenant_org_id`/i.test(content),
         `${rel} must explicitly forbid client-supplied tenant_org_id`
       );
+      assert.equal(
+        /vn\/nd\/\d{4}\/\d+-\d{4}-nd-cp/.test(content),
+        false,
+        `${rel} must use canonical Decree URI form vn/nd/{year}/{num}-nd-cp (never vn/nd/{year}/{num}-{year}-nd-cp)`
+      );
       assert.ok(content.includes("VBHN"), `${rel} must enforce VBHN primary-source separation`);
       assert.ok(content.includes("168/2025/NĐ-CP"), `${rel} missing #545 168/2025/NĐ-CP cutover`);
       assert.match(content, /2\.002043[\s\S]{0,120}Enterprise Establishment/i);
@@ -287,15 +292,20 @@ describe("DOS/Luat 20 Vietnam Enterprise & Vertical Agent Skills Parity (Issue #
       "20M/day",
       "27/2025/TT-NHNN",
       "09/2023/TT-NHNN",
+      'doc_uri: "vn/nd/2012/101-nd-cp"',
+      'doc_uri: "vn/tt/2023/09-2023-tt-nhnn"',
       "2025-11-01",
       "500,000,000 VND",
       "USD 1,000",
       "13/2023/NĐ-CP",
+      "vn/nd/2024/52-nd-cp",
+      "vn/nd/2023/13-nd-cp",
       "91/2025/QH15",
       "356/2025/NĐ-CP",
       "2026-01-01",
       "https://www.sbv.gov.vn/",
       "examples/vn-fintech-aml-payments-compliance/src/cli.mjs",
+      "does not yet enforce the `27/2025/TT-NHNN`",
     ]) {
       assert.ok(content.includes(marker), `vn-fintech-aml-52-2024 missing required marker: ${marker}`);
     }
@@ -310,12 +320,15 @@ describe("DOS/Luat 20 Vietnam Enterprise & Vertical Agent Skills Parity (Issue #
       "06/2011/TT-BYT",
       "09/2015/TT-BYT",
       "15/2018/NĐ-CP",
+      "vn/nd/2018/15-nd-cp",
       "Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh",
       "Art. 27(2)",
       "ordinary_food",
       "health_supplement",
       "98/2021/NĐ-CP",
+      "vn/nd/2021/98-nd-cp",
       "07/2023/NĐ-CP",
+      "vn/nd/2023/07-nd-cp",
       "Class A / Class B",
       "Class C / Class D",
       "105/2016/QH13",
@@ -338,6 +351,8 @@ describe("DOS/Luat 20 Vietnam Enterprise & Vertical Agent Skills Parity (Issue #
     const content = readFileSync(join(SKILLS_DIR, "vn-ecommerce-tax-117-2025/SKILL.md"), "utf8");
     for (const marker of [
       "117/2025/NĐ-CP",
+      'doc_uri: "vn/nd/2025/117-nd-cp"',
+      'doc_uri: "vn/luat/2019/38-2019-qh14"',
       "2025-07-01",
       "goods",
       "services",

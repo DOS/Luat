@@ -15,11 +15,11 @@ Audit Vietnamese Ministry of Health (MOH) and DVCQG product dossiers (`.csv`, `.
 
 1. **Enforce Product-Category MOH Dossier & Registration Rules (`Asia/Ho_Chi_Minh`, UTC+7):**
    - **Cosmetics (`cosmetics` — Circular `06/2011/TT-BYT` `vn/tt/2011/06-2011-tt-byt` & Circular `09/2015/TT-BYT` `vn/tt/2015/09-2015-tt-byt`):** Require an active Cosmetic Product Notification Receipt (*Phiếu công bố sản phẩm mỹ phẩm*, 5-year validity) before market launch (`HOLD` if missing, expired, or wrong dossier type) and Advertising Content Confirmation (*Giấy xác nhận nội dung quảng cáo — XNQC*) before advertising.
-   - **Ordinary Food vs Health Supplements (`ordinary_food` vs `health_supplement` — Decree `15/2018/NĐ-CP` `vn/nd/2018/15-2018-nd-cp`, replacing expired `38/2012/NĐ-CP`):**
+   - **Ordinary Food vs Health Supplements (`ordinary_food` vs `health_supplement` — Decree `15/2018/NĐ-CP` `vn/nd/2018/15-nd-cp`, replacing expired `38/2012/NĐ-CP`):**
      - **Ordinary prepackaged food:** Require Self-Declaration (*Tự công bố sản phẩm*, Art. 4–5).
      - **Health supplements / functional foods (*Thực phẩm bảo vệ sức khỏe*):** Require MOH/VFA Product Registration Certificate (*Giấy tiếp nhận đăng ký bản công bố sản phẩm*, Art. 6–8) — **`HOLD`** if unlawfully filed as ordinary food self-declaration.
      - **Mandatory Art. 26–27 Advertising Gate:** Require prior Advertising Content Confirmation (*Giấy xác nhận nội dung quảng cáo*) AND the exact verbatim mandatory Vietnamese disclaimer under **Art. 27(2) Decree `15/2018/NĐ-CP`**: `"Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh"` (`HOLD` if missing on health supplement ad copy).
-   - **Medical Devices (`medical_device` — Decree `98/2021/NĐ-CP` `vn/nd/2021/98-2021-nd-cp` amended by Decree `07/2023/NĐ-CP` `vn/nd/2023/07-2023-nd-cp`, replacing expired `36/2016/NĐ-CP`):**
+   - **Medical Devices (`medical_device` — Decree `98/2021/NĐ-CP` `vn/nd/2021/98-nd-cp` amended by Decree `07/2023/NĐ-CP` `vn/nd/2023/07-nd-cp`, replacing expired `36/2016/NĐ-CP`):**
      - **Class A / Class B:** Require Declaration of Applicable Standards (*Số công bố tiêu chuẩn áp dụng*).
      - **Class C / Class D:** Require MOH Circulation Registration Number (*Số đăng ký lưu hành*) — **`HOLD`** if relying on standards declaration or self-declaration.
    - **Pharmacy (`pharmacy` — Pharmacy Law `105/2016/QH13` `vn/luat/2016/105-2016-qh13` amended by Law `44/2024/QH15` `vn/luat/2024/44-2024-qh15`, effective `2025-07-01`):**
