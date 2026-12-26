@@ -357,11 +357,11 @@ describe("Wave v0.15.0 MCP directory manifests, OpenAI/Gemini connectors & cross
           "2025-03-26",
           `${label} report.protocol_version must be 2025-03-26`
         );
-        assert.equal(report.tool_count, 22, `${label} report.tool_count must be 22`);
+        assert.equal(report.tool_count, 25, `${label} report.tool_count must be 25`);
         assert.equal(
           report.expected_tool_count,
-          22,
-          `${label} report.expected_tool_count must be 22`
+          25,
+          `${label} report.expected_tool_count must be 25`
         );
         assert.deepEqual(
           report.missing_tools,
