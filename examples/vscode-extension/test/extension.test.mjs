@@ -1702,6 +1702,10 @@ describe("End-to-end offline extension integration against loopback mock server"
     });
     assert.equal(cfgOut.validation.valid, true);
     assert.equal(cfgOut.tools.length, 22);
+    assert.ok(
+      host.outputLines.some((l) => l.includes("Bearer ${env:DOS_API_KEY}")),
+      "configureMcp Output Channel log must preserve ${env:DOS_API_KEY} placeholder"
+    );
 
     const invokeOut = await host.vscodeApi.commands.executeCommand("dosLaw.invokeMcpTool", {
       toolName: "search_laws",
@@ -1877,7 +1881,7 @@ describe("End-to-end offline extension integration against loopback mock server"
     const negatedDiags = await ext.auditDocument(negatedDoc, { asOfDate: "2026-07-01" });
     assert.equal(negatedDiags.length, 0, "Compliant negated prohibitions and disclaimers must have zero false positives");
 
-    // Unrelated prohibition earlier in clause MUST NOT suppress real violations
+    // Unrelated prohibition earlier or later in clause MUST NOT suppress real violations
     assert.equal(
       analyzeComplianceDocument(
         "Căn hộ hình thành trong tương lai: Bên mua không được hoàn lại tiền đặt cọc 10%.",
@@ -1888,12 +1892,70 @@ describe("End-to-end offline extension integration against loopback mock server"
     );
     assert.equal(
       analyzeComplianceDocument(
+        "Căn hộ hình thành trong tương lai: Đặt cọc 10% không được hoàn lại.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "RE_OFFPLAN_DEPOSIT_CAP_EXCEEDED").length,
+      1,
+      "Trailing non-refundable clause must NOT suppress 10% off-plan deposit error"
+    );
+    assert.equal(
+      analyzeComplianceDocument(
         "Dự án bất động sản: Khách hàng không nhận hóa đơn khi thanh toán bằng tiền mặt.",
         { asOfDate: "2026-07-01" }
       ).filter((f) => f.code === "RE_ENTERPRISE_CASH_PAYMENT").length,
       1,
       "Cash payment with unrelated earlier negation must still be flagged"
     );
+    assert.equal(
+      analyzeComplianceDocument(
+        "Dự án bất động sản: Thanh toán bằng tiền mặt chậm sẽ bị phạt.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "RE_ENTERPRISE_CASH_PAYMENT").length,
+      1,
+      "Late-payment penalty clause must NOT suppress cash-payment error"
+    );
+
+    // `disallow` identifiers and prose must NOT match `allow` cash payment patterns
+    assert.equal(
+      analyzeComplianceDocument(
+        "const realEstate = { disallowCashPayment: true };\n// We disallow cash payment.",
+        { asOfDate: "2026-07-01", languageId: "typescript" }
+      ).filter((f) => f.code === "RE_ENTERPRISE_CASH_PAYMENT").length,
+      0
+    );
+
+    // Comma form of Art. 27 health supplement disclaimer must be accepted without false positive
+    assert.equal(
+      analyzeComplianceDocument(
+        "Thực phẩm bảo vệ sức khỏe Nano. Thực phẩm này không phải là thuốc, không có tác dụng thay thế thuốc chữa bệnh.",
+        { asOfDate: "2026-07-01" }
+      ).length,
+      0
+    );
+
+    // Historical threshold transition notes (300M -> 400M and 20M -> 5M) must NOT be flagged
+    assert.equal(
+      analyzeComplianceDocument(
+        "Quyết định 11/2023/QĐ-TTg tăng ngưỡng báo cáo AML từ 300 triệu đồng lên 400 triệu đồng.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_AML_LEGACY_THRESHOLD").length,
+      0
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "Ngưỡng khấu trừ thuế GTGT không dùng tiền mặt giảm từ 20 triệu đồng xuống 5 triệu đồng.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY").length,
+      0
+    );
+
+    // Unseparated `>= 20000000 VND` preserves original unit suffix (`5000000 VND`)
+    const unsepVat = analyzeComplianceDocument(
+      "Input VAT cashless deduction for invoices >= 20000000 VND.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY");
+    assert.equal(unsepVat.length, 1);
+    assert.equal(unsepVat[0].quickFix.replacement, "5000000 VND");
 
     // Trailing low-value biometric cap ("từ 10 triệu đồng trở xuống") must NOT trigger error
     assert.equal(

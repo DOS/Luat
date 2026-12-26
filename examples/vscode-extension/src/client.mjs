@@ -189,7 +189,10 @@ export function redactSecrets(text, extraSecrets = []) {
   ).sort((a, b) => b.length - a.length);
 
   let out = String(text ?? "")
-    .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
+    .replace(
+      /Bearer\s+(?!\$\{(?:input:dos_api_key|env:DOS_API_KEY)\})[^\s"',;]+/gi,
+      "Bearer [REDACTED]"
+    )
     .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]")
     .replace(/whsec_[A-Za-z0-9_.-]+/g, "whsec_[REDACTED]");
 

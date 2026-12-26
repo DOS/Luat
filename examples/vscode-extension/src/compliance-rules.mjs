@@ -368,7 +368,7 @@ const DIRECT_PROHIBITION_PREFIX_RE =
   /(?:(?<![\p{L}\d])(?:nghiêm\s+cấm|cấm|không(?:\s+(?:được(?:\s+(?:phép|nhận|thu))?|cho\s+phép|hỗ\s+trợ|chấp\s+nhận|thực\s+hiện|áp\s+dụng|nhận|thu|có\s+tác\s+dụng|phải(?:\s+là)?(?:\s+thuốc)?|dùng(?:\s+để)?))?)(?:\s+(?:mọi\s+hình\s+thức|các\s+hình\s+thức|hình\s+thức|hành\s+vi|việc|thu|nhận|nhận\s+tiền))?|(?<![A-Za-z0-9])(?:(?:do|does|did|must|should|shall|may|will|can)\s+not|cannot|don't|doesn't|mustn't|can't|won't|never|prohibit(?:s|ed|ing)?|forbid(?:s|den|ding)?|ban(?:s|ned|ning)?|not(?:\s+(?:intended\s+to|used\s+to|permitted\s+to|allowed\s+to|for))?)(?:\s+(?:any|all|forms\s+of|accepting|allowing|receiving))?)\s*$/iu;
 
 const TRAILING_PROHIBITION_OR_PENALTY_RE =
-  /(?<![\p{L}\d])(?:bị\s+(?:nghiêm\s+)?cấm|không\s+được(?:\s+(?:phép|chấp\s+nhận|áp\s+dụng))?|sẽ\s+bị\s+(?:xử\s+)?phạt|bị\s+(?:xử\s+)?phạt|là\s+vi\s+phạm)(?![\p{L}\d])|\b(?:is\s+(?:strictly\s+)?(?:prohibited|forbidden|banned|not\s+(?:allowed|permitted))|will\s+be\s+(?:penalized|fined|sanctioned)|is\s+(?:illegal|unlawful))\b/iu;
+  /^\s*(?:(?:bị\s+(?:nghiêm\s+)?cấm|không\s+được(?:\s+(?:phép|chấp\s+nhận|áp\s+dụng))?(?=\s*$)|(?:sẽ\s+)?bị\s+(?:xử\s+)?phạt|là\s+vi\s+phạm)(?![\p{L}\d])|(?:is\s+(?:strictly\s+)?(?:prohibited|forbidden|banned|not\s+(?:allowed|permitted))|will\s+be\s+(?:penalized|fined|sanctioned)|is\s+(?:illegal|unlawful))\b)/iu;
 
 function getFollowingClause(text, end, maxLookahead = 75) {
   const snippet = text.slice(end, Math.min(text.length, end + maxLookahead));
@@ -689,26 +689,26 @@ export function analyzeComplianceDocument(
           title: "Replace real-estate cash payment with mandatory bank transfer (Art. 48 Law 29/2023/QH15)",
         },
         {
-          re: /(?:accept|allow)\s+cash\s+payment/gi,
+          re: /(?<![\p{L}\p{N}_$])(?:accept|allow)\s+cash\s+payment/giu,
           proseNegationCheck: true,
           replacement: "require non-cash bank transfer payment (Art. 48 Law 29/2023/QH15)",
           title: "Replace cash payment with mandatory bank transfer (Art. 48 Law 29/2023/QH15)",
         },
         {
-          re: /(["']?(?:allowCashPayment|allow_cash_payment)["']?\s*[:=]\s*)true\b/g,
+          re: /(?<![\p{L}\p{N}_$])(["']?(?:allowCashPayment|allow_cash_payment)["']?\s*[:=]\s*)true\b/gu,
           replacement: null,
           useBooleanFalse: true,
           title: "Disable enterprise cash payment (Art. 48 Law 29/2023/QH15)",
         },
         {
-          re: /(["']?(?:paymentMethod|payment_method)["']?\s*[:=]\s*)(["'])cash\2/gi,
+          re: /(?<![\p{L}\p{N}_$])(["']?(?:paymentMethod|payment_method)["']?\s*[:=]\s*)(["'])cash\2/giu,
           replacement: null,
           title: 'Switch real-estate enterprise payment method to "bank_transfer" (Art. 48 Law 29/2023/QH15)',
         },
         ...(languageId === "yaml"
           ? [
               {
-                re: /((?:paymentMethod|payment_method)\s*:\s*)cash\b/gi,
+                re: /(?<![\p{L}\p{N}_$])((?:paymentMethod|payment_method)\s*:\s*)cash\b/giu,
                 replacement: null,
                 unquotedBankTransfer: true,
                 title: "Switch YAML real-estate payment method to bank_transfer (Art. 48 Law 29/2023/QH15)",
@@ -784,6 +784,14 @@ export function analyzeComplianceDocument(
             localWindow
           ) && !/(?:threshold|ngưỡng|large[-_\s]?value|giá\s+trị\s+lớn|lvr|báo\s+cáo\s+giao\s+dịch)/i.test(localWindow);
         if (!hasThresholdOrReportContext || isNonThresholdMoney) {
+          continue;
+        }
+        const after300 = text.slice(end, Math.min(text.length, end + 60));
+        if (
+          /^\s*(?:lên|thành|->|→|\bto\b)\s*(?:mức\s+)?400(?:(?:[.,_]?000){2}(?![.,_]?\d)|(?![.,_]?\d)\s*(?:triệu|M\b))/i.test(
+            after300
+          )
+        ) {
           continue;
         }
         foundLegacy300 = true;
@@ -969,7 +977,7 @@ export function analyzeComplianceDocument(
     // and statutory healthcare law titles ("Luật Khám bệnh, chữa bệnh").
     const disclaimerRanges = [];
     const disclaimerRe =
-      /thực\s+phẩm\s+này\s+không\s+phải\s+là\s+thuốc\s+và\s+không\s+có\s+tác\s+dụng\s+thay\s+thế\s+thuốc\s+chữa\s+bệnh/gi;
+      /thực\s+phẩm\s+này\s+không\s+phải\s+là\s+thuốc(?:\s*,\s*(?:và\s+)?|\s+và\s+)không\s+có\s+tác\s+dụng\s+thay\s+thế\s+thuốc\s+chữa\s+bệnh/gi;
     let dMatch;
     while ((dMatch = disclaimerRe.exec(text)) !== null) {
       disclaimerRanges.push({ start: dMatch.index, end: dMatch.index + dMatch[0].length });
@@ -1185,17 +1193,17 @@ export function analyzeComplianceDocument(
           if (isBiometricDailyContext || isPenaltyOrCapital || !hasLocalCashlessOrDeduction) {
             continue;
           }
+          const after20m = text.slice(amountEnd, Math.min(text.length, amountEnd + 60));
+          if (
+            /^\s*(?:xuống|thành|->|→|\bto\b)\s*(?:mức\s+)?5(?:(?:[.,_]?000){2}(?![.,_]?\d)|(?![.,_]?\d)\s*(?:triệu|M\b))/i.test(
+              after20m
+            )
+          ) {
+            continue;
+          }
         }
 
-        const replacement = amountToken.includes("_")
-          ? "5_000_000"
-          : /triệu/i.test(amountToken)
-            ? "5 triệu đồng"
-            : /,/i.test(amountToken)
-              ? "5,000,000 VND"
-              : /\./i.test(amountToken)
-                ? "5.000.000 đồng"
-                : "5000000";
+        const replacement = amountToken.replace(/^20/, "5");
         pushFinding({
           code: "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY",
           severity: "error",
