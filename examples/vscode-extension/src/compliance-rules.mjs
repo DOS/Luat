@@ -364,39 +364,40 @@ function isPrecededByNegation(text, start) {
   return NEGATION_PREFIX_RE.test(clause);
 }
 
-const MILLION_UNIT_SRC = "(?:triệu(?:\\s+đồng)?|millions?(?:\\s*VND)?\\b|M(?:\\s*VND)?\\b)";
+const MILLION_UNIT_SRC =
+  "(?:triệu(?:\\s+đồng)?(?![\\p{L}\\p{N}_])|millions?(?:\\s*VND)?(?![\\p{L}\\p{N}_])|M(?:\\s*VND)?(?![\\p{L}\\p{N}_]))";
 
 function vndAmountSrc(n) {
   return `${n}(?:(?:[.,_]?000){2}(?![.,_]?\\d)(?:\\s*(?:VND|VNĐ|đồng))?|(?![.,_]?\\d)\\s*${MILLION_UNIT_SRC})`;
 }
 
-const AMOUNT_400M_RE = new RegExp(`(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(400)}`, "i");
-const AMOUNT_10M_RE = new RegExp(`(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(10)}`, "i");
-const AMOUNT_20M_RE = new RegExp(`(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(20)}`, "i");
+const AMOUNT_400M_RE = new RegExp(`(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(400)}`, "iu");
+const AMOUNT_10M_RE = new RegExp(`(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(10)}`, "iu");
+const AMOUNT_20M_RE = new RegExp(`(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(20)}`, "iu");
 const TRANSITION_TO_400M_RE = new RegExp(
   `^\\s*(?:lên|thành|->|→|\\bto\\b)\\s*(?:mức\\s+)?${vndAmountSrc(400)}`,
-  "i"
+  "iu"
 );
 const TRANSITION_TO_5M_RE = new RegExp(
   `^\\s*(?:xuống|thành|->|→|\\bto\\b)\\s*(?:mức\\s+)?${vndAmountSrc(5)}`,
-  "i"
+  "iu"
 );
 const LOW_VALUE_10M_RE = new RegExp(
   `(?:dưới|<=|nhỏ\\s+hơn|không\\s+quá|tối\\s+đa|under|below|up\\s+to|at\\s+or\\s+below)\\s*${vndAmountSrc(10)}|(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(10)}\\s*(?:trở\\s+xuống|or\\s+(?:less|below))`,
-  "i"
+  "iu"
 );
 const LOW_VALUE_20M_RE = new RegExp(
   `(?:dưới|<=|nhỏ\\s+hơn|không\\s+quá|tối\\s+đa|under|below|up\\s+to|at\\s+or\\s+below)\\s*${vndAmountSrc(20)}|(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(20)}\\s*(?:trở\\s+xuống|or\\s+(?:less|below))`,
-  "i"
+  "iu"
 );
 const LEGACY_300M_SRC = `(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(300)}`;
-const LEGACY_20M_SRC = `(?:(["']?(?:(?:vat)?cashless(?:Vat)?Threshold(?:Vnd)?|(?:vat_)?cashless_threshold(?:_vnd)?)["']?\\s*[:=]\\s*)|(?:>=\\s*|\\b(?:invoices?\\s+of|under|from|từ|dưới)\\s+))(?<!\\d)(?<!\\d[.,_])(${vndAmountSrc(20)})`;
+const LEGACY_20M_SRC = `(?:(["']?(?:(?:vat)?cashless(?:Vat)?Threshold(?:Vnd)?|(?:vat_)?cashless_threshold(?:_vnd)?)["']?\\s*[:=]\\s*)|(?:>=\\s*|(?<![\\p{L}\\p{N}_])(?:invoices?\\s+of|under|from|từ|dưới)\\s+))(?<!\\d)(?<!\\d[.,_])(${vndAmountSrc(20)})`;
 
 const DIRECT_PROHIBITION_PREFIX_RE =
   /(?:(?<![\p{L}\d])(?:nghiêm\s+cấm|cấm|không(?:\s+(?:được(?:\s+(?:phép|nhận|thu))?|cho\s+phép|hỗ\s+trợ|chấp\s+nhận|thực\s+hiện|áp\s+dụng|nhận|thu|có\s+tác\s+dụng|phải(?:\s+là)?(?:\s+thuốc)?|dùng(?:\s+để)?))?)(?:\s+(?:mọi\s+hình\s+thức|các\s+hình\s+thức|hình\s+thức|hành\s+vi|việc|thu|nhận|nhận\s+tiền|sử\s+dụng|dùng))?|(?<![A-Za-z0-9])(?:(?:do|does|did|must|should|shall|may|will|can)\s+not|cannot|don't|doesn't|mustn't|can't|won't|never|prohibit(?:s|ed|ing)?|forbid(?:s|den|ding)?|ban(?:s|ned|ning)?|not(?:\s+(?:intended\s+to|used\s+to|permitted\s+to|allowed\s+to|for))?)(?:\s+(?:any|all|forms\s+of|accept|accepting|allow|allowing|permit|permitting|use|using|rely\s+on|relying\s+on|receiving))?)\s*$/iu;
 
 const CURATIVE_AD_BAN_CLAUSE_RE =
-  /(?<![\p{L}\d])(?:nghiêm\s+cấm|cấm|không\s+được(?:\s+phép)?)\s+(?:quảng\s+cáo|ghi|công\s+bố|trình\s+bày|tuyên\s+bố|nêu)\b|\b(?:prohibit(?:s|ed)?|forbid(?:s|den)?|ban(?:s|ned)?|(?:do|does|must|may)\s+not\s+(?:advertise|claim|market))\b/iu;
+  /(?<![\p{L}\d])(?:nghiêm\s+cấm|cấm|không\s+được(?:\s+phép)?)\s+(?:quảng\s+cáo|ghi|công\s+bố|trình\s+bày|tuyên\s+bố|nêu)(?![\p{L}\d])|\b(?:prohibit(?:s|ed)?|forbid(?:s|den)?|ban(?:s|ned)?|(?:do|does|must|may)\s+not\s+(?:advertise|claim|market))\b/iu;
 
 const TRAILING_PROHIBITION_OR_PENALTY_RE =
   /^\s*(?:(?:bị\s+(?:nghiêm\s+)?cấm|không\s+được(?:\s+(?:phép|chấp\s+nhận|áp\s+dụng))?(?=\s*$)|(?:sẽ\s+)?bị\s+(?:xử\s+)?phạt|là\s+vi\s+phạm)(?![\p{L}\d])|(?:is\s+(?:strictly\s+)?(?:prohibited|forbidden|banned|not\s+(?:allowed|permitted))|will\s+be\s+(?:penalized|fined|sanctioned)|is\s+(?:illegal|unlawful))\b)/iu;
@@ -806,7 +807,7 @@ export function analyzeComplianceDocument(
   if (hasFintechAmlContext) {
     // 4a. Legacy 300M VND AML LVR threshold or missing 400M VND LVR/STR check
     if (effectiveDate >= "2023-12-01") {
-      const legacy300Re = new RegExp(LEGACY_300M_SRC, "gi");
+      const legacy300Re = new RegExp(LEGACY_300M_SRC, "giu");
       let foundLegacy300 = false;
       let m;
       while ((m = legacy300Re.exec(text)) !== null) {
@@ -1188,7 +1189,7 @@ export function analyzeComplianceDocument(
         text
       );
     if (hasVatCashlessContext) {
-      const legacy20mRe = new RegExp(LEGACY_20M_SRC, "gi");
+      const legacy20mRe = new RegExp(LEGACY_20M_SRC, "giu");
       let m;
       while ((m = legacy20mRe.exec(text)) !== null) {
         const fullMatch = m[0];

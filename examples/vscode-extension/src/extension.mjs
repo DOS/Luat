@@ -1901,6 +1901,11 @@ export async function activate(context, vscodeApi = null, options = {}) {
       return returnStatus ? { stale: false, diagnostics: [] } : [];
     }
     const uriKey = String(document.uri);
+    const pendingTimer = changeDebounceTimers.get(uriKey);
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      changeDebounceTimers.delete(uriKey);
+    }
     const gen = (auditGenerations.get(uriKey) ?? 0) + 1;
     auditGenerations.set(uriKey, gen);
     const isStale = () => auditGenerations.get(uriKey) !== gen;
@@ -1963,7 +1968,8 @@ export async function activate(context, vscodeApi = null, options = {}) {
         }
         if (event?.document?.uri) {
           const uriKey = String(event.document.uri);
-          auditGenerations.set(uriKey, (auditGenerations.get(uriKey) ?? 0) + 1);
+          const changeGen = (auditGenerations.get(uriKey) ?? 0) + 1;
+          auditGenerations.set(uriKey, changeGen);
           diagnosticCollection.delete(event.document.uri);
           verificationDiagnostics.delete(event.document.uri);
           const existingTimer = changeDebounceTimers.get(uriKey);
@@ -1971,10 +1977,14 @@ export async function activate(context, vscodeApi = null, options = {}) {
           const doc = event.document;
           const timer = setTimeout(() => {
             changeDebounceTimers.delete(uriKey);
+            if (auditGenerations.get(uriKey) !== changeGen) {
+              return;
+            }
             auditDocumentCitations(doc, diagnosticCollection, {
               client: null,
               vscodeApi: api,
               asOfDate: formatVietnamIsoDate(),
+              isStale: () => auditGenerations.get(uriKey) !== changeGen,
               enableVerticalDiagnostics: getVerticalDiagnosticsEnabled(api, doc.uri),
             }).catch((err) => {
               logSafe(`[auditDocument:change] ERROR: ${err?.message ?? err}`);

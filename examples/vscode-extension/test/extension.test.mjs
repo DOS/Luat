@@ -305,6 +305,9 @@ function createMockVscodeHost({
     emitChange(doc, contentChanges = [{ text: "edit" }]) {
       for (const fn of changeListeners) fn({ document: doc, contentChanges });
     },
+    emitSave(doc) {
+      for (const fn of saveListeners) fn(doc);
+    },
     emitClose(doc) {
       for (const fn of closeListeners) fn(doc);
     },
@@ -2004,10 +2007,32 @@ describe("End-to-end offline extension integration against loopback mock server"
     );
     assert.equal(
       analyzeComplianceDocument(
-        "Nghiêm cấm quảng cáo thực phẩm chức năng có tác dụng chữa bệnh. Quảng cáo mỹ phẩm chữa bệnh bị nghiêm cấm.",
+        "Nghiêm cấm quảng cáo thực phẩm chức năng có tác dụng chữa bệnh. Không được công bố thực phẩm chức năng có tác dụng chữa bệnh. Không được tuyên bố thực phẩm bảo vệ sức khỏe chữa bệnh. Quảng cáo mỹ phẩm chữa bệnh bị nghiêm cấm.",
         { asOfDate: "2026-07-01" }
       ).filter((f) => f.code === "HEALTH_PROHIBITED_CURATIVE_CLAIM").length,
       0
+    );
+
+    // Vietnamese words starting with 'm' ("300 mẫu", "300 mét") must NOT match "300M"
+    assert.equal(
+      analyzeComplianceDocument(
+        "Báo cáo 300 mẫu giao dịch rửa tiền (ngưỡng báo cáo 400 triệu đồng).",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_AML_LEGACY_THRESHOLD").length,
+      0
+    );
+
+    // Change -> immediate save -> wait >150ms must NOT let offline debounce overwrite live diagnostics
+    const raceDoc = createMockDocument("file:///race.md", "Expired doc: vn/nd/2010/51-nd-cp");
+    const raceHost = createMockVscodeHost({ baseUrl, activeDocument: raceDoc });
+    await raceHost.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
+    const raceExt = await activate(raceHost.context, raceHost.vscodeApi);
+    raceHost.emitChange(raceDoc, [{ text: "edit" }]);
+    await raceExt.auditDocument(raceDoc, { asOfDate: "2026-01-01" });
+    await new Promise((r) => setTimeout(r, 200));
+    assert.ok(
+      raceExt.diagnosticCollection.get("file:///race.md").some((d) => d.code === "EXPIRED_CITATION"),
+      "Live EXPIRED_CITATION diagnostic must survive after change -> save -> debounce window"
     );
 
     // Adjacent sentences ending in digits (QH13. / QH15.) must NOT suppress superseded-statute Error + QuickFix
