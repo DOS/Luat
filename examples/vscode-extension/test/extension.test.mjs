@@ -1384,6 +1384,39 @@ describe("End-to-end offline extension integration against loopback mock server"
     assert.equal(host.secretStore.get(API_KEY_SECRET_KEY), undefined, "401 must clear invalid key");
     assert.ok(host.notifications.error.some((m) => m.includes("HTTP 401")));
     assert.ok(host.outputLines.every((line) => !line.includes(FAKE_TEST_KEY)));
+
+    // Late 401 from an in-flight HS hover with an old key must NOT delete a newly stored replacement key
+    const NEW_KEY = ["dos", "sk", "test", "mock", "002"].join("_");
+    let releaseHs401;
+    const deferredHsFetch = () =>
+      new Promise((resolveFetch) => {
+        releaseHs401 = () =>
+          resolveFetch(
+            new Response(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "expired" } }), {
+              status: 401,
+              headers: { "Content-Type": "application/json" },
+            })
+          );
+      });
+    const hsDoc = createMockDocument("file:///hs-race.md", "HS 8471.30.20");
+    const hsRaceHost = createMockVscodeHost({ baseUrl, activeDocument: hsDoc });
+    await hsRaceHost.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
+    const hsRaceExt = await activate(hsRaceHost.context, hsRaceHost.vscodeApi, {
+      fetchImpl: deferredHsFetch,
+    });
+    const pendingHover = hsRaceExt.hoverProvider.provideHover(
+      hsDoc,
+      new hsRaceHost.vscodeApi.Position(0, 5)
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    await hsRaceHost.context.secrets.store(API_KEY_SECRET_KEY, NEW_KEY);
+    releaseHs401();
+    await pendingHover;
+    assert.equal(
+      hsRaceHost.secretStore.get(API_KEY_SECRET_KEY),
+      NEW_KEY,
+      "In-flight HS hover 401 for old key must preserve newly saved replacement key"
+    );
   });
 
   it("detects 8-digit HS codes without MST/CCCD false positives and runs dosLaw.lookupHsTariff + HS HoverProvider", async () => {

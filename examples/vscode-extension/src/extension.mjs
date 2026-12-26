@@ -164,15 +164,20 @@ export function getVerticalDiagnosticsEnabled(vscodeApi, resourceUri = undefined
  */
 export async function clearStoredApiKey(context, rejectedKey = null) {
   if (typeof context?.secrets?.delete !== "function") {
-    return;
+    return false;
   }
-  if (typeof rejectedKey === "string" && rejectedKey.trim().length > 0 && typeof context?.secrets?.get === "function") {
+  if (
+    typeof rejectedKey === "string" &&
+    rejectedKey.trim().length > 0 &&
+    typeof context?.secrets?.get === "function"
+  ) {
     const current = (await context.secrets.get(API_KEY_SECRET_KEY))?.trim() ?? "";
-    if (current && current !== rejectedKey.trim()) {
-      return;
+    if (!current || current !== rejectedKey.trim()) {
+      return false;
     }
   }
   await context.secrets.delete(API_KEY_SECRET_KEY);
+  return true;
 }
 
 /**
@@ -810,12 +815,25 @@ export async function activate(context, vscodeApi = null, options = {}) {
   async function handleCommandError(commandName, err, apiKey) {
     if (err?.status === 401) {
       hoverCache.clear();
-      await clearStoredApiKey(context, apiKey);
+      const cleared = await clearStoredApiKey(context, apiKey);
       const safe = redactSecrets(err?.message || String(err), [apiKey]);
-      logSafe(`[${commandName}] 401 Unauthorized — cleared stored API key from SecretStorage: ${safe}`, apiKey);
-      api.window.showErrorMessage(
-        "DOS Law: API key was rejected (HTTP 401) and cleared from SecretStorage. Run the command again to enter a valid key."
-      );
+      if (cleared) {
+        logSafe(
+          `[${commandName}] 401 Unauthorized — cleared stored API key from SecretStorage: ${safe}`,
+          apiKey
+        );
+        api.window.showErrorMessage(
+          "DOS Law: API key was rejected (HTTP 401) and cleared from SecretStorage. Run the command again to enter a valid key."
+        );
+      } else {
+        logSafe(
+          `[${commandName}] 401 Unauthorized for superseded key — preserved newer SecretStorage key: ${safe}`,
+          apiKey
+        );
+        api.window.showErrorMessage(
+          "DOS Law: Previous API key was rejected (HTTP 401); your newer stored API key was preserved. Retry the command."
+        );
+      }
       return;
     }
     const safe = redactSecrets(err?.message || String(err), [apiKey]);
@@ -1817,7 +1835,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
           } catch (err) {
             if (err?.status === 401) {
               hoverCache.clear();
-              await clearStoredApiKey(context);
+              await clearStoredApiKey(context, apiKey);
             }
             const safe = redactSecrets(err?.message || String(err), [apiKey]);
             const md = new api.MarkdownString(
