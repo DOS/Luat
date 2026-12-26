@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-26
+
+### Added
+- **26th `MCP 2025-03-26` Tool (`check_pit_bhxh_2026`) & Decree `253/2026/NĐ-CP` Art. 50(2) Short-Term 10% PIT Threshold (`mcp/tools.json`, `docs/openapi-v1.yaml`, `sdks/`, `connectors/`, `examples/`, `#700`, PR `#701`):** Expanded `mcp/tools.json` (`25 -> 26` tools: 21 Free read-only + 5 Paid; 25 Read-Only + 1 Write) and `server.json` with **`check_pit_bhxh_2026`** covering Law `109/2025/QH15` 5-bracket PIT from 2026 vs legacy 2025 7-bracket PIT, Law `41/2024/QH15` BHXH, Law `74/2025/QH15` BHTN, and **Decree `253/2026/NĐ-CP` Art. 50(2)** short-term resident 10% PIT withholding threshold (`5,000,000 VNĐ` from `2026-07-01` vs `2,000,000 VNĐ` prior, with `has_valid_pit_commitment` and `individual_withholding_request`), with full typed inputs, validation & tests in TypeScript, Python (sync/async), and Go plus pass-through MCP helpers & conformance parity in PHP, .NET, Java, Rust, and Ruby, AI agent framework & IDE connectors, DOS Claw guardrails, MCP Conformance Harness, OTel/Grafana/Datadog dashboards, and bilingual docs (`docs/{,en/,vi/}mcp-tools.md`, `site/llms*.txt`, `site/app.js`).
+
+### Changed
+- **Atomic `v0.56.0` Release Prep (`#700`):** Updated `CHANGELOG.md`, `ROADMAP*.md`, and `examples/browser-extension/CHROMEWEBSTORE.md`, synced `docs/en/**`, rebuilt `site/**` (`llms.txt`, `llms-full.txt`, `site/dist/`), and atomically bumped all active version anchors across all 8 SDKs, `server.json`, 20 Agent Skills, starters, extensions, connectors, collections, workflows, scripts, and tests from `0.55.0` to `0.56.0`.
+
 ## [0.55.0] - 2026-12-26
 
 ### Added

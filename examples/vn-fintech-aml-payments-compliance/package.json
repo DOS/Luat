@@ -1,6 +1,6 @@
 {
   "name": "vn-fintech-aml-payments-compliance",
-  "version": "0.55.0",
+  "version": "0.56.0",
   "private": true,
   "description": "Zero-dependency Node.js 20+ ESM CLI & loopback HTTP compliance starter for Vietnam FinTech, payment intermediaries, and enterprise disbursement batches auditing AML Law 14/2022/QH15, Decision 11/2023/QĐ-TTg (400M VND), Decree 52/2024/NĐ-CP, SBV biometric authentication (2345/QĐ-NHNN & Circular 17/2024/TT-NHNN), VAT cashless threshold (Law 48/2024/QH15), and PDPA (Decree 13/2023/NĐ-CP -> Law 91/2025/QH15) via DOS Legal Core (https://api.dos.ai/v1/law).",
   "license": "Apache-2.0",

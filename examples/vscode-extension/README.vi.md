@@ -1,6 +1,6 @@
 # DOS.AI Pháp luật Việt Nam & Án lệ — Extension cho VS Code & Cursor
 
-> Extension **không phụ thuộc thư viện bên thứ ba (zero-dependency)** (`v0.55.0`, Apache-2.0) cho VS Code / Cursor / Windsurf với đầy đủ **22 công cụ MCP 2025-03-26** (`https://api.dos.ai/mcp/law`) và **37 API REST v1** (`https://api.dos.ai/v1/law`), **Án lệ TANDTC**, Thủ tục hành chính DVCQG (**TTHC `#545`**), tra cứu **mã HS & 21 biểu thuế FTA**, Hover xem trước Canonical ELI/AKN URI và chẩn đoán + sửa nhanh (Quick Fix) tuân thủ **4 lĩnh vực doanh nghiệp Việt Nam**.
+> Extension **không phụ thuộc thư viện bên thứ ba (zero-dependency)** (`v0.56.0`, Apache-2.0) cho VS Code / Cursor / Windsurf với đầy đủ **22 công cụ MCP 2025-03-26** (`https://api.dos.ai/mcp/law`) và **37 API REST v1** (`https://api.dos.ai/v1/law`), **Án lệ TANDTC**, Thủ tục hành chính DVCQG (**TTHC `#545`**), tra cứu **mã HS & 21 biểu thuế FTA**, Hover xem trước Canonical ELI/AKN URI và chẩn đoán + sửa nhanh (Quick Fix) tuân thủ **4 lĩnh vực doanh nghiệp Việt Nam**.
 
 English guide: [README.md](./README.md)
 

@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md) · [Danh mục Workflows](../README.vi.md) · [Tài liệu chính](../../README.vi.md)
 
-Bộ mẫu **GitLab CI** tái sử dụng (GitLab.com & Self-Hosted) không phụ thuộc thư viện bên thứ ba kèm bộ chạy Node.js 20+ ESM (`scripts/gitlab-legal-gate.mjs`) kết nối trực tiếp tới DOS Legal Core REST API ([`https://api.dos.ai/v1/law`](https://luat.app/api-mcp), phiên bản CLI tham chiếu `@dos.ai/law@0.55.0`, ảnh Docker cố định `node:22-alpine`).
+Bộ mẫu **GitLab CI** tái sử dụng (GitLab.com & Self-Hosted) không phụ thuộc thư viện bên thứ ba kèm bộ chạy Node.js 20+ ESM (`scripts/gitlab-legal-gate.mjs`) kết nối trực tiếp tới DOS Legal Core REST API ([`https://api.dos.ai/v1/law`](https://luat.app/api-mcp), phiên bản CLI tham chiếu `@dos.ai/law@0.56.0`, ảnh Docker cố định `node:22-alpine`).
 
 ---
 
@@ -39,7 +39,7 @@ Bộ mẫu **GitLab CI** tái sử dụng (GitLab.com & Self-Hosted) không ph�
 
 ## Kiểm soát bảo mật & vệ sinh hợp đồng
 
-- **Cố định phiên bản:** `node:22-alpine`, `@dos.ai/law@0.55.0`, không cài gói bên thứ ba (`dependencies: {}`).
+- **Cố định phiên bản:** `node:22-alpine`, `@dos.ai/law@0.56.0`, không cài gói bên thứ ba (`dependencies: {}`).
 - **Danh sách URL cho phép & chống SSRF fail-closed:** Chỉ cho phép `https://api.dos.ai/v1/law` (và `https://beta-api.dos.ai/v1/law`) cổng HTTPS 443 mặc định; liên kết DVCQG cố định tại `https://dichvucong.gov.vn/`; liên kết cổng tra cứu cố định tại `https://luat.app/`; `redirect: "manual"` chặn mọi phản hồi 3xx; giới hạn kích thước phản hồi tối đa 2 MiB.
 - **Chống vượt thư mục & symlink:** Toàn bộ tệp đầu vào, glob và tệp báo cáo đầu ra được xác thực từng phân đoạn bên trong thư mục workspace.
 - **Ẩn bí mật đệ quy:** Tự động che `DOS_API_KEY`, token `Bearer`, `whsec_`, GitLab PAT (`glpat-`) trong toàn bộ báo cáo JSON, Markdown và thông báo lỗi.

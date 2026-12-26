@@ -5,7 +5,7 @@ description: Batch-audit `.docx`, `.md`, and `.txt` legal document folders acros
 
 # Vietnam Batch `.docx` / Cloud Drive Legal Folder Auditor (`api.dos.ai/mcp/law`)
 
-Batch-audit `.docx`, `.md`, and `.txt` contracts, corporate SOPs, and legal templates stored in local synced directories, **Google Drive API v3**, or **Microsoft Graph SharePoint / OneDrive** document libraries against **DOS Legal Core** (`https://api.dos.ai/mcp/law` or `dos-law-check mcp-proxy` from `@dos.ai/law@0.55.0` with `$DOS_API_KEY`, and REST v1 `https://api.dos.ai/v1/law`).
+Batch-audit `.docx`, `.md`, and `.txt` contracts, corporate SOPs, and legal templates stored in local synced directories, **Google Drive API v3**, or **Microsoft Graph SharePoint / OneDrive** document libraries against **DOS Legal Core** (`https://api.dos.ai/mcp/law` or `dos-law-check mcp-proxy` from `@dos.ai/law@0.56.0` with `$DOS_API_KEY`, and REST v1 `https://api.dos.ai/v1/law`).
 
 > **Disclaimer:** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
 >

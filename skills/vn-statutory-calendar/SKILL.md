@@ -5,7 +5,7 @@ description: "Plan deterministic Vietnam statutory tax, accounting, BHXH, and re
 
 # Vietnam Statutory Legal, Tax & BHXH Calendar (`.ics` RFC 5545) (`api.dos.ai/mcp/law`)
 
-Plan and verify enterprise Vietnamese statutory tax, accounting, social insurance (BHXH/BHYT/BHTN), and regulatory cutover deadlines (`2025`–`2027`, `Asia/Ho_Chi_Minh` / UTC+7) and export standards-compliant **RFC 5545 `.ics`** calendar schedules via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.55.0` with `$DOS_API_KEY`) and REST v1 (`https://api.dos.ai/v1/law`).
+Plan and verify enterprise Vietnamese statutory tax, accounting, social insurance (BHXH/BHYT/BHTN), and regulatory cutover deadlines (`2025`–`2027`, `Asia/Ho_Chi_Minh` / UTC+7) and export standards-compliant **RFC 5545 `.ics`** calendar schedules via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.56.0` with `$DOS_API_KEY`) and REST v1 (`https://api.dos.ai/v1/law`).
 
 > **Disclaimer:** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
 >

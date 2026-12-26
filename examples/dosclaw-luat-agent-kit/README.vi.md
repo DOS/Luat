@@ -31,10 +31,10 @@ node src/cli.mjs validate
 node src/cli.mjs harness
 
 # 3. Xem trước thông báo phát hành cho 4 kênh (Telegram, Discord, Zalo, Facebook)
-node src/cli.mjs render-broadcast --tag v0.55.0 --mode draft
+node src/cli.mjs render-broadcast --tag v0.56.0 --mode draft
 
 # 4. Xem payload yêu cầu Direct Agent Chat API đã ẩn bí mật (không gửi HTTP thực tế)
-node src/cli.mjs send --tag v0.55.0 --mode draft --dry-run
+node src/cli.mjs send --tag v0.56.0 --mode draft --dry-run
 
 # 5. Chạy bộ kiểm thử đơn vị và loopback
 node --test test/*.test.mjs

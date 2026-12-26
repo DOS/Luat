@@ -5,7 +5,7 @@ description: Perform Vietnamese Labor Code, social insurance (BHXH), employment 
 
 # Vietnamese Labor, BHXH & Regional Minimum-Wage HR Check (`api.dos.ai/mcp/law`)
 
-Audit Vietnamese employment rules, social/health/unemployment insurance (BHXH/BHYT/BHTN), and regional minimum-wage compliance using `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.55.0` with `DOS_API_KEY`).
+Audit Vietnamese employment rules, social/health/unemployment insurance (BHXH/BHYT/BHTN), and regional minimum-wage compliance using `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.56.0` with `DOS_API_KEY`).
 
 ## Mandatory Jurisdiction & Safety Rules
 

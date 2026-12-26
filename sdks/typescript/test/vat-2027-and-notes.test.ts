@@ -9,7 +9,7 @@ import {
   type CheckVat2027Result,
 } from "../src/index.js";
 
-describe("v0.55.0 check_vat_2027, Decree 141/441 screeners & modifying_edges[].notes", () => {
+describe("v0.56.0 check_vat_2027, Decree 141/441 screeners & modifying_edges[].notes", () => {
   it("exports COMPLIANCE_SCREENER_MCP_TOOL_NAMES and calls check_vat_2027 via MCP", async () => {
     assert.deepEqual(COMPLIANCE_SCREENER_MCP_TOOL_NAMES, [
       "screen_decree_141",

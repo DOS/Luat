@@ -69,7 +69,7 @@ function collectFiles(dir) {
 }
 
 describe("examples/vn-real-estate-land-law-compliance repo-level contract & hygiene (Issue #660)", () => {
-  it("ships all required files and valid zero-dependency package.json pinned at 0.55.0", () => {
+  it("ships all required files and valid zero-dependency package.json pinned at 0.56.0", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(
         existsSync(join(STARTER_DIR, rel)),
@@ -79,7 +79,7 @@ describe("examples/vn-real-estate-land-law-compliance repo-level contract & hygi
 
     const pkg = JSON.parse(readFileSync(join(STARTER_DIR, "package.json"), "utf8"));
     assert.equal(pkg.name, "vn-real-estate-land-law-compliance");
-    assert.equal(pkg.version, "0.55.0");
+    assert.equal(pkg.version, "0.56.0");
     assert.equal(pkg.private, true);
     assert.equal(pkg.type, "module");
     assert.equal(pkg.license, "Apache-2.0");

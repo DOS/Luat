@@ -1,6 +1,6 @@
 {
   "name": "vn-accounting-einvoice-bridge",
-  "version": "0.55.0",
+  "version": "0.56.0",
   "private": true,
   "description": "Zero-dependency Node.js 20+ ESM E-Invoice & MST compliance bridge starter for MISA AMIS Accounting/meInvoice, Fast Accounting, and Base.vn Workflow calling DOS Legal Core (https://api.dos.ai/v1/law).",
   "license": "Apache-2.0",

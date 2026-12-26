@@ -1,6 +1,6 @@
 {
   "name": "dos-law-zalo-miniapp-compliance",
-  "version": "0.55.0",
+  "version": "0.56.0",
   "private": true,
   "description": "Zero-dependency Zalo Mini App & Node.js 20+ BFF starter for Vietnam e-commerce seller compliance (HS/21-FTA import tariffs, DVCQG TTHC sub-licenses & legal-basis drift, and Law 48/2024/QH15 5M VND cashless e-invoice & supplier MST risk checks) powered by https://api.dos.ai/v1/law.",
   "license": "Apache-2.0",

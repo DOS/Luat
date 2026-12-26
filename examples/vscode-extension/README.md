@@ -1,6 +1,6 @@
 # DOS.AI Vietnamese Law & Precedents — VS Code & Cursor Extension
 
-> **Zero-dependency** VS Code / Cursor / Windsurf extension (`v0.55.0`, Apache-2.0) with full **22-tool MCP 2025-03-26** (`https://api.dos.ai/mcp/law`) and **37-operation REST v1** (`https://api.dos.ai/v1/law`) parity, Supreme People's Court Precedents (**Án lệ TANDTC**), canonical `#545` DVCQG Administrative Procedures (**TTHC**), **21-regime Vietnam HS/FTA** tariff lookup, Canonical ELI/AKN URI hover previews, and inline Vietnam 4-vertical compliance diagnostics & Quick Fixes.
+> **Zero-dependency** VS Code / Cursor / Windsurf extension (`v0.56.0`, Apache-2.0) with full **22-tool MCP 2025-03-26** (`https://api.dos.ai/mcp/law`) and **37-operation REST v1** (`https://api.dos.ai/v1/law`) parity, Supreme People's Court Precedents (**Án lệ TANDTC**), canonical `#545` DVCQG Administrative Procedures (**TTHC**), **21-regime Vietnam HS/FTA** tariff lookup, Canonical ELI/AKN URI hover previews, and inline Vietnam 4-vertical compliance diagnostics & Quick Fixes.
 
 Vietnamese guide: [README.vi.md](./README.vi.md)
 

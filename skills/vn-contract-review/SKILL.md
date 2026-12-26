@@ -5,7 +5,7 @@ description: Review Vietnamese contracts and verify every governing statutory or
 
 # Vietnamese Contract Review & Statutory Grounding (`api.dos.ai/mcp/law`)
 
-Review Vietnamese contract clauses and verify every referenced statute, decree, circular, or statutory cap using the DOS Legal Core MCP server (`https://api.dos.ai/mcp/law`, or local stdio bridge `dos-law-check mcp-proxy` from `@dos.ai/law@0.55.0` with `DOS_API_KEY`).
+Review Vietnamese contract clauses and verify every referenced statute, decree, circular, or statutory cap using the DOS Legal Core MCP server (`https://api.dos.ai/mcp/law`, or local stdio bridge `dos-law-check mcp-proxy` from `@dos.ai/law@0.56.0` with `DOS_API_KEY`).
 
 ## Fail-Closed Contract Review Invariants
 

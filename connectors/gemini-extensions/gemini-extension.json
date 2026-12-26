@@ -1,6 +1,6 @@
 {
   "name": "dos-law",
-  "version": "0.55.0",
+  "version": "0.56.0",
   "description": "Vietnamese bitemporal legal intelligence, Vietnam HS Code & FTA Tariffs (21 regimes), Administrative Procedures (TTHC, https://dichvucong.gov.vn/), Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Regulatory Impact Assessment, and Business Risk extension for Gemini CLI (https://api.dos.ai/mcp/law): Streamable HTTP MCP server with 26 structured tools (21 Free / 5 Paid, 25 Read-Only / 1 Write), Canonical ELI/AKN URI grounding, point-in-time as_of_date checks, and fail-closed GEMINI.md guardrails. Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
   "contextFileName": "GEMINI.md",
   "mcpServers": {

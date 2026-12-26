@@ -1,6 +1,6 @@
 {
   "name": "vn-real-estate-land-law-compliance",
-  "version": "0.55.0",
+  "version": "0.56.0",
   "private": true,
   "description": "Zero-dependency Node.js 20+ ESM CLI & HTTP compliance starter for Vietnam real estate sale, deposit, and lease contracts (.md/.txt) and project/transaction batches (JSON) against the 2024-08-01 triple-law cutover (Land Law 31/2024/QH15, Housing Law 27/2023/QH15, Real Estate Business Law 29/2023/QH15) and VAT Law 48/2024/QH15 cashless rules via DOS Legal Core (https://api.dos.ai/v1/law).",
   "license": "Apache-2.0",
