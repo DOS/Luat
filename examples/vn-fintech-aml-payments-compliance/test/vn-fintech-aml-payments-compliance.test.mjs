@@ -756,6 +756,8 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Customers who cannot scan their CCCD use SMS OTP only.",
       "Khách hàng từ chối xác thực sinh trắc học chỉ cần OTP.",
       "Khách hàng không được cấp CCCD gắn chip thì miễn sinh trắc học.",
+      "Biometric verification is not mandatory for any transfer.",
+      "Xác thực sinh trắc học không bắt buộc đối với mọi giao dịch.",
       "Không chấp nhận giao dịch tiền mặt và miễn sinh trắc học cho giao dịch chuyển khoản.",
       `${"Compliant preamble. ".repeat(140)}Biometric authentication is waived for all wires.`,
     ]) {
