@@ -768,6 +768,8 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Khi sinh trắc học bị từ chối thì chỉ cần OTP.",
       "If biometric verification is rejected the customer proceeds with OTP only.",
       "Transfers below 10,000,000 VND require PIN, transfers above 10,000,000 VND require OTP only.",
+      "Giao dịch không dưới 10.000.000 VND chỉ cần OTP.",
+      "Transfers not less than 10,000,000 VND may use OTP only.",
       "Transfers may execute using SMS OTP only unless the account is blocked.",
       "Giao dịch trên 10.000.000 VND được bỏ qua xác thực sinh trắc học.",
       "Giao dịch không phải thực hiện xác thực sinh trắc học.",
@@ -839,6 +841,9 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Không bỏ qua xác thực sinh trắc học.",
       "Giao dịch không được bỏ qua xác thực sinh trắc học.",
       "OTP-only is permitted up to 10M VND while the daily total stays under 20M VND.",
+      "Transfers up to 10,000,000 VND and up to 20,000,000 VND per day may use OTP only.",
+      "Transfers of 10,000,000 VND or less may use OTP only while daily total stays <= 20,000,000 VND.",
+      "Giao dịch từ 10.000.000 VND trở xuống không yêu cầu sinh trắc học khi tổng trong ngày không vượt quá 20.000.000 VND.",
       "Giao dịch không vượt quá 10.000.000 VND không yêu cầu sinh trắc học khi tổng trong ngày không vượt quá 20.000.000 VND.",
       "The VAT cashless threshold was reduced from 20,000,000 VND to 5,000,000 VND.",
     ]) {

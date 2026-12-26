@@ -2092,7 +2092,7 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
     return matches;
   };
   const bioSubclauseSepRe =
-    /(?:,(?!\d)\s*(?:(?:but|however|yet|whereas|while|and|or|nhưng|tuy\s+nhiên|và|hoặc)(?![\p{L}\p{N}])\s*)?|\(\s*|(?<!\s)\s+(?:but|however|yet|whereas|while|and|or|nhưng|tuy\s+nhiên|và|hoặc)(?![\p{L}\p{N}])\s+)/giu;
+    /(?:,(?!\d)\s*(?:(?:but|however|yet|whereas|while|and|or(?!\s+(?:less|below)(?![\p{L}\p{N}]))|nhưng|tuy\s+nhiên|và|hoặc)(?![\p{L}\p{N}])\s*)?|\(\s*|(?<!\s)\s+(?:but|however|yet|whereas|while|and|or(?!\s+(?:less|below)(?![\p{L}\p{N}]))|nhưng|tuy\s+nhiên|và|hoặc)(?![\p{L}\p{N}])\s+)/giu;
   const bioContrastiveSepRe =
     /(?<![\p{L}\p{N}])(?:but|however|yet|whereas|nhưng|tuy\s+nhiên)(?![\p{L}\p{N}])/iu;
   const plainCommaSepRe = /^\s*,\s*$/;
@@ -2121,7 +2121,7 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
     return parts;
   };
   const below10mCapRe =
-    /(?:dưới|under|below|less\s+than|up\s*to|at\s+most|not\s+exceeding|no\s+more\s+than|tối\s*đa|<=|≤|<|nhỏ\s+hơn|không\s+(?:vượt\s+)?quá)\s*10(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))/iu;
+    /(?:(?:(?<!(?<![\p{L}\p{N}])(?:không|not|no)\s+)(?:dưới|under|below|less\s+than|nhỏ\s+hơn)|up\s*to|at\s+most|not\s+exceeding|no\s+more\s+than|tối\s*đa|<=|≤|<|không\s+(?:vượt\s+)?quá)\s*(?:vnd\s*)?10(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))|(?<![\d.,])10(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))(?:\s*(?:vnd|vnđ|đồng|dong))?\s*(?:trở\s+xuống|or\s+less|or\s+below)(?![\p{L}\p{N}]))/iu;
   const daily20mCapRe =
     /(?<![\d.,])20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))/iu;
 
@@ -2205,8 +2205,10 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
             waiverToSubIdx.set(waiverMatch, subIdx);
           }
 
-          const ownAmountOrUpperRe =
-            /(?:\d|(?<![\p{L}\p{N}])(?:above|over|exceeding|more\s+than|greater\s+than|trên|vượt)(?![\p{L}\p{N}])|>)/iu;
+          const ownUpperQualifierRe =
+            /(?:(?<![\p{L}\p{N}])(?:above|over|exceeding|more\s+than|greater\s+than|not\s+less\s+than|not\s+under|not\s+below|trên|vượt|không\s+dưới|không\s+nhỏ\s+hơn)(?![\p{L}\p{N}])|>)/iu;
+          const capInheritSepRe =
+            /^(?:\s*,\s*|\s*\(\s*|\s*(?:,\s*)?(?:and|và)\s+)$/iu;
           const independentActionVerbRe =
             /(?<![\p{L}\p{N}])(?:require(?:s|d)?|must|shall|should|use(?:s|d)?|allow(?:s|ed)?|permit(?:s|ted)?|cần|dùng|phải|yêu\s+cầu|cho\s+phép)(?![\p{L}\p{N}])/iu;
 
@@ -2215,9 +2217,9 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
             const predicateSegments = [subclauses[idx].text];
             if (
               idx > 0 &&
-              plainCommaSepRe.test(subclauses[idx].leadingSep) &&
+              capInheritSepRe.test(subclauses[idx].leadingSep) &&
               !subHasUnprohibitedWaiver.has(idx - 1) &&
-              !ownAmountOrUpperRe.test(subclauses[idx].text)
+              !ownUpperQualifierRe.test(subclauses[idx].text)
             ) {
               for (let j = idx - 1; j >= 0; j -= 1) {
                 if (subHasUnprohibitedWaiver.has(j) || independentActionVerbRe.test(subclauses[j].text)) {
