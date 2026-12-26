@@ -778,6 +778,8 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Transfers of 50,000,000 VND may be executed without requiring biometric verification.",
       "Giao dịch 50 triệu không cần xác thực bằng sinh trắc học.",
       "Không yêu cầu khách hàng xác thực sinh trắc học.",
+      "Không yêu cầu sinh trắc học đối với khách hàng không được cấp CCCD gắn chip.",
+      "Biometric verification is not required for customers whose CCCD is rejected.",
       "Xác thực sinh trắc học không bắt buộc đối với mọi giao dịch.",
       "Không chấp nhận giao dịch tiền mặt và miễn sinh trắc học cho giao dịch chuyển khoản.",
       `${"Compliant preamble. ".repeat(140)}Biometric authentication is waived for all wires.`,
@@ -839,6 +841,9 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
     for (const compliantWording of [
       "Transfers must not bypass biometric verification.",
       "Transfers must not be executed without requiring biometric verification.",
+      "Transfers above 10,000,000 VND must not be processed using SMS OTP only.",
+      "Do not process transfers using OTP only.",
+      "OTP-only transfers that exceed 10M are blocked.",
       "Transfers up to 10,000,000 VND may use SMS OTP only unless cumulative daily transfers exceed 20,000,000 VND.",
       "Giao dịch dưới 10.000.000 VND có thể chỉ dùng OTP trừ khi tổng giao dịch trong ngày vượt 20.000.000 VND.",
       "Transfers without biometric when above 10M are rejected.",
