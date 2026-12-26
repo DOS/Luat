@@ -5,7 +5,7 @@ description: Research official Vietnamese Supreme People's Court Precedents (Án
 
 # Vietnamese Supreme Court Precedents Research (`api.dos.ai/mcp/law`)
 
-Research and verify official Supreme People's Court of Vietnam precedents (*Án lệ TANDTC*) via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.51.0` with `DOS_API_KEY`).
+Research and verify official Supreme People's Court of Vietnam precedents (*Án lệ TANDTC*) via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.52.0` with `DOS_API_KEY`).
 
 ## Mandatory Guardrails (Án lệ TANDTC Provenance & Statutory Hierarchy)
 

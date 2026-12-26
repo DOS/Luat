@@ -21,7 +21,7 @@ import {
 import { syncWatchlistToNotion } from "./sync.mjs";
 
 function printHelp() {
-  console.log(`DOS Legal Core -> Notion Legal Register Sync (v0.51.0)
+  console.log(`DOS Legal Core -> Notion Legal Register Sync (v0.52.0)
 
 Usage:
   node src/cli.mjs [options]

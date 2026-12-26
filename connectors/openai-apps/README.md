@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Drop-in templates (`Apache-2.0`, `v0.51.0`) for connecting **OpenAI Responses API**, **ChatGPT Remote MCP Connectors**, and **OpenAI Apps SDK** directly to **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, Streamable HTTP, `MCP 2025-03-26`) across all **22 canonical tools (`17 Free / 5 Paid`, `21 Read-Only / 1 Write`)** — including **Vietnam HS Code & FTA Tariffs (21 regimes)** and **DVCQG Administrative Procedures (TTHC, `https://dichvucong.gov.vn/`)** — with fail-closed Vietnamese legal guardrails.
+Drop-in templates (`Apache-2.0`, `v0.52.0`) for connecting **OpenAI Responses API**, **ChatGPT Remote MCP Connectors**, and **OpenAI Apps SDK** directly to **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, Streamable HTTP, `MCP 2025-03-26`) across all **22 canonical tools (`17 Free / 5 Paid`, `21 Read-Only / 1 Write`)** — including **Vietnam HS Code & FTA Tariffs (21 regimes)** and **DVCQG Administrative Procedures (TTHC, `https://dichvucong.gov.vn/`)** — with fail-closed Vietnamese legal guardrails.
 
 > **Disclaimer:** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
 

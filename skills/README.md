@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed around **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, and [`@dos.ai/law@0.51.0`](../sdks/typescript/README.md)) for accurate Vietnamese legal research, Vietnamese Administrative Procedures (*Thủ tục hành chính — TTHC*) lookup, Vietnam HS Code & 21-regime FTA C/O customs audits, Supreme Court Precedents (*Án lệ TANDTC*) research, Official Legal Templates & Forms (*Biểu mẫu pháp lý*) verification, anti-hallucination citation checks, contract review, tax deadline & RFC 5545 `.ics` statutory calendar planning, Labor Code `45/2019` & BHXH `41/2024/QH15` HR audits, e-invoice vendor risk audits, batch `.docx`/Cloud Drive legal folder auditing, regulatory impact assessments, and enterprise compliance monitoring.
+Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed around **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, and [`@dos.ai/law@0.52.0`](../sdks/typescript/README.md)) for accurate Vietnamese legal research, Vietnamese Administrative Procedures (*Thủ tục hành chính — TTHC*) lookup, Vietnam HS Code & 21-regime FTA C/O customs audits, Supreme Court Precedents (*Án lệ TANDTC*) research, Official Legal Templates & Forms (*Biểu mẫu pháp lý*) verification, anti-hallucination citation checks, contract review, tax deadline & RFC 5545 `.ics` statutory calendar planning, Labor Code `45/2019` & BHXH `41/2024/QH15` HR audits, e-invoice vendor risk audits, batch `.docx`/Cloud Drive legal folder auditing, regulatory impact assessments, and enterprise compliance monitoring.
 
 ## Included Skills (16)
 

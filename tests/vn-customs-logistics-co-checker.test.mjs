@@ -64,7 +64,7 @@ function collectFiles(dir) {
 }
 
 describe("examples/vn-customs-logistics-co-checker repo-level contract & hygiene (Issue #637)", () => {
-  it("ships all required files and valid zero-dependency package.json at 0.51.0", () => {
+  it("ships all required files and valid zero-dependency package.json at 0.52.0", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(
         existsSync(join(STARTER_DIR, rel)),
@@ -74,7 +74,7 @@ describe("examples/vn-customs-logistics-co-checker repo-level contract & hygiene
 
     const pkg = JSON.parse(readFileSync(join(STARTER_DIR, "package.json"), "utf8"));
     assert.equal(pkg.name, "vn-customs-logistics-co-checker");
-    assert.equal(pkg.version, "0.51.0");
+    assert.equal(pkg.version, "0.52.0");
     assert.equal(pkg.private, true);
     assert.equal(pkg.type, "module");
     assert.equal(pkg.license, "Apache-2.0");

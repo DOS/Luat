@@ -17,7 +17,7 @@
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
-export const PACKAGE_VERSION = "0.51.0";
+export const PACKAGE_VERSION = "0.52.0";
 export const TOOL_NAME = "vn-fintech-aml-payments-compliance";
 export const USER_AGENT = `dos-law-vn-fintech-aml-payments-compliance/${PACKAGE_VERSION}`;
 export const DEFAULT_DOS_LAW_BASE_URL = "https://api.dos.ai/v1/law";

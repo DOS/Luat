@@ -23,7 +23,7 @@
   ],
   "template": {},
   "dosCompliance": {
-    "starterVersion": "0.51.0",
+    "starterVersion": "0.52.0",
     "architecture": "bff-proxy-only",
     "allowClientApiKey": false,
     "forbiddenClientKeyPrefix": "dos_sk_",

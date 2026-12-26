@@ -75,7 +75,7 @@ export const SEVERITY_RANK = Object.freeze({
 });
 
 export const CACHE_SCHEMA_VERSION = "1.0.0";
-export const AUDIT_RULESET_VERSION = "0.51.0";
+export const AUDIT_RULESET_VERSION = "0.52.0";
 const MAX_CACHE_FILE_BYTES = 5 * 1024 * 1024; // 5 MiB
 const O_NOFOLLOW = fsConstants.O_NOFOLLOW ?? 0;
 
@@ -3032,7 +3032,7 @@ export async function auditFolder({
     {
       tool: {
         name: "dos-law-cloud-drive-legal-folder-auditor",
-        version: "0.51.0",
+        version: "0.52.0",
       },
       source: scan.source,
       rootLabel: scan.rootLabel,

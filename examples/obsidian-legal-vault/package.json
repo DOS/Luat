@@ -1,6 +1,6 @@
 {
   "name": "dos-law-obsidian-legal-vault",
-  "version": "0.51.0",
+  "version": "0.52.0",
   "private": true,
   "description": "Zero-dependency Obsidian Legal Research Vault Citation Auditor starter (Node.js CLI + Obsidian Community Plugin template) that scans Markdown vaults for Vietnamese legal citations (vn/...), DVCQG TTHC procedure codes, and HS tariff codes via https://api.dos.ai/v1/law.",
   "license": "Apache-2.0",

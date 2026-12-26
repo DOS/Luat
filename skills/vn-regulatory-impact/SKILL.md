@@ -5,7 +5,7 @@ description: "Perform deterministic before-vs-after Vietnamese regulatory impact
 
 # Vietnamese Regulatory Impact Assessment (`api.dos.ai/mcp/law`)
 
-Evaluate before-vs-after statutory changes and compliance obligation deltas between two exact ISO dates (`date_a <= date_b`) via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.51.0` with `DOS_API_KEY`).
+Evaluate before-vs-after statutory changes and compliance obligation deltas between two exact ISO dates (`date_a <= date_b`) via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.52.0` with `DOS_API_KEY`).
 
 ## Fail-Closed Guardrails (`#11148` Provenance & Impact Basis Discipline)
 

@@ -10,8 +10,8 @@ Các mẫu workflow GitHub Actions sẵn sàng sao chép kết hợp các compos
 
 | Tệp mẫu | Kích hoạt (Trigger) | Quyền hạn (`permissions`) | Action tái sử dụng |
 | --- | --- | --- | --- |
-| [`weekly-legal-watch-digest.yml`](./weekly-legal-watch-digest.yml) | Lịch định kỳ thứ Hai hằng tuần (`0 1 * * 1`, 08:00 ICT) + `workflow_dispatch` | `contents: read`, `issues: write` | `DOS/Luat/actions/legal-watch-digest@v0.51.0` |
-| [`pr-vendor-risk-and-citation-gate.yml`](./pr-vendor-risk-and-citation-gate.yml) | `pull_request` trên hợp đồng, chính sách, tài liệu và danh sách nhà cung cấp/hóa đơn + `workflow_dispatch` | `contents: read` | `DOS/Luat/actions/audit-citations@v0.51.0`, `DOS/Luat/actions/vendor-risk-gate@v0.51.0` |
+| [`weekly-legal-watch-digest.yml`](./weekly-legal-watch-digest.yml) | Lịch định kỳ thứ Hai hằng tuần (`0 1 * * 1`, 08:00 ICT) + `workflow_dispatch` | `contents: read`, `issues: write` | `DOS/Luat/actions/legal-watch-digest@v0.52.0` |
+| [`pr-vendor-risk-and-citation-gate.yml`](./pr-vendor-risk-and-citation-gate.yml) | `pull_request` trên hợp đồng, chính sách, tài liệu và danh sách nhà cung cấp/hóa đơn + `workflow_dispatch` | `contents: read` | `DOS/Luat/actions/audit-citations@v0.52.0`, `DOS/Luat/actions/vendor-risk-gate@v0.52.0` |
 
 ---
 
