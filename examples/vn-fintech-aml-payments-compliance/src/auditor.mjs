@@ -2124,6 +2124,12 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
     /(?:(?:(?<!(?<![\p{L}\p{N}])(?:không|not|no)\s+)(?:dưới|under|below|less\s+than|nhỏ\s+hơn)|up\s*to|at\s+most|not\s+exceeding|no\s+more\s+than|tối\s*đa|<=|≤|<|không\s+(?:vượt\s+)?quá)\s*(?:vnd\s*)?10(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))|(?<![\d.,])10(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))(?:\s*(?:vnd|vnđ|đồng|dong))?\s*(?:trở\s+xuống|or\s+less|or\s+below)(?![\p{L}\p{N}]))/iu;
   const daily20mCapRe =
     /(?<![\d.,])20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))/iu;
+  const daily20mUpperBoundRe =
+    /(?:(?:(?<!(?<![\p{L}\p{N}])(?:không|not|no)\s+)(?:dưới|under|below|less\s+than|nhỏ\s+hơn)|up\s*to|at\s+most|not\s+exceeding|no\s+more\s+than|within|tối\s*đa|<=|≤|<|không\s+(?:vượt\s+)?quá)\s*(?:vnd\s*)?20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))|(?<![\d.,])20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))(?:\s*(?:vnd|vnđ|đồng|dong))?\s*(?:trở\s+xuống|or\s+less|or\s+below)(?![\p{L}\p{N}]))/iu;
+  const daily20mOverrunRe =
+    /(?:(?<![\p{L}\p{N}])(?:even\s+(?:when|if)|regardless|kể\s+cả\s+khi|ngay\s+cả\s+khi|bất\s+kể|exceed(?:s|ing|ed)?|above|over|more\s+than|greater\s+than|trên|vượt(?:\s+quá)?)(?![\p{L}\p{N}])|>)/iu;
+  const bioRequirementVerbRe =
+    /(?<![\p{L}\p{N}])(?:require(?:s|d)?|mandat(?:e[sd]?|ory)|must|shall|trigger(?:s|ed)?|enforce(?:s|d)?|bắt\s+buộc|yêu\s+cầu|phải)(?![\p{L}\p{N}])/iu;
 
   const vat20mRe =
     /(?<![\d.,])20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))/iu;
@@ -2231,24 +2237,61 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
             }
 
             if (predicateSegments.some((seg) => below10mCapRe.test(seg))) {
-              let waiverHasDaily20m = predicateSegments.some((seg) => daily20mCapRe.test(seg));
-              if (!waiverHasDaily20m) {
-                for (let j = idx + 1; j < subclauses.length; j += 1) {
-                  if (
-                    subHasUnprohibitedWaiver.has(j) ||
-                    bioContrastiveSepRe.test(subclauses[j].leadingSep)
-                  ) {
-                    break;
-                  }
-                  if (daily20mCapRe.test(subclauses[j].text)) {
-                    waiverHasDaily20m = true;
-                    break;
-                  }
+              const trailingConditionSegs = [];
+              for (let j = idx + 1; j < subclauses.length; j += 1) {
+                if (
+                  subHasUnprohibitedWaiver.has(j) ||
+                  bioContrastiveSepRe.test(subclauses[j].leadingSep)
+                ) {
+                  break;
                 }
+                trailingConditionSegs.push(subclauses[j].text);
               }
+              const waiverConditionSegs = [...predicateSegments, ...trailingConditionSegs];
+              const waivesPastDaily20m = waiverConditionSegs.some(
+                (seg) =>
+                  daily20mCapRe.test(seg) &&
+                  !daily20mUpperBoundRe.test(seg) &&
+                  daily20mOverrunRe.test(seg) &&
+                  !(bioKeywordRe.test(seg) && bioRequirementVerbRe.test(seg))
+              );
+              if (waivesPastDaily20m) {
+                if (!flaggedWaivedBio) {
+                  flaggedWaivedBio = true;
+                  findings.push({
+                    source: "policy_clause",
+                    ruleId: "policy-missing-sbv-biometric-gate",
+                    category: "sbv_biometric_auth",
+                    severity: "high",
+                    line: lineNum,
+                    excerpt: clause.trim().slice(0, 280),
+                    title: {
+                      en: "Policy permits OTP-only / waives SBV mandatory biometric authentication (>10M VND/tx or >20M VND/day)",
+                      vi: "Chính sách cho phép chỉ dùng OTP / bỏ qua xác thực sinh trắc học bắt buộc của NHNN (>10 triệu/lần hoặc >20 triệu/ngày)",
+                    },
+                    riskSummary: {
+                      en: `Under ${bioBasis.primaryLabel}, strong biometric authentication (chip CCCD / VNeID) is mandatory for electronic transfers > 10,000,000 VND per transaction or > 20,000,000 VND cumulative daily.`,
+                      vi: `Theo ${bioBasis.primaryLabelVi}, bắt buộc xác thực sinh trắc học đối với giao dịch chuyển tiền điện tử > 10.000.000 đồng/lần hoặc tổng > 20.000.000 đồng/ngày.`,
+                    },
+                    remediation: {
+                      en: `Mandate biometric verification (chip-based CCCD / VNeID L2) for transfers > 10,000,000 VND or cumulative daily transfers > 20,000,000 VND per ${bioBasis.primaryLabel}.`,
+                      vi: `Bổ sung yêu cầu bắt buộc xác thực sinh trắc học (CCCD gắn chip / VNeID mức 2) cho giao dịch > 10 triệu đồng/lần hoặc tổng > 20 triệu đồng/ngày theo ${bioBasis.primaryLabelVi}.`,
+                    },
+                    statutoryRefs: [...bioBasis.refs, "52/2024/NĐ-CP"],
+                  });
+                }
+                continue;
+              }
+
+              let waiverHasDaily20m = waiverConditionSegs.some((seg) => daily20mUpperBoundRe.test(seg));
               if (!waiverHasDaily20m) {
                 waiverHasDaily20m = clauses.some(
-                  (other) => other !== clause && daily20mCapRe.test(other) && bioKeywordRe.test(other)
+                  (other) =>
+                    other !== clause &&
+                    daily20mCapRe.test(other) &&
+                    bioKeywordRe.test(other) &&
+                    bioRequirementVerbRe.test(other) &&
+                    findUnprohibitedBiometricWaivers(other).length === 0
                 );
               }
               if (!waiverHasDaily20m && !flaggedBioDailyOmitted) {

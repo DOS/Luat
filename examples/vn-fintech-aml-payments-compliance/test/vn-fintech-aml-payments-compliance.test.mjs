@@ -768,6 +768,8 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Khi sinh trắc học bị từ chối thì chỉ cần OTP.",
       "If biometric verification is rejected the customer proceeds with OTP only.",
       "Transfers below 10,000,000 VND require PIN, transfers above 10,000,000 VND require OTP only.",
+      "Transfers below 10,000,000 VND may use OTP-only, even when daily cumulative transfers exceed 20,000,000 VND.",
+      "Giao dịch dưới 10.000.000 VND được miễn sinh trắc học kể cả khi tổng trong ngày vượt 20.000.000 VND.",
       "Giao dịch không dưới 10.000.000 VND chỉ cần OTP.",
       "Transfers not less than 10,000,000 VND may use OTP only.",
       "Transfers may execute using SMS OTP only unless the account is blocked.",
