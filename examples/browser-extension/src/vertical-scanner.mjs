@@ -533,9 +533,11 @@ export function extractVndAmounts(text) {
       (unit.startsWith("t") && unit !== "tr" && !unit.startsWith("tri")) ||
       unit === "billion" ||
       unit === "bn";
-    // Grouped thousands before triệu/million/tr/M (e.g. "1.200 triệu" or "1,500 million")
+    // Treat dot-grouped thousands (e.g. "1.200 tỷ", "1.200.000 tỷ", "1.200 triệu") or comma-grouped thousands before triệu/million
+    const isDotGroupedThousands = /^\d{1,3}(?:\.\d{3})+$/.test(numToken);
+    const isCommaGroupedThousands = /^\d{1,3}(?:,\d{3})+$/.test(numToken);
     const rawNum =
-      !isBillion && /^\d{1,3}(?:[.,]\d{3})+$/.test(numToken)
+      isDotGroupedThousands || (!isBillion && isCommaGroupedThousands)
         ? numToken.replace(/[.,]/g, "")
         : numToken.replace(",", ".");
     const num = Number(rawNum);
@@ -586,9 +588,9 @@ export function extractVndAmounts(text) {
     }
   }
 
-  // 2a. Prefix-currency full numeric forms: "VND 450,000,000", "VNĐ 5.000.000", "₫450.000.000"
+  // 2a. Prefix-currency full numeric forms: "VND 450,000,000", "VND 450,000,000.00", "₫450.000.000"
   const prefixFullRe =
-    /(?:(?<![\p{L}\p{M}\p{N}])(?:vnd|vn[đd])|₫)\s*(\d{1,3}(?:[.,]\d{3}){1,4}|\d{6,15})(?!(?:\d|[.,]\d))/giu;
+    /(?:(?<![\p{L}\p{M}\p{N}])(?:vnd|vn[đd])|₫)\s*(\d{1,3}(?:[.,]\d{3}){1,4}|\d{6,15})(?:[.,]\d{1,2})?(?!(?:\d|[.,]\d))/giu;
   for (const m of safeText.matchAll(prefixFullRe)) {
     const start = m.index ?? 0;
     if (isCovered(start)) continue;
@@ -600,9 +602,9 @@ export function extractVndAmounts(text) {
     }
   }
 
-  // 2b. Suffix-currency full numeric forms: "400.000.000 VND", "15,000,000 đồng", "5.000.000₫"
+  // 2b. Suffix-currency full numeric forms: "400.000.000 VND", "450,000,000.00 VND", "5.000.000₫"
   const fullRe =
-    /(?<![\d.,])(\d{1,3}(?:[.,]\d{3}){1,4}|\d{6,15})\s*(?:vnd|vn[đd]|₫|[đd][oồ]ng|[đd](?![\p{L}\p{M}\p{N}]))/giu;
+    /(?<![\d.,])(\d{1,3}(?:[.,]\d{3}){1,4}|\d{6,15})(?:[.,]\d{1,2})?\s*(?:vnd|vn[đd]|₫|[đd][oồ]ng|[đd](?![\p{L}\p{M}\p{N}]))/giu;
   for (const m of safeText.matchAll(fullRe)) {
     const start = m.index ?? 0;
     if (isCovered(start)) continue;
@@ -615,7 +617,7 @@ export function extractVndAmounts(text) {
 }
 
 /**
- * Extracts USD amounts from text (e.g. "10 triệu USD", "USD 5,000", "$2,500", "2 million USD")
+ * Extracts USD amounts from text (e.g. "10 triệu USD", "USD 50,000.00", "$5,000.00", "50,000.00 USD")
  * for Circular 27/2025/TT-NHNN cross-border EFT >= USD 1,000 checks.
  */
 function extractUsdAmounts(text) {
@@ -629,14 +631,19 @@ function extractUsdAmounts(text) {
   for (const m of safeText.matchAll(scaledUsdRe)) {
     const u = m[2].toLowerCase();
     const isBillion = (u.startsWith("t") && u !== "tr" && !u.startsWith("tri")) || u === "billion" || u === "bn";
-    const rawNum = !isBillion && /^\d{1,3}(?:[.,]\d{3})+$/.test(m[1]) ? m[1].replace(/[.,]/g, "") : m[1].replace(",", ".");
+    const isDotGrouped = /^\d{1,3}(?:\.\d{3})+$/.test(m[1]);
+    const isCommaGrouped = /^\d{1,3}(?:,\d{3})+$/.test(m[1]);
+    const rawNum =
+      isDotGrouped || (!isBillion && isCommaGrouped)
+        ? m[1].replace(/[.,]/g, "")
+        : m[1].replace(",", ".");
     const num = Number(rawNum);
     if (Number.isFinite(num) && num > 0) {
       out.push({ amountUsd: Math.round(num * (isBillion ? 1_000_000_000 : 1_000_000)), matchedText: m[0].trim() });
     }
   }
   const plainUsdRe =
-    /(?:(?:(?<![\p{L}\p{M}\p{N}])usd\s*|\$\s*)(\d{1,3}(?:[.,]\d{3})+|\d{4,12})(?!(?:\d|[.,]\d))|(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{4,12})\s*(?:usd|us\s*dollars?)(?![\p{L}\p{M}\p{N}]))/giu;
+    /(?:(?:(?<![\p{L}\p{M}\p{N}])usd\s*|\$\s*)(\d{1,3}(?:[.,]\d{3})+|\d{4,12})(?:[.,]\d{1,2})?(?!(?:\d|[.,]\d))|(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{4,12})(?:[.,]\d{1,2})?\s*(?:usd|us\s*dollars?)(?![\p{L}\p{M}\p{N}]))/giu;
   for (const m of safeText.matchAll(plainUsdRe)) {
     const digits = (m[1] ?? m[2]).replace(/[.,]/g, "");
     const num = Number(digits);
@@ -692,8 +699,9 @@ function isNegatedCashPhrase(text, matchIndex, matchLength = 0) {
 
   if (matchLength > 0) {
     const matchedSpan = text.slice(matchIndex, matchIndex + matchLength).toLowerCase();
+    // Only treat an internal negation as exempt when it directly governs the final "bằng tiền mặt" / "tiền mặt"
     if (
-      /(?:kh[oô]ng\s+(?:d[uù]ng|[đd][uư][oợ]c(?:\s+ph[eé]p)?|nh[aậ]n|ch[aấ]p\s+nh[aậ]n)|(?:nghi[eê]m\s+)?c[aấ]m|non[- ]|not\s+(?:be\s+)?)/iu.test(
+      /(?:kh[oô]ng\s+(?:d[uù]ng|[đd][uư][oợ]c(?:\s+ph[eé]p)?|nh[aậ]n|ch[aấ]p\s+nh[aậ]n)|(?:nghi[eê]m\s+)?c[aấ]m)\s+(?:(?:vi[eệ]c|ph[eé]p)\s+)?(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t$/iu.test(
         matchedSpan
       )
     ) {
@@ -720,10 +728,10 @@ function isNegatedCashPhrase(text, matchIndex, matchLength = 0) {
 // ---------------------------------------------------------------------------
 
 const NEGATED_SUPPLEMENT_DISCLAIMER_RE =
-  /(?:th[uự]c\s+ph[aẩ]m\s+(?:n[aà]y|b[aả]o\s+v[eệ]\s+s[uứ]c\s+kh(?:[oỏ]e|o[eẻ])\s+n[aà]y)\s+)?(?:kh[oô]ng\s+ph[aả]i\s+(?:l[aà]\s+)?thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?(?:\s+v[aà]\s+kh[oô]ng\s+(?:c[oó]\s+t[aá]c\s+d[uụ]ng|d[uù]ng(?:\s+[đd][eể])?|[đd][uư][oợ]c)\s+thay\s+th[eế]\s+thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?)?|kh[oô]ng\s+(?:c[oó]\s+t[aá]c\s+d[uụ]ng|d[uù]ng(?:\s+[đd][eể])?|[đd][uư][oợ]c)\s+thay\s+th[eế]\s+thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?)/giu;
+  /(?:th[uự]c\s+ph[aẩ]m\s+(?:n[aà]y|b[aả]o\s+v[eệ]\s+s[uứ]c\s+kh(?:[oỏ]e|o[eẻ])\s+n[aà]y)\s+)?(?:kh[oô]ng\s+ph[aả]i\s+(?:l[aà]\s+)?thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?(?:(?:\s*,\s*(?:v[aà]\s+)?|\s+v[aà]\s+)kh[oô]ng\s+(?:c[oó]\s+t[aá]c\s+d[uụ]ng|d[uù]ng(?:\s+[đd][eể])?|[đd][uư][oợ]c)\s+thay\s+th[eế]\s+thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?)?|kh[oô]ng\s+(?:c[oó]\s+t[aá]c\s+d[uụ]ng|d[uù]ng(?:\s+[đd][eể])?|[đd][uư][oợ]c)\s+thay\s+th[eế]\s+thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?)/giu;
 
 const MANDATORY_DISCLAIMER_PRESENT_RE =
-  /th[uự]c\s+ph[aẩ]m\s+(?:n[aà]y|b[aả]o\s+v[eệ]\s+s[uứ]c\s+kh(?:[oỏ]e|o[eẻ])\s+n[aà]y)\s+kh[oô]ng\s+ph[aả]i\s+(?:l[aà]\s+)?thu[oố]c\s+v[aà]\s+kh[oô]ng\s+c[oó]\s+t[aá]c\s+d[uụ]ng\s+thay\s+th[eế]\s+thu[oố]c\s+ch[uữ]a\s+b[eệ]nh/iu;
+  /th[uự]c\s+ph[aẩ]m\s+(?:n[aà]y|b[aả]o\s+v[eệ]\s+s[uứ]c\s+kh(?:[oỏ]e|o[eẻ])\s+n[aà]y)\s+kh[oô]ng\s+ph[aả]i\s+(?:l[aà]\s+)?thu[oố]c(?:\s*,\s*(?:v[aà]\s+)?|\s+v[aà]\s+)kh[oô]ng\s+c[oó]\s+t[aá]c\s+d[uụ]ng\s+thay\s+th[eế]\s+thu[oố]c\s+ch[uữ]a\s+b[eệ]nh/iu;
 
 const VN_CURATIVE_MODIFIER =
   "(?:(?:c[aá]c|[đd][uư][oợ]c|hi[eệ]u\\s+qu[aả]|m[oọ]i|nhi[eề]u|l[aà]nh|nhanh|ngay|b[aá]ch|h[eế]t|d[uứ]t|s[aạ]ch|t[aă]ng)\\s+){0,2}";
@@ -940,12 +948,18 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       // Off-plan statutory caps (Art. 23(5) & Art. 25(1)-(2) Law 29/2023/QH15) apply ONLY to off-plan housing
       if (hasOffPlanContext) {
         // Off-plan deposit > 5% (Art. 23(5) Law 29/2023/QH15)
-        // Exclude parenthetical "bao gồm tiền đặt cọc" / "including deposit" and never cross ")", ".", or installment phrases
-        const depositRe =
-          /(?:[đd][aặ]t\s+c[oọ]c|ti[eề]n\s+c[oọ]c|off[- ]?plan\s+deposit|reservation\s+deposit|deposit)[^,;.()%\n]{0,40}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
+        // Allow grouped VND numbers & "(" before percentage (e.g. "đặt cọc 300.000.000 đồng (10% giá bán)")
+        // and natural English order ("10% deposit"), while excluding "(bao gồm tiền đặt cọc): 30%" and sentence breaks
+        const depositForwardRe =
+          /(?:[đd][aặ]t\s+c[oọ]c|ti[eề]n\s+c[oọ]c|off[- ]?plan\s+deposit|reservation\s+deposit|deposit)(?:[^,;.)%\n]|[.,](?=\d)){0,55}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
+        const depositBackwardRe =
+          /(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^,;.()%\n]{0,20}?(?:off[- ]?plan\s+deposit|reservation\s+deposit|deposit|[đd][aặ]t\s+c[oọ]c|ti[eề]n\s+c[oọ]c)/giu;
         const depositIncludedBeforeRe =
           /(?:bao\s+g[oồ]m(?:\s+c[aả])?|g[oồ]m(?:\s+c[aả])?|including(?:\s+the)?)\s+(?:ti[eề]n\s+)?$/iu;
-        for (const m of text.matchAll(depositRe)) {
+        for (const m of [
+          ...text.matchAll(depositForwardRe),
+          ...text.matchAll(depositBackwardRe),
+        ]) {
           const matchIdx = m.index ?? 0;
           const beforeDeposit = text.slice(Math.max(0, matchIdx - 32), matchIdx);
           if (depositIncludedBeforeRe.test(beforeDeposit)) continue;
@@ -1094,8 +1108,9 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       }
 
       // Art. 48 Law 29/2023/QH15: Mandatory non-cash bank payment for real estate business enterprises
+      // Never cross an earlier "tiền mặt" or another payment verb so preceding negated phrases never swallow a real cash clause
       const cashRe =
-        /(?:(?:thanh\s+to[aá]n|n[oộ]p|thu|tr[aả])(?:\s+(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t|[^.;\n]{1,60}?b[aằ]ng\s+ti[eề]n\s+m[aặ]t)|paid\s+in\s+cash|cash\s+payments?|pay\s+in\s+cash)/giu;
+        /(?:(?:thanh\s+to[aá]n|n[oộ]p|thu|tr[aả])(?:\s+(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t|(?:(?!ti[eề]n\s+m[aặ]t|thanh\s+to[aá]n|n[oộ]p|thu|tr[aả])[^.;\n]){1,60}?b[aằ]ng\s+ti[eề]n\s+m[aặ]t)|paid\s+in\s+cash|cash\s+payments?|pay\s+in\s+cash)/giu;
       for (const m of text.matchAll(cashRe)) {
         if (isNegatedCashPhrase(text, m.index ?? 0, m[0].length)) continue;
         addFinding({
@@ -1300,28 +1315,36 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       const exemptSub10mRe =
         /(?:[đd][eế]n|d[uư][oớ]i|kh[oô]ng\s+qu[aá]|t[oố]i\s+[đd]a|<=|≤|under|below|up\s+to|at\s+most)\s*(?:10\s*(?:tri[eệ]u|tr|million|m\b)|10[.,]000[.,]000)/iu;
 
+      const dailyCueAfterRe = /^\s*(?:\/\s*(?:ng[aà]y|day)|m[oỗ]i\s+ng[aà]y|trong\s+ng[aà]y|h[aà]ng\s+ng[aà]y|daily|per\s+day)/iu;
+      const dailyCueBeforeRe = /(?:t[oổ]ng(?:\s+s[oố]\s+ti[eề]n)?|cumulative|daily|trong\s+ng[aà]y|h[aà]ng\s+ng[aà]y)[^.;\n]{0,24}$/iu;
+
       let activeBypassMatch = null;
-      let bypassClauseExceeds10m = false;
+      let bypassClauseExceedsLimit = false;
       for (const bm of text.matchAll(bypassRe)) {
         const clause = extractClauseAt(text, bm.index ?? 0);
         const clauseAmounts = extractVndAmounts(clause);
-        const clauseMax = clauseAmounts.reduce(
-          (best, cur) => (!best || cur.amountVnd > best.amountVnd ? cur : best),
-          null
-        );
-        // Compliant restatement of <= 10M exemption only when the clause has NO amount > 10M
-        if (clauseMax && clauseMax.amountVnd <= FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_SINGLE_TX_VND) {
+        // Classify each amount as daily (<= 20M exempt) vs per-transaction (<= 10M exempt)
+        const clauseExceedsAnyLimit = clauseAmounts.some((amt) => {
+          const beforeAmt = clause.slice(Math.max(0, amt.index - 28), amt.index);
+          const afterAmt = clause.slice(
+            amt.index + amt.matchedText.length,
+            amt.index + amt.matchedText.length + 24
+          );
+          const isDaily = dailyCueAfterRe.test(afterAmt) || dailyCueBeforeRe.test(beforeAmt);
+          const limit = isDaily
+            ? FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_DAILY_VND
+            : FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_SINGLE_TX_VND;
+          return amt.amountVnd > limit;
+        });
+        if (clauseAmounts.length > 0 && !clauseExceedsAnyLimit) {
           continue;
         }
-        if (!clauseMax && exemptSub10mRe.test(clause)) {
+        if (clauseAmounts.length === 0 && exemptSub10mRe.test(clause)) {
           continue;
         }
         activeBypassMatch = bm;
-        if (
-          clauseMax &&
-          clauseMax.amountVnd > FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_SINGLE_TX_VND
-        ) {
-          bypassClauseExceeds10m = true;
+        if (clauseExceedsAnyLimit) {
+          bypassClauseExceedsLimit = true;
           break;
         }
       }
@@ -1332,7 +1355,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
           ? maxVndAmount
           : null;
       if (hasElectronicTransferContext && (bioTx || activeBypassMatch)) {
-        const isCriticalBypass = Boolean(activeBypassMatch && bypassClauseExceeds10m);
+        const isCriticalBypass = Boolean(activeBypassMatch && bypassClauseExceedsLimit);
         const exceedsDaily =
           Boolean(bioTx && bioTx.amountVnd > FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_DAILY_VND);
         addFinding({
@@ -1401,7 +1424,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
     }
 
     const cashPaymentRe =
-      /(?:(?:thanh\s+to[aá]n|tr[aả]|n[oộ]p|thu)(?:\s+(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t|[^.;\n]{1,60}?b[aằ]ng\s+ti[eề]n\s+m[aặ]t)|h[oó]a\s+[đd][oơ]n\s+ti[eề]n\s+m[aặ]t|cod\s+ti[eề]n\s+m[aặ]t|cash\s+invoice|paid\s+in\s+cash|cash\s+payments?|cod\s+cash)/giu;
+      /(?:(?:thanh\s+to[aá]n|tr[aả]|n[oộ]p|thu)(?:\s+(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t|(?:(?!ti[eề]n\s+m[aặ]t|thanh\s+to[aá]n|n[oộ]p|thu|tr[aả])[^.;\n]){1,60}?b[aằ]ng\s+ti[eề]n\s+m[aặ]t)|h[oó]a\s+[đd][oơ]n\s+ti[eề]n\s+m[aặ]t|cod\s+ti[eề]n\s+m[aặ]t|cash\s+invoice|paid\s+in\s+cash|cash\s+payments?|cod\s+cash)/giu;
     for (const cashPaymentMatch of text.matchAll(cashPaymentRe)) {
       if (isNegatedCashPhrase(text, cashPaymentMatch.index ?? 0, cashPaymentMatch[0].length)) continue;
       const clause = extractClauseAt(text, cashPaymentMatch.index ?? 0);

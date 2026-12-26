@@ -914,6 +914,12 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     });
     assert.equal(obligRes.response.ok, true);
 
+    const catalogRes = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      action: "catalog",
+    });
+    assert.equal(catalogRes.response.ok, true);
+
     // 4. Live scan with zero detected TTHC/HS codes must set live_verified: false
     const noCodesLive = await sendMockMessage(onMessage, {
       type: MESSAGE_TYPES.SCAN_COMPLIANCE,

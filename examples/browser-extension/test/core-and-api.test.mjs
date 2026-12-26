@@ -1826,5 +1826,60 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     );
     assert.equal(crossSentenceFdi.decision, "WARN");
     assert.ok(crossSentenceFdi.findings.some((f) => f.code === "RE_PRE_HANDOVER_FDI_VERIFY_50_PCT"));
+
+    // 27. Off-plan deposit with grouped VND + "(" and natural English "10% deposit"
+    const depositGrouped = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ thu tiền đặt cọc 300.000.000 đồng (10% giá bán).",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(depositGrouped.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"));
+    const depositEnBack = scanVietnamVerticalCompliance(
+      "Off-plan apartment developer requires a 10% deposit upon signing.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(depositEnBack.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"));
+
+    // 28. Negated cash phrase directly followed by real cash alternative must STILL catch both Art. 48 & VAT 5M
+    const altCash = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ: thanh toán không dùng tiền mặt hoặc thanh toán bằng tiền mặt 500 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(altCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"));
+    assert.ok(altCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+
+    // 29. Decimal cents in USD & VND (prefix and suffix) + dot-grouped thousands before tỷ
+    const decimalVnd = extractVndAmounts(
+      "Bank transfer of VND 450,000,000.00 and 450,000,000.00 VND and 1.200 tỷ đồng and 1.200.000 tỷ đồng"
+    )
+      .map((a) => a.amountVnd)
+      .sort((a, b) => a - b);
+    assert.deepEqual(decimalVnd, [
+      450_000_000,
+      450_000_000,
+      1_200_000_000_000,
+      1_200_000_000_000_000,
+    ]);
+    const usdDecimal = scanVietnamVerticalCompliance(
+      "Wire transfer of USD 50,000.00 to Singapore.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(usdDecimal.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_TRIGGERED"));
+
+    // 30. One-clause SBV exemption covering <=10M/tx AND <=20M/day must NOT trigger critical bypass HOLD
+    const oneClauseSbv = scanVietnamVerticalCompliance(
+      "Không yêu cầu sinh trắc học với giao dịch đến 10 triệu đồng và tổng không quá 20 triệu đồng/ngày.",
+      { vertical: "fintech_aml", asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      oneClauseSbv.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION"),
+      false
+    );
+
+    // 31. Comma variant of Art. 27 supplement disclaimer is accepted
+    const commaDisclaimer = scanVietnamVerticalCompliance(
+      "Thực phẩm bảo vệ sức khỏe: Thực phẩm này không phải là thuốc, không có tác dụng thay thế thuốc chữa bệnh.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(commaDisclaimer.decision, "ALLOW");
   });
 });

@@ -105,6 +105,7 @@ const QUERYLESS_LOOKUP_ACTIONS = new Set([
   "as_of",
   "related",
   "impact",
+  "catalog",
 ]);
 
 /**
