@@ -760,6 +760,8 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Transfers of any amount do not require biometric verification.",
       "No biometric verification is required for transfers.",
       "Transfers above 10,000,000 VND may bypass biometric verification.",
+      "We waive biometric verification for VIP customers.",
+      "Biometric verification may be waived for transfers above 10,000,000 VND.",
       "Transfers are not prohibited from bypassing biometric verification.",
       "Customers may use SMS OTP only when the biometric scan is rejected.",
       "Chỉ dùng OTP khi sinh trắc học bị từ chối.",
@@ -848,6 +850,8 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Giao dịch dưới 10.000.000 VND có thể chỉ dùng OTP trừ khi tổng giao dịch trong ngày vượt 20.000.000 VND.",
       "Transfers without biometric when above 10M are rejected.",
       "Do not bypass biometric verification.",
+      "Do not waive biometric verification.",
+      "Biometric verification may not be waived.",
       "Customers shall not skip biometric authentication.",
       "Never bypass biometric checks.",
       "No customer is exempt from biometric authentication.",
@@ -1496,6 +1500,41 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
           (f) => f.ruleId === "citation-expired-superseded" && f.txId === "ENDASH-1"
         )
       );
+
+      // Regression 8 (P1): Distinct cited_article references to the same statute on one line must each be verified
+      const seenArticles = [];
+      const multiArtDoc = await auditComplianceDocument({
+        content: "Theo Điều 25 Luật 14/2022/QH15 và Điều 999 Luật 14/2022/QH15.",
+        asOfDate: "2026-07-01",
+        offline: false,
+        apiKey,
+        baseUrl: `${mock.baseUrl}/v1/law`,
+        allowLoopback: true,
+        fetchImpl: async (_url, init) => {
+          const reqBody = JSON.parse(init.body);
+          seenArticles.push(reqBody.cited_article);
+          const isBadArt = reqBody.cited_article === "Điều 999";
+          return new Response(
+            JSON.stringify({
+              verdict: isBadArt ? "not_found" : "supported",
+              citation_exists: !isBadArt,
+              effective_on_date: !isBadArt,
+              evidence_pack: {
+                query_as_of_date: "2026-07-01",
+                answer_mode: "execution",
+                confidence: "high",
+                evidence: isBadArt ? [] : [{ doc_uri: "vn/luat/2022/14-2022-qh15/art-25" }],
+                wiki_context: [],
+                warnings: [],
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      });
+      assert.deepEqual(seenArticles, ["Điều 25", "Điều 999"]);
+      assert.equal(multiArtDoc.decision, "HOLD");
+      assert.ok(multiArtDoc.allFindings.some((f) => f.ruleId === "citation-not-found"));
 
       // Regression 4: Expired statute in historical-replacement phrasing returning confidence="insufficient_evidence"
       // must fail closed to HOLD (never cleared by historical-replacement exception)

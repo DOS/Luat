@@ -723,16 +723,11 @@ export function extractLegalCitations(lines) {
     STATUTORY_NUMBER_RE.lastIndex = 0;
     let docMatch;
     let lastDocEnd = 0;
+    const lineDocOccurrences = new Map();
     while ((docMatch = STATUTORY_NUMBER_RE.exec(rawLine)) !== null) {
       const docNumber = normalizeDocNumber(docMatch[1]);
       const excerpt = extractClaimWindow(rawLine, docMatch.index, docMatch[0].length, 320);
       const localClause = getLocalClause(docMatch.index, docMatch[0].length);
-      const dedupeKey = `doc:${lineNum}:${docNumber}`;
-      if (byDedupeKey.has(dedupeKey)) {
-        byDedupeKey.get(dedupeKey).occurrences.push(localClause);
-        lastDocEnd = docMatch.index + docMatch[0].length;
-        continue;
-      }
 
       const prefixStart = Math.max(lastDocEnd, docMatch.index - 40);
       const prefixWindow = rawLine.slice(prefixStart, docMatch.index);
@@ -744,6 +739,18 @@ export function extractLegalCitations(lines) {
         citedArticle = artMatch[1];
       }
 
+      let sharedOccurrences = lineDocOccurrences.get(docNumber);
+      if (!sharedOccurrences) {
+        sharedOccurrences = [];
+        lineDocOccurrences.set(docNumber, sharedOccurrences);
+      }
+      sharedOccurrences.push(localClause);
+
+      const dedupeKey = `doc:${lineNum}:${docNumber}:${citedArticle ? citedArticle.toLowerCase() : ""}`;
+      if (byDedupeKey.has(dedupeKey)) {
+        continue;
+      }
+
       const entry = {
         kind: "doc_number",
         raw: docMatch[1],
@@ -752,7 +759,7 @@ export function extractLegalCitations(lines) {
         canonicalUri: null,
         line: lineNum,
         claimText: excerpt,
-        occurrences: [localClause],
+        occurrences: sharedOccurrences,
         invalidSyntax: false,
         syntaxError: null,
         isVbhn: isConsolidatedVbhn(docNumber),
@@ -2004,7 +2011,7 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
     /(?:(?:formerly|previously|raised\s+from|increased\s+from|up\s+from|replaced(?:\s+the)?\s+(?:(?:old|prior|previous|former)\s+)?(?:(?:threshold|limit)\s+)?(?:of\s+)?|old\s+threshold(?:\s+of)?|trước\s+đây(?:\s+là)?|tăng\s+từ(?:\s+mức)?|thay\s+thế\s+(?:mức|ngưỡng))\s*(?:vnd\s*)?300(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))|(?<![\d.,])300(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))(?:\s*(?:vnd|đồng|dong))?\s*(?:to|->|→|lên|thành)\s*400(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}])))/iu;
 
   const waivedBioGlobalRe =
-    /(?:(?:sms\s*)?otp[- ]?only|chỉ\s*(?:cần|dùng)\s*(?:mã\s+|sms\s+)?otp|(?:không\s*(?:yêu cầu|bắt buộc|cần|phải)|miễn|bỏ\s*qua)\s*(?:(?:khách\s+hàng|người\s+dùng)\s+)?(?:thực\s+hiện\s+)?(?:xác thực\s+(?:(?:bằng|qua)\s+)?)?sinh trắc học|sinh trắc học\s+(?:là\s+)?không\s+(?:bắt buộc|cần thiết|yêu cầu)|(?:bypass(?:ed|ing)?|skip(?:ped|ping)?|exempt(?:ed)?\s+from)\s+(?:mandatory\s+|strong\s+)?biometric|(?:(?<![\p{L}\p{N}])(?:not|never)|n['’]t)\s+(?:require|need|mandate)\s+(?:(?:customers?|users?)\s+to\s+(?:complete|perform|provide|pass)\s+)?(?:any\s+|mandatory\s+)?biometric|(?<![\p{L}\p{N}])no\s+biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:required|needed|necessary|mandatory)|biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:optional|not\s*(?:required|mandatory|compulsory|necessary|needed)|waived|bypassed|skipped)|without\s*(?:(?:requiring|needing|any|the\s+need\s+for)\s+)?(?:mandatory\s+|strong\s+)?biometric)/giu;
+    /(?:(?:sms\s*)?otp[- ]?only|chỉ\s*(?:cần|dùng)\s*(?:mã\s+|sms\s+)?otp|(?:không\s*(?:yêu cầu|bắt buộc|cần|phải)|miễn|bỏ\s*qua)\s*(?:(?:khách\s+hàng|người\s+dùng)\s+)?(?:thực\s+hiện\s+)?(?:xác thực\s+(?:(?:bằng|qua)\s+)?)?sinh trắc học|sinh trắc học\s+(?:là\s+)?không\s+(?:bắt buộc|cần thiết|yêu cầu)|(?:waiv(?:e[sd]?|ing)|bypass(?:ed|ing)?|skip(?:ped|ping)?|exempt(?:ed)?\s+from)\s+(?:mandatory\s+|strong\s+)?biometric|(?:(?<![\p{L}\p{N}])(?:not|never)|n['’]t)\s+(?:require|need|mandate)\s+(?:(?:customers?|users?)\s+to\s+(?:complete|perform|provide|pass)\s+)?(?:any\s+|mandatory\s+)?biometric|(?<![\p{L}\p{N}])no\s+biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:required|needed|necessary|mandatory)|biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are|(?:may|can|will|shall|should|must)\s+be|(?:has|have)\s+been)\s+)?(?:optional|not\s*(?:required|mandatory|compulsory|necessary|needed)|waived|bypassed|skipped)|without\s*(?:(?:requiring|needing|any|the\s+need\s+for)\s+)?(?:mandatory\s+|strong\s+)?biometric)/giu;
   const bioProhibitionAfterWaiverRe =
     /(?:(?:is|are|(?:will|must|shall|should)\s+be|bị|sẽ\s+bị)\s+(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|từ\s+chối|chặn|(?:nghiêm\s+)?cấm)|(?:is|are|will|shall|should)\s+(?:not|never)\s+(?:be\s+)?(?:permitted|allowed|accepted|used|processed|executed|approved)|(?:must\s+not|may\s+not|cannot|can['’]t|can\s+not)\s+(?:be\s+)?(?:used|accepted|permitted|allowed|processed|executed)|không\s+(?:được(?!\s+(?:cấp|nhận|hưởng|trang\s+bị|hỗ\s+trợ|giao)(?![\p{L}\p{N}]))(?:\s+(?:phép|chấp\s+nhận|thực\s+hiện))?|chấp\s+nhận))/iu;
   const bioProhibitionBeforeWaiverRe =
@@ -2039,8 +2046,8 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
     }
 
     // Handle direct negation immediately preceding verb/adjective waivers:
-    // "Do not bypass...", "shall not skip...", "Never bypass...", "No customer is exempt from...", "Không miễn/bỏ qua..."
-    if (/^(?:bypass|skip|exempt|miễn|bỏ\s*qua)(?![\p{L}\p{N}])/iu.test(match[0])) {
+    // "Do not waive/bypass...", "shall not skip...", "Never bypass...", "No customer is exempt from...", "Không miễn/bỏ qua..."
+    if (/^(?:waiv(?:e[sd]?|ing)|bypass|skip|exempt|miễn|bỏ\s*qua)(?![\p{L}\p{N}])/iu.test(match[0])) {
       const beforeNegSegs = before.split(bioAfterSplitRe);
       const localBefore = beforeNegSegs[beforeNegSegs.length - 1] || "";
       if (
