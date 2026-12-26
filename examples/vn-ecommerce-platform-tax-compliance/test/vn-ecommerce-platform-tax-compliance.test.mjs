@@ -2441,6 +2441,9 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | Residency | VAT | PIT |\n| --- | --- | --- | --- |\n| Goods | Non-resident | 1% | 1% |\n| Unclassified | Non-resident | 5% | 2% |",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions: 5% VAT + 2% PIT for non-residents.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | VAT | PIT (non-residents) |\n| --- | --- | --- |\n| Goods | 1% | 1% |\n| Unclassified | 5% | 2% |",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nWhere the platform cannot determine whether a transaction is goods vs. services, it withholds at the goods rate (1% VAT + 0.5% PIT).",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nWhen the supply category cannot be determined, the platform withholds at the goods rate (1% VAT + 0.5% PIT).",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\nUnclassified transactions:\n- 1% VAT + 0.5% PIT",
     ]) {
       const res = await auditPolicyDocument({
         content: badArt44Policy,
@@ -2471,6 +2474,8 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | VAT + PIT |\n| --- | --- |\n| Goods | 1% + 0.5% |\n| Services | 5% + 2% |\n| Unclassified | 5% + 2% |",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | Residency | VAT | PIT |\n| --- | --- | --- | --- |\n| Goods | Non-resident | 1% | 1% |\n| Unclassified | Non-resident | 5% | 5% |",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\n| Category | VAT | PIT (residents / non-residents) |\n| --- | --- | --- |\n| Goods | 1% | 0.5% / 1% |\n| Services | 5% | 2% / 5% |\n| Unclassified | 5% | 2% / 5% |",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nThe platform withholds 1% VAT + 0.5% PIT for goods and 5% VAT + 2% PIT for services. When the supply category cannot be determined, the highest applicable rate applies.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\n\nUnclassified transactions:\n- 5% VAT + 2% PIT",
     ]) {
       const lawfulArt44 = await auditPolicyDocument({
         content: lawfulArt44Doc,
@@ -2873,13 +2878,17 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
     assert.equal(repeatedDangKyRes.decision, "HOLD");
     assert.ok(dkElapsedMs < 1500, `Repeated 'đăng ký' scan took too long: ${dkElapsedMs}ms`);
 
-    // Two-sentence Art. 53 WITHOUT prior registration must still HOLD
-    const twoSentenceNoPrior = await auditPolicyDocument({
-      content:
-        "Refund policy follows Law 19/2023/QH15.\nThis platform operates under Decree 52/2013/NĐ-CP. It continues operating under Decree 248/2026/NĐ-CP Art. 53.",
-      asOfDate: "2026-12-26",
-      offline: true,
-    });
-    assert.equal(twoSentenceNoPrior.decision, "HOLD");
+    // Two-sentence Art. 53 WITHOUT prior registration and bare "before 2026-07-01" without confirmation must HOLD
+    for (const invalidArt53Doc of [
+      "Refund policy follows Law 19/2023/QH15.\nThis platform operates under Decree 52/2013/NĐ-CP. It continues operating under Decree 248/2026/NĐ-CP Art. 53.",
+      "MOIT online.gov.vn & refund policy (Law 19/2023/QH15).\nDecree 52/2013/NĐ-CP, in force before 2026-07-01, continues to govern this platform under Decree 248/2026/NĐ-CP Art. 53 transition.",
+    ]) {
+      const badArt53 = await auditPolicyDocument({
+        content: invalidArt53Doc,
+        asOfDate: "2026-12-26",
+        offline: true,
+      });
+      assert.equal(badArt53.decision, "HOLD", `Invalid Art. 53 claim must HOLD:\n${invalidArt53Doc}`);
+    }
   });
 });

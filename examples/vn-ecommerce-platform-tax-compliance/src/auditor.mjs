@@ -753,7 +753,7 @@ export const computeDecree117Withholding = computePlatformWithholding;
 // Citation Extraction & Point-in-Time Verification (Offline & Live)
 // ---------------------------------------------------------------------------
 
-const LEGAL_CLAUSE_SPLIT_RE = /(?:;|(?<!\b(?:Arts?|Nos?|Secs?|Cls?|Pts?|Ch))\.(?=\s|$))+/iu;
+const LEGAL_CLAUSE_SPLIT_RE = /(?:;|(?<!\b(?:Arts?|Nos?|Secs?|Cls?|Pts?|Ch|vs))\.(?=\s|$))+/iu;
 const ART_53_LEGACY_DOC_RE = /(?:52\/2013|52-nd-cp|85\/2021|85-nd-cp)/i;
 
 function splitLegalClauses(text) {
@@ -813,7 +813,7 @@ function buildStatuteIdentifierRegex(ids, flags) {
 }
 
 const ART_53_PRIOR_CONFIRMATION_RE =
-  /(?:(?:confirmed|registered)\s+(?:with\s+moit\s+)?(?:before|prior\s+to)\s+(?:2026-07-01|july\s+1,?\s*2026|1\s+july\s+2026|0?1\/0?7\/2026)|(?:before|prior\s+to)\s+(?:2026-07-01|july\s+1,?\s*2026|1\s+july\s+2026|0?1\/0?7\/2026)|prior\s+(?:moit\s+)?(?:confirmation|registration)|legacy\s+(?:moit\s+)?(?:confirmation|registration)|(?:đã\s+(?:được\s+)?)?(?:đăng\s+ký|xác\s+nhận)[^;.]{0,200}trước\s+(?:ngày\s+)?(?:0?1\/0?7\/2026|2026-07-01)|trước\s+(?:ngày\s+)?(?:0?1\/0?7\/2026|2026-07-01)[^;.]{0,200}(?:đăng\s+ký|xác\s+nhận))/iu;
+  /(?:(?:confirmed|registered|confirmation|registration)[^;\n]{0,200}(?:before|prior\s+to)\s+(?:2026-07-01|july\s+1,?\s*2026|1\s+july\s+2026|0?1\/0?7\/2026)|(?:before|prior\s+to)\s+(?:2026-07-01|july\s+1,?\s*2026|1\s+july\s+2026|0?1\/0?7\/2026)[^;\n]{0,200}(?:confirmed|registered|confirmation|registration)|(?:prior|legacy)\s+(?:moit\s+)?(?:confirmation|registration)|(?:đã\s+(?:được\s+)?)?(?:đăng\s+ký|xác\s+nhận)[^;\n]{0,200}trước\s+(?:ngày\s+)?(?:0?1\/0?7\/2026|2026-07-01)|trước\s+(?:ngày\s+)?(?:0?1\/0?7\/2026|2026-07-01)[^;\n]{0,200}(?:đăng\s+ký|xác\s+nhận))/iu;
 const ART_53_STATUTE_248_RE =
   /(?:(?<!\d)248\/2026(?:\/n[đd]-cp)?(?![\p{L}\p{N}-]|\/)|(?<![\p{L}\p{N}])248-nd-cp(?![\p{L}\p{N}-]))/iu;
 const ART_53_NEGATED_TRANSITION_RE =
@@ -1154,7 +1154,7 @@ function classifyExpiredCitationContext(
   return statuses.includes("TRANSITIONAL") ? "TRANSITIONAL" : "HISTORICAL_REFERENCE";
 }
 
-const LEGAL_CLAUSE_SPLIT_GLOBAL_RE = /(?:;|(?<!\b(?:Arts?|Nos?|Secs?|Cls?|Pts?|Ch))\.(?=\s|$))+/giu;
+const LEGAL_CLAUSE_SPLIT_GLOBAL_RE = /(?:;|(?<!\b(?:Arts?|Nos?|Secs?|Cls?|Pts?|Ch|vs))\.(?=\s|$))+/giu;
 
 function computeClauseSpans(text) {
   const starts = [];
@@ -4719,7 +4719,7 @@ function auditPolicyClauses(text, asOfDate) {
   // Rule 1b: Decree 252/2026/NĐ-CP Art. 44(2)(b) highest-rate fallback for undetermined goods vs. services (from 2026-07-01)
   if (timeline.decree_252_2026_active) {
     const undeterminedRe =
-      /(?:cannot\s+determine|unable\s+to\s+determine|unclassified|undetermined|indeterminate|mixed\s+(?:goods\s+(?:and|or)\s+services|supply)|không\s+xác\s+định\s+được|chưa\s+phân\s+loại|không\s+phân\s+(?:tách|loại)\s+được)/iu;
+      /(?:(?:cannot|can['’]t|could\s+not)\s+(?:determine|classify)|(?:cannot|can['’]t|could\s+not)\s+be\s+(?:determined|classified)|unable\s+to\s+(?:determine|classify)|unclassified|undetermined|indeterminate|mixed\s+(?:goods\s+(?:and|or)\s+services|supply)|không\s+thể\s+(?:xác\s+định|phân\s+loại)|không\s+xác\s+định\s+được|chưa\s+phân\s+loại|không\s+phân\s+(?:tách|loại)\s+được)/iu;
     const lowOrGoodsRateRe =
       /(?:\blowest\s+(?:applicable\s+)?(?:tax\s+|withholding\s+)?rates?\b|\bminimum\s+rates?\b|\bdefault(?:s|ing)?\s+to\s+(?:the\s+)?(?:1%|0\.5%|3%|1\.5%|goods\s+rate|transport\s+rate|zero|0%)|\bgoods\s+(?:tax\s+|withholding\s+)?rates?\b|\b(?:0%|zero|no)\s+withholding\b|exempt(?:ed)?\s+from\s+withholding|mức\s+(?:thuế\s+suất\s+|khấu\s+trừ\s+)?thấp\s+nhất|tỷ\s+lệ\s*%?\s*thấp\s+nhất|mức\s+hàng\s+hóa|không\s+khấu\s+trừ)/giu;
     const nonResTokenRe =
@@ -4833,9 +4833,9 @@ function auditPolicyClauses(text, asOfDate) {
       hasUnnegatedMatch(str, lowOrGoodsRateRe, prohibitedLowPrefixRe);
 
     const anyCategoryKeywordRe =
-      /(?:goods|services|transport|unclassified|undetermined|indeterminate|mixed|cannot\s+determine|unable\s+to\s+determine|hàng\s+hóa|dịch\s+vụ|vận\s+tải|chưa\s+phân\s+loại|không\s+xác\s+định|không\s+phân\s+(?:tách|loại))(?![\p{L}\p{N}])/iu;
+      /(?:goods|services|transport|unclassified|undetermined|indeterminate|mixed|(?:cannot|can['’]t|could\s+not)\s+(?:determine|classify)|(?:cannot|can['’]t|could\s+not)\s+be\s+(?:determined|classified)|unable\s+to\s+(?:determine|classify)|hàng\s+hóa|dịch\s+vụ|vận\s+tải|chưa\s+phân\s+loại|không\s+thể\s+(?:xác\s+định|phân\s+loại)|không\s+xác\s+định|không\s+phân\s+(?:tách|loại))(?![\p{L}\p{N}])/iu;
     const categorySplitRe =
-      /(?:,\s*(?:(?:and|or|while|whereas|for|và|hoặc|còn|đối\s+với|với)\s+)?|\s+(?:and|or|while|whereas|và|hoặc|còn)\s+)(?=(?:(?:any|all|các)\s+)?(?:(?:giao\s+dịch|đơn\s+hàng|transactions?|orders?)\s+)?(?:goods|services|transport|unclassified|undetermined|indeterminate|mixed|cannot\s+determine|unable\s+to\s+determine|hàng\s+hóa|dịch\s+vụ|vận\s+tải|chưa\s+phân\s+loại|không\s+xác\s+định|không\s+phân\s+(?:tách|loại))(?![\p{L}\p{N}]))/iu;
+      /(?:,\s*(?:(?:and|or|while|whereas|for|và|hoặc|còn|đối\s+với|với)\s+)?|\s+(?:and|or|while|whereas|và|hoặc|còn)\s+)(?=(?:(?:any|all|các)\s+)?(?:(?:giao\s+dịch|đơn\s+hàng|transactions?|orders?)\s+)?(?:goods|services|transport|unclassified|undetermined|indeterminate|mixed|(?:cannot|can['’]t|could\s+not)\s+(?:determine|classify)|(?:cannot|can['’]t|could\s+not)\s+be\s+(?:determined|classified)|unable\s+to\s+(?:determine|classify)|hàng\s+hóa|dịch\s+vụ|vận\s+tải|chưa\s+phân\s+loại|không\s+thể\s+(?:xác\s+định|phân\s+loại)|không\s+xác\s+định|không\s+phân\s+(?:tách|loại))(?![\p{L}\p{N}]))/iu;
     const rateFirstSplitRe =
       /(?:(?:,\s+|(?<!\d),)(?:(?:and|or|while|whereas|và|hoặc|còn)\s+)?|\s+(?:while|whereas|còn)\s+)(?=(?:(?:tax|thuế)\s+)?(?:(?:vat|gtgt|pit|tncn)\s*(?::\s*|\s+))?\d+(?:[.,]\d+)?\s*%)/iu;
     const ratePctRe = /\d+(?:[.,]\d+)?\s*%/;
@@ -5020,7 +5020,25 @@ function auditPolicyClauses(text, asOfDate) {
         : paragraphs;
     for (const para of rule1bParagraphs) {
       if (art44ViolationHit) break;
-      const clauses = splitLegalClauses(para.text);
+      let textToInspect = para.text;
+      if (
+        para.isListItem &&
+        !anyCategoryKeywordRe.test(para.text) &&
+        (ratePctRe.test(para.text) ||
+          hasPositiveLowOrGoodsRate(para.text) ||
+          hasPositiveHighestRate(para.text))
+      ) {
+        const inheritedCtx =
+          para.leadInContext && undeterminedRe.test(para.leadInContext)
+            ? para.leadInContext
+            : para.headingContext && undeterminedRe.test(para.headingContext)
+              ? para.headingContext
+              : null;
+        if (inheritedCtx) {
+          textToInspect = `${inheritedCtx} ${para.text}`;
+        }
+      }
+      const clauses = splitLegalClauses(textToInspect);
       for (const clause of clauses) {
         if (!undeterminedRe.test(clause)) continue;
         for (const seg of extractUndeterminedSegments(clause)) {
