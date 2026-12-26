@@ -56,9 +56,9 @@ describe("examples/mcp-conformance-harness — full 22-tool loopback runs", () =
 
       assert.equal(report.passed, true, `Expected pass, got failures: ${JSON.stringify(report.checks.filter((c) => c.status === "fail"))}`);
       assert.equal(report.protocolVersion, "2025-03-26");
-      assert.equal(report.parity.expectedCount, 25);
-      assert.equal(report.parity.discoveredCount, 25);
-      assert.equal(report.parity.freeCount, 20);
+      assert.equal(report.parity.expectedCount, 26);
+      assert.equal(report.parity.discoveredCount, 26);
+      assert.equal(report.parity.freeCount, 21);
       assert.equal(report.parity.paidCount, 5);
       assert.equal(report.summary.failed, 0);
       assert.ok(report.summary.passed >= 13);
@@ -87,7 +87,7 @@ describe("examples/mcp-conformance-harness — full 22-tool loopback runs", () =
 
       assert.equal(report.passed, true);
       assert.equal(report.transportMode, "sse");
-      assert.equal(report.parity.discoveredCount, 25);
+      assert.equal(report.parity.discoveredCount, 26);
       assert.equal(report.summary.failed, 0);
     } finally {
       await mock.close();
@@ -100,11 +100,11 @@ describe("examples/mcp-conformance-harness — full 22-tool loopback runs", () =
 
     assert.equal(fromRepo.source, "mcp/tools.json");
     assert.equal(fromFallback.source, "built-in-fallback");
-    assert.equal(fromRepo.tools.length, 25);
-    assert.equal(fromFallback.tools.length, 25);
-    assert.equal(FREE_TOOL_NAMES.length, 20);
+    assert.equal(fromRepo.tools.length, 26);
+    assert.equal(fromFallback.tools.length, 26);
+    assert.equal(FREE_TOOL_NAMES.length, 21);
     assert.equal(PAID_TOOL_NAMES.length, 5);
-    assert.equal(CANONICAL_22_TOOLS_FALLBACK.length, 25);
+    assert.equal(CANONICAL_22_TOOLS_FALLBACK.length, 26);
 
     assert.deepEqual(
       fromRepo.tools.map((t) => t.name),
@@ -160,7 +160,7 @@ describe("examples/mcp-conformance-harness — full 22-tool loopback runs", () =
         `Expected SSE colliding server request run to pass, got failures: ${JSON.stringify(report.checks.filter((c) => c.status === "fail"))}`
       );
       assert.equal(report.transportMode, "sse");
-      assert.equal(report.parity.discoveredCount, 25);
+      assert.equal(report.parity.discoveredCount, 26);
       assert.equal(report.summary.failed, 0);
     } finally {
       await mock.close();
@@ -226,7 +226,7 @@ describe("examples/mcp-conformance-harness — negative fault-injection runs (fa
         asOfDate: "2026-07-01",
       });
       assert.equal(report.passed, true);
-      assert.equal(report.parity.discoveredCount, 25);
+      assert.equal(report.parity.discoveredCount, 26);
       assert.ok(mock.requestLog.filter((r) => r.rpcMethod === "tools/list").length >= 4);
     } finally {
       await mock.close();
@@ -1501,7 +1501,7 @@ describe("examples/mcp-conformance-harness — CLI subprocess & programmatic exe
       );
       const parsed = JSON.parse(jsonOut);
       assert.equal(parsed.passed, true);
-      assert.equal(parsed.parity.discoveredCount, 25);
+      assert.equal(parsed.parity.discoveredCount, 26);
 
       // Verify symlinked npm bin entrypoint executes normally instead of exiting silently
       const binLink = join(tmpDir, "dos-mcp-conformance-link.mjs");
@@ -1513,7 +1513,7 @@ describe("examples/mcp-conformance-harness — CLI subprocess & programmatic exe
       );
       const symlinkParsed = JSON.parse(symlinkOut);
       assert.equal(symlinkParsed.passed, true);
-      assert.equal(symlinkParsed.parity.discoveredCount, 25);
+      assert.equal(symlinkParsed.parity.discoveredCount, 26);
 
       const junitPath = "out/conformance.xml";
       const junitStdout = execFileSync(

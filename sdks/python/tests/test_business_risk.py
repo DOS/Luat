@@ -527,7 +527,7 @@ class BusinessRiskMcpAndAgentToolsTests(unittest.TestCase):
     def test_business_risk_tools_enabled_by_default_and_opt_out_flag(self) -> None:
         # v0.20.0 default: all 18 tools, subscribe_changes supports subscription_scope & delivery_mode
         default_defs = get_law_tool_definitions()
-        self.assertEqual(len(default_defs), 25)
+        self.assertEqual(len(default_defs), 26)
         self.assertEqual(default_defs[11]["name"], "assess_regulatory_impact")
         sub_def = next(d for d in default_defs if d["name"] == "subscribe_changes")
         self.assertNotIn("required", sub_def["input_schema"])
@@ -536,7 +536,7 @@ class BusinessRiskMcpAndAgentToolsTests(unittest.TestCase):
 
         # Opt-out include_business_risk=False: 20 legal tools
         core_defs = get_law_tool_definitions(include_business_risk=False)
-        self.assertEqual(len(core_defs), 23)
+        self.assertEqual(len(core_defs), 24)
 
         # Business Risk tools are paid & read-only
         self.assertEqual(len(BUSINESS_RISK_LAW_TOOL_DEFINITIONS), 2)
@@ -544,15 +544,15 @@ class BusinessRiskMcpAndAgentToolsTests(unittest.TestCase):
             self.assertEqual(d["tier"], "paid")
             self.assertTrue(d["read_only"])
         self.assertEqual(
-            [d["name"] for d in default_defs[-9:-7]],
+            [d["name"] for d in default_defs[-10:-8]],
             ["check_business_risk", "check_invoice_vendor_risk"],
         )
 
-        self.assertEqual(len(to_openai_tools()), 25)
-        self.assertEqual(len(to_anthropic_tools()), 25)
+        self.assertEqual(len(to_openai_tools()), 26)
+        self.assertEqual(len(to_anthropic_tools()), 26)
         self.assertEqual(
             len(to_gemini_tools()[0]["function_declarations"]),
-            25,
+            26,
         )
 
         calls: list[tuple[str, str, dict[str, Any] | None]] = []

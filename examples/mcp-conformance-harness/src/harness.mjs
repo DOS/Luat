@@ -62,6 +62,7 @@ export const FREE_TOOL_NAMES = Object.freeze([
   "screen_decree_141",
   "screen_decree_441",
   "check_vat_2027",
+  "check_pit_bhxh_2026",
 ]);
 
 export const PAID_TOOL_NAMES = Object.freeze([
@@ -737,7 +738,8 @@ export function evaluateAgentGuardrail(toolName, payload) {
   if (
     toolName === "screen_decree_141" ||
     toolName === "screen_decree_441" ||
-    toolName === "check_vat_2027"
+    toolName === "check_vat_2027" ||
+    toolName === "check_pit_bhxh_2026"
   ) {
     if (
       payload.requires_accountant_verification !== true ||
@@ -1935,8 +1937,8 @@ export async function runConformanceSuite({
             `Unexpected non-canonical tool(s) in tools/list: ${extraTools.join(", ")}`
           );
         }
-        if (actualNames.length !== 25) {
-          throw new Error(`Expected exactly 25 tools, got ${actualNames.length}`);
+        if (actualNames.length !== 26) {
+          throw new Error(`Expected exactly 26 tools, got ${actualNames.length}`);
         }
 
         return {

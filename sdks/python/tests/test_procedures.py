@@ -542,23 +542,23 @@ class ProceduresAsyncAndMcpTests(unittest.TestCase):
 
     def test_default_20_tool_list_unchanged_and_opt_in_procedures_hook(self) -> None:
         # Stage B #477: default exposes all 22 canonical tools; include_procedures=False opts out to 20
-        self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 25)
-        self.assertEqual(len(get_law_tool_definitions()), 25)
+        self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 26)
+        self.assertEqual(len(get_law_tool_definitions()), 26)
         self.assertIn("search_procedures", EXPECTED_MCP_TOOL_NAMES)
         self.assertIn("get_procedure", EXPECTED_MCP_TOOL_NAMES)
-        self.assertEqual(len(get_law_tool_definitions(include_procedures=False)), 23)
+        self.assertEqual(len(get_law_tool_definitions(include_procedures=False)), 24)
 
-        # Opt-in include_procedures=True exposes 25 tools across all adapters
+        # Opt-in include_procedures=True exposes 26 tools across all adapters
         all_with_proc = get_law_tool_definitions(include_procedures=True)
-        self.assertEqual(len(all_with_proc), 25)
+        self.assertEqual(len(all_with_proc), 26)
         names = [t["name"] for t in all_with_proc]
         self.assertIn("search_procedures", names)
         self.assertIn("get_procedure", names)
-        self.assertEqual(len(to_openai_tools(include_procedures=True)), 25)
-        self.assertEqual(len(to_anthropic_tools(include_procedures=True)), 25)
+        self.assertEqual(len(to_openai_tools(include_procedures=True)), 26)
+        self.assertEqual(len(to_anthropic_tools(include_procedures=True)), 26)
         self.assertEqual(
             len(to_gemini_tools(include_procedures=True)[0]["function_declarations"]),
-            25,
+            26,
         )
 
         # Sync & async execute_law_tool dispatch when opted in
@@ -605,8 +605,8 @@ class ProceduresAsyncAndMcpTests(unittest.TestCase):
         # Stage B #477: default enable_procedures=True -> 22 tools
         report_default = run_mcp_test(mock=True)
         self.assertTrue(report_default["ok"])
-        self.assertEqual(report_default["tool_count"], 25)
-        self.assertEqual(report_default["expected_tool_count"], 25)
+        self.assertEqual(report_default["tool_count"], 26)
+        self.assertEqual(report_default["expected_tool_count"], 26)
 
         report_proc = run_mcp_test(
             mock=True,
@@ -615,8 +615,8 @@ class ProceduresAsyncAndMcpTests(unittest.TestCase):
             tool_args={"code_or_slug": "2.002043.H26"},
         )
         self.assertTrue(report_proc["ok"])
-        self.assertEqual(report_proc["tool_count"], 25)
-        self.assertEqual(report_proc["expected_tool_count"], 25)
+        self.assertEqual(report_proc["tool_count"], 26)
+        self.assertEqual(report_proc["expected_tool_count"], 26)
         self.assertEqual(report_proc["missing_tools"], [])
 
 

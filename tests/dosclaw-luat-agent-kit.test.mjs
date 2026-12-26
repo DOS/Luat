@@ -135,7 +135,7 @@ describe("examples/dosclaw-luat-agent-kit repo-level contract (Issue #567)", () 
 
   it("strictly matches mcp/tools.json (all 22 MCP tools), mcp/configs/dosclaw.json, and announce-dosclaw-release.mjs", () => {
     const canonicalToolNames = canonicalMcpManifest.tools.map((t) => t.name);
-    assert.equal(canonicalToolNames.length, 25);
+    assert.equal(canonicalToolNames.length, 26);
     assert.deepEqual(CANONICAL_22_MCP_TOOLS, canonicalToolNames);
 
     const kitDosclawConfig = JSON.parse(

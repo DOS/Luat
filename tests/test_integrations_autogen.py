@@ -78,7 +78,7 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_canonical_22_tools_and_filters_match_mcp_tools_json(self) -> None:
         mcp_spec = json.loads(MCP_TOOLS_JSON.read_text(encoding="utf-8"))
         canonical_names = [t["name"] for t in mcp_spec["tools"]]
-        self.assertEqual(len(canonical_names), 25)
+        self.assertEqual(len(canonical_names), 26)
 
         async def transport(
             method: str,
@@ -104,7 +104,7 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
             d["name"] for d in get_law_tool_definitions(include_paid=False)
         ]
         self.assertIn("AutoGenLawTool", backend)
-        self.assertEqual(len(free_tools), 20)
+        self.assertEqual(len(free_tools), 21)
         self.assertEqual([t.name for t in free_tools], expected_free)
         for new_free_name in (
             "search_hs_codes",
@@ -126,14 +126,14 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
         ro_tools, _ = integration_autogen.build_autogen_law_tools(
             client, include_paid=True, read_only_only=True, prefer_autogen=False
         )
-        self.assertEqual(len(ro_tools), 24)
+        self.assertEqual(len(ro_tools), 25)
         self.assertNotIn("subscribe_changes", [t.name for t in ro_tools])
 
         # Full mode: all 22 canonical MCP tools matching mcp/tools.json exactly
         toolkit = integration_autogen.build_autogen_law_toolkit(
             client, include_paid=True, prefer_autogen=False
         )
-        self.assertEqual(len(toolkit), 25)
+        self.assertEqual(len(toolkit), 26)
         self.assertEqual([t.name for t in toolkit], canonical_names)
 
         # Role tool union covers all 22 canonical MCP tools
@@ -412,7 +412,7 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     )
                     self.assertEqual(team_res.backend, "autogen_core.tools.FunctionTool")
                     self.assertEqual(team_res.termination_signal, "APPROVE")
-                    self.assertEqual(len(team_res.tool_names), 25)
+                    self.assertEqual(len(team_res.tool_names), 26)
                     self.assertIsNotNone(team_res.risk_summary)
         finally:
             server.shutdown()
@@ -425,7 +425,7 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.abstained)
         self.assertEqual(result.confidence, "high")
         self.assertTrue(result.paid_tool_blocked)
-        self.assertEqual(len(result.tool_names), 20)
+        self.assertEqual(len(result.tool_names), 21)
         self.assertEqual(len(result.citations), 1)
         self.assertEqual(result.citations[0].doc_number, "123/2020/NĐ-CP")
         self.assertEqual(result.citations[0].citation_verdict, "supported")
@@ -860,7 +860,7 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(proc_offline.returncode, 0, proc_offline.stderr)
         self.assertIn("Mode: offline", proc_offline.stdout)
-        self.assertIn("AutoGen Tools (25):", proc_offline.stdout)
+        self.assertIn("AutoGen Tools (26):", proc_offline.stdout)
         self.assertIn("Termination: APPROVE", proc_offline.stdout)
         self.assertIn("Subscribe approval blocked: True", proc_offline.stdout)
         self.assertIn("Disclaimer:", proc_offline.stdout)
@@ -873,7 +873,7 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
             check=False,
         )
         self.assertEqual(proc_env.returncode, 0, proc_env.stderr)
-        self.assertIn("AutoGen Tools (20):", proc_env.stdout)
+        self.assertIn("AutoGen Tools (21):", proc_env.stdout)
 
         proc_nokey = subprocess.run(
             [sys.executable, "-W", "error", str(script)],

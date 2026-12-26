@@ -164,11 +164,11 @@ describe("OpenTelemetry GenAI, Grafana & Datadog MCP Observability Pack — Repo
     assert.equal(BILINGUAL_DISCLAIMER.vi, VI_DISCLAIMER);
   });
 
-  it("verifies 1:1 25-tool parity (20 Free + 5 Paid) against mcp/tools.json, security guards, and offline OTLP roundtrip", async () => {
+  it("verifies 1:1 26-tool parity (21 Free + 5 Paid) against mcp/tools.json, security guards, and offline OTLP roundtrip", async () => {
     const mcpManifest = JSON.parse(readFileSync(join(REPO_ROOT, "mcp/tools.json"), "utf8"));
     const manifestToolNames = mcpManifest.tools.map((t) => t.name);
-    assert.equal(manifestToolNames.length, 25);
-    assert.equal(FREE_MCP_TOOLS.length, 20);
+    assert.equal(manifestToolNames.length, 26);
+    assert.equal(FREE_MCP_TOOLS.length, 21);
     assert.equal(PAID_MCP_TOOLS.length, 5);
     assert.deepEqual(
       [...FREE_MCP_TOOLS, ...PAID_MCP_TOOLS].sort(),
@@ -181,7 +181,7 @@ describe("OpenTelemetry GenAI, Grafana & Datadog MCP Observability Pack — Repo
     });
     assert.equal(validation.ok, true, `Observability pack validation failed: ${validation.errors.join("; ")}`);
     assert.equal(validation.summary.assets_passed, 5);
-    assert.equal(validation.tool_parity.total_tools, 25);
+    assert.equal(validation.tool_parity.total_tools, 26);
 
     // SSRF & secret redaction invariants
     assert.equal(

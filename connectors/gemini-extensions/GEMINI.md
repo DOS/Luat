@@ -69,6 +69,7 @@ Only invoke or recommend these exact 22 canonical `dos-law` MCP tools:
 23. `screen_decree_141` (Free · Read-Only) — Deterministic Decree 141/2026/NĐ-CP screener (`hkd_einvoice` 1B VND mandate & `sme_cit_exemption` eligibility; always `requires_accountant_verification: true`).
 24. `screen_decree_441` (Free · Read-Only) — Deterministic Decree 441/2026/NĐ-CP screener (`cit_incentive` high-tech/strategic-tech & `cash_exception` 5M VND deductibility; always `requires_accountant_verification: true`).
 25. `check_vat_2027` (Free · Read-Only) — Deterministic Vietnam VAT 2027 cutover (`8% -> 10%` on `2027-01-01`) & Law 48/2024/QH15 rate checker with bitemporal e-invoice rules (`requires_accountant_verification: true`).
+26. `check_pit_bhxh_2026` (Free · Read-Only) — Deterministic Vietnam PIT (Law 109/2025/QH15 & Decree 253/2026/NĐ-CP Art. 50(2) 5M VND short-term threshold) & compulsory BHXH/BHYT/BHTN checker (`requires_accountant_verification: true`).
 
 ## 5. Fail-Closed Verification, Execution, TTHC Legal-Basis Drift & Vendor Risk Gates (`EXECUTION_GATE_BLOCKED`)
 

@@ -123,6 +123,7 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 | 23 | `screen_decree_141` | Free (Knowledge) | Deterministic Decree 141/2026/NĐ-CP tax compliance screener (HKD 1B VND e-invoice & SME CIT exemption) |
 | 24 | `screen_decree_441` | Free (Knowledge) | Deterministic Decree 441/2026/NĐ-CP tax compliance screener (high-tech CIT incentives & 5M VND cash exceptions) |
 | 25 | `check_vat_2027` | Free (Knowledge) | Deterministic Vietnam VAT 2027 cutover (`8% -> 10%` on `2027-01-01`) & Law 48/2024/QH15 rate checker |
+| 26 | `check_pit_bhxh_2026` | Free (Knowledge) | Deterministic Vietnam PIT (Law 109/2025/QH15 & Decree 253/2026/NĐ-CP Art. 50(2) 5M VND short-term threshold) & compulsory BHXH/BHYT/BHTN checker |
 
 ---
 

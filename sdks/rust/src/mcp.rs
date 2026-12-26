@@ -619,6 +619,11 @@ impl DosLawMcpClient {
     pub fn check_vat_2027(&self, params: &JsonValue) -> Result<JsonValue> {
         self.call_tool("check_vat_2027", params.clone())
     }
+
+    // 26. check_pit_bhxh_2026 (read-only, retryable)
+    pub fn check_pit_bhxh_2026(&self, params: &JsonValue) -> Result<JsonValue> {
+        self.call_tool("check_pit_bhxh_2026", params.clone())
+    }
 }
 
 fn require_mcp_field(params: &JsonValue, field: &str, tool: &str) -> Result<()> {

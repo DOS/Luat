@@ -55,6 +55,7 @@ Only invoke or reference these exact 22 tools (`17 Free / 5 Paid`; `21 Read-Only
 | `screen_decree_141` | Free · Read-Only | Decree 141/2026/NĐ-CP tax screener | HKD 1B VND e-invoice mandate & SME CIT exemption; always `requires_accountant_verification: true` |
 | `screen_decree_441` | Free · Read-Only | Decree 441/2026/NĐ-CP tax screener | High-tech CIT incentives & 5M VND cash-payment exceptions; always `requires_accountant_verification: true` |
 | `check_vat_2027` | Free · Read-Only | Vietnam VAT 2027 cutover (`8% -> 10%`) | Pin `supply_date` & `invoice_date` (`YYYY-MM-DD`); Law 48/2024/QH15 & NQ 204/2025/QH15; always `requires_accountant_verification: true` |
+| `check_pit_bhxh_2026` | Free · Read-Only | Vietnam PIT 2026 & compulsory BHXH/BHYT/BHTN | Pin `as_of_date` (`YYYY-MM-DD`) & `gross_salary_vnd`; Law 109/2025/QH15, Decree 253/2026/NĐ-CP Art. 50(2) (5M VND from 2026-07-01), Law 41/2024/QH15; always `requires_accountant_verification: true` |
 
 ## 4. Pre-HTTP HS/FTA, `#545` TTHC & 4 Vietnam Enterprise Vertical Guardrails
 

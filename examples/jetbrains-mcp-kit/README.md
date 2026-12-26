@@ -40,7 +40,7 @@ Paste or merge [`jetbrains/mcp.json`](./jetbrains/mcp.json) under **Settings →
 | Business & E-Invoice Vendor Risk (2) | `check_business_risk`, `check_invoice_vendor_risk` |
 | Vietnam HS Codes & FTA Tariffs (2) | `search_hs_codes`, `get_hs_tariff` |
 | DVCQG Administrative Procedures / TTHC (2) | `search_procedures`, `get_procedure` |
-| 2026–2027 Deterministic Tax & VAT Screeners (3) | `screen_decree_141`, `screen_decree_441`, `check_vat_2027` |
+| 2026–2027 Deterministic Tax & VAT Screeners (3) | `screen_decree_141`, `screen_decree_441`, `check_vat_2027`, `check_pit_bhxh_2026` |
 
 ---
 

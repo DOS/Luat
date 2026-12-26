@@ -1387,17 +1387,17 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 
 	toolsRes, err := mcp.ListTools(ctx)
 	if enableProcedures {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 22 || len(toolsRes.Tools) == 25), "MCP ListTools with enableProcedures=true failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 22 || len(toolsRes.Tools) == 25 || len(toolsRes.Tools) == 26), "MCP ListTools with enableProcedures=true failed: res=%+v err=%v", toolsRes, err)
 	} else if enableHsTariff {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 20 || len(toolsRes.Tools) == 22 || len(toolsRes.Tools) == 25), "MCP ListTools with enableHsTariff=true failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 20 || len(toolsRes.Tools) == 22 || len(toolsRes.Tools) == 25 || len(toolsRes.Tools) == 26), "MCP ListTools with enableHsTariff=true failed: res=%+v err=%v", toolsRes, err)
 	} else if enableTemplates {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20 || len(toolsRes.Tools) == 22 || len(toolsRes.Tools) == 25), "MCP ListTools with enableTemplates=true failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20 || len(toolsRes.Tools) == 22 || len(toolsRes.Tools) == 25 || len(toolsRes.Tools) == 26), "MCP ListTools with enableTemplates=true failed: res=%+v err=%v", toolsRes, err)
 	} else if enableCaseLaw {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20 || len(toolsRes.Tools) == 22 || len(toolsRes.Tools) == 25), "MCP ListTools with enableCaseLaw=true failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20 || len(toolsRes.Tools) == 22 || len(toolsRes.Tools) == 25 || len(toolsRes.Tools) == 26), "MCP ListTools with enableCaseLaw=true failed: res=%+v err=%v", toolsRes, err)
 	} else if enableBusinessRisk {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20 || len(toolsRes.Tools) == 22 || len(toolsRes.Tools) == 25), "MCP ListTools with enableBusinessRisk=true failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20 || len(toolsRes.Tools) == 22 || len(toolsRes.Tools) == 25 || len(toolsRes.Tools) == 26), "MCP ListTools with enableBusinessRisk=true failed: res=%+v err=%v", toolsRes, err)
 	} else {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 11 || len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20 || len(toolsRes.Tools) == 22 || len(toolsRes.Tools) == 25), "MCP ListTools failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 11 || len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18 || len(toolsRes.Tools) == 20 || len(toolsRes.Tools) == 22 || len(toolsRes.Tools) == 25 || len(toolsRes.Tools) == 26), "MCP ListTools failed: res=%+v err=%v", toolsRes, err)
 	}
 	hasBusinessRisk := enableBusinessRisk
 	hasCheckRisk := false

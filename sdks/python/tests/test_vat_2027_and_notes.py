@@ -17,7 +17,7 @@ class Vat2027AndExceptionNotesTests(unittest.TestCase):
     def test_check_vat_2027_mcp_and_validation(self) -> None:
         self.assertEqual(
             COMPLIANCE_SCREENER_MCP_TOOL_NAMES,
-            ("screen_decree_141", "screen_decree_441", "check_vat_2027"),
+            ("screen_decree_141", "screen_decree_441", "check_vat_2027", "check_pit_bhxh_2026"),
         )
         calls: list[dict[str, Any]] = []
 

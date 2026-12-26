@@ -48,6 +48,12 @@ from .types import (
     SearchInScope,
     TemplateSourceFilter,
     TemplateStatusFilter,
+    PIT_BHXH_REGIONS,
+    PIT_BHXH_WORKER_TYPES,
+    PIT_TAX_RESIDENCIES,
+    PitBhxhRegion,
+    PitBhxhWorkerType,
+    PitTaxResidency,
     VAT_CUTOVER_CATEGORIES,
     VAT_TAX_METHODS,
     VAT_TRANSACTION_TYPES,
@@ -81,6 +87,7 @@ COMPLIANCE_SCREENER_MCP_TOOL_NAMES: tuple[str, ...] = (
     "screen_decree_141",
     "screen_decree_441",
     "check_vat_2027",
+    "check_pit_bhxh_2026",
 )
 
 
@@ -705,3 +712,102 @@ class DosLawMcpClient:
                 raise ValueError("check_vat_2027 locale must be 'vi' or 'en'")
             args["locale"] = locale
         return self.call_tool("check_vat_2027", args)
+
+    def check_pit_bhxh_2026(
+        self,
+        *,
+        as_of_date: str,
+        gross_salary_vnd: int | float,
+        worker_type: PitBhxhWorkerType | str | None = None,
+        tax_residency: PitTaxResidency | str | None = None,
+        region: PitBhxhRegion | str | None = None,
+        insurance_salary_vnd: int | float | None = None,
+        dependents_count: int | None = None,
+        payments_per_month: int | None = None,
+        has_valid_pit_commitment: bool | None = None,
+        individual_withholding_request: bool | None = None,
+        locale: LegalLocale | str | None = None,
+    ) -> Any:
+        if (
+            isinstance(gross_salary_vnd, bool)
+            or not isinstance(gross_salary_vnd, (int, float))
+            or not math.isfinite(gross_salary_vnd)
+            or gross_salary_vnd < 0
+            or gross_salary_vnd > 10_000_000_000
+        ):
+            raise ValueError(
+                "check_pit_bhxh_2026 gross_salary_vnd must be a finite number between 0 and 10,000,000,000"
+            )
+        args: dict[str, Any] = {
+            "as_of_date": _validate_iso_date(as_of_date, field_name="as_of_date"),
+            "gross_salary_vnd": gross_salary_vnd,
+        }
+        if worker_type is not None:
+            if worker_type not in PIT_BHXH_WORKER_TYPES:
+                raise ValueError(
+                    f"check_pit_bhxh_2026 worker_type must be one of: {', '.join(PIT_BHXH_WORKER_TYPES)}"
+                )
+            args["worker_type"] = worker_type
+        if tax_residency is not None:
+            if tax_residency not in PIT_TAX_RESIDENCIES:
+                raise ValueError(
+                    f"check_pit_bhxh_2026 tax_residency must be one of: {', '.join(PIT_TAX_RESIDENCIES)}"
+                )
+            args["tax_residency"] = tax_residency
+        if region is not None:
+            if region not in PIT_BHXH_REGIONS:
+                raise ValueError(
+                    f"check_pit_bhxh_2026 region must be one of: {', '.join(PIT_BHXH_REGIONS)}"
+                )
+            args["region"] = region
+        if insurance_salary_vnd is not None:
+            if (
+                isinstance(insurance_salary_vnd, bool)
+                or not isinstance(insurance_salary_vnd, (int, float))
+                or not math.isfinite(insurance_salary_vnd)
+                or insurance_salary_vnd < 0
+                or insurance_salary_vnd > 10_000_000_000
+            ):
+                raise ValueError(
+                    "check_pit_bhxh_2026 insurance_salary_vnd must be a finite number between 0 and 10,000,000,000"
+                )
+            args["insurance_salary_vnd"] = insurance_salary_vnd
+        if dependents_count is not None:
+            if (
+                isinstance(dependents_count, bool)
+                or not isinstance(dependents_count, int)
+                or dependents_count < 0
+                or dependents_count > 20
+            ):
+                raise ValueError(
+                    "check_pit_bhxh_2026 dependents_count must be an int between 0 and 20"
+                )
+            args["dependents_count"] = dependents_count
+        if payments_per_month is not None:
+            if (
+                isinstance(payments_per_month, bool)
+                or not isinstance(payments_per_month, int)
+                or payments_per_month < 1
+                or payments_per_month > 31
+            ):
+                raise ValueError(
+                    "check_pit_bhxh_2026 payments_per_month must be an int between 1 and 31"
+                )
+            args["payments_per_month"] = payments_per_month
+        if has_valid_pit_commitment is not None:
+            if not isinstance(has_valid_pit_commitment, bool):
+                raise ValueError(
+                    "check_pit_bhxh_2026 has_valid_pit_commitment must be a bool"
+                )
+            args["has_valid_pit_commitment"] = has_valid_pit_commitment
+        if individual_withholding_request is not None:
+            if not isinstance(individual_withholding_request, bool):
+                raise ValueError(
+                    "check_pit_bhxh_2026 individual_withholding_request must be a bool"
+                )
+            args["individual_withholding_request"] = individual_withholding_request
+        if locale is not None:
+            if locale not in ("vi", "en"):
+                raise ValueError("check_pit_bhxh_2026 locale must be 'vi' or 'en'")
+            args["locale"] = locale
+        return self.call_tool("check_pit_bhxh_2026", args)

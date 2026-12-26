@@ -46,6 +46,7 @@ export const KNOWLEDGE_READ_ONLY_TOOL_NAMES: readonly LawToolName[] = [
   "screen_decree_141",
   "screen_decree_441",
   "check_vat_2027",
+  "check_pit_bhxh_2026",
 ];
 
 export const EXECUTION_TOOL_NAMES: readonly LawToolName[] = [

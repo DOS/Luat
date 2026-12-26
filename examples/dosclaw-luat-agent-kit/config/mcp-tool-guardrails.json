@@ -8,7 +8,9 @@
   "dvcqgOrigin": "https://dichvucong.gov.vn/",
   "precedentsOrigin": "https://anle.toaan.gov.vn/",
   "allowlists": {
-    "dosApiOrigins": ["https://api.dos.ai"],
+    "dosApiOrigins": [
+      "https://api.dos.ai"
+    ],
     "dvcqgSourcePrefix": "https://dichvucong.gov.vn/",
     "officialReleaseLinks": {
       "githubReleaseBase": "https://github.com/DOS/Luat/releases/tag",
@@ -55,7 +57,9 @@
       "name": "search_laws",
       "category": "legal_research",
       "mutating": false,
-      "requiredInputs": ["query"],
+      "requiredInputs": [
+        "query"
+      ],
       "guardrails": [
         "Pass explicit as_of_date (YYYY-MM-DD) for point-in-time queries.",
         "Never combine scope='central' with a province filter.",
@@ -66,7 +70,9 @@
       "name": "get_article",
       "category": "legal_research",
       "mutating": false,
-      "requiredInputs": ["node_uri"],
+      "requiredInputs": [
+        "node_uri"
+      ],
       "guardrails": [
         "Require canonical ELI/AKN URI (vn/<doc_type>/<year>/<slug>/...).",
         "Quote exact clause text and hierarchy breadcrumbs without paraphrasing statutory thresholds."
@@ -76,7 +82,10 @@
       "name": "get_law_as_of",
       "category": "temporal_law",
       "mutating": false,
-      "requiredInputs": ["doc_uri", "as_of_date"],
+      "requiredInputs": [
+        "doc_uri",
+        "as_of_date"
+      ],
       "guardrails": [
         "Always disclose consolidation_type ('synthesized' vs 'official_consolidated').",
         "Always preserve official_source_disclaimer; VBHN is reference-only against primary acts."
@@ -86,7 +95,10 @@
       "name": "check_effectiveness",
       "category": "temporal_law",
       "mutating": false,
-      "requiredInputs": ["doc_uri_or_node_uri", "as_of_date"],
+      "requiredInputs": [
+        "doc_uri_or_node_uri",
+        "as_of_date"
+      ],
       "guardrails": [
         "Verify whether superseded statutes (e.g., Decree 01/2021/NĐ-CP replaced by 168/2025/NĐ-CP on 2025-07-01) are expired on as_of_date.",
         "Surface modifying_edges and valid_range explicitly."
@@ -96,7 +108,11 @@
       "name": "compare_versions",
       "category": "temporal_law",
       "mutating": false,
-      "requiredInputs": ["node_uri", "date_a", "date_b"],
+      "requiredInputs": [
+        "node_uri",
+        "date_a",
+        "date_b"
+      ],
       "guardrails": [
         "Require date_a <= date_b in ISO YYYY-MM-DD format.",
         "Cite amending_doc_number and amendment_effective_date when changed=true."
@@ -106,7 +122,9 @@
       "name": "get_related_laws",
       "category": "knowledge_graph",
       "mutating": false,
-      "requiredInputs": ["doc_uri"],
+      "requiredInputs": [
+        "doc_uri"
+      ],
       "guardrails": [
         "Keep traversal depth within 1..3.",
         "Distinguish amends, replaces, repeals, partially_repeals, guides, and exception_to edges."
@@ -116,7 +134,9 @@
       "name": "get_recent_changes",
       "category": "legal_watch",
       "mutating": false,
-      "requiredInputs": ["since_date"],
+      "requiredInputs": [
+        "since_date"
+      ],
       "guardrails": [
         "Mark items with preliminary=true as pending final verification.",
         "Include effective_from and impact_level in monitoring digests."
@@ -126,7 +146,9 @@
       "name": "get_wiki_topic",
       "category": "legal_wiki",
       "mutating": false,
-      "requiredInputs": ["slug_or_query"],
+      "requiredInputs": [
+        "slug_or_query"
+      ],
       "guardrails": [
         "Default include_stale=false; warn immediately if verification_status='stale'.",
         "Preserve source_version_ids provenance."
@@ -136,7 +158,10 @@
       "name": "verify_citation",
       "category": "anti_hallucination",
       "mutating": false,
-      "requiredInputs": ["claim_text", "cited_doc_number"],
+      "requiredInputs": [
+        "claim_text",
+        "cited_doc_number"
+      ],
       "guardrails": [
         "Fail closed whenever verdict is not_found, expired, or contradicted.",
         "Never assert legal compliance when citation_exists=false or effective_on_date=false."
@@ -146,7 +171,10 @@
       "name": "check_obligations",
       "category": "compliance",
       "mutating": false,
-      "requiredInputs": ["entity_profile", "period_ym"],
+      "requiredInputs": [
+        "entity_profile",
+        "period_ym"
+      ],
       "guardrails": [
         "Accept only status='human_approved' deterministic compliance rules.",
         "Validate period_ym matches YYYY-MM and surface all warnings."
@@ -169,7 +197,10 @@
       "name": "assess_regulatory_impact",
       "category": "compliance",
       "mutating": false,
-      "requiredInputs": ["date_a", "date_b"],
+      "requiredInputs": [
+        "date_a",
+        "date_b"
+      ],
       "guardrails": [
         "Require node_uri or doc_uri AND one of entity_profile, entity_profile_id, or project_id.",
         "Require date_a <= date_b.",
@@ -190,7 +221,9 @@
       "name": "get_precedent",
       "category": "case_law",
       "mutating": false,
-      "requiredInputs": ["slug"],
+      "requiredInputs": [
+        "slug"
+      ],
       "guardrails": [
         "Validate lowercase kebab-case ASCII slug.",
         "Warn when precedent status is superseded or revoked."
@@ -210,7 +243,9 @@
       "name": "get_template",
       "category": "templates",
       "mutating": false,
-      "requiredInputs": ["id"],
+      "requiredInputs": [
+        "id"
+      ],
       "guardrails": [
         "Validate canonical prefix (proc:, app:, or curated:).",
         "Cross-check legal_bases effectiveness before recommending contract or form use."
@@ -220,7 +255,9 @@
       "name": "check_business_risk",
       "category": "business_risk",
       "mutating": false,
-      "requiredInputs": ["tax_code"],
+      "requiredInputs": [
+        "tax_code"
+      ],
       "guardrails": [
         "Validate Vietnamese MST/HKD format (10 digits, 10-3 branch, or 12-digit CCCD).",
         "Always preserve official_deep_links and coverage_disclaimers; never claim adverse-free status if degraded=true."
@@ -230,7 +267,10 @@
       "name": "check_invoice_vendor_risk",
       "category": "business_risk",
       "mutating": false,
-      "requiredInputs": ["tax_code", "invoice_date"],
+      "requiredInputs": [
+        "tax_code",
+        "invoice_date"
+      ],
       "guardrails": [
         "Check temporal_verdict and applicable_regime.gate4_approved.",
         "Fail closed with manual verification checklist when gate4_approved=false or temporal_verdict='verification_required_unapproved_rule'."
@@ -240,7 +280,9 @@
       "name": "search_hs_codes",
       "category": "customs_hs",
       "mutating": false,
-      "requiredInputs": ["query"],
+      "requiredInputs": [
+        "query"
+      ],
       "guardrails": [
         "Validate optional regime against the 21 canonical tariff regimes.",
         "Remind users that binding HS classification requires Vietnam Customs rulings."
@@ -250,7 +292,9 @@
       "name": "get_hs_tariff",
       "category": "customs_hs",
       "mutating": false,
-      "requiredInputs": ["hs_code"],
+      "requiredInputs": [
+        "hs_code"
+      ],
       "guardrails": [
         "Validate 2, 4, 6, or 8-digit HS code and optional 21 canonical regimes.",
         "Include C/O form requirements (e.g., EUR.1, Form D, Form E) and valid_range dates."
@@ -270,7 +314,9 @@
       "name": "get_procedure",
       "category": "tthc_procedures",
       "mutating": false,
-      "requiredInputs": ["code_or_slug"],
+      "requiredInputs": [
+        "code_or_slug"
+      ],
       "guardrails": [
         "Verify source_url strictly starts with https://dichvucong.gov.vn/.",
         "Fail closed (HOLD_FOR_LEGAL_REVIEW) if has_drift_alert=true, linked_legal_basis_count < legal_basis_count, or any legal basis is expired (e.g., Decree 01/2021/NĐ-CP replaced by 168/2025/NĐ-CP effective 2025-07-01)."
@@ -280,7 +326,10 @@
       "name": "screen_decree_141",
       "category": "tax_screeners",
       "mutating": false,
-      "requiredInputs": ["mode", "annual_revenue_vnd"],
+      "requiredInputs": [
+        "mode",
+        "annual_revenue_vnd"
+      ],
       "guardrails": [
         "Always preserve requires_accountant_verification: true and exact statutory citations."
       ]
@@ -289,7 +338,9 @@
       "name": "screen_decree_441",
       "category": "tax_screeners",
       "mutating": false,
-      "requiredInputs": ["mode"],
+      "requiredInputs": [
+        "mode"
+      ],
       "guardrails": [
         "Always preserve requires_accountant_verification: true and exact statutory citations."
       ]
@@ -298,9 +349,25 @@
       "name": "check_vat_2027",
       "category": "tax_screeners",
       "mutating": false,
-      "requiredInputs": ["category", "supply_date", "invoice_date"],
+      "requiredInputs": [
+        "category",
+        "supply_date",
+        "invoice_date"
+      ],
       "guardrails": [
         "Pin supply_date and invoice_date (YYYY-MM-DD) and preserve requires_accountant_verification: true."
+      ]
+    },
+    {
+      "name": "check_pit_bhxh_2026",
+      "category": "tax_screeners",
+      "mutating": false,
+      "requiredInputs": [
+        "as_of_date",
+        "gross_salary_vnd"
+      ],
+      "guardrails": [
+        "Pin as_of_date (YYYY-MM-DD), validate gross_salary_vnd >= 0, respect Decree 253/2026/NĐ-CP Art. 50(2) 5M VND threshold from 2026-07-01, and preserve requires_accountant_verification: true."
       ]
     }
   ]

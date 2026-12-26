@@ -10,19 +10,28 @@
       "name": "service",
       "prefix": "service",
       "default": "dos-law-mcp-gateway",
-      "available_values": ["dos-law-mcp-gateway"]
+      "available_values": [
+        "dos-law-mcp-gateway"
+      ]
     },
     {
       "name": "env",
       "prefix": "env",
       "default": "*",
-      "available_values": ["production", "staging", "development"]
+      "available_values": [
+        "production",
+        "staging",
+        "development"
+      ]
     },
     {
       "name": "tier",
       "prefix": "dos.law.tier",
       "default": "*",
-      "available_values": ["free", "paid"]
+      "available_values": [
+        "free",
+        "paid"
+      ]
     },
     {
       "name": "mcp_tool",
@@ -53,7 +62,8 @@
         "get_procedure",
         "screen_decree_141",
         "screen_decree_441",
-        "check_vat_2027"
+        "check_vat_2027",
+        "check_pit_bhxh_2026"
       ]
     }
   ],
@@ -100,9 +110,21 @@
               }
             ],
             "conditional_formats": [
-              { "comparator": ">=", "value": 99.9, "palette": "white_on_green" },
-              { "comparator": ">=", "value": 99.5, "palette": "white_on_yellow" },
-              { "comparator": "<", "value": 99.5, "palette": "white_on_red" }
+              {
+                "comparator": ">=",
+                "value": 99.9,
+                "palette": "white_on_green"
+              },
+              {
+                "comparator": ">=",
+                "value": 99.5,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<",
+                "value": 99.5,
+                "palette": "white_on_red"
+              }
             ]
           }
         ]
@@ -119,7 +141,11 @@
         "requests": [
           {
             "response_format": "scalar",
-            "formulas": [{ "formula": "rps" }],
+            "formulas": [
+              {
+                "formula": "rps"
+              }
+            ],
             "queries": [
               {
                 "name": "rps",
@@ -142,7 +168,11 @@
         "requests": [
           {
             "response_format": "scalar",
-            "formulas": [{ "formula": "failures" }],
+            "formulas": [
+              {
+                "formula": "failures"
+              }
+            ],
             "queries": [
               {
                 "name": "failures",
@@ -152,8 +182,16 @@
               }
             ],
             "conditional_formats": [
-              { "comparator": "==", "value": 0, "palette": "white_on_green" },
-              { "comparator": ">", "value": 0, "palette": "white_on_red" }
+              {
+                "comparator": "==",
+                "value": 0,
+                "palette": "white_on_green"
+              },
+              {
+                "comparator": ">",
+                "value": 0,
+                "palette": "white_on_red"
+              }
             ]
           }
         ]
@@ -189,8 +227,16 @@
           }
         ],
         "markers": [
-          { "value": "y = 1500", "display_type": "warning dashed", "label": "Free/Retrieval P95 SLO (1500ms)" },
-          { "value": "y = 2500", "display_type": "error dashed", "label": "Paid Compliance/Risk P95 SLO (2500ms)" }
+          {
+            "value": "y = 1500",
+            "display_type": "warning dashed",
+            "label": "Free/Retrieval P95 SLO (1500ms)"
+          },
+          {
+            "value": "y = 2500",
+            "display_type": "error dashed",
+            "label": "Paid Compliance/Risk P95 SLO (2500ms)"
+          }
         ]
       }
     },
@@ -227,7 +273,7 @@
               {
                 "name": "free_17",
                 "data_source": "metrics",
-                "query": "sum:dos.law.mcp.requests{$service,$env,dos.law.tier:free,mcp.tool.name IN (search_laws,get_article,get_law_as_of,check_effectiveness,compare_versions,get_related_laws,get_recent_changes,get_wiki_topic,verify_citation,search_precedents,get_precedent,search_templates,get_template,search_hs_codes,get_hs_tariff,search_procedures,get_procedure,screen_decree_141,screen_decree_441,check_vat_2027)}.as_rate()"
+                "query": "sum:dos.law.mcp.requests{$service,$env,dos.law.tier:free,mcp.tool.name IN (search_laws,get_article,get_law_as_of,check_effectiveness,compare_versions,get_related_laws,get_recent_changes,get_wiki_topic,verify_citation,search_precedents,get_precedent,search_templates,get_template,search_hs_codes,get_hs_tariff,search_procedures,get_procedure,screen_decree_141,screen_decree_441,check_vat_2027,check_pit_bhxh_2026)}.as_rate()"
               },
               {
                 "name": "paid_5",
@@ -258,7 +304,13 @@
             ],
             "sort": {
               "count": 22,
-              "order_by": [{ "type": "formula", "index": 0, "order": "desc" }]
+              "order_by": [
+                {
+                  "type": "formula",
+                  "index": 0,
+                  "order": "desc"
+                }
+              ]
             },
             "queries": [
               {

@@ -46,6 +46,7 @@ export const CANONICAL_22_MCP_TOOLS = Object.freeze([
   "screen_decree_141",
   "screen_decree_441",
   "check_vat_2027",
+  "check_pit_bhxh_2026",
 ]);
 
 const CANONICAL_22_TOOL_SET = new Set(CANONICAL_22_MCP_TOOLS);
@@ -459,6 +460,57 @@ export function validateMcpToolCall(toolName, args = {}, options = {}) {
           args.net_amount_vnd > 1_000_000_000_000)
       ) {
         throw new KitValidationError("check_vat_2027 net_amount_vnd must be a finite number in 0..1_000_000_000_000");
+      }
+      break;
+    }
+    case "check_pit_bhxh_2026": {
+      validateIsoDate(args.as_of_date, "as_of_date");
+      if (
+        typeof args.gross_salary_vnd !== "number" ||
+        !Number.isFinite(args.gross_salary_vnd) ||
+        args.gross_salary_vnd < 0 ||
+        args.gross_salary_vnd > 10_000_000_000
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 gross_salary_vnd must be a finite number in 0..10_000_000_000");
+      }
+      if (
+        args.insurance_salary_vnd !== undefined &&
+        (typeof args.insurance_salary_vnd !== "number" ||
+          !Number.isFinite(args.insurance_salary_vnd) ||
+          args.insurance_salary_vnd < 0 ||
+          args.insurance_salary_vnd > 10_000_000_000)
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 insurance_salary_vnd must be a finite number in 0..10_000_000_000");
+      }
+      if (
+        args.dependents_count !== undefined &&
+        (typeof args.dependents_count !== "number" ||
+          !Number.isInteger(args.dependents_count) ||
+          args.dependents_count < 0 ||
+          args.dependents_count > 20)
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 dependents_count must be an integer in 0..20");
+      }
+      if (
+        args.payments_per_month !== undefined &&
+        (typeof args.payments_per_month !== "number" ||
+          !Number.isInteger(args.payments_per_month) ||
+          args.payments_per_month < 1 ||
+          args.payments_per_month > 31)
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 payments_per_month must be an integer in 1..31");
+      }
+      if (
+        args.has_valid_pit_commitment !== undefined &&
+        typeof args.has_valid_pit_commitment !== "boolean"
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 has_valid_pit_commitment must be a boolean");
+      }
+      if (
+        args.individual_withholding_request !== undefined &&
+        typeof args.individual_withholding_request !== "boolean"
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 individual_withholding_request must be a boolean");
       }
       break;
     }

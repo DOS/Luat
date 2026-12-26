@@ -29,6 +29,7 @@ const MCP_ONLY_TAX_SCREENER_TOOLS = new Set([
   "screen_decree_141",
   "screen_decree_441",
   "check_vat_2027",
+  "check_pit_bhxh_2026",
 ]);
 const mcpManifest = JSON.parse(readFileSync(join(REPO_ROOT, "mcp/tools.json"), "utf8"));
 const CANONICAL_22_TOOLS = mcpManifest.tools

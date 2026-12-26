@@ -158,7 +158,7 @@ describe("Ruby 3.2+ SDK (sdks/ruby, dos-law gem) Contract & Conformance", () => 
     }
 
     const mcpManifest = JSON.parse(readFileSync(join(REPO_ROOT, "mcp/tools.json"), "utf8"));
-    assert.equal(mcpManifest.tools.length, 25);
+    assert.equal(mcpManifest.tools.length, 26);
     for (const tool of mcpManifest.tools) {
       assert.ok(libSource.includes(`"${tool.name}"`), `sdks/ruby/lib missing MCP tool: ${tool.name}`);
     }

@@ -45,7 +45,7 @@ describe("DOS/Luat 16 Vietnam Enterprise Agent Skills Parity (Issue #653)", () =
   const validToolNames = new Set(mcpToolsJson.tools.map((t) => t.name));
 
   it("exposes all 16 Agent Skill directories with valid YAML frontmatter, canonical api.dos.ai endpoints, and valid 22-tool MCP names", () => {
-    assert.equal(validToolNames.size, 25);
+    assert.equal(validToolNames.size, 26);
 
     const actualDirs = readdirSync(SKILLS_DIR, { withFileTypes: true })
       .filter((d) => d.isDirectory())

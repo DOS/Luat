@@ -7211,13 +7211,14 @@
       id: "tax_screeners_2027",
       tier: "free",
       title: Object.freeze({
-        vi: "6. Sàng lọc Thuế 2026–2027 (NĐ 141, NĐ 441 & VAT 2027 — 3 công cụ Miễn phí)",
-        en: "6. 2026–2027 Tax & VAT Cutover Screeners (3 Free Tools)",
+        vi: "6. Sàng lọc Thuế & BHXH 2026–2027 (NĐ 141, NĐ 441, VAT 2027 & TNCN/BHXH 2026 — 4 công cụ Miễn phí)",
+        en: "6. 2026–2027 Tax, VAT & PIT/BHXH Screeners (4 Free Tools)",
       }),
       tools: Object.freeze([
         "screen_decree_141",
         "screen_decree_441",
         "check_vat_2027",
+        "check_pit_bhxh_2026",
       ]),
     }),
     Object.freeze({
@@ -7265,6 +7266,7 @@
     screen_decree_141: 30,
     screen_decree_441: 25,
     check_vat_2027: 60,
+    check_pit_bhxh_2026: 60,
     check_obligations: 40,
     assess_regulatory_impact: 20,
     subscribe_changes: 5,

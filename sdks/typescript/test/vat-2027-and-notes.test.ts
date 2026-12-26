@@ -15,6 +15,7 @@ describe("v0.55.0 check_vat_2027, Decree 141/441 screeners & modifying_edges[].n
       "screen_decree_141",
       "screen_decree_441",
       "check_vat_2027",
+      "check_pit_bhxh_2026",
     ]);
 
     const calls: Array<{ name: string; arguments: Record<string, unknown> }> = [];

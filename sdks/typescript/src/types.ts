@@ -1859,7 +1859,7 @@ export type GetProcedureMcpInput = GetProcedureParams;
 export type GetProcedureMcpOutput = McpToolCallResult<ProcedureDetail>;
 
 // ============================================================================
-// Deterministic Compliance Screeners (MCP tools: screen_decree_141, screen_decree_441, check_vat_2027)
+// Deterministic Compliance Screeners (MCP tools: screen_decree_141, screen_decree_441, check_vat_2027, check_pit_bhxh_2026)
 // ============================================================================
 
 export const VAT_CUTOVER_CATEGORIES = [
@@ -2131,3 +2131,128 @@ export interface ScreenDecree441Result {
 }
 
 export type ScreenDecree441McpOutput = McpToolCallResult<ScreenDecree441Result>;
+
+export const PIT_BHXH_WORKER_TYPES = [
+  "vn_employee_contract_3m_plus",
+  "vn_employee_contract_1m_to_3m",
+  "vn_part_time_3m_plus",
+  "vn_part_time_1m_to_3m",
+  "foreign_employee_contract_12m_plus",
+  "short_term_service_under_1m",
+] as const;
+export type PitBhxhWorkerType = (typeof PIT_BHXH_WORKER_TYPES)[number];
+
+export const PIT_TAX_RESIDENCIES = ["resident", "non_resident"] as const;
+export type PitTaxResidency = (typeof PIT_TAX_RESIDENCIES)[number];
+
+export const PIT_BHXH_REGIONS = ["I", "II", "III", "IV"] as const;
+export type PitBhxhRegion = (typeof PIT_BHXH_REGIONS)[number];
+
+export type PitBhxhStatus =
+  | "calculated"
+  | "caution"
+  | "verify_with_accountant";
+
+export type PitRegime =
+  | "law_109_2025_5_bracket"
+  | "legacy_2025_7_bracket"
+  | "flat_20_non_resident"
+  | "withholding_10_short_term";
+
+export interface CheckPitBhxh2026Input {
+  as_of_date: string;
+  worker_type?: PitBhxhWorkerType;
+  tax_residency?: PitTaxResidency;
+  region?: PitBhxhRegion;
+  gross_salary_vnd: number;
+  insurance_salary_vnd?: number;
+  dependents_count?: number;
+  payments_per_month?: number;
+  has_valid_pit_commitment?: boolean;
+  individual_withholding_request?: boolean;
+  locale?: LegalLocale;
+}
+
+export interface PitBracketLine {
+  bracket: number;
+  from_vnd: number;
+  to_vnd: number | null;
+  rate_percent: number;
+  taxable_portion_vnd: number;
+  tax_amount_vnd: number;
+}
+
+export interface InsuranceContributionBreakdown {
+  compulsory_bhxh: boolean;
+  compulsory_bhyt: boolean;
+  compulsory_bhtn: boolean;
+  declared_insurance_salary_vnd: number;
+  reference_level_vnd: number;
+  regional_minimum_wage_vnd: number;
+  bhxh_bhyt_cap_vnd: number;
+  bhtn_cap_vnd: number;
+  bhxh_bhyt_base_vnd: number;
+  bhtn_base_vnd: number;
+  employee_bhxh_rate_percent: number;
+  employee_bhyt_rate_percent: number;
+  employee_bhtn_rate_percent: number;
+  employee_total_rate_percent: number;
+  employee_bhxh_vnd: number;
+  employee_bhyt_vnd: number;
+  employee_bhtn_vnd: number;
+  employee_total_vnd: number;
+  employer_bhxh_rate_percent: number;
+  employer_bhyt_rate_percent: number;
+  employer_bhtn_rate_percent: number;
+  employer_total_rate_percent: number;
+  employer_bhxh_vnd: number;
+  employer_bhyt_vnd: number;
+  employer_bhtn_vnd: number;
+  employer_total_vnd: number;
+}
+
+export interface PitCalculationBreakdown {
+  pit_regime: PitRegime;
+  gross_salary_vnd: number;
+  employee_insurance_deduction_vnd: number;
+  personal_deduction_vnd: number;
+  dependent_deduction_per_person_vnd: number;
+  dependents_count: number;
+  dependent_deduction_total_vnd: number;
+  total_deductions_vnd: number;
+  taxable_income_vnd: number;
+  pit_amount_vnd: number;
+  effective_pit_rate_percent: number;
+  marginal_pit_rate_percent: number;
+  brackets: PitBracketLine[];
+}
+
+export interface PayrollSummary {
+  gross_salary_vnd: number;
+  employee_insurance_vnd: number;
+  pit_vnd: number;
+  net_take_home_vnd: number;
+  employer_insurance_vnd: number;
+  total_employer_cost_vnd: number;
+}
+
+export interface CheckPitBhxh2026Result {
+  status: PitBhxhStatus;
+  as_of_date: string;
+  regime_badge: string;
+  headline: string;
+  summary: string;
+  matched_rule_codes: string[];
+  insurance?: InsuranceContributionBreakdown;
+  pit?: PitCalculationBreakdown;
+  payroll?: PayrollSummary;
+  reasons: string[];
+  warnings: string[];
+  compliance_checklist: string[];
+  citations: ComplianceScreenerCitation[];
+  requires_accountant_verification: true;
+  disclaimer: string;
+}
+
+export type CheckPitBhxh2026McpOutput =
+  McpToolCallResult<CheckPitBhxh2026Result>;

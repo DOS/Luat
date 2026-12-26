@@ -545,7 +545,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       const errors = verifyBuiltDocsSite({ outDir: tempOut, checkSrcLlms: true });
       assert.deepEqual(errors, [], `Build verification errors: ${errors.join("; ")}`);
       assert.equal(data.meta.counts.restOpsTotal, 37);
-      assert.equal(data.meta.counts.mcpToolsTotal, 25);
+      assert.equal(data.meta.counts.mcpToolsTotal, 26);
 
       const builtHtml = readFileSync(join(tempOut, "index.html"), "utf8");
       const siteCss = readFileSync(join(REPO_ROOT, "site/styles.css"), "utf8");
@@ -662,7 +662,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       const restTargets = portal.getSandboxTargets("rest");
       const mcpTargets = portal.getSandboxTargets("mcp");
       assert.equal(restTargets.length, 37);
-      assert.equal(mcpTargets.length, 27);
+      assert.equal(mcpTargets.length, 28);
       assert.deepEqual(
         Array.from(mcpTargets.slice(0, 2).map((t) => t.id)),
         ["initialize", "tools/list"]
@@ -729,7 +729,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       document.getElementById("sandbox-mode-mcp").click();
       assert.equal(document.getElementById("sandbox-mode-mcp").getAttribute("aria-pressed"), "true");
       assert.equal(document.getElementById("sandbox-mode-rest").getAttribute("aria-pressed"), "false");
-      assert.equal(selectEl.children.length, 27);
+      assert.equal(selectEl.children.length, 28);
     } finally {
       rmSync(tempOut, { recursive: true, force: true });
     }
@@ -1005,7 +1005,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       const { data } = buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
       assert.equal(data.meta.counts.restOpsTotal, 37);
       assert.equal(data.meta.counts.restPathsTotal, 34);
-      assert.equal(data.meta.counts.mcpToolsTotal, 25);
+      assert.equal(data.meta.counts.mcpToolsTotal, 26);
       assert.equal(data.meta.counts.skillsTotal, 20);
 
       const builtHtml = readFileSync(join(tempOut, "index.html"), "utf8");
@@ -1046,13 +1046,13 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
           `Rendered VI DOM still contains stale hardcoded string: "${stale}"`
         );
       }
-      assert.ok(viBodyText.includes("25 công cụ MCP"));
+      assert.ok(viBodyText.includes("26 công cụ MCP"));
       assert.ok(viBodyText.includes("37 thao tác REST v1"));
       assert.ok(viBodyText.includes("34 đường dẫn"));
       assert.ok(viBodyText.includes("20 Agent Skills"));
-      assert.ok(viBodyText.includes("Tất cả (25)"));
+      assert.ok(viBodyText.includes("Tất cả (26)"));
       assert.ok(viBodyText.includes("Tất cả (37)"));
-      assert.ok(viBodyText.includes("20 Miễn phí · 5 Trả phí"));
+      assert.ok(viBodyText.includes("21 Miễn phí · 5 Trả phí"));
 
       // Verify https://docs.luat.app link in VI
       const docsLinks = document.querySelectorAll('a[href="https://docs.luat.app"]');
@@ -1082,13 +1082,13 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
           `Rendered EN DOM still contains stale hardcoded string: "${stale}"`
         );
       }
-      assert.ok(enBodyText.includes("25 MCP Tools"));
+      assert.ok(enBodyText.includes("26 MCP Tools"));
       assert.ok(enBodyText.includes("37 REST v1"));
       assert.ok(enBodyText.includes("34 paths"));
       assert.ok(enBodyText.includes("20 Agent Skills"));
-      assert.ok(enBodyText.includes("All (25)"));
+      assert.ok(enBodyText.includes("All (26)"));
       assert.ok(enBodyText.includes("All (37)"));
-      assert.ok(enBodyText.includes("20 Free · 5 Paid"));
+      assert.ok(enBodyText.includes("21 Free · 5 Paid"));
       assert.equal(docsCta.textContent, "GitBook Docs (docs.luat.app) ↗");
     } finally {
       rmSync(tempOut, { recursive: true, force: true });
@@ -2056,7 +2056,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       // Exact 17 Free / 5 Paid parity against mcp/tools.json
       const catalog = portal.getUsagePlannerToolCatalog();
       const manifestNames = mcpManifest.tools.map((t) => t.name);
-      assert.equal(catalog.length, 25, "Usage planner catalog must contain all 25 MCP tools");
+      assert.equal(catalog.length, 26, "Usage planner catalog must contain all 26 MCP tools");
       assert.deepEqual(
         catalog.map((t) => t.name),
         manifestNames,
@@ -2072,7 +2072,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       ];
       const freeTools = catalog.filter((t) => t.tier === "free");
       const paidTools = catalog.filter((t) => t.tier === "paid");
-      assert.equal(freeTools.length, 20, "Expected exactly 20 Free MCP tools");
+      assert.equal(freeTools.length, 21, "Expected exactly 21 Free MCP tools");
       assert.equal(paidTools.length, 5, "Expected exactly 5 Paid MCP tools");
       assert.deepEqual(
         paidTools.map((t) => t.name).sort(),
@@ -2082,14 +2082,14 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
 
       // Every workflow group tool exists in catalog and all 22 tools are assigned to a group
       const groupedNames = portal.USAGE_PLANNER_WORKFLOW_GROUPS.flatMap((g) => g.tools);
-      assert.equal(groupedNames.length, 25);
+      assert.equal(groupedNames.length, 26);
       assert.deepEqual([...groupedNames].sort(), [...manifestNames].sort());
 
       // Default preset (solo_research) classifies as Free Tier with 0 paid calls
       const summaryOut = document.getElementById("usage-planner-summary-output");
       const snippetsOut = document.getElementById("usage-planner-snippets-output");
       const toolsMount = document.getElementById("usage-planner-tools-mount");
-      assert.equal(toolsMount.querySelectorAll(".usage-tool-row").length, 25);
+      assert.equal(toolsMount.querySelectorAll(".usage-tool-row").length, 26);
       assert.ok(summaryOut.textContent.includes("Gói Miễn phí"));
       assert.ok(summaryOut.textContent.includes("100%"));
 
@@ -2143,7 +2143,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       const filterSelect = document.getElementById("usage-planner-tier-filter");
       filterSelect.value = "free";
       filterSelect.dispatchEvent({ type: "change", target: filterSelect });
-      assert.equal(toolsMount.querySelectorAll(".usage-tool-row").length, 20);
+      assert.equal(toolsMount.querySelectorAll(".usage-tool-row").length, 21);
 
       filterSelect.value = "paid";
       filterSelect.dispatchEvent({ type: "change", target: filterSelect });
@@ -2151,11 +2151,11 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
 
       filterSelect.value = "all";
       filterSelect.dispatchEvent({ type: "change", target: filterSelect });
-      assert.equal(toolsMount.querySelectorAll(".usage-tool-row").length, 25);
+      assert.equal(toolsMount.querySelectorAll(".usage-tool-row").length, 26);
 
       // Quick bulk actions: Free Only -> 20 Free, 0 Paid; Clear All -> 0; Select All -> 25
       document.getElementById("usage-planner-free-only-btn").click();
-      assert.ok(summaryOut.textContent.includes("20/25"));
+      assert.ok(summaryOut.textContent.includes("21/26"));
       assert.ok(summaryOut.textContent.includes("Gói Miễn phí"));
 
       document.getElementById("usage-planner-clear-all-btn").click();
@@ -2163,7 +2163,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(snippetsOut.textContent.includes("Chọn ít nhất 1 công cụ MCP"));
 
       document.getElementById("usage-planner-select-all-btn").click();
-      assert.ok(summaryOut.textContent.includes("25/25"));
+      assert.ok(summaryOut.textContent.includes("26/26"));
       assert.ok(summaryOut.textContent.includes("Gói Trả phí / Tenant"));
 
       // Individual checkbox toggle + calls input edit updates plan

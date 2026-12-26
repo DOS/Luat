@@ -130,7 +130,7 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
     const offlineProc = await runNode(["--experimental-strip-types", CLAUDE_AGENT_EXAMPLE, "--offline"]);
     assert.equal(offlineProc.status, 0, offlineProc.stderr);
     assert.ok(offlineProc.stdout.includes("Mode: offline"));
-    assert.ok(offlineProc.stdout.includes("Anthropic tools (20):"));
+    assert.ok(offlineProc.stdout.includes("Anthropic tools (21):"));
     assert.ok(offlineProc.stdout.includes("Streamable HTTP MCP endpoint: https://api.dos.ai/mcp/law"));
     assert.ok(offlineProc.stdout.includes("Citation verdict: supported"));
     assert.ok(offlineProc.stdout.includes("PostToolUse verified citations: 1"));
@@ -155,7 +155,7 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
       assert.equal(knowledgeMcp.mcpServers["dos-law"].url, "https://api.dos.ai/mcp/law");
       assert.equal(knowledgeMcp.mcpServers["dos-law"].headers["MCP-Protocol-Version"], "2025-03-26");
       assert.equal(knowledgeMcp.mcpServers["dos-law"].headers.Authorization, "Bearer \${DOS_API_KEY}");
-      assert.equal(knowledgeMcp.allowedTools.length, 20);
+      assert.equal(knowledgeMcp.allowedTools.length, 21);
       for (const toolName of [
         "search_precedents",
         "get_precedent",
@@ -183,7 +183,7 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
         mode: "execution",
         allowSubscribeChanges: true,
       });
-      assert.equal(fullExecMcp.allowedTools.length, 25);
+      assert.equal(fullExecMcp.allowedTools.length, 26);
       assert.equal(fullExecMcp.disallowedTools.length, 0);
 
       // Knowledge PreToolUse hook blocks all 5 paid tools and allows new HS/TTHC tools
@@ -233,7 +233,7 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
           maxRetries: 0,
         });
         const knowledgeTb = claudeMod.buildClaudeAgentLawToolbox(offlineClient, { mode: "knowledge" });
-        assert.equal(knowledgeTb.toolNames.length, 20);
+        assert.equal(knowledgeTb.toolNames.length, 21);
         const hsSearch = await knowledgeTb.executeTool("search_hs_codes", {
           query: "máy tính xách tay",
           chapter: "84",
@@ -600,7 +600,7 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
         if (target.endsWith("/v1/messages")) {
           anthropicRound += 1;
           const body = JSON.parse(String(init?.body ?? "{}"));
-          assert.equal(body.tools.length, 20);
+          assert.equal(body.tools.length, 21);
           if (anthropicRound === 1) {
             return new Response(
               JSON.stringify({

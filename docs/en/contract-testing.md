@@ -6,7 +6,7 @@ DOS/Luat ships a **zero-dependency, automated contract verification suite** that
 
 ## 1. Contract & Live Smoke Matrix (`scripts/smoke-live-contract.mjs`)
 
-`scripts/smoke-live-contract.mjs` verifies live REST OpenAPI and Streamable HTTP MCP contract parity against `docs/openapi-v1.yaml` (**37 REST operations across 34 paths**) and `mcp/tools.json` (**25 MCP tools**).
+`scripts/smoke-live-contract.mjs` verifies live REST OpenAPI and Streamable HTTP MCP contract parity against `docs/openapi-v1.yaml` (**37 REST operations across 34 paths**) and `mcp/tools.json` (**26 MCP tools**).
 
 ### Key Capabilities
 

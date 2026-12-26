@@ -710,6 +710,15 @@ public sealed class DosLawMcpClient : IDisposable
         return CallToolAsync("check_vat_2027", arguments, cancellationToken);
     }
 
+    /// <summary>Calls the <c>check_pit_bhxh_2026</c> MCP tool for Vietnam PIT (Law 109/2025/QH15 &amp; Decree 253/2026/NĐ-CP) and compulsory BHXH/BHYT/BHTN screening.</summary>
+    public Task<McpToolCallResult> CheckPitBhxh2026Async(
+        IReadOnlyDictionary<string, object?> arguments,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        return CallToolAsync("check_pit_bhxh_2026", arguments, cancellationToken);
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {

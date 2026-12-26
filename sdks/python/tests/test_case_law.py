@@ -102,7 +102,7 @@ class CaseLawConstantsAndSlugTests(unittest.TestCase):
         self.assertEqual(
             CASE_LAW_MCP_TOOL_NAMES, ("search_precedents", "get_precedent")
         )
-        self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 25)
+        self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 26)
         self.assertEqual(EXPECTED_MCP_TOOL_NAMES[12], "search_precedents")
         self.assertEqual(EXPECTED_MCP_TOOL_NAMES[13], "get_precedent")
 

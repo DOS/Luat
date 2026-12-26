@@ -19,7 +19,7 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 
 ---
 
-## Tóm tắt 25 công cụ MCP
+## Tóm tắt 26 công cụ MCP
 
 | # | Công cụ | Chữ ký | Gói | Mục đích chính |
 |---|---|---|---|---|
@@ -48,6 +48,7 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 | 23 | `screen_decree_141` | `screen_decree_141(mode, annual_revenue_vnd, ...)` | Free | Sàng lọc tuân thủ Nghị định 141/2026/NĐ-CP (hóa đơn điện tử HKD ngưỡng 1 tỷ đồng & miễn thuế TNDN cho DNNVV, luôn `requires_accountant_verification: true`) |
 | 24 | `screen_decree_441` | `screen_decree_441(mode, ...)` | Free | Sàng lọc tuân thủ Nghị định 441/2026/NĐ-CP (ưu đãi thuế TNDN công nghệ cao/chiến lược & ngoại lệ chi tiền mặt 5 triệu đồng, luôn `requires_accountant_verification: true`) |
 | 25 | `check_vat_2027` | `check_vat_2027(category, supply_date, invoice_date, transaction_type?, tax_method?, net_amount_vnd?, locale?)` | Free | Kiểm tra chuyển tiếp thuế GTGT 2027 (`8% -> 10%` từ `01/01/2027`) & Luật Thuế GTGT 48/2024/QH15 với quy tắc hóa đơn điện tử lưỡng thời và trích dẫn điều khoản chính xác |
+| 26 | `check_pit_bhxh_2026` | Miễn phí (Chỉ đọc) | Kiểm tra Thuế TNCN 2026 (Luật 109/2025/QH15 biểu 5 bậc & Nghị định 253/2026/NĐ-CP Điều 50(2) ngưỡng 5 triệu từ 01/07/2026) & BHXH/BHYT/BHTN bắt buộc (Luật 41/2024/QH15, Luật 74/2025/QH15) kèm `requires_accountant_verification: true` |
 
 > **Phân biệt gọi đơn và gọi batch:** Gói `free` được phép gọi đơn lẻ 20 công cụ chỉ đọc (1–9, 13–16, 19–25); gọi JSON-RPC batch nhiều công cụ hoặc gọi `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk` yêu cầu gói trả phí (`usage_based_cloud`, `enterprise`, `private_deployment`), nếu không server trả về `402 Payment Required` (chi tiết tại [`./authentication.md`](./authentication.md)).
 >

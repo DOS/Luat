@@ -1328,7 +1328,7 @@ for (const peerRunner of [
     assert(tsInit.protocolVersion === MCP_PROTOCOL_VERSION, "TS MCP initialize failed");
     await tsMcp.ping();
     const tsTools = await tsMcp.listTools();
-    assert(tsTools.tools.length === 25, `TS MCP tools/list expected 25, got ${tsTools.tools.length}`);
+    assert(tsTools.tools.length === 26, `TS MCP tools/list expected 26, got ${tsTools.tools.length}`);
 
     const tsToolCalls = [
       ["search_laws", () => tsMcp.searchLaws({ query: "hóa đơn điện tử" })],
@@ -1356,13 +1356,14 @@ for (const peerRunner of [
       ["screen_decree_141", () => tsMcp.screenDecree141({ mode: "hkd_einvoice", entity_type: "hkd", annual_revenue_vnd: 1_200_000_000 })],
       ["screen_decree_441", () => tsMcp.screenDecree441({ mode: "cash_exception", expense_category: "agri_direct_producer", same_day_same_seller_amount_vnd: 8_000_000 })],
       ["check_vat_2027", () => tsMcp.checkVat2027({ category: "standard_general", supply_date: "2027-01-05", invoice_date: "2027-01-05" })],
+      ["check_pit_bhxh_2026", () => tsMcp.checkPitBhxh2026({ as_of_date: "2026-07-15", gross_salary_vnd: 30_000_000 })],
     ];
     for (const [name, fn] of tsToolCalls) {
       const res = await fn();
       assert(res?.structuredContent?.tool === name && res?.structuredContent?.session === "seen", `TS MCP tool ${name} failed`);
       calledToolsByClient.ts.add(name);
     }
-    assert(calledToolsByClient.ts.size === 25, "TS MCP did not cover all 25 tools");
+    assert(calledToolsByClient.ts.size === 26, "TS MCP did not cover all 26 tools");
 
     // 6b. Python DosLawMcpClient across all 22 tools against the same live loopback mock server
     const pyMcpScript = `
@@ -1375,7 +1376,7 @@ init_res = mcp.initialize()
 assert init_res["protocolVersion"] == MCP_PROTOCOL_VERSION
 mcp.ping()
 tools_res = mcp.list_tools()
-assert len(tools_res["tools"]) == 25
+assert len(tools_res["tools"]) == 26
 
 calls = [
     ("search_laws", lambda: mcp.search_laws(query="hóa đơn điện tử")),
@@ -1403,6 +1404,7 @@ calls = [
     ("screen_decree_141", lambda: mcp.screen_decree_141({"mode": "hkd_einvoice", "entity_type": "hkd", "annual_revenue_vnd": 1200000000})),
     ("screen_decree_441", lambda: mcp.screen_decree_441({"mode": "cash_exception", "expense_category": "agri_direct_producer", "same_day_same_seller_amount_vnd": 8000000})),
     ("check_vat_2027", lambda: mcp.check_vat_2027(category="standard_general", supply_date="2027-01-05", invoice_date="2027-01-05")),
+    ("check_pit_bhxh_2026", lambda: mcp.check_pit_bhxh_2026(as_of_date="2026-07-15", gross_salary_vnd=30000000)),
 ]
 seen = []
 for name, fn in calls:
@@ -1434,7 +1436,7 @@ print(json.dumps({"called": seen}))
     } else {
       const pyMcpOut = JSON.parse(pyMcpProc.stdout.trim());
       for (const n of pyMcpOut.called) calledToolsByClient.py.add(n);
-      assert(calledToolsByClient.py.size === 25, "Python MCP did not cover all 25 tools");
+      assert(calledToolsByClient.py.size === 26, "Python MCP did not cover all 26 tools");
     }
 
     // 6c. Go + PHP + .NET + Java + Rust + Ruby MCP clients across all 22 tools against the same live loopback mock server

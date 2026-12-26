@@ -6,7 +6,7 @@
   "framework": "LangGraph",
   "package": "langchain-mcp-adapters",
   "client_class": "MultiServerMCPClient",
-  "description": "Streamable HTTP MCP configuration for LangGraph / LangChain (langchain-mcp-adapters MultiServerMCPClient) connecting to DOS Legal Core (https://api.dos.ai/mcp/law, MCP 2025-03-26) across all 25 Vietnamese legal intelligence tools.",
+  "description": "Streamable HTTP MCP configuration for LangGraph / LangChain (langchain-mcp-adapters MultiServerMCPClient) connecting to DOS Legal Core (https://api.dos.ai/mcp/law, MCP 2025-03-26) across all 26 Vietnamese legal intelligence tools.",
   "license": "Apache-2.0",
   "homepage_url": "https://luat.app/api-mcp",
   "repository_url": "https://github.com/DOS/Luat",
@@ -38,7 +38,7 @@
     "tenant_isolation": "Tenant identity is strictly bound server-side from the verified credential; never pass client-supplied tenant organization IDs in tool arguments."
   },
   "tools": {
-    "count": 25,
+    "count": 26,
     "all": [
       "search_laws",
       "get_article",
@@ -64,7 +64,8 @@
       "get_procedure",
       "screen_decree_141",
       "screen_decree_441",
-      "check_vat_2027"
+      "check_vat_2027",
+      "check_pit_bhxh_2026"
     ],
     "free": [
       "search_laws",
@@ -86,7 +87,8 @@
       "get_procedure",
       "screen_decree_141",
       "screen_decree_441",
-      "check_vat_2027"
+      "check_vat_2027",
+      "check_pit_bhxh_2026"
     ],
     "paid": [
       "check_obligations",
@@ -119,7 +121,8 @@
       "get_procedure",
       "screen_decree_141",
       "screen_decree_441",
-      "check_vat_2027"
+      "check_vat_2027",
+      "check_pit_bhxh_2026"
     ],
     "write_requires_approval": [
       "subscribe_changes"
@@ -155,7 +158,8 @@
       "get_procedure",
       "screen_decree_141",
       "screen_decree_441",
-      "check_vat_2027"
+      "check_vat_2027",
+      "check_pit_bhxh_2026"
     ],
     "notes": "Require explicit human approval via LangGraph interrupt() before invoking subscribe_changes (mutating Legal Watch / HTTPS webhook registration)."
   }

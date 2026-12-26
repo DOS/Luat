@@ -409,6 +409,11 @@ public final class DosLawMcpClient {
         return callTool("check_vat_2027", arguments);
     }
 
+    /** {@code check_pit_bhxh_2026} */
+    public ToolCallResult checkPitBhxh2026(Map<String, Object> arguments) {
+        return callTool("check_pit_bhxh_2026", arguments);
+    }
+
     // -------------------------------------------------------------------------
     // JSON-RPC 2.0 & Streamable HTTP / SSE Transport
     // -------------------------------------------------------------------------
