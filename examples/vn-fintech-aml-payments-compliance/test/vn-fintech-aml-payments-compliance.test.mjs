@@ -1392,6 +1392,39 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
         /Conflicting envelope currency/
       );
 
+      // Regression 7 (P1): En-dash (U+2013) inside Vietnamese statutory citations (101/2012/NĐ–CP) must be extracted
+      // and flagged as expired (HOLD) in both policy documents and payment batches, while .vn URLs don't false-positive
+      const enDashDoc = await auditComplianceDocument({
+        content: "Our e-wallet policy follows Nghị định 101/2012/NĐ\u2013CP (see https://sbv.gov.vn/news/2024/notice).",
+        asOfDate: "2026-07-01",
+        offline: true,
+      });
+      assert.equal(enDashDoc.decision, "HOLD");
+      assert.ok(enDashDoc.allFindings.some((f) => f.ruleId === "citation-expired-superseded"));
+      assert.ok(!enDashDoc.allFindings.some((f) => f.ruleId === "citation-invalid-uri"));
+
+      const enDashBatch = await auditPaymentBatch({
+        batch: [
+          {
+            tx_id: "ENDASH-1",
+            customer_id: "C-ED",
+            tx_date: "2026-07-01",
+            amount_vnd: 1_000_000,
+            payment_channel: "bank_transfer",
+            ekyc_status: "verified",
+            cited_doc_number: "13/2023/NĐ\u2013CP",
+          },
+        ],
+        asOfDate: "2026-07-01",
+        offline: true,
+      });
+      assert.equal(enDashBatch.decision, "HOLD");
+      assert.ok(
+        enDashBatch.allFindings.some(
+          (f) => f.ruleId === "citation-expired-superseded" && f.txId === "ENDASH-1"
+        )
+      );
+
       // Regression 4: Expired statute in historical-replacement phrasing returning confidence="insufficient_evidence"
       // must fail closed to HOLD (never cleared by historical-replacement exception)
       const histInsufficientDoc = await auditComplianceDocument({

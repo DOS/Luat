@@ -410,7 +410,7 @@ const STATUTORY_NUMBER_RE =
   /(?<!\d)(\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,24}|TTLT-[A-ZĐ0-9-]{2,40}|Q[ĐD]-[A-ZĐ0-9-]{2,24}|NQ-[A-ZĐ0-9-]{2,24}|PL-[A-ZĐ0-9-]{2,24}|CT-[A-ZĐ0-9-]{2,24}|VBHN-[A-ZĐ0-9-]{2,24}|UBTVQH\d{1,2})|\d{1,5}\/(?:VBHN|Q[ĐD]|CT|NQ)-[A-ZĐ0-9-]{2,24})(?![\p{L}\p{N}-])/giu;
 const PRECEDING_ARTICLE_RE = /([ĐđDd]i[eề]u\s+\d+[a-z]?)(?![\p{L}\p{N}])/giu;
 const CANONICAL_URI_RE =
-  /\b(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/gi;
+  /(?<![\p{L}\p{N}_.-])(vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*)\b/giu;
 
 export function normalizeDocNumber(raw) {
   return String(raw ?? "")
@@ -426,6 +426,7 @@ function normalizeCitationText(text) {
     .normalize("NFC")
     .replace(/[\u00AD\u001F]/g, "")
     .replace(/[\u2010\u2011\u2012\u2212\u001E]/g, "-")
+    .replace(/(?<=\p{L})\u2013(?=\p{L})/gu, "-")
     .replace(/\u00D0/g, "Đ")
     .replace(/\u00F0/g, "đ");
 }
