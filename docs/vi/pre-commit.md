@@ -19,7 +19,7 @@ Mặc định cả hai hook quét các tệp văn bản và Markdown khớp bi�
 
 ## Cài đặt nhanh (`.pre-commit-config.yaml`)
 
-> **Lưu ý quan trọng (Trước khi phát hành npm):** Khi dùng hook từ xa (`repo: https://github.com/DOS/Luat`), bản clone git chưa có `sdks/typescript/dist/cli.js` nên sẽ fallback về `npx --package @dos.ai/law@0.52.0 dos-law-check`. Trước khi `@dos.ai/law` được phát hành lên npm (`ENABLE_REGISTRY_PUBLISH`), hãy dùng **Chạy nội bộ trong repo (`repo: local`)** bên dưới trên bản checkout `DOS/Luat` đã build để chạy trực tiếp `sdks/typescript/dist/cli.js`.
+> **Lưu ý quan trọng (Trước khi phát hành npm):** Khi dùng hook từ xa (`repo: https://github.com/DOS/Luat`), bản clone git chưa có `sdks/typescript/dist/cli.js` nên sẽ fallback về `npx --package @dos.ai/law@0.53.0 dos-law-check`. Trước khi `@dos.ai/law` được phát hành lên npm (`ENABLE_REGISTRY_PUBLISH`), hãy dùng **Chạy nội bộ trong repo (`repo: local`)** bên dưới trên bản checkout `DOS/Luat` đã build để chạy trực tiếp `sdks/typescript/dist/cli.js`.
 
 ### 1. Hook chuẩn (Mặc định ngoại tuyến, tự chạy live khi có `DOS_API_KEY`)
 
@@ -102,7 +102,7 @@ node scripts/precommit-audit-citations.mjs [--live | --offline] [--strict] [--au
 ## Đảm bảo An toàn & Kỹ thuật
 
 - **Node 22+, không phụ thuộc gói ngoài:** `scripts/precommit-audit-citations.mjs` chỉ sử dụng module chuẩn của Node (`node:child_process`, `node:fs`, `node:path`, `node:os`, `node:url`).
-- **Định tuyến CLI tin cậy:** Chỉ dùng `sdks/typescript/dist/cli.js` từ bản checkout tin cậy của hook repo nếu đã build, hoặc fallback trong thư mục tạm cô lập sang `npx --yes --package @dos.ai/law@0.52.0 dos-law-check` đã ghim phiên bản (tuyệt đối không chạy `dist/cli.js` hay `.npmrc` từ workspace của người dùng). Lưu ý: "ngoại tuyến" nghĩa là không gọi tới `api.dos.ai`; các bản cài `pre-commit` từ repo ngoài chưa build sẵn `dist/` vẫn cần truy cập mạng npm (hoặc cache npx cục bộ) để tải `@dos.ai/law@0.52.0` sau khi gói được phát hành (`ENABLE_REGISTRY_PUBLISH`).
+- **Định tuyến CLI tin cậy:** Chỉ dùng `sdks/typescript/dist/cli.js` từ bản checkout tin cậy của hook repo nếu đã build, hoặc fallback trong thư mục tạm cô lập sang `npx --yes --package @dos.ai/law@0.53.0 dos-law-check` đã ghim phiên bản (tuyệt đối không chạy `dist/cli.js` hay `.npmrc` từ workspace của người dùng). Lưu ý: "ngoại tuyến" nghĩa là không gọi tới `api.dos.ai`; các bản cài `pre-commit` từ repo ngoài chưa build sẵn `dist/` vẫn cần truy cập mạng npm (hoặc cache npx cục bộ) để tải `@dos.ai/law@0.53.0` sau khi gói được phát hành (`ENABLE_REGISTRY_PUBLISH`).
 - **Không nội suy shell:** Gọi Node / `npx-cli.js` qua `execFileSync` với `shell: false` và file descriptor tạm cho `stdout`, giúp tên tệp chứa ký tự đặc biệt (khoảng trắng, `&`, `(`, `)`) và báo cáo JSON >64 KiB không bị lỗi hay cắt cụt.
 - **Khóa phạm vi trong gốc repo:** Chặn mọi đoạn `..` traversal, đường dẫn tuyệt đối ngoài repo, `-`, null byte và symlink trỏ ra ngoài thư mục gốc repository.
 - **Che giấu bí mật:** Truyền `DOS_API_KEY` hoàn toàn qua biến môi trường tiến trình con (không bao giờ qua tham số CLI) và tự động che `dos_sk_...`, `whsec_...`, `Bearer` khỏi log và thông báo lỗi.

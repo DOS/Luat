@@ -5,7 +5,7 @@ description: "Audit Vietnamese e-commerce marketplace seller settlements (Shopee
 
 # Vietnam E-Commerce Platform & Seller Tax (`117/2025/NĐ-CP`) Compliance Audit (`api.dos.ai/mcp/law`)
 
-Audit Vietnamese e-commerce marketplace seller payout/settlement batches (Shopee, TikTok Shop, Lazada — RFC 4180 CSV & JSON) and platform/seller policies (`.md`, `.txt`) against **Decree `117/2025/NĐ-CP`** (`vn/nd/2025/117-nd-cp`), **Decrees `52/2013/NĐ-CP` & `85/2021/NĐ-CP`**, **Consumer Protection Law `19/2023/QH15`**, **VAT Law `48/2024/QH15`**, **E-Invoice Decrees `70/2025/NĐ-CP` & `254/2026/NĐ-CP`**, and **Tax Administration Law `108/2025/QH15` Art. 52** via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.52.0` with `$DOS_API_KEY`) and REST v1 (`https://api.dos.ai/v1/law`).
+Audit Vietnamese e-commerce marketplace seller payout/settlement batches (Shopee, TikTok Shop, Lazada — RFC 4180 CSV & JSON) and platform/seller policies (`.md`, `.txt`) against **Decree `117/2025/NĐ-CP`** (`vn/nd/2025/117-nd-cp`), **Decrees `52/2013/NĐ-CP` & `85/2021/NĐ-CP`**, **Consumer Protection Law `19/2023/QH15`**, **VAT Law `48/2024/QH15`**, **E-Invoice Decrees `70/2025/NĐ-CP` & `254/2026/NĐ-CP`**, and **Tax Administration Law `108/2025/QH15` Art. 52** via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.53.0` with `$DOS_API_KEY`) and REST v1 (`https://api.dos.ai/v1/law`).
 
 > **Disclaimer:** Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.
 >

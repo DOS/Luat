@@ -211,7 +211,7 @@ describe("Direct Agent Chat API offline loopback harness", () => {
   it("enforces CLI live-send safety, default draft mode, distinct prompt Idempotency-Keys, and --channels scoping", async () => {
     // Live send without --changelog-file or --prompt must exit 2
     const errOut = createMemoryStream();
-    const liveMissingCode = await runCli(["send", "--tag", "v0.52.0"], {
+    const liveMissingCode = await runCli(["send", "--tag", "v0.53.0"], {
       env: {
         DOSCLAW_LUAT_AGENT_ID: VALID_UUID,
         DOSCLAW_LUAT_API_KEY: VALID_API_KEY,
@@ -225,7 +225,7 @@ describe("Direct Agent Chat API offline loopback harness", () => {
     // Dry-run defaults to draft mode and scopes prompt to requested --channels
     const scopedOut = createMemoryStream();
     const scopedCode = await runCli(
-      ["send", "--tag", "v0.52.0", "--channels", "telegram", "--dry-run"],
+      ["send", "--tag", "v0.53.0", "--channels", "telegram", "--dry-run"],
       {
         env: {
           DOSCLAW_LUAT_AGENT_ID: VALID_UUID,
@@ -336,8 +336,8 @@ describe("Direct Agent Chat API offline loopback harness", () => {
 
     // Blank --mode "" or --mode= fails closed (exit 2); whitespace env safely falls back to draft
     for (const badModeArgv of [
-      ["send", "--tag", "v0.52.0", "--mode", "", "--dry-run"],
-      ["send", "--tag", "v0.52.0", "--mode=", "--dry-run"],
+      ["send", "--tag", "v0.53.0", "--mode", "", "--dry-run"],
+      ["send", "--tag", "v0.53.0", "--mode=", "--dry-run"],
     ]) {
       const code = await runCli(badModeArgv, {
         env: { DOSCLAW_LUAT_AGENT_ID: VALID_UUID, DOSCLAW_LUAT_API_KEY: VALID_API_KEY },
@@ -348,7 +348,7 @@ describe("Direct Agent Chat API offline loopback harness", () => {
     }
     const wsEnvOut = createMemoryStream();
     assert.equal(
-      await runCli(["send", "--tag", "v0.52.0", "--dry-run"], {
+      await runCli(["send", "--tag", "v0.53.0", "--dry-run"], {
         env: {
           DOSCLAW_LUAT_AGENT_ID: VALID_UUID,
           DOSCLAW_LUAT_API_KEY: VALID_API_KEY,
@@ -368,7 +368,7 @@ describe("Direct Agent Chat API offline loopback harness", () => {
     const orderAOut = createMemoryStream();
     const orderBOut = createMemoryStream();
     assert.equal(
-      await runCli(["send", "--tag", "v0.52.0", "--channels", "telegram,discord", "--dry-run"], {
+      await runCli(["send", "--tag", "v0.53.0", "--channels", "telegram,discord", "--dry-run"], {
         env: { DOSCLAW_LUAT_AGENT_ID: VALID_UUID, DOSCLAW_LUAT_API_KEY: VALID_API_KEY },
         stdout: orderAOut,
         stderr: createMemoryStream(),
@@ -376,7 +376,7 @@ describe("Direct Agent Chat API offline loopback harness", () => {
       0
     );
     assert.equal(
-      await runCli(["send", "--tag", "v0.52.0", "--channels", "discord,telegram,discord", "--dry-run"], {
+      await runCli(["send", "--tag", "v0.53.0", "--channels", "discord,telegram,discord", "--dry-run"], {
         env: { DOSCLAW_LUAT_AGENT_ID: VALID_UUID, DOSCLAW_LUAT_API_KEY: VALID_API_KEY },
         stdout: orderBOut,
         stderr: createMemoryStream(),
@@ -395,13 +395,13 @@ describe("Direct Agent Chat API offline loopback harness", () => {
       "## [Unreleased]",
       "- Pending item",
       "",
-      "## [0.52.0] - 2026-12-24",
+      "## [0.53.0] - 2026-12-24",
       "- Added DOS Claw kit",
       "",
       "## [0.42.0] - 2026-12-01",
       "- Older bracketed item",
     ].join("\n");
-    const extractedKeep = extractChangelogSectionIfStructured(keepAChangelog, "v0.52.0");
+    const extractedKeep = extractChangelogSectionIfStructured(keepAChangelog, "v0.53.0");
     assert.equal(extractedKeep.releaseDate, "2026-12-24");
     assert.ok(extractedKeep.body.includes("Added DOS Claw kit"));
     assert.ok(!extractedKeep.body.includes("Older bracketed item"));
@@ -410,13 +410,13 @@ describe("Direct Agent Chat API offline loopback harness", () => {
     const datedBracketedOnly = [
       "# Changelog",
       "",
-      "## [0.52.0] - 2026-12-24",
+      "## [0.53.0] - 2026-12-24",
       "- Added DOS Claw kit",
       "",
       "## [0.42.0] - 2026-12-01",
       "- Older bracketed item",
     ].join("\n");
-    const extractedDatedOnly = extractChangelogSectionIfStructured(datedBracketedOnly, "v0.52.0");
+    const extractedDatedOnly = extractChangelogSectionIfStructured(datedBracketedOnly, "v0.53.0");
     assert.ok(extractedDatedOnly.body.includes("Added DOS Claw kit"));
     assert.ok(!extractedDatedOnly.body.includes("Older bracketed item"));
     assert.throws(
@@ -427,7 +427,7 @@ describe("Direct Agent Chat API offline loopback harness", () => {
     const unbracketed = [
       "# Changelog",
       "",
-      "## v0.52.0 - 2026-12-24",
+      "## v0.53.0 - 2026-12-24",
       "- Added DOS Claw kit",
       "",
       "## v0.42.0 - 2026-12-01",

@@ -18,9 +18,9 @@ Cổng tài liệu tĩnh song ngữ tại **[https://dos.github.io/Luat/#interac
 
 ---
 
-## 2. 4 Mẫu Cloud Sandbox 1-Chạm (`examples/sandbox-templates/`, `v0.52.0`)
+## 2. 4 Mẫu Cloud Sandbox 1-Chạm (`examples/sandbox-templates/`, `v0.53.0`)
 
-Bốn mẫu Node.js 22+ ESM độc lập (`@dos.ai/law` `^0.52.0`, 0 thư viện runtime bên thứ ba, tự chuyển về chế độ loopback `--mock` khi chạy ngoại tuyến) sẵn sàng khởi chạy chỉ bằng 1 bấm:
+Bốn mẫu Node.js 22+ ESM độc lập (`@dos.ai/law` `^0.53.0`, 0 thư viện runtime bên thứ ba, tự chuyển về chế độ loopback `--mock` khi chạy ngoại tuyến) sẵn sàng khởi chạy chỉ bằng 1 bấm:
 
 | # | Mẫu Sandbox | Năng lực & Cơ chế bảo vệ nổi bật | StackBlitz | CodeSandbox |
 |---|---|---|---|---|
@@ -64,7 +64,7 @@ Cả bốn mẫu đều chặn cứng URL `http://` không phải loopback và U
 node examples/playwright-demos/src/walkthrough-runner.mjs --markdown
 node --test examples/playwright-demos/tests/playwright-demos.test.mjs
 
-# 2. Kiểm thử toàn vẹn liên kết chéo & chuẩn vệ sinh Wave v0.52.0
+# 2. Kiểm thử toàn vẹn liên kết chéo & chuẩn vệ sinh Wave v0.53.0
 node --test tests/walkthroughs-and-sandboxes.test.mjs
 
 # 3. Tùy chọn quay video .webm & trace Chromium cục bộ (tuyệt đối không commit node_modules/ hay test-results/)

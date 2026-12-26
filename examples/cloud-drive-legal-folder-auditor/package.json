@@ -1,6 +1,6 @@
 {
   "name": "dos-law-cloud-drive-legal-folder-auditor",
-  "version": "0.52.0",
+  "version": "0.53.0",
   "private": true,
   "description": "Zero-dependency Node.js 20+ ESM batch legal folder auditor for local synced directories, Google Drive API v3 folders, and Microsoft Graph SharePoint/OneDrive document libraries (.docx, .md, .txt), verifying Vietnamese legal citations, VBHN warnings, DVCQG TTHC drift, and HS codes via DOS Legal Public API v1 (https://api.dos.ai/v1/law).",
   "license": "Apache-2.0",

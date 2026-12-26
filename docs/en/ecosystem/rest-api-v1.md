@@ -1,4 +1,4 @@
-# REST API v1 Overview (35 Operations / 29 Paths)
+# REST API v1 Overview (37 Operations / 34 Paths)
 
 The **DOS Legal Core REST API v1** is an OpenAPI 3.1.0 HTTP JSON API served on the unified DOS Gateway:
 
@@ -12,7 +12,7 @@ Every retrieval and verification endpoint returns a grounded [`EvidencePack`](..
 
 ---
 
-## Complete Route Map (35 Operations across 29 Paths)
+## Complete Route Map (37 Operations across 34 Paths)
 
 ### 1. Legal Retrieval, Point-in-Time Consolidation & Graph (8 Operations)
 | Method & Path | Purpose |
@@ -87,5 +87,5 @@ Every retrieval and verification endpoint returns a grounded [`EvidencePack`](..
 
 ## Ready-to-Import API Collections & Sandbox
 
-- **Postman, Insomnia & Bruno Collections + 5 Real-World Scenario Packs:** Download directly from [`collections/` on GitHub](https://github.com/DOS/Luat/tree/main/collections).
+- **Postman, Insomnia & Bruno Collections + 9 Real-World Scenario Packs (36 Requests):** Download directly from [`collections/` on GitHub](https://github.com/DOS/Luat/tree/main/collections).
 - **Interactive Client-Side Sandbox Explorer:** Test all REST routes and MCP tools in the browser at [https://dos.github.io/Luat/](https://dos.github.io/Luat/).

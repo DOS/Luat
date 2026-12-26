@@ -6,7 +6,7 @@ namespace Dos.Law;
 public static class LawConstants
 {
     /// <summary>Semantic version of the Dos.Law .NET SDK.</summary>
-    public const string SdkVersion = "0.52.0";
+    public const string SdkVersion = "0.53.0";
 
     /// <summary>Production unified DOS Legal REST v1 gateway URL.</summary>
     public const string DefaultBaseUrl = "https://api.dos.ai/v1/law";

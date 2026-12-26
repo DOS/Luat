@@ -131,12 +131,12 @@ r = TestRunner.new
 # 1. Version & Constants Tests
 # -----------------------------------------------------------------------------
 r.test("version and default endpoint constants") do
-  r.assert_equal "0.52.0", DosLaw::VERSION
-  r.assert_equal "0.52.0", DosLaw::SDK_VERSION
+  r.assert_equal "0.53.0", DosLaw::VERSION
+  r.assert_equal "0.53.0", DosLaw::SDK_VERSION
   r.assert_equal "https://api.dos.ai/v1/law", DosLaw::DEFAULT_BASE_URL
   r.assert_equal "https://api.dos.ai/mcp/law", DosLaw::DEFAULT_MCP_URL
   r.assert_equal "2025-03-26", DosLaw::MCP_PROTOCOL_VERSION
-  r.assert_equal "dos-law-ruby/0.52.0", DosLaw::DEFAULT_USER_AGENT
+  r.assert_equal "dos-law-ruby/0.53.0", DosLaw::DEFAULT_USER_AGENT
 end
 
 r.test("schema constants parity (13 errors, 15 doc_types, 64 provinces, 22 MCP tools)") do

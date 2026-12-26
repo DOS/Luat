@@ -20,7 +20,7 @@ class DosLawRailsTest < Minitest::Test
   # ---------------------------------------------------------------------------
 
   def test_version_and_bilingual_disclaimers
-    assert_equal "0.52.0", DosLawRails::VERSION
+    assert_equal "0.53.0", DosLawRails::VERSION
     assert_equal "Apache-2.0", DosLawRails::LICENSE
     assert_match(/Not legal or tax advice/i, DosLawRails::BILINGUAL_DISCLAIMER["en"])
     assert_match(/Không phải tư vấn pháp lý hoặc thuế/i, DosLawRails::BILINGUAL_DISCLAIMER["vi"])
@@ -1121,7 +1121,7 @@ class DosLawRailsTest < Minitest::Test
       assert_equal "nosniff", res["X-Content-Type-Options"]
       health = JSON.parse(res.body)
       assert_equal true, health["ok"]
-      assert_equal "0.52.0", health["version"]
+      assert_equal "0.53.0", health["version"]
 
       # 2. POST /webhooks/dos-legal (valid -> 200, replay -> 409, tampered -> 401, oversized -> 413)
       delivery_id = "01950000-0000-7000-8000-000000000301"

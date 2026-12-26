@@ -1,7 +1,7 @@
 {
   "name": "dos-law-sandbox-webhook-verifier-ts",
   "private": true,
-  "version": "0.52.0",
+  "version": "0.53.0",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Instant-launch sandbox for DOS Law Legal Watch HMAC-SHA256 webhook signing, verification, and bounded TTL replay protection.",
@@ -13,6 +13,6 @@
     "start:live": "node index.mjs"
   },
   "dependencies": {
-    "@dos.ai/law": "^0.52.0"
+    "@dos.ai/law": "^0.53.0"
   }
 }

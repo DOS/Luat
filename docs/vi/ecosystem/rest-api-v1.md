@@ -1,6 +1,6 @@
 # REST API v1 & OpenAPI 3.1.0
 
-**DOS Legal Core REST API v1** cung cấp **32 thao tác trên 32 đường dẫn** qua Gateway thống nhất **`https://api.dos.ai/v1/law`** (môi trường thử nghiệm Beta: `https://beta-api.dos.ai/v1/law`), mô tả đầy đủ theo chuẩn **OpenAPI 3.1.0**.
+**DOS Legal Core REST API v1** cung cấp **37 thao tác trên 34 đường dẫn** qua Gateway thống nhất **`https://api.dos.ai/v1/law`** (môi trường thử nghiệm Beta: `https://beta-api.dos.ai/v1/law`), mô tả đầy đủ theo chuẩn **OpenAPI 3.1.0**.
 
 - **URL khám phá OpenAPI 3.1.0 trực tiếp:** [`https://api.dos.ai/v1/law/openapi.json`](https://api.dos.ai/v1/law/openapi.json)
 - **Tệp OpenAPI trong mã nguồn (`Apache-2.0`):** [`docs/openapi-v1.yaml`](https://github.com/DOS/Luat/blob/main/docs/openapi-v1.yaml)
@@ -8,7 +8,7 @@
 
 ---
 
-## 1. Danh mục đầy đủ 32 thao tác REST API v1 (32 đường dẫn)
+## 1. Danh mục đầy đủ 37 thao tác REST API v1 (34 đường dẫn)
 
 ### A. Tra cứu, Hợp nhất song thời & Đồ thị quan hệ (10 thao tác)
 
@@ -81,7 +81,7 @@
 
 ## 2. Bộ sưu tập Postman, Insomnia & Bruno
 
-Kho [`collections/`](https://github.com/DOS/Luat/tree/main/collections) cung cấp sẵn bộ sưu tập API đồng bộ tự động từ OpenAPI v1 cho 3 công cụ phổ biến nhất, kèm các bộ kịch bản pháp lý thực tế đầu-cuối (tra cứu hóa đơn điện tử, kiểm chứng trích dẫn, kiểm tra rủi ro MST, Án lệ TANDTC):
+Kho [`collections/`](https://github.com/DOS/Luat/tree/main/collections) cung cấp sẵn bộ sưu tập API đồng bộ tự động từ OpenAPI v1 cho 3 công cụ phổ biến nhất, kèm **9 bộ kịch bản pháp lý thực tế đầu-cuối (36 yêu cầu)** (thuế GTGT, hóa đơn điện tử, lao động/BHXH, Legal Watch, rủi ro MST, Mã HS/FTA, TTHC DVCQG, BĐS/FinTech AML & Y tế/Thuế Sàn TMĐT):
 
 - **Postman:** [`collections/postman/`](https://github.com/DOS/Luat/tree/main/collections/postman)
 - **Insomnia:** [`collections/insomnia/`](https://github.com/DOS/Luat/tree/main/collections/insomnia)
@@ -109,7 +109,7 @@ Khi vận hành cổng tài liệu `docs.luat.app` trên GitBook, bạn có th�
 
 ## Tài liệu liên quan
 
-- [7 SDK chính thức & CLI `dos-law-check`](./sdks.md)
+- [8 SDK chính thức & CLI `dos-law-check`](./sdks.md)
 - [Đặc tả `EvidencePack`, Mã lỗi & Webhook](../evidence-pack.md)
 - [Đặc tả Canonical ELI/AKN URI](../canonical-uri.md)
 - [Hướng dẫn bắt đầu nhanh](../quickstart.md)

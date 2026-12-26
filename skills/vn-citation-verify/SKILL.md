@@ -5,7 +5,7 @@ description: Enforce strict anti-hallucination verification for Vietnamese legal
 
 # Anti-Hallucination Vietnamese Legal Citation Verification
 
-Verify every Vietnamese legal citation against `https://api.dos.ai/mcp/law` (or `@dos.ai/law@0.52.0` `dos-law-check mcp-proxy`) before presenting it to a user. **Never output an unverified citation.**
+Verify every Vietnamese legal citation against `https://api.dos.ai/mcp/law` (or `@dos.ai/law@0.53.0` `dos-law-check mcp-proxy`) before presenting it to a user. **Never output an unverified citation.**
 
 ## Zero-Hallucination Invariants
 

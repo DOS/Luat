@@ -1,6 +1,6 @@
 {
   "name": "dos-law-gmail-addon",
-  "version": "0.52.0",
+  "version": "0.53.0",
   "private": true,
   "description": "Zero-dependency Google Workspace Gmail Add-on starter for Vietnamese MST vendor risk screening, legal citation & VBHN verification, DVCQG TTHC drift alerts, and HS/FTA tariff lookup via DOS Legal Public API v1 (https://api.dos.ai/v1/law).",
   "license": "Apache-2.0",

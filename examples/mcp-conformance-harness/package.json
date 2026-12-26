@@ -1,6 +1,6 @@
 {
   "name": "dos-law-mcp-conformance-harness",
-  "version": "0.52.0",
+  "version": "0.53.0",
   "private": true,
   "description": "Zero-dependency Node.js 20+ ESM conformance CLI and library verifying 1:1 Streamable HTTP MCP 2025-03-26 (22 tools) parity and fail-closed Vietnamese legal agent guardrails against DOS Legal Core (https://api.dos.ai/mcp/law), emitting JSON, Markdown, and JUnit XML reports.",
   "license": "Apache-2.0",

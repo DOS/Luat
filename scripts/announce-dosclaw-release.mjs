@@ -183,7 +183,7 @@ export function validateReleaseTag(rawTag, rawMode = DEFAULT_MODE) {
   const match = trimmed.match(STRICT_TAG_RE);
   if (!match) {
     throw new CliUsageError(
-      `Invalid release tag "${redactSecrets(trimmed)}": expected semver tag like v0.52.0`
+      `Invalid release tag "${redactSecrets(trimmed)}": expected semver tag like v0.53.0`
     );
   }
   const version = match[1];
@@ -863,7 +863,7 @@ export function getUsageText() {
     "  DOSCLAW_LUAT_API_KEY        Per-agent Bearer API key starting with dos_ag_",
     "  DOSCLAW_ANNOUNCE_MODE       Default mode (auto or draft)",
     "  DOSCLAW_IDEMPOTENCY_KEY     Optional override for Idempotency-Key header",
-    "  RELEASE_TAG                 Default release tag (e.g. v0.52.0)",
+    "  RELEASE_TAG                 Default release tag (e.g. v0.53.0)",
   ].join("\n");
 }
 

@@ -47,7 +47,7 @@ jobs:
       - run: node --test examples/sandbox-templates/tests/sandboxes.test.mjs
       - run: node --test examples/playwright-demos/tests/playwright-demos.test.mjs
       - run: node --test tests/ide-desktop-and-observability.test.mjs
-      - run: node --test examples/vscode-extension/test/extension.test.mjs
+      - run: node --test examples/vscode-extension/test/extension.test.mjs tests/vscode-extension-parity.test.mjs
       - run: node --test examples/raycast-extension/test/raycast.test.mjs
       - run: node --test examples/browser-extension/test/*.test.mjs
       - run: node --test tests/browser-extension.test.mjs
@@ -83,6 +83,7 @@ jobs:
       - run: node --test examples/cloud-drive-legal-folder-auditor/test/*.test.mjs tests/cloud-drive-legal-folder-auditor.test.mjs
       - run: node --test examples/vn-statutory-deadline-calendar/test/*.test.mjs tests/vn-statutory-deadline-calendar.test.mjs
       - run: node --test tests/skills-16-parity.test.mjs
+      - run: node --test tests/skills-20-parity.test.mjs
       - run: node --test tests/ruby-sdk-contract.test.mjs tests/ruby-rails.test.mjs
       - run: node --test examples/vn-real-estate-land-law-compliance/test/*.test.mjs tests/vn-real-estate-land-law-compliance.test.mjs
       - run: node --test examples/vn-fintech-aml-payments-compliance/test/*.test.mjs tests/vn-fintech-aml-payments-compliance.test.mjs
@@ -247,11 +248,14 @@ jobs:
       - run: node --test examples/cloud-drive-legal-folder-auditor/test/*.test.mjs tests/cloud-drive-legal-folder-auditor.test.mjs
       - run: node --test examples/vn-statutory-deadline-calendar/test/*.test.mjs tests/vn-statutory-deadline-calendar.test.mjs
       - run: node --test tests/skills-16-parity.test.mjs
+      - run: node --test tests/skills-20-parity.test.mjs
       - run: REQUIRE_RUBY_TESTS=1 node --test tests/ruby-sdk-contract.test.mjs tests/ruby-rails.test.mjs
       - run: node --test examples/vn-real-estate-land-law-compliance/test/*.test.mjs tests/vn-real-estate-land-law-compliance.test.mjs
       - run: node --test examples/vn-fintech-aml-payments-compliance/test/*.test.mjs tests/vn-fintech-aml-payments-compliance.test.mjs
       - run: node --test examples/vn-healthcare-cosmetics-dvcqg-compliance/test/*.test.mjs tests/vn-healthcare-cosmetics-dvcqg-compliance.test.mjs
       - run: node --test examples/vn-ecommerce-platform-tax-compliance/test/*.test.mjs tests/vn-ecommerce-platform-tax-compliance.test.mjs
+      - run: node --test examples/vscode-extension/test/extension.test.mjs tests/vscode-extension-parity.test.mjs
+      - run: node --test examples/browser-extension/test/*.test.mjs tests/browser-extension.test.mjs
 
   go-sdk:
     name: Go SDK (sdks/go)

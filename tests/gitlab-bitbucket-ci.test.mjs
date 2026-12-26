@@ -81,7 +81,7 @@ async function withMockLawServer(handler, fn) {
 }
 
 describe("GitLab CI & Bitbucket Pipelines Legal Compliance Templates (Issue #577)", () => {
-  it("contains all required files, zero-dependency package.json manifests pinned at 0.52.0, and clean contract hygiene", () => {
+  it("contains all required files, zero-dependency package.json manifests pinned at 0.53.0, and clean contract hygiene", () => {
     const requiredGitLab = [
       "package.json",
       "legal-citation-audit.yml",
@@ -119,7 +119,7 @@ describe("GitLab CI & Bitbucket Pipelines Legal Compliance Templates (Issue #577
       ["bitbucket-pipelines", BITBUCKET_DIR],
     ]) {
       const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-      assert.equal(pkg.version, "0.52.0", `${label} package.json version must be 0.52.0`);
+      assert.equal(pkg.version, "0.53.0", `${label} package.json version must be 0.53.0`);
       assert.equal(pkg.type, "module", `${label} package.json must be ESM`);
       assert.equal(pkg.license, "Apache-2.0", `${label} package.json license must be Apache-2.0`);
       assert.deepEqual(pkg.dependencies, {}, `${label} package.json must have empty dependencies`);
@@ -146,7 +146,7 @@ describe("GitLab CI & Bitbucket Pipelines Legal Compliance Templates (Issue #577
     }
   });
 
-  it("validates YAML syntax, pinned node:22-alpine, @dos.ai/law@0.52.0, and canonical endpoints across all GitLab & Bitbucket templates", () => {
+  it("validates YAML syntax, pinned node:22-alpine, @dos.ai/law@0.53.0, and canonical endpoints across all GitLab & Bitbucket templates", () => {
     const gitlabYamlFiles = [
       "legal-citation-audit.yml",
       "vendor-risk-gate.yml",
@@ -157,7 +157,7 @@ describe("GitLab CI & Bitbucket Pipelines Legal Compliance Templates (Issue #577
       const raw = readFileSync(join(GITLAB_DIR, file), "utf8");
       const parsed = parseSimpleYaml(raw);
       assert.ok(parsed && typeof parsed === "object", `${file} must parse as valid YAML`);
-      assert.ok(raw.includes("@dos.ai/law@0.52.0"), `${file} must pin @dos.ai/law@0.52.0`);
+      assert.ok(raw.includes("@dos.ai/law@0.53.0"), `${file} must pin @dos.ai/law@0.53.0`);
       assert.ok(raw.includes("https://api.dos.ai/v1/law"), `${file} must target https://api.dos.ai/v1/law`);
       assert.ok(!/DOS_API_KEY\s*:\s*["']?dos_sk_/i.test(raw), `${file} must never hardcode DOS_API_KEY`);
     }
@@ -178,7 +178,7 @@ describe("GitLab CI & Bitbucket Pipelines Legal Compliance Templates (Issue #577
     const bbParsed = parseSimpleYaml(bbRaw);
     assert.ok(bbParsed && typeof bbParsed === "object", "bitbucket-pipelines.yml must parse as YAML");
     assert.ok(bbRaw.includes("image: node:22-alpine"), "bitbucket-pipelines.yml must pin node:22-alpine");
-    assert.ok(bbRaw.includes("@dos.ai/law@0.52.0"), "bitbucket-pipelines.yml must pin @dos.ai/law@0.52.0");
+    assert.ok(bbRaw.includes("@dos.ai/law@0.53.0"), "bitbucket-pipelines.yml must pin @dos.ai/law@0.53.0");
     assert.ok(bbRaw.includes("https://api.dos.ai/v1/law"));
     assert.ok(bbRaw.includes("pull-requests:"));
     assert.ok(bbRaw.includes("legal-watch-digest:"));
@@ -410,7 +410,7 @@ describe("GitLab CI & Bitbucket Pipelines Legal Compliance Templates (Issue #577
       assert.equal(insights.schema, "bitbucket-code-insights-v2");
       assert.equal(insights.report.result, "FAILED");
       assert.equal(insights.report.report_type, "SECURITY");
-      assert.ok(insights.report.reporter.includes("@dos.ai/law@0.52.0"));
+      assert.ok(insights.report.reporter.includes("@dos.ai/law@0.53.0"));
       assert.ok(Array.isArray(insights.report.data) && insights.report.data.length >= 4);
       assert.ok(Array.isArray(insights.annotations) && insights.annotations.length >= 2);
 
