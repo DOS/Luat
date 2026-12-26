@@ -3403,7 +3403,7 @@
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"claim_text\": \"Từ ngày 01/07/2026, tổ chức quản lý nền tảng thương mại điện tử có chức năng thanh toán thực hiện khấu trừ, nộp thuế thay theo doanh thu nhân tỷ lệ phần trăm thuế GTGT/TNCN/TNDN hiện hành đối với giao dịch bán hàng hóa, cung cấp dịch vụ của hộ, cá nhân kinh doanh trên nền tảng theo Chương III (Điều 43–46, Điều 44) Nghị định 252/2026/NĐ-CP (thay thế Nghị định 117/2025/NĐ-CP trước ngày 01/07/2026 theo điểm d khoản 3 Điều 74; trường hợp không xác định được loại hàng hóa hoặc dịch vụ thì áp dụng mức tỷ lệ cao nhất theo điểm b khoản 2 Điều 44).\",\n  \"cited_doc_number\": \"252/2026/NĐ-CP\",\n  \"cited_article\": \"Điều 44\",\n  \"as_of_date\": \"2026-07-01\"\n}"
+        "text": "{\n  \"claim_text\": \"Từ ngày 01/07/2026, tổ chức quản lý nền tảng thương mại điện tử có chức năng thanh toán thực hiện khấu trừ, nộp thuế thay theo doanh thu nhân tỷ lệ phần trăm thuế GTGT và thuế TNCN hiện hành đối với giao dịch bán hàng hóa, cung cấp dịch vụ của hộ, cá nhân kinh doanh trên nền tảng theo Chương III (Điều 43–46, Điều 44) Nghị định 252/2026/NĐ-CP (thay thế Nghị định 117/2025/NĐ-CP trước ngày 01/07/2026 theo điểm d khoản 3 Điều 74; trường hợp không xác định được loại hàng hóa hoặc dịch vụ thì áp dụng mức tỷ lệ cao nhất theo điểm b khoản 2 Điều 44).\",\n  \"cited_doc_number\": \"252/2026/NĐ-CP\",\n  \"cited_article\": \"Điều 44\",\n  \"as_of_date\": \"2026-07-01\"\n}"
       },
       "parameters": [],
       "pathParameters": [],

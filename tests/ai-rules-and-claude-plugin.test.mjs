@@ -494,6 +494,7 @@ describe("Claude Code plugin bundle (connectors/claude-code-plugin/)", () => {
       "2025-06-01",
       "254/2026/NĐ-CP",
       "108/2025/QH15",
+      "/v1/law/risk/invoice-check",
     ]) {
       assert.ok(tmdtText.includes(marker), `luat-tmdt.md missing required marker: ${marker}`);
     }

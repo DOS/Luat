@@ -67,7 +67,7 @@ Execute a fail-closed, point-in-time Vietnamese E-Commerce Platform, Marketplace
    - Fail closed (`HOLD` / abstain explicitly) on `insufficient_evidence`, `not_found`, `expired`, or `contradicted`.
 3. **Optional Domain Extensions (When Relevant to `$ARGUMENTS`):**
    - **Compliance Obligations & Impact (Paid):** Call `check_obligations` (`status: "human_approved"` + Gold `source_version_ids`) or `assess_regulatory_impact` (`date_a <= date_b`, always surfacing `human_review_required: true`). Halt on `402` / `EXECUTION_GATE_BLOCKED`.
-   - **Seller / Vendor Risk (Paid):** Call `check_business_risk(tax_code)` or `check_invoice_vendor_risk(tax_code, invoice_date, ...)` (strictly `POST /v1/law/risk/lookup` JSON body, never GET), surfacing `official_deep_links` and `coverage_disclaimers`.
+   - **Seller / Vendor Risk (Paid):** Call `check_business_risk(tax_code)` (`POST /v1/law/risk/lookup`) or `check_invoice_vendor_risk(tax_code, invoice_date, ...)` (`POST /v1/law/risk/invoice-check`) — strictly POST JSON body, never GET — surfacing `official_deep_links` and `coverage_disclaimers`.
    - **DVCQG TTHC & Official Templates (Free):** Call `search_procedures` / `get_procedure` (`https://dichvucong.gov.vn/`) and `search_templates` / `get_template`.
 
 ## Bilingual Output Format (EN / VI)
