@@ -2549,4 +2549,116 @@ describe("End-to-end offline extension integration against loopback mock server"
     // Vietnam timezone date helper check (UTC+7 rollover)
     assert.equal(formatVietnamIsoDate(new Date("2026-12-22T20:00:00Z")), "2026-12-23");
   });
+
+  it("enforces verified 2026-07-01 Tax & E-Commerce cutover (122/2025, 248/2026, 252/2026), Art. 53 transition, non-payment exclusion & operative hovers", async () => {
+    const legacy2026Doc =
+      "Sàn TMĐT áp dụng 117/2025/NĐ-CP, 126/2020/NĐ-CP, 91/2022/NĐ-CP, 52/2013/NĐ-CP và 85/2021/NĐ-CP.";
+
+    // Pre-cutover (2026-06-30): all 5 decrees remain operative
+    const preCutover = analyzeComplianceDocument(legacy2026Doc, { asOfDate: "2026-06-30" });
+    assert.equal(
+      preCutover.filter((f) => f.code === "SUPERSEDED_STATUTE").length,
+      0,
+      "Pre-2026-07-01 must preserve 117/2025, 126/2020, 91/2022, 52/2013, and 85/2021 as operative"
+    );
+
+    // On/after 2026-07-01: all 5 decrees are flagged with replacement guidance & Quick-Fix
+    const onCutover = analyzeComplianceDocument(legacy2026Doc, { asOfDate: "2026-07-01" }).filter(
+      (f) => f.code === "SUPERSEDED_STATUTE"
+    );
+    assert.equal(onCutover.length, 5);
+    assert.deepEqual(
+      onCutover.map((f) => f.quickFix?.replacement),
+      ["252/2026/NĐ-CP", "252/2026/NĐ-CP", "252/2026/NĐ-CP", "248/2026/NĐ-CP", "248/2026/NĐ-CP"]
+    );
+    assert.ok(onCutover[0].message.includes("44(2)(b)"));
+    assert.ok(onCutover[1].message.includes("24(2)"));
+    assert.ok(onCutover[3].message.includes("122/2025/QH15"));
+    assert.ok(onCutover[3].message.includes("Art. 53"));
+
+    // Attached article/clause reference must withhold auto Quick-Fix for 117/2025 -> 252/2026
+    const attached117 = analyzeComplianceDocument(
+      "Theo Điều 5 Nghị định 117/2025/NĐ-CP về khấu trừ thuế sàn TMĐT.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "SUPERSEDED_STATUTE");
+    assert.equal(attached117.length, 1);
+    assert.equal(attached117[0].quickFix, null);
+
+    // Historical replacement note downgrades to information with quickFix: null
+    const history252 = analyzeComplianceDocument(
+      "Nghị định 252/2026/NĐ-CP thay thế Nghị định 117/2025/NĐ-CP từ 01/07/2026.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "SUPERSEDED_STATUTE");
+    assert.equal(history252.length, 1);
+    assert.equal(history252[0].severity, "information");
+    assert.equal(history252[0].quickFix, null);
+
+    // Art. 53 transition for 52/2013 & 85/2021 through 2027-06-30 downgrades to information (error after 2027-06-30)
+    const art53Text =
+      "Theo Điều 53 Nghị định 248/2026/NĐ-CP, sàn đã đăng ký trước 01/07/2026 chuyển tiếp Nghị định 52/2013/NĐ-CP đến 30/06/2027.";
+    const art53During = analyzeComplianceDocument(art53Text, { asOfDate: "2026-12-26" }).filter(
+      (f) => f.code === "SUPERSEDED_STATUTE"
+    );
+    assert.equal(art53During.length, 1);
+    assert.equal(art53During[0].severity, "information");
+    assert.equal(art53During[0].quickFix, null);
+    assert.ok(art53During[0].message.includes("2027-06-30"));
+
+    const art53Expired = analyzeComplianceDocument(
+      "Sàn TMĐT tiếp tục áp dụng Nghị định 52/2013/NĐ-CP theo Điều 53.",
+      { asOfDate: "2027-07-01" }
+    ).filter((f) => f.code === "SUPERSEDED_STATUTE");
+    assert.equal(art53Expired.length, 1);
+    assert.equal(art53Expired[0].severity, "error");
+
+    // Current operative 2026-07-01 statutes produce ZERO diagnostics on/after 2026-07-01
+    const operative2026Text =
+      "Sàn TMĐT tuân thủ Luật 122/2025/QH15, Nghị định 248/2026/NĐ-CP, Luật 108/2025/QH15 và Nghị định 252/2026/NĐ-CP.";
+    assert.equal(
+      analyzeComplianceDocument(operative2026Text, { asOfDate: "2026-07-01" }).length,
+      0
+    );
+
+    // Non-payment platform exclusion & retired 20M VAT threshold parity
+    assert.equal(
+      analyzeComplianceDocument(
+        "Sàn TMĐT không có chức năng thanh toán, sàn không khấu trừ thuế; người bán tự kê khai và nộp thuế.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "ECOM_DECREE_117_WITHHOLDING_RISK").length,
+      0
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "The former VAT cashless threshold of 20 million VND no longer applies; the current threshold is 5 million VND.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY").length,
+      0
+    );
+
+    // Post-2026-07-01 withholding omission finding cites Decree 252/2026/NĐ-CP Art. 44(1)-(2) & Art. 44(2)(b)
+    const postWithhold = analyzeComplianceDocument(
+      "Shopee marketplace does not withhold VAT/PIT for household sellers.",
+      { asOfDate: "2026-07-01" }
+    ).find((f) => f.code === "ECOM_DECREE_117_WITHHOLDING_RISK");
+    assert.ok(postWithhold);
+    assert.ok(postWithhold.statute.includes("252/2026/NĐ-CP"));
+    assert.ok(postWithhold.message.includes("44(2)(b)"));
+
+    // Hover preview recognizes current operative 252/2026/NĐ-CP, 248/2026/NĐ-CP, 122/2025/QH15
+    const opDoc = createMockDocument(
+      "file:///operative-2026.md",
+      "Statutes: 252/2026/NĐ-CP, 248/2026/NĐ-CP, 122/2025/QH15"
+    );
+    const opHost = createMockVscodeHost({ baseUrl, activeDocument: opDoc });
+    const opExt = await activate(opHost.context, opHost.vscodeApi);
+    const h252 = await opExt.hoverProvider.provideHover(opDoc, new opHost.vscodeApi.Position(0, 14));
+    assert.ok(h252.contents.value.includes("252/2026/NĐ-CP"));
+    assert.ok(h252.contents.value.includes("44(2)(b)"));
+    assert.ok(h252.contents.value.includes("24(2)"));
+    const h248 = await opExt.hoverProvider.provideHover(opDoc, new opHost.vscodeApi.Position(0, 30));
+    assert.ok(h248.contents.value.includes("248/2026/NĐ-CP"));
+    assert.ok(h248.contents.value.includes("Art. 53"));
+    const h122 = await opExt.hoverProvider.provideHover(opDoc, new opHost.vscodeApi.Position(0, 46));
+    assert.ok(h122.contents.value.includes("122/2025/QH15"));
+  });
 });

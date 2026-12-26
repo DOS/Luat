@@ -19,9 +19,18 @@
  * - Vertical 3 — Healthcare, Cosmetics & Supplements (`06/2011/TT-BYT`, `15/2018/NĐ-CP`,
  *   `98/2021/NĐ-CP`, `16/2012/QH13`): prohibited curative/medical claims & missing
  *   mandatory Art. 27 Vietnamese health supplement disclaimer.
- * - Vertical 4 — E-Commerce Platform Tax (`117/2025/NĐ-CP`, effective `2025-07-01`):
- *   platform VAT + PIT withholding rates (`goods` 1% + 0.5%/1%, `services` 5% + 2%/5%,
- *   `transport_or_attached_services` 3% + 1.5%/2%) & `70/2025` / `254/2026` e-invoice refs.
+ * - Vertical 4 — E-Commerce & Tax Administration (`2026-07-01` cutover):
+ *   - On/after `2026-07-01`: E-Commerce Law `122/2025/QH15` + Decree `248/2026/NĐ-CP`
+ *     (replacing `52/2013/NĐ-CP` & `85/2021/NĐ-CP`, except Art. 53 transition for
+ *     pre-`2026-07-01` confirmed/registered platforms through `2027-06-30`) and
+ *     Tax Administration Law `108/2025/QH15` + Decree `252/2026/NĐ-CP` (Art. 74(3),
+ *     replacing `117/2025/NĐ-CP`, `126/2020/NĐ-CP`, and `91/2022/NĐ-CP`; noting
+ *     Art. 44(1) payment-enabled platform withholding, Art. 44(2)(b) highest-rate
+ *     fallback for unclassified e-commerce transactions, and Art. 24(2) provisional
+ *     CIT due date on the last day of the month `07-31`/`10-31`/`01-31`).
+ *   - Before `2026-07-01`: `117/2025/NĐ-CP` (eff. `2025-07-01`), `126/2020/NĐ-CP`,
+ *     `91/2022/NĐ-CP`, `52/2013/NĐ-CP`, and `85/2021/NĐ-CP` remain operative;
+ *     plus `70/2025` / `254/2026` e-invoice refs.
  *
  * @license Apache-2.0
  */
@@ -37,8 +46,8 @@ export const VERTICAL_IDS = Object.freeze([
 ]);
 
 export const VERTICAL_COMPLIANCE_DISCLAIMERS = Object.freeze({
-  en: "Not legal advice, not medical advice, and not tax advice. Automated Vietnam Real Estate, FinTech/AML, Healthcare/Cosmetics/Supplements, E-Commerce Tax (Decree 117/2025/NĐ-CP), DVCQG TTHC, and HS/FTA compliance scans are informational references only. Consolidated texts (VBHN) do not replace operative primary statutes. Always verify primary legal texts on https://luat.app/, https://dichvucong.gov.vn/, and https://moh.gov.vn/ and consult licensed legal, medical, or tax professionals.",
-  vi: "Không phải tư vấn pháp lý, không phải tư vấn y tế và không phải tư vấn thuế. Kết quả quét tuân thủ tự động các ngành Bất động sản, FinTech/AML, Y tế/Mỹ phẩm/TPBVSK, Thuế sàn TMĐT (Nghị định 117/2025/NĐ-CP), Thủ tục hành chính DVCQG (TTHC) và Mã HS/FTA chỉ mang tính tham khảo. Văn bản hợp nhất (VBHN) không thay thế văn bản quy phạm pháp luật gốc. Luôn đối chiếu văn bản gốc tại https://luat.app/, https://dichvucong.gov.vn/ và https://moh.gov.vn/, đồng thời tham vấn luật sư, bác sĩ/dược sĩ hoặc chuyên gia thuế có thẩm quyền.",
+  en: "Not legal advice, not medical advice, and not tax advice. Automated Vietnam Real Estate, FinTech/AML, Healthcare/Cosmetics/Supplements, E-Commerce & Tax Administration (Decrees 252/2026/NĐ-CP & 248/2026/NĐ-CP / Law 122/2025/QH15 from 2026-07-01; Decree 117/2025/NĐ-CP pre-2026-07-01), DVCQG TTHC, and HS/FTA compliance scans are informational references only. Consolidated texts (VBHN) do not replace operative primary statutes. Always verify primary legal texts on https://luat.app/, https://dichvucong.gov.vn/, and https://moh.gov.vn/ and consult licensed legal, medical, or tax professionals.",
+  vi: "Không phải tư vấn pháp lý, không phải tư vấn y tế và không phải tư vấn thuế. Kết quả quét tuân thủ tự động các ngành Bất động sản, FinTech/AML, Y tế/Mỹ phẩm/TPBVSK, Thuế & Sàn TMĐT (Nghị định 252/2026/NĐ-CP, Nghị định 248/2026/NĐ-CP & Luật 122/2025/QH15 từ 01/07/2026; Nghị định 117/2025/NĐ-CP trước 01/07/2026), Thủ tục hành chính DVCQG (TTHC) và Mã HS/FTA chỉ mang tính tham khảo. Văn bản hợp nhất (VBHN) không thay thế văn bản quy phạm pháp luật gốc. Luôn đối chiếu văn bản gốc tại https://luat.app/, https://dichvucong.gov.vn/ và https://moh.gov.vn/, đồng thời tham vấn luật sư, bác sĩ/dược sĩ hoặc chuyên gia thuế có thẩm quyền.",
 });
 
 export const MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER_VI =
@@ -60,7 +69,12 @@ export const CUTOVER_DATES = Object.freeze({
   VAT_LAW_48_2024: "2025-07-01",
   CIRCULAR_27_2025: "2025-11-01",
   PDPL_91_2025: "2026-01-01",
+  LAW_108_2025: "2026-07-01",
+  LAW_122_2025: "2026-07-01",
+  DECREE_248_2026: "2026-07-01",
+  DECREE_252_2026: "2026-07-01",
   DECREE_254_2026: "2026-07-01",
+  DECREE_248_2026_TRANSITION_END: "2027-06-30",
 });
 
 export const REAL_ESTATE_CAPS = Object.freeze({
@@ -81,8 +95,12 @@ export const FINTECH_AML_THRESHOLDS_VND = Object.freeze({
 });
 
 /**
- * Decree 117/2025/NĐ-CP (Art. 5, effective 2025-07-01) platform VAT + PIT withholding rates
- * for household businesses and individuals selling on e-commerce platforms.
+ * Platform VAT + PIT withholding rate schedule for household businesses and individuals
+ * selling on payment-enabled e-commerce platforms:
+ * - 2025-07-01 through 2026-06-30: Decree 117/2025/NĐ-CP (Art. 5)
+ * - On/after 2026-07-01: Decree 252/2026/NĐ-CP (Art. 44(1)–(2), replacing 117/2025/NĐ-CP
+ *   per Art. 74(3)(d), with Art. 44(2)(b) highest-rate fallback for unclassified transactions
+ *   and VAT/PIT statutory rate reference).
  */
 export const DECREE_117_RATES = Object.freeze({
   goods: Object.freeze({
@@ -100,6 +118,28 @@ export const DECREE_117_RATES = Object.freeze({
     pit_resident_pct: 1.5,
     pit_non_resident_pct: 2,
   }),
+});
+
+export const ECOMMERCE_2026_CUTOVER_METADATA = Object.freeze({
+  effective_date: CUTOVER_DATES.DECREE_252_2026,
+  tax_administration_law: "108/2025/QH15",
+  tax_administration_decree: "252/2026/NĐ-CP",
+  ecommerce_law: "122/2025/QH15",
+  ecommerce_decree: "248/2026/NĐ-CP",
+  replaces_tax_decrees: Object.freeze([
+    "117/2025/NĐ-CP",
+    "126/2020/NĐ-CP",
+    "91/2022/NĐ-CP",
+  ]),
+  replaces_ecommerce_decrees: Object.freeze([
+    "52/2013/NĐ-CP",
+    "85/2021/NĐ-CP",
+  ]),
+  art53_transition_end: CUTOVER_DATES.DECREE_248_2026_TRANSITION_END,
+  art44_2b_unclassified_fallback:
+    "Decree 252/2026/NĐ-CP Art. 44(2)(b): apply the highest applicable rate when the transaction type (goods vs. services) cannot be determined.",
+  art24_2_provisional_cit_due:
+    "Decree 252/2026/NĐ-CP Art. 24(2): quarterly provisional CIT is due on the last day of the first month of the following quarter (07-31 / 10-31 / 01-31).",
 });
 
 /**
@@ -226,8 +266,22 @@ const HEALTH_SUPPLEMENT_CONTEXT_RE = buildTestBoundaryRegex(
 );
 
 const ECOMMERCE_CONTEXT_RE = buildTestBoundaryRegex(
-  "117\\/2025(?:\\/n[đd]-cp)?(?!\\/)|th[uư][oơ]ng\\s+m[aạ]i\\s+[đd]i[eệ]n\\s+t[uử]|s[aà]n\\s+tm[đd]t|shopee|tiktok\\s+shop|lazada|tiki|sendo|e[- ]?commerce\\s+platform|marketplace\\s+seller|household\\s+(?:business|seller)|h[oộ]\\s+kinh\\s+doanh"
+  "117\\/2025(?:\\/n[đd]-cp)?(?!\\/)|252\\/2026(?:\\/n[đd]-cp)?(?!\\/)|248\\/2026(?:\\/n[đd]-cp)?(?!\\/)|122\\/2025(?:\\/qh15)?(?!\\/)|108\\/2025(?:\\/qh15)?(?!\\/)|52\\/2013\\/n[đd]-cp|85\\/2021\\/n[đd]-cp|126\\/2020\\/n[đd]-cp|91\\/2022\\/n[đd]-cp|th[uư][oơ]ng\\s+m[aạ]i\\s+[đd]i[eệ]n\\s+t[uử]|s[aà]n\\s+tm[đd]t|shopee|tiktok\\s+shop|lazada|tiki|sendo|e[- ]?commerce\\s+platform|marketplace\\s+seller|household\\s+(?:business|seller)|h[oộ]\\s+kinh\\s+doanh"
 );
+
+const NON_TX_BALANCE_RE = buildTestBoundaryRegex(
+  "v[oố]n\\s+[đd]i[eề]u\\s+l[eệ]|v[oố]n\\s+ph[aá]p\\s+[đd][iị]nh|v[oố]n\\s+ch[uủ]\\s+s[oở]\\s+h[uữ]u|t[oổ]ng\\s+t[aà]i\\s+s[aả]n|doanh\\s+thu\\s+n[aă]m|m[uứ]c\\s+ph[aạ]t|ph[aạ]t\\s+ti[eề]n|charter\\s+capital|registered\\s+capital|equity\\s+capital|total\\s+assets|annual\\s+revenue|market\\s+cap|administrative\\s+fine|penalty"
+);
+
+const NON_CASH_PAYMENT_METHOD_RE = buildTestBoundaryRegex(
+  "chuy[eể]n\\s+kho[aả]n|bank\\s+transfer|wire\\s+transfer|qua\\s+ng[aâ]n\\s+h[aà]ng|kh[oô]ng\\s+d[uù]ng\\s+ti[eề]n\\s+m[aặ]t|non[- ]?cash|cashless|v[ií]\\s+[đd]i[eệ]n\\s+t[uử]|e[- ]?wallet|th[eẻ]\\s+(?:t[ií]n\\s+d[uụ]ng|ghi\\s+n[oợ]|ng[aâ]n\\s+h[aà]ng)|(?:credit|debit)\\s+card|vietqr|napas"
+);
+
+const NON_PAYMENT_PLATFORM_RE =
+  /(?:kh[oô]ng\s+c[oó]\s+ch[uứ]c\s+n[aă]ng\s+(?:[đd][aặ]t\s+h[aà]ng\s+(?:tr[uự]c\s+tuy[eế]n\s+)?v[aà]\s+)?thanh\s+to[aá]n|kh[oô]ng\s+t[ií]ch\s+h[oợ]p\s+(?:ch[uứ]c\s+n[aă]ng\s+)?thanh\s+to[aá]n|kh[oô]ng\s+h[oỗ]\s+tr[oợ]\s+thanh\s+to[aá]n|kh[oô]ng\s+c[oó]\s+(?:t[ií]nh\s+n[aă]ng|c[oổ]ng)\s+thanh\s+to[aá]n|s[aà]n\s+(?:tm[đd]t\s+)?ch[iỉ]\s+ni[eê]m\s+y[eế]t|rao\s+v[aặ]t|(?:without|no|does\s+not\s+(?:have|provide|support|offer)|lacks?)\s+(?:online\s+)?(?:payment|payment[- ]intermediation|payment[- ]processing)\s*(?:functionality|function|feature|capability|gateway|intermediation)?|non[- ]?payment(?:\s+(?:e[- ]?commerce\s+)?platform)?|listing[- ]only\s+(?:e[- ]?commerce\s+)?platform)/iu;
+
+const PAYMENT_ENABLED_PLATFORM_CUE_RE =
+  /(?:(?<!kh[oô]ng\s+)c[oó]\s+ch[uứ]c\s+n[aă]ng\s+(?:[đd][aặ]t\s+h[aà]ng\s+(?:tr[uự]c\s+tuy[eế]n\s+)?v[aà]\s+)?thanh\s+to[aá]n|(?<![\p{L}\p{M}\p{N}])(?<!non[- ]?)payment[- ]enabled(?![\p{L}\p{M}\p{N}])|(?<![\p{L}\p{M}\p{N}])with\s+(?:online\s+)?payment\s+(?:functionality|function|intermediation)(?![\p{L}\p{M}\p{N}]))/iu;
 
 const HS_21_REGIME_RE = new RegExp(
   `\\b(${HS_21_REGIMES.join("|")})\\b`,
@@ -353,15 +407,17 @@ export function getCanonical545Procedure(code, asOfDate) {
 }
 
 /**
- * Calculates Decree 117/2025/NĐ-CP platform VAT and PIT withholding amounts
- * for household/individual e-commerce sellers.
+ * Calculates e-commerce platform VAT and PIT withholding amounts for household/individual
+ * sellers (Decree 117/2025/NĐ-CP for 2025-07-01..2026-06-30; Decree 252/2026/NĐ-CP Art. 44
+ * on/after 2026-07-01 with Art. 44(2)(b) highest-rate fallback for unclassified transactions).
  *
- * @param {{ category: "goods" | "services" | "transport_or_attached_services", grossAmountVnd: number, residency?: "resident" | "non_resident" }} params
+ * @param {{ category: "goods" | "services" | "transport_or_attached_services", grossAmountVnd: number, residency?: "resident" | "non_resident", asOfDate?: string }} params
  */
 export function calculateDecree117Withholding({
   category = "goods",
   grossAmountVnd = 0,
   residency = "resident",
+  asOfDate,
 } = {}) {
   const rateRow = DECREE_117_RATES[category];
   if (!rateRow) {
@@ -385,6 +441,10 @@ export function calculateDecree117Withholding({
       : rateRow.pit_resident_pct;
   const vatVnd = Math.round((grossAmountVnd * vatPct) / 100);
   const pitVnd = Math.round((grossAmountVnd * pitPct) / 100);
+  const post2026Cutover =
+    typeof asOfDate === "string" &&
+    isValidIsoDateLocal(asOfDate.trim()) &&
+    asOfDate.trim() >= CUTOVER_DATES.DECREE_252_2026;
   return {
     category,
     residency: normalizedResidency,
@@ -396,8 +456,16 @@ export function calculateDecree117Withholding({
     pit_vnd: pitVnd,
     total_withholding_vnd: vatVnd + pitVnd,
     net_settlement_vnd: grossAmountVnd - vatVnd - pitVnd,
-    legal_basis: "117/2025/NĐ-CP",
-    effective_date: CUTOVER_DATES.DECREE_117_2025,
+    legal_basis: post2026Cutover ? "252/2026/NĐ-CP" : "117/2025/NĐ-CP",
+    effective_date: post2026Cutover
+      ? CUTOVER_DATES.DECREE_252_2026
+      : CUTOVER_DATES.DECREE_117_2025,
+    ...(post2026Cutover
+      ? {
+          unclassified_fallback_note:
+            ECOMMERCE_2026_CUTOVER_METADATA.art44_2b_unclassified_fallback,
+        }
+      : {}),
   };
 }
 
@@ -710,6 +778,124 @@ function extractClauseAt(text, matchIndex, maxRadius = 500) {
   return extractClauseBoundsAt(text, matchIndex, maxRadius).clause;
 }
 
+function extractSentenceBoundsAt(text, matchIndex, maxRadius = 600) {
+  const minBound = Math.max(0, matchIndex - maxRadius);
+  const maxBound = Math.min(text.length, matchIndex + maxRadius);
+  let start = minBound;
+  for (let i = matchIndex - 1; i >= minBound; i -= 1) {
+    const ch = text[i];
+    if (ch === "\n" || ch === "\r") {
+      start = i + 1;
+      break;
+    }
+    if (ch === "." && !(/\d/.test(text[i - 1] ?? "") && /\d/.test(text[i + 1] ?? ""))) {
+      start = i + 1;
+      break;
+    }
+  }
+  let end = maxBound;
+  for (let i = matchIndex; i < maxBound; i += 1) {
+    const ch = text[i];
+    if (ch === "\n" || ch === "\r") {
+      end = i;
+      break;
+    }
+    if (ch === "." && !(/\d/.test(text[i - 1] ?? "") && /\d/.test(text[i + 1] ?? ""))) {
+      end = i;
+      break;
+    }
+  }
+  return { sentence: text.slice(start, end), start, end };
+}
+
+function splitClausePreservingNumbers(clause) {
+  const segments = [];
+  const splitRe = /,(?!\d)/g;
+  let segStart = 0;
+  for (const m of clause.matchAll(splitRe)) {
+    const sIdx = m.index ?? 0;
+    segments.push({ start: segStart, end: sIdx, text: clause.slice(segStart, sIdx) });
+    segStart = sIdx + m[0].length;
+  }
+  segments.push({ start: segStart, end: clause.length, text: clause.slice(segStart) });
+  return segments;
+}
+
+function isAmountInTransactionContext(
+  text,
+  amtIndex,
+  contextRe,
+  { allowSectorFallback = false, docHasContext = false } = {}
+) {
+  const { clause, start: clauseStart } = extractClauseBoundsAt(text, amtIndex);
+  const relIdx = Math.max(0, amtIndex - clauseStart);
+  const segments = splitClausePreservingNumbers(clause);
+  let segIdx = segments.findIndex((seg) => relIdx >= seg.start && relIdx <= seg.end);
+  if (segIdx < 0) segIdx = segments.length - 1;
+  const subText = segments[segIdx].text;
+
+  // Reject non-transaction balances (charter capital, total assets, fines) unless the same sub-clause carries an explicit transaction verb/cue
+  if (NON_TX_BALANCE_RE.test(subText) && !contextRe.test(subText)) {
+    return false;
+  }
+  if (contextRe.test(subText)) {
+    return true;
+  }
+  // Allow an earlier segment's transaction header to govern this amount (e.g. "Chuyển khoản ngân hàng, số tiền 500 triệu đồng")
+  for (let i = segIdx - 1; i >= 0; i -= 1) {
+    if (contextRe.test(segments[i].text)) {
+      return true;
+    }
+  }
+  // Allow an immediately following amountless method modifier (e.g. "500 triệu đồng, chuyển khoản ngân hàng"),
+  // without letting a separate later transaction ("doanh thu 10 tỷ đồng, chuyển khoản 5 triệu đồng") contaminate an earlier non-tx amount.
+  if (segIdx + 1 < segments.length) {
+    const nextText = segments[segIdx + 1].text;
+    if (
+      contextRe.test(nextText) &&
+      extractVndAmounts(nextText).length === 0 &&
+      extractUsdAmounts(nextText).length === 0
+    ) {
+      return true;
+    }
+  }
+  // When explicit sector selector is used and the whole document has no transaction keyword anywhere,
+  // allow bare-amount snippets that are not non-transaction balances.
+  if (allowSectorFallback && !docHasContext && !NON_TX_BALANCE_RE.test(clause)) {
+    return true;
+  }
+  return false;
+}
+
+const EXPLICIT_REPEAL_OR_REPLACE_RE =
+  /(?:thay\s+th[eế]|thay\s+b[aằ]ng|b[aã]i\s+b[oỏ]|h[eế]t\s+hi[eệ]u\s+l[uự]c|tr[uư][oớ]c\s+(?:ng[aà]y\s+)?(?:01\/07\/2026|1\/7\/2026|2026-07-01)|\breplaces?\b|\breplaced\s+by\b|\bsupersedes?\b|\bsuperseded\s+by\b|\brepeals?\b|\brepealed\s+by\b|\bexpired\b|\bno\s+longer\s+(?:in\s+effect|effective|applicable)\b|\bprior\s+to\s+2026-07-01\b|\bbefore\s+2026-07-01\b)/iu;
+
+const HISTORICAL_STATUTE_CUE_RE =
+  /(?:tr[uư][oớ]c\s+[đd][aâ]y|c[uũ]|\bformerly\b|\bpreviously\b)/iu;
+
+const ART53_TRANSITION_CUE_RE =
+  /(?:[đd]i[eề]u\s+53|\bart(?:icle)?\.?\s*53\b|chuy[eể]n\s+ti[eế]p|\btransition(?:al)?\b|[đd][aã]\s+(?:[đd][uư][oợ]c\s+)?(?:x[aá]c\s+nh[aậ]n|[đd][aă]ng\s+k[yý])[^.;\n]{0,40}tr[uư][oớ]c\s+(?:ng[aà]y\s+)?(?:01\/07\/2026|1\/7\/2026|2026-07-01)|(?:confirmed|registered)[^.;\n]{0,40}before\s+2026-07-01|2027-06-30|30\/06\/2027|30\/6\/2027)/iu;
+
+function isHistoricalStatuteReference(text, matchIndex, replacementTokens) {
+  const { sentence } = extractSentenceBoundsAt(text, matchIndex);
+  if (EXPLICIT_REPEAL_OR_REPLACE_RE.test(sentence)) {
+    return true;
+  }
+  const lower = sentence.toLowerCase();
+  const mentionsReplacement = replacementTokens.some((tok) =>
+    lower.includes(tok.toLowerCase())
+  );
+  return mentionsReplacement && HISTORICAL_STATUTE_CUE_RE.test(sentence);
+}
+
+function isArt53TransitionReference(text, matchIndex, asOfDate) {
+  if (asOfDate > CUTOVER_DATES.DECREE_248_2026_TRANSITION_END) {
+    return false;
+  }
+  const { sentence } = extractSentenceBoundsAt(text, matchIndex);
+  return ART53_TRANSITION_CUE_RE.test(sentence);
+}
+
 const EXCLUSIVE_UPPER_BOUND_RE =
   /(?:(?<![\p{L}\p{M}\p{N}])(?:d[uư][oớ]i|ch[uư]a\s+[đd][eế]n|nh[oỏ]\s+h[oơ]n|[ií]t\s+h[oơ]n|under|below|less\s+than|fewer\s+than)\s*|(?<![<>=])<(?!\s*=)\s*)$/iu;
 const NEGATED_UPPER_BOUND_RE =
@@ -1008,8 +1194,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
 
     const hasRealEstateContext =
       vertical === "real_estate" || REAL_ESTATE_CONTEXT_RE.test(text);
-    const hasOffPlanContext =
-      vertical === "real_estate" || REAL_ESTATE_OFFPLAN_CONTEXT_RE.test(text);
+    const hasOffPlanContext = REAL_ESTATE_OFFPLAN_CONTEXT_RE.test(text);
 
     if (hasRealEstateContext) {
       const milestoneConjBreak =
@@ -1129,7 +1314,11 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
             const beforePhrase = text.slice(Math.max(0, matchIdx - 32), matchIdx);
             if (precedingPercentBoundRe.test(beforePhrase)) continue;
             const afterMatch = text.slice(matchIdx + m[0].length, matchIdx + m[0].length + 48);
-            if (nextMilestoneAfterPctRe.test(afterMatch)) continue;
+            // Only suppress when m[0] crossed a non-numeric clause comma into a separate milestone
+            // (e.g. "Đợt 1: 500 triệu, 70% trước khi bàn giao"). Preserve explicit initial-payment
+            // percentages qualified directly by "before handover" (e.g. "Initial payment: 40% before handover").
+            const crossedClauseComma = /,(?!\d)/.test(m[0]);
+            if (crossedClauseComma && nextMilestoneAfterPctRe.test(afterMatch)) continue;
           }
           const pct = parsePercentage(m[1]);
           if (pct > REAL_ESTATE_CAPS.OFFPLAN_INITIAL_PCT && pct <= 100) {
@@ -1188,7 +1377,11 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
             const beforePhrase = text.slice(Math.max(0, matchIdx - 32), matchIdx);
             if (precedingPercentBoundRe.test(beforePhrase)) continue;
             const afterMatch = text.slice(matchIdx + m[0].length, matchIdx + m[0].length + 48);
-            if (nextMilestoneAfterPctRe.test(afterMatch)) continue;
+            // Only suppress when m[0] crossed a non-numeric clause comma into a separate milestone
+            // (e.g. "Đợt 1: 500 triệu, 70% trước khi bàn giao"). Preserve explicit initial-payment
+            // percentages qualified directly by "before handover" (e.g. "Initial payment: 40% before handover").
+            const crossedClauseComma = /,(?!\d)/.test(m[0]);
+            if (crossedClauseComma && nextMilestoneAfterPctRe.test(afterMatch)) continue;
           }
           // Scope FDI/domestic classification to the comma/conjunction sub-clause containing this match
           const relStart = Math.max(0, matchIdx - clauseOffset);
@@ -1417,12 +1610,19 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       }
     }
 
-    const hasAmlTxContext =
-      vertical === "fintech_aml" || AML_TX_CONTEXT_RE.test(text);
+    const docHasAmlTxContext = AML_TX_CONTEXT_RE.test(text);
+    const hasAmlTxContext = vertical === "fintech_aml" || docHasAmlTxContext;
 
-    // 400M VND AML LVR (eff. 2023-12-01) / 500M VND Domestic EFT (eff. 2025-11-01) — select MAX qualifying amount
-    // Skip exclusive upper bounds at threshold (e.g. "dưới 400 triệu đồng", "under 400M VND")
-    const maxLvrVndAmount = vndAmounts.reduce((best, cur) => {
+    // 400M VND AML LVR (eff. 2023-12-01) / 500M VND Domestic EFT (eff. 2025-11-01) —
+    // scope each amount to its own transaction clause so unrelated balances (e.g. charter capital) are excluded.
+    // Skip exclusive upper bounds at threshold (e.g. "dưới 400 triệu đồng", "under 400M VND").
+    const amlScopedVndAmounts = vndAmounts.filter((cur) =>
+      isAmountInTransactionContext(text, cur.index, AML_TX_CONTEXT_RE, {
+        allowSectorFallback: vertical === "fintech_aml",
+        docHasContext: docHasAmlTxContext,
+      })
+    );
+    const maxLvrVndAmount = amlScopedVndAmounts.reduce((best, cur) => {
       if (
         cur.amountVnd === FINTECH_AML_THRESHOLDS_VND.AML_LVR_VND &&
         isExclusiveUpperBound(text, cur.index)
@@ -1439,7 +1639,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
     ) {
       const triggersEft =
         asOfDate >= CUTOVER_DATES.CIRCULAR_27_2025 &&
-        vndAmounts.some(
+        amlScopedVndAmounts.some(
           (cur) =>
             cur.amountVnd >= FINTECH_AML_THRESHOLDS_VND.AML_DOMESTIC_EFT_VND &&
             !(
@@ -1475,7 +1675,12 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
 
     // Cross-border USD EFT >= USD 1,000 (Circular 27/2025/TT-NHNN, eff. 2025-11-01)
     if (asOfDate >= CUTOVER_DATES.CIRCULAR_27_2025 && hasAmlTxContext) {
-      const usdAmounts = extractUsdAmounts(text);
+      const usdAmounts = extractUsdAmounts(text).filter((cur) =>
+        isAmountInTransactionContext(text, cur.index, AML_TX_CONTEXT_RE, {
+          allowSectorFallback: vertical === "fintech_aml",
+          docHasContext: docHasAmlTxContext,
+        })
+      );
       const maxUsd = usdAmounts.reduce((best, cur) => {
         if (cur.amountUsd === 1_000 && isExclusiveUpperBound(text, cur.index)) {
           return best;
@@ -1668,7 +1873,16 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         }
       }
 
+      const docHasElectronicTransferContext = ELECTRONIC_TRANSFER_CONTEXT_RE.test(text);
       const bioTx = vndAmounts.reduce((best, cur) => {
+        if (
+          !isAmountInTransactionContext(text, cur.index, ELECTRONIC_TRANSFER_CONTEXT_RE, {
+            allowSectorFallback: vertical === "fintech_aml",
+            docHasContext: docHasElectronicTransferContext,
+          })
+        ) {
+          return best;
+        }
         const { exceeds } = exceedsSbvLimit(text, cur);
         if (!exceeds) return best;
         return !best || cur.amountVnd > best.amountVnd ? cur : best;
@@ -1724,11 +1938,34 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       vertical === "ecommerce_tax" ? "ecommerce_tax" : "fintech_aml";
     const legacy20mToken = "(?<![\\d.,])(?:20\\s*(?:tri[eệ]u|million|m\\b)|20[.,]000[.,]000)(?!(?:\\d|[.,]\\d))";
     const thresholdCue = "(?:ng[uư][oỡ]ng|t[uừ]\\s+|tr[eê]n\\s+|>=|≥|threshold|minimum|above|from)";
-    const legacy20mVat = new RegExp(
+    const legacy20mVatRe = new RegExp(
       `(?:(?:h[oó]a\\s+[đd][oơ]n|thu[eế]\\s+gtgt|vat|kh[aấ]u\\s+tr[uừ]\\s+(?:thu[eế]|gtgt))[^.;\\n]{0,65}?${thresholdCue}[^.;\\n]{0,25}?${legacy20mToken}|${thresholdCue}[^.;\\n]{0,20}?${legacy20mToken}[^.;\\n]{0,55}?(?:kh[oô]ng\\s+d[uù]ng\\s+ti[eề]n\\s+m[aặ]t|kh[aấ]u\\s+tr[uừ]\\s+(?:thu[eế]|gtgt)|vat\\s+deduct|cashless\\s+threshold|input\\s+vat))`,
-      "iu"
-    ).exec(text);
-    if (legacy20mVat) {
+      "giu"
+    );
+    const retired20mDirectAfterRe =
+      /(?:no\s+longer\s+(?:applies?|valid|in\s+effect|used|enforced|applicable)|(?:is|was|has\s+been)\s+(?:replaced|superseded|retired|abolished|reduced|lowered|repealed|eliminated)|(?:reduced|lowered|cut|changed|updated)\s+to\s+(?:5\s*(?:million|m\b|tri[eệ]u)|5[.,]000[.,]000)|(?:->|→)\s*(?:5\s*(?:million|m\b|tri[eệ]u)|5[.,]000[.,]000)|kh[oô]ng\s+c[oò]n\s+(?:[aá]p\s+d[uụ]ng|hi[eệ]u\s+l[uự]c)|[đd][aã]\s+(?:h[eế]t\s+hi[eệ]u\s+l[uự]c|b[iị]\s+b[aã]i\s+b[oỏ]|thay\s+th[eế]|gi[aả]m|h[aạ])|(?:gi[aả]m|h[aạ]|xu[oố]ng|th[aà]nh)\s+(?:c[oò]n\s+)?(?:m[uứ]c\s+)?(?:5\s*(?:tri[eệ]u|tr|million|m\b)|5[.,]000[.,]000))/iu;
+    const retired20mDirectBeforeRe =
+      /(?:no\s+longer\s+(?:uses?|applies?|enforces?)|replaced\s+(?:the\s+)?(?:old|former|legacy|previous)?|supersedes?\s+(?:the\s+)?(?:old|former|legacy|previous)?|retired|abolished|kh[oô]ng\s+c[oò]n\s+[aá]p\s+d[uụ]ng|b[aã]i\s+b[oỏ]|thay\s+th[eế]|gi[aả]m\s+t[uừ]|h[aạ]\s+t[uừ])/iu;
+    const retired20mAdjectiveRe =
+      /(?:\b(?:former|old|legacy|previous|obsolete|retired|superseded|outdated)\b|(?<![\p{L}\p{M}\p{N}])(?:c[uũ]|tr[uư][oớ]c\s+[đd][aâ]y)(?![\p{L}\p{M}\p{N}]))/iu;
+    const current5mAdoptedRe =
+      /(?<![\d.,])(?:5\s*(?:tri[eệ]u|tr|million|m\b)|5[.,]000[.,]000)(?!(?:\d|[.,]\d))/iu;
+
+    for (const legacy20mVat of text.matchAll(legacy20mVatRe)) {
+      const matchStart = legacy20mVat.index ?? 0;
+      const matchEnd = matchStart + legacy20mVat[0].length;
+      const { sentence, start: sentStart } = extractSentenceBoundsAt(text, matchStart);
+      const relStart = Math.max(0, matchStart - sentStart);
+      const relEnd = Math.min(sentence.length, matchEnd - sentStart);
+      const beforeInSent = sentence.slice(0, relEnd);
+      const afterInSent = sentence.slice(relStart);
+      const isRetired20m =
+        retired20mDirectAfterRe.test(afterInSent) ||
+        retired20mDirectBeforeRe.test(beforeInSent) ||
+        (retired20mAdjectiveRe.test(sentence) && current5mAdoptedRe.test(sentence));
+      if (isRetired20m) {
+        continue;
+      }
       addFinding({
         id: "fintech-vat-5m-legacy-20m",
         vertical: vatFindingVertical,
@@ -1745,6 +1982,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         matched_text: legacy20mVat[0].trim(),
         recommended_endpoint: "POST /v1/law/risk/invoice-check",
       });
+      break;
     }
 
     const vatCashVerbPart = `${UNICODE_BOUNDARY_START}(?:thanh\\s+to[aá]n|[đd][aặ]t\\s+c[oọ]c|nh[aậ]n|[đd][oó]ng|(?<!b[aà]n\\s+)giao|tr[aả]|n[oộ]p|thu)${UNICODE_BOUNDARY_END}`;
@@ -1758,15 +1996,39 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       `(?:${vatCashVerbPart}(?:\\s+(?:b[aằ]ng\\s+)?ti[eề]n\\s+m[aặ]t|(?:(?!${vatCashStopPart})${vatCashGapChar}){1,60}?${vatViCashTerminalLead}\\s+ti[eề]n\\s+m[aặ]t)|h[oó]a\\s+[đd][oơ]n\\s+ti[eề]n\\s+m[aặ]t|cod\\s+ti[eề]n\\s+m[aặ]t|${vatEnCashVerbPart}(?:\\s+(?:in|by)\\s+cash|(?:(?!${vatEnCashStopPart})${vatCashGapChar}){1,60}?${vatEnCashTerminalPart})|${UNICODE_BOUNDARY_START}(?:cash\\s+invoice|cash\\s+payments?|cod\\s+cash)${UNICODE_BOUNDARY_END})`,
       "giu"
     );
+    const paymentSubSplitRe =
+      /(?:,(?!\d)|(?<![\p{L}\p{M}\p{N}])(?:c[oò]n|nh[uư]ng|trong\s+khi|but|while|whereas)(?![\p{L}\p{M}\p{N}])|(?<![\p{L}\p{M}\p{N}])(?:v[aà]|and)(?![\p{L}\p{M}\p{N}])(?=\s*(?:chuy[eể]n\s+kho[aả]n|thanh\s+to[aá]n|tr[aả]|pay|paid|bank\s+transfer|wire\s+transfer|v[ií]\s+[đd]i[eệ]n\s+t[uử]|e[- ]?wallet|\d)))/giu;
     for (const cashPaymentMatch of text.matchAll(cashPaymentRe)) {
-      if (isNegatedCashPhrase(text, cashPaymentMatch.index ?? 0, cashPaymentMatch[0].length)) continue;
-      const clause = extractClauseAt(text, cashPaymentMatch.index ?? 0);
-      const clauseAmounts = extractVndAmounts(clause);
-      const clauseVatCashTx = clauseAmounts.reduce(
-        (best, cur) => {
+      const cashIdx = cashPaymentMatch.index ?? 0;
+      if (isNegatedCashPhrase(text, cashIdx, cashPaymentMatch[0].length)) continue;
+      const { clause, start: clauseStart } = extractClauseBoundsAt(text, cashIdx);
+      const relCashStart = Math.max(0, cashIdx - clauseStart);
+      const relCashEnd = Math.min(clause.length, relCashStart + cashPaymentMatch[0].length);
+
+      // Split distinct payment sub-clauses inside the same sentence (preserving numeric commas)
+      // so a cash payment (e.g. 1M) is never paired with a separate bank-transfer amount (e.g. 10M).
+      const paySegments = [];
+      let segStart = 0;
+      for (const sm of clause.matchAll(paymentSubSplitRe)) {
+        const sIdx = sm.index ?? 0;
+        const sEnd = sIdx + sm[0].length;
+        paySegments.push({ start: segStart, end: sIdx, text: clause.slice(segStart, sIdx) });
+        segStart = sEnd;
+      }
+      paySegments.push({ start: segStart, end: clause.length, text: clause.slice(segStart) });
+
+      // Anchor to the end of cashPaymentMatch (where "tiền mặt" / "in cash" sits) so multi-payment
+      // sentences like "Paid 10M by bank transfer and 1M in cash" select the cash segment ("1M in cash").
+      let cashSegIdx = paySegments.findIndex(
+        (seg) => relCashEnd >= seg.start && relCashEnd <= seg.end
+      );
+      if (cashSegIdx < 0) cashSegIdx = paySegments.length - 1;
+
+      const pickVatCashTx = (segText) =>
+        extractVndAmounts(segText).reduce((best, cur) => {
           if (
             cur.amountVnd === FINTECH_AML_THRESHOLDS_VND.VAT_CASHLESS_VND &&
-            isExclusiveUpperBound(clause, cur.index)
+            isExclusiveUpperBound(segText, cur.index)
           ) {
             return best;
           }
@@ -1774,9 +2036,29 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
             (!best || cur.amountVnd > best.amountVnd)
             ? cur
             : best;
-        },
-        null
-      );
+        }, null);
+
+      const cashSegText = paySegments[cashSegIdx].text;
+      const cashSegAmounts = extractVndAmounts(cashSegText);
+      let clauseVatCashTx = pickVatCashTx(cashSegText);
+      // Only fall back to an adjacent sub-clause when the cash sub-clause carries no amount at all
+      // AND the adjacent sub-clause does NOT describe a separate non-cash payment method (bank transfer, e-wallet, card).
+      if (!clauseVatCashTx && cashSegAmounts.length === 0) {
+        const neighborOrder = [cashSegIdx - 1, cashSegIdx + 1].filter(
+          (i) => i >= 0 && i < paySegments.length
+        );
+        for (const nIdx of neighborOrder) {
+          const nText = paySegments[nIdx].text;
+          if (NON_CASH_PAYMENT_METHOD_RE.test(nText)) {
+            continue;
+          }
+          const candidate = pickVatCashTx(nText);
+          if (candidate) {
+            clauseVatCashTx = candidate;
+            break;
+          }
+        }
+      }
       if (!clauseVatCashTx) continue;
       addFinding({
         id: "fintech-vat-5m-cash-invoice",
@@ -1884,7 +2166,11 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
   }
 
   // -------------------------------------------------------------------------
-  // 4. E-Commerce Platform Tax Vertical (117/2025/NĐ-CP, 70/2025/NĐ-CP, 254/2026/NĐ-CP)
+  // 4. E-Commerce & Tax Administration Vertical
+  //    - On/after 2026-07-01: Law 122/2025/QH15 + Decree 248/2026/NĐ-CP (Art. 53 transition
+  //      through 2027-06-30) & Law 108/2025/QH15 + Decree 252/2026/NĐ-CP (Art. 74(3), Art. 44, Art. 24(2))
+  //    - Before 2026-07-01: Decrees 117/2025, 126/2020, 91/2022, 52/2013, 85/2021 operative
+  //    - Plus e-invoice decrees 123/2020 / 70/2025 / 254/2026
   // -------------------------------------------------------------------------
   let ecommerceTriggered = vertical === "ecommerce_tax";
   if (shouldScan("ecommerce_tax") && text.length > 0) {
@@ -1894,29 +2180,170 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       ecommerceTriggered = true;
     }
 
-    // Platform refusing / skipping mandatory withholding post-2025-07-01 (Decree 117/2025/NĐ-CP)
+    const isPost2026Cutover = asOfDate >= CUTOVER_DATES.DECREE_252_2026;
+
+    // 4a. Verified 2026-07-01 Tax Administration & E-Commerce statutory cutover checks
+    if (isPost2026Cutover) {
+      const supersededTaxAndEcomStatutes = [
+        {
+          id: "ecom-tax-law-38-2019-superseded",
+          code: "TAX_LAW_38_2019_SUPERSEDED",
+          re: /\b38\/2019\/QH14\b/gi,
+          replacements: ["108/2025/QH15", "108/2025"],
+          statute: "38/2019/QH14 -> 108/2025/QH15 (eff. 2026-07-01)",
+          title_vi: "Luật Quản lý thuế 38/2019/QH14 đã hết hiệu lực từ 01/07/2026",
+          title_en: "Superseded Tax Administration Law 38/2019/QH14 (replaced 2026-07-01)",
+          detail_vi:
+            "Luật Quản lý thuế 38/2019/QH14 đã được thay thế bởi Luật Quản lý thuế 108/2025/QH15 và Nghị định hướng dẫn 252/2026/NĐ-CP từ 01/07/2026.",
+          detail_en:
+            "Tax Administration Law 38/2019/QH14 was replaced by Law 108/2025/QH15 and implementing Decree 252/2026/NĐ-CP effective 2026-07-01.",
+        },
+        {
+          id: "ecom-decree-117-2025-superseded",
+          code: "ECOM_DECREE_117_2025_SUPERSEDED",
+          re: /\b117\/2025\/N[ĐD]-CP\b/gi,
+          replacements: ["252/2026/NĐ-CP", "252/2026"],
+          statute: "117/2025/NĐ-CP -> 252/2026/NĐ-CP Art. 74(3)(d) (eff. 2026-07-01)",
+          title_vi: "Nghị định 117/2025/NĐ-CP đã được thay thế bởi Nghị định 252/2026/NĐ-CP (từ 01/07/2026)",
+          title_en: "Decree 117/2025/NĐ-CP replaced by Decree 252/2026/NĐ-CP effective 2026-07-01",
+          detail_vi:
+            "Từ 01/07/2026, Nghị định 117/2025/NĐ-CP bị thay thế bởi Nghị định 252/2026/NĐ-CP (Điều 74(3)(d), hướng dẫn Luật Quản lý thuế 108/2025/QH15). Lưu ý Điều 44(1) khấu trừ trên sàn có chức năng đặt hàng và thanh toán, và Điều 44(2)(b) áp dụng mức tỷ lệ cao nhất khi không xác định được loại giao dịch hàng hóa/dịch vụ.",
+          detail_en:
+            "Effective 2026-07-01, Decree 117/2025/NĐ-CP was replaced by Decree 252/2026/NĐ-CP (Art. 74(3)(d), guiding Tax Administration Law 108/2025/QH15). Note Art. 44(1) payment-enabled platform withholding and Art. 44(2)(b) highest-rate fallback for unclassified e-commerce transactions.",
+        },
+        {
+          id: "tax-decree-126-2020-superseded",
+          code: "TAX_DECREE_126_2020_SUPERSEDED",
+          re: /\b126\/2020\/N[ĐD]-CP\b/gi,
+          replacements: ["252/2026/NĐ-CP", "252/2026"],
+          statute: "126/2020/NĐ-CP -> 252/2026/NĐ-CP Art. 74(3)(a) (eff. 2026-07-01)",
+          title_vi: "Nghị định 126/2020/NĐ-CP đã được thay thế bởi Nghị định 252/2026/NĐ-CP (từ 01/07/2026)",
+          title_en: "Decree 126/2020/NĐ-CP replaced by Decree 252/2026/NĐ-CP effective 2026-07-01",
+          detail_vi:
+            "Từ 01/07/2026, Nghị định 126/2020/NĐ-CP bị thay thế bởi Nghị định 252/2026/NĐ-CP (Điều 74(3)(a), hướng dẫn Luật 108/2025/QH15). Lưu ý Điều 24(2): thời hạn tạm nộp thuế TNDN quý chuyển sang ngày cuối cùng của tháng đầu quý sau (31/07, 31/10, 31/01).",
+          detail_en:
+            "Effective 2026-07-01, Decree 126/2020/NĐ-CP was replaced by Decree 252/2026/NĐ-CP (Art. 74(3)(a), guiding Law 108/2025/QH15). Note Art. 24(2): quarterly provisional CIT is due on the last day of the first month of the next quarter (07-31 / 10-31 / 01-31).",
+        },
+        {
+          id: "tax-decree-91-2022-superseded",
+          code: "TAX_DECREE_91_2022_SUPERSEDED",
+          re: /\b91\/2022\/N[ĐD]-CP\b/gi,
+          replacements: ["252/2026/NĐ-CP", "252/2026"],
+          statute: "91/2022/NĐ-CP -> 252/2026/NĐ-CP Art. 74(3)(b) (eff. 2026-07-01)",
+          title_vi: "Nghị định 91/2022/NĐ-CP đã được thay thế bởi Nghị định 252/2026/NĐ-CP (từ 01/07/2026)",
+          title_en: "Decree 91/2022/NĐ-CP replaced by Decree 252/2026/NĐ-CP effective 2026-07-01",
+          detail_vi:
+            "Từ 01/07/2026, Nghị định 91/2022/NĐ-CP bị thay thế bởi Nghị định 252/2026/NĐ-CP (Điều 74(3)(b), hướng dẫn Luật 108/2025/QH15; Điều 24(2) quy định hạn tạm nộp thuế TNDN quý vào ngày cuối tháng 07-31 / 10-31 / 01-31).",
+          detail_en:
+            "Effective 2026-07-01, Decree 91/2022/NĐ-CP was replaced by Decree 252/2026/NĐ-CP (Art. 74(3)(b), guiding Law 108/2025/QH15; Art. 24(2) sets quarterly provisional CIT due dates to 07-31 / 10-31 / 01-31).",
+        },
+        {
+          id: "ecom-decree-52-2013-superseded",
+          code: "ECOM_DECREE_52_2013_SUPERSEDED",
+          re: /\b52\/2013\/N[ĐD]-CP\b/gi,
+          replacements: ["248/2026/NĐ-CP", "248/2026", "122/2025/QH15", "122/2025"],
+          supportsArt53Transition: true,
+          statute: "52/2013/NĐ-CP -> 122/2025/QH15 & 248/2026/NĐ-CP (eff. 2026-07-01)",
+          title_vi: "Nghị định 52/2013/NĐ-CP về TMĐT đã hết hiệu lực từ 01/07/2026 (trừ chuyển tiếp Điều 53 đến 30/06/2027)",
+          title_en: "E-Commerce Decree 52/2013/NĐ-CP expired 2026-07-01 under Law 122/2025/QH15 & Decree 248/2026/NĐ-CP",
+          detail_vi:
+            "Nghị định 52/2013/NĐ-CP hết hiệu lực từ 01/07/2026 theo Luật Thương mại điện tử 122/2025/QH15 và Nghị định 248/2026/NĐ-CP, trừ quy định chuyển tiếp Điều 53 đối với nền tảng đã được xác nhận/đăng ký trước 01/07/2026 (áp dụng đến 30/06/2027).",
+          detail_en:
+            "Decree 52/2013/NĐ-CP expired on 2026-07-01 under E-Commerce Law 122/2025/QH15 and Decree 248/2026/NĐ-CP, except the Art. 53 transition for platforms confirmed/registered before 2026-07-01 through 2027-06-30.",
+        },
+        {
+          id: "ecom-decree-85-2021-superseded",
+          code: "ECOM_DECREE_85_2021_SUPERSEDED",
+          re: /\b85\/2021\/N[ĐD]-CP\b/gi,
+          replacements: ["248/2026/NĐ-CP", "248/2026", "122/2025/QH15", "122/2025"],
+          supportsArt53Transition: true,
+          statute: "85/2021/NĐ-CP -> 122/2025/QH15 & 248/2026/NĐ-CP (eff. 2026-07-01)",
+          title_vi: "Nghị định 85/2021/NĐ-CP sửa đổi về TMĐT đã hết hiệu lực từ 01/07/2026 (trừ chuyển tiếp Điều 53 đến 30/06/2027)",
+          title_en: "E-Commerce Decree 85/2021/NĐ-CP expired 2026-07-01 under Law 122/2025/QH15 & Decree 248/2026/NĐ-CP",
+          detail_vi:
+            "Nghị định 85/2021/NĐ-CP hết hiệu lực từ 01/07/2026 theo Luật Thương mại điện tử 122/2025/QH15 và Nghị định 248/2026/NĐ-CP, trừ quy định chuyển tiếp Điều 53 đối với nền tảng đã được xác nhận/đăng ký trước 01/07/2026 (áp dụng đến 30/06/2027).",
+          detail_en:
+            "Decree 85/2021/NĐ-CP expired on 2026-07-01 under E-Commerce Law 122/2025/QH15 and Decree 248/2026/NĐ-CP, except the Art. 53 transition for platforms confirmed/registered before 2026-07-01 through 2027-06-30.",
+        },
+      ];
+
+      for (const item of supersededTaxAndEcomStatutes) {
+        for (const m of text.matchAll(item.re)) {
+          const mIdx = m.index ?? 0;
+          if (isHistoricalStatuteReference(text, mIdx, item.replacements)) {
+            continue;
+          }
+          if (
+            item.supportsArt53Transition &&
+            isArt53TransitionReference(text, mIdx, asOfDate)
+          ) {
+            continue;
+          }
+          ecommerceTriggered = true;
+          addFinding({
+            id: item.id,
+            vertical: "ecommerce_tax",
+            severity: "high",
+            decision: "HOLD",
+            code: item.code,
+            statute: item.statute,
+            title_vi: item.title_vi,
+            title_en: item.title_en,
+            detail_vi: item.detail_vi,
+            detail_en: item.detail_en,
+            matched_text: m[0],
+            recommended_endpoint: "POST /v1/law/effectiveness",
+          });
+          break;
+        }
+      }
+    }
+
+    // Platform refusing / skipping mandatory withholding post-2025-07-01
+    // (Decree 117/2025/NĐ-CP before 2026-07-01; Decree 252/2026/NĐ-CP Art. 44(1)-(2) on/after 2026-07-01)
+    // Explicitly excludes non-payment platforms (no ordering + payment intermediation functionality), scoped to each statement.
     if (hasEcommerceContext && asOfDate >= CUTOVER_DATES.DECREE_117_2025) {
-      const noWithholdMatch =
-        /(?:(?:s[aà]n(?:\s+(?:tm[đd]t|th[uư][oơ]ng\s+m[aạ]i\s+[đd]i[eệ]n\s+t[uử]))?(?:\s+(?:c[oó]\s+ch[uứ]c\s+n[aă]ng\s+thanh\s+to[aá]n|shopee|tiktok\s+shop|lazada|tiki|sendo))?|shopee|tiktok\s+shop|lazada|tiki|sendo)\s+(?:kh[oô]ng|ch[uư]a)\s+kh[aấ]u\s+tr[uừ]\s+thu[eế]|kh[oô]ng\s+kh[aấ]u\s+tr[uừ]\s+(?:thu[eế]\s+)?thay|ng[uư][oờ]i\s+b[aá]n\s+t[uự]\s+k[eê]\s+khai\s+to[aà]n\s+b[oộ]|platform\s+(?:does\s+not|will\s+not|won't)\s+withhold|no\s+platform\s+withholding|skip\s+withholding)/iu.exec(
-          text
-        );
-      if (noWithholdMatch) {
+      const noWithholdRe =
+        /(?:(?:s[aà]n(?:\s+(?:tm[đd]t|th[uư][oơ]ng\s+m[aạ]i\s+[đd]i[eệ]n\s+t[uử]))?(?:\s+(?:c[oó]\s+ch[uứ]c\s+n[aă]ng\s+thanh\s+to[aá]n|shopee|tiktok\s+shop|lazada|tiki|sendo))?|shopee|tiktok\s+shop|lazada|tiki|sendo)\s+(?:kh[oô]ng|ch[uư]a)\s+kh[aấ]u\s+tr[uừ]\s+thu[eế]|kh[oô]ng\s+kh[aấ]u\s+tr[uừ]\s+(?:thu[eế]\s+)?thay|ng[uư][oờ]i\s+b[aá]n\s+t[uự]\s+k[eê]\s+khai\s+to[aà]n\s+b[oộ]|platform\s+(?:does\s+not|will\s+not|won't)\s+withhold|no\s+platform\s+withholding|skip\s+withholding)/giu;
+      for (const noWithholdMatch of text.matchAll(noWithholdRe)) {
+        const nwIdx = noWithholdMatch.index ?? 0;
+        const { clause: immediateClause } = extractClauseBoundsAt(text, nwIdx);
+        const { sentence: fullSentence } = extractSentenceBoundsAt(text, nwIdx);
+        // Check payment-enabled override in the immediate clause first (prevents a non-payment platform
+        // in an earlier semicolon clause from masking a payment-enabled platform violation in the next clause).
+        const hasImmediatePaymentEnabled = PAYMENT_ENABLED_PLATFORM_CUE_RE.test(immediateClause);
+        if (
+          !hasImmediatePaymentEnabled &&
+          (NON_PAYMENT_PLATFORM_RE.test(immediateClause) ||
+            NON_PAYMENT_PLATFORM_RE.test(fullSentence))
+        ) {
+          continue;
+        }
         addFinding({
           id: "ecom-117-no-withholding",
           vertical: "ecommerce_tax",
           severity: "critical",
           decision: "HOLD",
           code: "ECOM_DECREE_117_WITHHOLDING_OMITTED",
-          statute: "117/2025/NĐ-CP Art. 4–5 (eff. 2025-07-01)",
-          title_vi: "Sàn TMĐT có chức năng thanh toán không khấu trừ thuế thay HKD/cá nhân (NĐ 117/2025/NĐ-CP)",
-          title_en: "Payment-enabled e-commerce platform omitting Decree 117/2025/NĐ-CP withholding",
-          detail_vi:
-            "Từ 01/07/2025 theo Nghị định 117/2025/NĐ-CP, tổ chức quản lý sàn TMĐT có chức năng thanh toán phải khấu trừ, nộp thuế GTGT + TNCN thay cho hộ, cá nhân kinh doanh: Hàng hóa (GTGT 1% + TNCN 0,5% cư trú / 1% không cư trú), Dịch vụ (5% + 2%/5%), Vận tải/dịch vụ gắn với hàng hóa (3% + 1,5%/2%).",
-          detail_en:
-            "Effective 2025-07-01 under Decree 117/2025/NĐ-CP, payment-enabled e-commerce platforms must withhold VAT + PIT for household/individual sellers: goods (1% VAT + 0.5%/1% PIT), services (5% VAT + 2%/5% PIT), transport/attached services (3% VAT + 1.5%/2% PIT).",
+          statute: isPost2026Cutover
+            ? "252/2026/NĐ-CP Art. 44(1)–(2); 108/2025/QH15 (eff. 2026-07-01)"
+            : "117/2025/NĐ-CP Art. 4–5 (eff. 2025-07-01)",
+          title_vi: isPost2026Cutover
+            ? "Sàn TMĐT có chức năng thanh toán không khấu trừ thuế thay HKD/cá nhân (NĐ 252/2026/NĐ-CP)"
+            : "Sàn TMĐT có chức năng thanh toán không khấu trừ thuế thay HKD/cá nhân (NĐ 117/2025/NĐ-CP)",
+          title_en: isPost2026Cutover
+            ? "Payment-enabled e-commerce platform omitting Decree 252/2026/NĐ-CP withholding"
+            : "Payment-enabled e-commerce platform omitting Decree 117/2025/NĐ-CP withholding",
+          detail_vi: isPost2026Cutover
+            ? "Từ 01/07/2026 theo Điều 44(1)–(2) Nghị định 252/2026/NĐ-CP (thay thế NĐ 117/2025/NĐ-CP, hướng dẫn Luật Quản lý thuế 108/2025/QH15), tổ chức quản lý nền tảng TMĐT có chức năng đặt hàng trực tuyến và thanh toán phải khấu trừ, nộp thuế GTGT + TNCN thay hộ, cá nhân kinh doanh (Hàng hóa 1% + 0,5%/1%; Dịch vụ 5% + 2%/5%; Vận tải/DV gắn hàng hóa 3% + 1,5%/2%; trường hợp không xác định được loại giao dịch áp dụng mức tỷ lệ cao nhất theo Điều 44(2)(b))."
+            : "Từ 01/07/2025 theo Nghị định 117/2025/NĐ-CP, tổ chức quản lý sàn TMĐT có chức năng thanh toán phải khấu trừ, nộp thuế GTGT + TNCN thay cho hộ, cá nhân kinh doanh: Hàng hóa (GTGT 1% + TNCN 0,5% cư trú / 1% không cư trú), Dịch vụ (5% + 2%/5%), Vận tải/dịch vụ gắn với hàng hóa (3% + 1,5%/2%).",
+          detail_en: isPost2026Cutover
+            ? "Effective 2026-07-01 under Art. 44(1)–(2) of Decree 252/2026/NĐ-CP (replacing Decree 117/2025/NĐ-CP, guiding Law 108/2025/QH15), e-commerce platforms with ordering and payment functionality must withhold VAT + PIT for household/individual sellers (goods 1% + 0.5%/1%, services 5% + 2%/5%, transport/attached 3% + 1.5%/2%; unclassified transactions default to the highest applicable rate under Art. 44(2)(b))."
+            : "Effective 2025-07-01 under Decree 117/2025/NĐ-CP, payment-enabled e-commerce platforms must withhold VAT + PIT for household/individual sellers: goods (1% VAT + 0.5%/1% PIT), services (5% VAT + 2%/5% PIT), transport/attached services (3% VAT + 1.5%/2% PIT).",
           matched_text: noWithholdMatch[0].trim(),
           recommended_endpoint: "POST /v1/law/compliance/obligations",
         });
+        break;
       }
     }
 
@@ -2015,6 +2442,29 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
   const decision =
     holdCount > 0 ? "HOLD" : warnCount > 0 || truncated ? "WARN" : "ALLOW";
 
+  const ecommerceLegalBasis = ecommerceTriggered
+    ? asOfDate >= CUTOVER_DATES.DECREE_252_2026
+      ? {
+          tax_administration_law: "108/2025/QH15",
+          tax_withholding_decree: "252/2026/NĐ-CP",
+          ecommerce_law: "122/2025/QH15",
+          ecommerce_decree: "248/2026/NĐ-CP",
+          effective_date: CUTOVER_DATES.DECREE_252_2026,
+          art44_2b_unclassified_fallback:
+            ECOMMERCE_2026_CUTOVER_METADATA.art44_2b_unclassified_fallback,
+          art24_2_provisional_cit_due:
+            ECOMMERCE_2026_CUTOVER_METADATA.art24_2_provisional_cit_due,
+          art53_transition_end: CUTOVER_DATES.DECREE_248_2026_TRANSITION_END,
+        }
+      : {
+          tax_administration_law: "38/2019/QH14",
+          tax_withholding_decree: "117/2025/NĐ-CP",
+          ecommerce_decree: "52/2013/NĐ-CP",
+          ecommerce_amending_decree: "85/2021/NĐ-CP",
+          effective_date: CUTOVER_DATES.DECREE_117_2025,
+        }
+    : null;
+
   return {
     decision,
     vertical,
@@ -2031,7 +2481,12 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
     detected_hs_codes: detected545.hs,
     detected_fta_regimes: detected545.regimes,
     vbhn_detected: vbhnDetected,
-    ...(ecommerceTriggered ? { ecommerce_rate_schedule: DECREE_117_RATES } : {}),
+    ...(ecommerceTriggered
+      ? {
+          ecommerce_rate_schedule: DECREE_117_RATES,
+          ecommerce_legal_basis: ecommerceLegalBasis,
+        }
+      : {}),
     disclaimer: VERTICAL_COMPLIANCE_DISCLAIMERS,
   };
 }

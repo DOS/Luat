@@ -8,6 +8,10 @@
  *   - `101/2012/NĐ-CP` -> `52/2024/NĐ-CP` (`2024-07-01`, Cashless Payments)
  *   - `58/2014/QH13`  -> `41/2024/QH15` (`2025-07-01`, Social Insurance Law)
  *   - `38/2019/QH14`  -> `108/2025/QH15` (`2026-07-01`, Tax Administration Law)
+ *   - `117/2025/NĐ-CP` -> `252/2026/NĐ-CP` (`2026-07-01`, Art. 74(3)(d), E-Commerce Tax; Art. 44(2)(b) highest-rate fallback)
+ *   - `126/2020/NĐ-CP` -> `252/2026/NĐ-CP` (`2026-07-01`, Art. 74(3)(a), Tax Administration Decree; Art. 24(2) CIT `07-31`/`10-31`/`01-31`)
+ *   - `91/2022/NĐ-CP`  -> `252/2026/NĐ-CP` (`2026-07-01`, Art. 74(3)(b), Amending Tax Administration Decree)
+ *   - `52/2013/NĐ-CP` & `85/2021/NĐ-CP` -> `122/2025/QH15` & `248/2026/NĐ-CP` (`2026-07-01`, except Art. 53 transition through `2027-06-30`)
  *   - Plus Wave v0.50-v0.52 transitions (`07/2012/QH13` -> `14/2022/QH15`,
  *     `20/2013/QĐ-TTg` -> `11/2023/QĐ-TTg`, `13/2023/NĐ-CP` -> `91/2025/QH15`,
  *     `38/2012/NĐ-CP` -> `15/2018/NĐ-CP`, `59/2010/QH12` -> `19/2023/QH15`,
@@ -18,7 +22,7 @@
  *   1. Real Estate (`31/2024/QH15`, `27/2023/QH15`, `29/2023/QH15`): >5% off-plan deposit cap, enterprise cash payment
  *   2. FinTech / AML (`14/2022/QH15`, `11/2023/QĐ-TTg`, `52/2024/NĐ-CP`, `2345/QĐ-NHNN`, `17/2024/TT-NHNN`, `50/2024/TT-NHNN`): 400M VND LVR/STR, 10M/20M biometric checks
  *   3. Healthcare / Cosmetics / Supplements (`06/2011/TT-BYT`, `15/2018/NĐ-CP`, `16/2012/QH13`, `98/2021/NĐ-CP`): prohibited curative claims, missing Art. 27 supplement disclaimer
- *   4. E-Commerce Platform Tax & VAT (`117/2025/NĐ-CP`, `48/2024/QH15`, `181/2025/NĐ-CP`): Decree 117/2025 withholding & 5M VND cashless VAT threshold
+ *   4. E-Commerce Platform Tax & VAT (`252/2026/NĐ-CP`, `248/2026/NĐ-CP`, `122/2025/QH15` on/after `2026-07-01`; `117/2025/NĐ-CP` pre-`2026-07-01`; `48/2024/QH15`, `181/2025/NĐ-CP`): platform withholding & 5M VND cashless VAT threshold
  *
  * @license Apache-2.0
  */
@@ -41,7 +45,10 @@ export const VBHN_WARNING = Object.freeze({
 });
 
 /**
- * Decree 117/2025/NĐ-CP (Art. 5, effective 2025-07-01) platform VAT & PIT withholding rates.
+ * Platform VAT & PIT withholding rates for payment-enabled e-commerce platforms:
+ * - 2025-07-01 through 2026-06-30: Decree 117/2025/NĐ-CP (Art. 5)
+ * - On/after 2026-07-01: Decree 252/2026/NĐ-CP (Art. 44(1)–(2), replacing 117/2025/NĐ-CP
+ *   per Art. 74(3)(d), with Art. 44(2)(b) highest-rate fallback for unclassified transactions).
  */
 export const DECREE_117_RATES = Object.freeze({
   goods: Object.freeze({
@@ -60,6 +67,57 @@ export const DECREE_117_RATES = Object.freeze({
     pit_non_resident_pct: 2,
   }),
 });
+
+/**
+ * Current operative 2026-07-01 Vietnam Tax Administration & E-Commerce statutes
+ * recognized for hover previews and post-cutover compliance guidance.
+ */
+export const OPERATIVE_2026_TAX_ECOMMERCE_STATUTES = Object.freeze([
+  Object.freeze({
+    id: "OPERATIVE_108_2025_QH15",
+    docNumber: "108/2025/QH15",
+    uris: Object.freeze(["vn/luat/2025/108-2025-qh15"]),
+    pattern: /\b108\/2025\/QH15\b/gi,
+    effectiveFrom: "2026-07-01",
+    vertical: "ecommerce-tax",
+    title: "Law on Tax Administration 2025 (Luật Quản lý thuế 108/2025/QH15)",
+    summary:
+      "Operative from 2026-07-01 (replacing Law 38/2019/QH14; Art. 52 HKD transition from 2026-01-01). Implemented by Decree 252/2026/NĐ-CP.",
+  }),
+  Object.freeze({
+    id: "OPERATIVE_252_2026_ND_CP",
+    docNumber: "252/2026/NĐ-CP",
+    uris: Object.freeze(["vn/nd/2026/252-nd-cp", "vn/nd/2026/252-2026-nd-cp"]),
+    pattern: /\b252\/2026\/N[ĐD]-CP\b/gi,
+    effectiveFrom: "2026-07-01",
+    vertical: "ecommerce-tax",
+    title: "Decree 252/2026/NĐ-CP guiding Law on Tax Administration 108/2025/QH15",
+    summary:
+      "Operative from 2026-07-01. Art. 74(3) replaces Decrees 126/2020/NĐ-CP, 91/2022/NĐ-CP, and 117/2025/NĐ-CP. Art. 44(1) governs payment-enabled platform tax withholding; Art. 44(2)(b) mandates highest-rate fallback for unclassified e-commerce transactions; Art. 24(2) sets quarterly provisional CIT due date to the last day of the first month of the next quarter (07-31 / 10-31 / 01-31).",
+  }),
+  Object.freeze({
+    id: "OPERATIVE_122_2025_QH15",
+    docNumber: "122/2025/QH15",
+    uris: Object.freeze(["vn/luat/2025/122-2025-qh15"]),
+    pattern: /\b122\/2025\/QH15\b/gi,
+    effectiveFrom: "2026-07-01",
+    vertical: "ecommerce-tax",
+    title: "Law on E-Commerce 2025 (Luật Thương mại điện tử 122/2025/QH15)",
+    summary:
+      "Operative from 2026-07-01. Implemented by Decree 248/2026/NĐ-CP (replacing Decrees 52/2013/NĐ-CP and 85/2021/NĐ-CP, subject to Art. 53 transition through 2027-06-30).",
+  }),
+  Object.freeze({
+    id: "OPERATIVE_248_2026_ND_CP",
+    docNumber: "248/2026/NĐ-CP",
+    uris: Object.freeze(["vn/nd/2026/248-nd-cp", "vn/nd/2026/248-2026-nd-cp"]),
+    pattern: /\b248\/2026\/N[ĐD]-CP\b/gi,
+    effectiveFrom: "2026-07-01",
+    vertical: "ecommerce-tax",
+    title: "Decree 248/2026/NĐ-CP guiding Law on E-Commerce 122/2025/QH15",
+    summary:
+      "Operative from 2026-07-01. Repeals Decrees 52/2013/NĐ-CP and 85/2021/NĐ-CP, except Art. 53 transition for platforms confirmed/registered before 2026-07-01 through 2027-06-30.",
+  }),
+]);
 
 /**
  * Canonical #545 DVCQG Administrative Procedure (TTHC) offline fixtures.
@@ -230,7 +288,71 @@ export const SUPERSEDED_STATUTE_RULES = Object.freeze([
     expiredOn: "2026-07-01",
     vertical: "ecommerce-tax",
     reason:
-      "Tax Administration Law 38/2019/QH14 is superseded on/after 2026-07-01 by Tax Administration Law 108/2025/QH15.",
+      "Tax Administration Law 38/2019/QH14 is superseded on/after 2026-07-01 by Tax Administration Law 108/2025/QH15 (implemented by Decree 252/2026/NĐ-CP).",
+  }),
+  Object.freeze({
+    id: "SUPERSEDED_117_2025_ND_CP",
+    oldDocNumber: "117/2025/NĐ-CP",
+    oldUris: Object.freeze(["vn/nd/2025/117-nd-cp", "vn/nd/2025/117-2025-nd-cp"]),
+    pattern: /\b117\/2025\/N[ĐD]-CP\b/gi,
+    replacementDocNumber: "252/2026/NĐ-CP",
+    replacementUri: "vn/nd/2026/252-nd-cp",
+    expiredOn: "2026-07-01",
+    vertical: "ecommerce-tax",
+    reason:
+      "E-Commerce Tax Decree 117/2025/NĐ-CP is replaced on/after 2026-07-01 by Decree 252/2026/NĐ-CP (Art. 74(3)(d), guiding Law 108/2025/QH15; note Art. 44(1) payment-enabled platform withholding and Art. 44(2)(b) highest-rate fallback for unclassified e-commerce transactions).",
+  }),
+  Object.freeze({
+    id: "SUPERSEDED_126_2020_ND_CP",
+    oldDocNumber: "126/2020/NĐ-CP",
+    oldUris: Object.freeze(["vn/nd/2020/126-nd-cp", "vn/nd/2020/126-2020-nd-cp"]),
+    pattern: /\b126\/2020\/N[ĐD]-CP\b/gi,
+    replacementDocNumber: "252/2026/NĐ-CP",
+    replacementUri: "vn/nd/2026/252-nd-cp",
+    expiredOn: "2026-07-01",
+    vertical: "ecommerce-tax",
+    reason:
+      "Tax Administration Decree 126/2020/NĐ-CP is replaced on/after 2026-07-01 by Decree 252/2026/NĐ-CP (Art. 74(3)(a), guiding Law 108/2025/QH15; note Art. 24(2) quarterly provisional CIT due on the last day of the first month of the next quarter: 07-31 / 10-31 / 01-31).",
+  }),
+  Object.freeze({
+    id: "SUPERSEDED_91_2022_ND_CP",
+    oldDocNumber: "91/2022/NĐ-CP",
+    oldUris: Object.freeze(["vn/nd/2022/91-nd-cp", "vn/nd/2022/91-2022-nd-cp"]),
+    pattern: /\b91\/2022\/N[ĐD]-CP\b/gi,
+    replacementDocNumber: "252/2026/NĐ-CP",
+    replacementUri: "vn/nd/2026/252-nd-cp",
+    expiredOn: "2026-07-01",
+    vertical: "ecommerce-tax",
+    reason:
+      "Tax Administration Amending Decree 91/2022/NĐ-CP is replaced on/after 2026-07-01 by Decree 252/2026/NĐ-CP (Art. 74(3)(b), guiding Law 108/2025/QH15; note Art. 24(2) provisional CIT last-day-of-month due date: 07-31 / 10-31 / 01-31).",
+  }),
+  Object.freeze({
+    id: "SUPERSEDED_52_2013_ND_CP",
+    oldDocNumber: "52/2013/NĐ-CP",
+    oldUris: Object.freeze(["vn/nd/2013/52-nd-cp", "vn/nd/2013/52-2013-nd-cp"]),
+    pattern: /\b52\/2013\/N[ĐD]-CP\b/gi,
+    replacementDocNumber: "248/2026/NĐ-CP",
+    replacementUri: "vn/nd/2026/248-nd-cp",
+    parentLawDocNumber: "122/2025/QH15",
+    transitionUntil: "2027-06-30",
+    expiredOn: "2026-07-01",
+    vertical: "ecommerce-tax",
+    reason:
+      "E-Commerce Decree 52/2013/NĐ-CP expired on 2026-07-01 under E-Commerce Law 122/2025/QH15 and Decree 248/2026/NĐ-CP (except Art. 53 transition for platforms confirmed/registered before 2026-07-01 through 2027-06-30).",
+  }),
+  Object.freeze({
+    id: "SUPERSEDED_85_2021_ND_CP",
+    oldDocNumber: "85/2021/NĐ-CP",
+    oldUris: Object.freeze(["vn/nd/2021/85-nd-cp", "vn/nd/2021/85-2021-nd-cp"]),
+    pattern: /\b85\/2021\/N[ĐD]-CP\b/gi,
+    replacementDocNumber: "248/2026/NĐ-CP",
+    replacementUri: "vn/nd/2026/248-nd-cp",
+    parentLawDocNumber: "122/2025/QH15",
+    transitionUntil: "2027-06-30",
+    expiredOn: "2026-07-01",
+    vertical: "ecommerce-tax",
+    reason:
+      "E-Commerce Amending Decree 85/2021/NĐ-CP expired on 2026-07-01 under E-Commerce Law 122/2025/QH15 and Decree 248/2026/NĐ-CP (except Art. 53 transition for platforms confirmed/registered before 2026-07-01 through 2027-06-30).",
   }),
   Object.freeze({
     id: "SUPERSEDED_07_2012_QH13",
@@ -542,6 +664,26 @@ export function getCanonicalOfflineProcedure(rawCode) {
   return CANONICAL_TTHC_FIXTURES[trimmed] ?? CANONICAL_TTHC_FIXTURES[baseCode] ?? null;
 }
 
+const ART53_TRANSITION_RE =
+  /(?:điều\s+53|\bart(?:icle)?\.?\s*53\b|chuyển\s+tiếp|\btransition(?:al)?\b|đã\s+(?:được\s+)?(?:xác\s+nhận|đăng\s+ký)[^.;\n]{0,40}trước\s+(?:ngày\s+)?(?:01\/07\/2026|1\/7\/2026|2026-07-01)|(?:confirmed|registered)[^.;\n]{0,40}before\s+2026-07-01|2027-06-30|30\/06\/2027|30\/6\/2027)/iu;
+
+const NON_PAYMENT_PLATFORM_RE =
+  /(?:không\s+có\s+chức\s+năng\s+(?:đặt\s+hàng\s+(?:trực\s+tuyến\s+)?và\s+)?thanh\s+toán|không\s+tích\s+hợp\s+(?:chức\s+năng\s+)?thanh\s+toán|không\s+hỗ\s+trợ\s+thanh\s+toán|không\s+có\s+(?:tính\s+năng|cổng)\s+thanh\s+toán|sàn\s+(?:tmđt\s+)?chỉ\s+niêm\s+yết|rao\s+vặt|(?:without|no|does\s+not\s+(?:have|provide|support|offer)|lacks?)\s+(?:online\s+)?(?:payment|payment[- ]intermediation|payment[- ]processing)\s*(?:functionality|function|feature|capability|gateway|intermediation)?|non[- ]?payment(?:\s+(?:e[- ]?commerce\s+)?platform)?|listing[- ]only\s+(?:e[- ]?commerce\s+)?platform)/iu;
+
+const PAYMENT_ENABLED_PLATFORM_CUE_RE =
+  /(?:(?<!không\s+)có\s+chức\s+năng\s+(?:đặt\s+hàng\s+(?:trực\s+tuyến\s+)?và\s+)?thanh\s+toán|(?<![\p{L}\p{M}\p{N}])(?<!non[- ]?)payment[- ]enabled(?![\p{L}\p{M}\p{N}])|(?<![\p{L}\p{M}\p{N}])with\s+(?:online\s+)?payment\s+(?:functionality|function|intermediation)(?![\p{L}\p{M}\p{N}]))/iu;
+
+const RETIRED_20M_AFTER_RE =
+  /(?:no\s+longer\s+(?:applies?|valid|in\s+effect|used|enforced|applicable)|(?:is|was|has\s+been)\s+(?:replaced|superseded|retired|abolished|reduced|lowered|repealed|eliminated)|(?:reduced|lowered|cut|changed|updated)\s+to\s+5|không\s+còn\s+(?:áp\s+dụng|hiệu\s+lực)|đã\s+(?:hết\s+hiệu\s+lực|bị\s+bãi\s+bỏ|thay\s+thế|giảm|hạ))/iu;
+
+const RETIRED_20M_BEFORE_RE =
+  /(?:no\s+longer\s+(?:uses?|applies?|enforces?)|replaced\s+(?:the\s+)?(?:old|former|legacy|previous)?|supersedes?\s+(?:the\s+)?(?:old|former|legacy|previous)?|retired|abolished|không\s+còn\s+áp\s+dụng|bãi\s+bỏ|thay\s+thế|giảm\s+từ|hạ\s+từ)/iu;
+
+const RETIRED_20M_ADJECTIVE_RE =
+  /(?:\b(?:former|old|legacy|previous|obsolete|retired|superseded|outdated)\b|(?<![\p{L}\p{N}])(?:cũ|trước\s+đây)(?![\p{L}\p{N}]))/iu;
+
+const AMOUNT_5M_RE = new RegExp(`(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(5)}`, "iu");
+
 /**
  * Looks up a superseded statute rule by either document number or Canonical URI.
  */
@@ -559,6 +701,29 @@ export function findSupersededStatuteRule(token, asOfDate = formatVietnamIsoDate
     rule.pattern.lastIndex = 0;
     if (rule.pattern.test(cleaned)) {
       return rule;
+    }
+  }
+  return null;
+}
+
+/**
+ * Looks up a current operative 2026-07-01 Tax Administration / E-Commerce statute
+ * (`108/2025/QH15`, `252/2026/NĐ-CP`, `122/2025/QH15`, `248/2026/NĐ-CP`) by doc number or URI.
+ */
+export function findOperative2026Statute(token, asOfDate = formatVietnamIsoDate()) {
+  if (typeof token !== "string" || !token.trim()) return null;
+  const effectiveDate = isValidIsoDate(asOfDate) ? asOfDate : formatVietnamIsoDate();
+  const cleaned = token.trim();
+  const lower = cleaned.toLowerCase();
+
+  for (const entry of OPERATIVE_2026_TAX_ECOMMERCE_STATUTES) {
+    if (effectiveDate < entry.effectiveFrom) continue;
+    if (entry.uris.some((u) => lower === u || lower.startsWith(`${u}/`))) {
+      return entry;
+    }
+    entry.pattern.lastIndex = 0;
+    if (entry.pattern.test(cleaned)) {
+      return entry;
     }
   }
   return null;
@@ -638,18 +803,30 @@ export function analyzeComplianceDocument(
         sliceAfterLastSentenceBreak(text.slice(Math.max(0, start - 120), start)) +
         match[0] +
         sliceBeforeNextSentenceBreak(text.slice(end, Math.min(text.length, end + 120)));
+      const lowerSentenceContext = sentenceContext.toLowerCase();
       const isReplacementHistoryNote =
-        sentenceContext.toLowerCase().includes(rule.replacementDocNumber.toLowerCase()) ||
+        lowerSentenceContext.includes(rule.replacementDocNumber.toLowerCase()) ||
+        (Boolean(rule.parentLawDocNumber) &&
+          lowerSentenceContext.includes(rule.parentLawDocNumber.toLowerCase())) ||
         /(?:thay\s+thế|thay\s+bằng|bãi\s+bỏ|hết\s+hiệu\s+lực|\breplaces?\b|\breplaced\s+by\b|\bsupersedes?\b|\bsuperseded\s+by\b|\brepeals?\b|\brepealed\s+by\b)/i.test(
           sentenceContext
         );
+      const isArt53TransitionNote =
+        Boolean(rule.transitionUntil) &&
+        effectiveDate <= rule.transitionUntil &&
+        ART53_TRANSITION_RE.test(sentenceContext);
 
       const oldDocType = rule.oldUris[0]?.split("/")[1] ?? "";
       const newDocType = rule.replacementUri.split("/")[1] ?? "";
       const docTypeChanged = Boolean(oldDocType && newDocType && oldDocType !== newDocType);
 
       let quickFix = null;
-      if (!hasProvisionRef && !hasAttachedIssueDate && !isReplacementHistoryNote) {
+      if (
+        !hasProvisionRef &&
+        !hasAttachedIssueDate &&
+        !isReplacementHistoryNote &&
+        !isArt53TransitionNote
+      ) {
         let qfStart = start;
         let qfReplacement = rule.replacementDocNumber;
         if (docTypeChanged && oldDocType === "nd" && newDocType === "luat") {
@@ -678,16 +855,18 @@ export function analyzeComplianceDocument(
 
       pushFinding({
         code: "SUPERSEDED_STATUTE",
-        severity: isReplacementHistoryNote ? "information" : "error",
+        severity: isReplacementHistoryNote || isArt53TransitionNote ? "information" : "error",
         vertical: rule.vertical,
         statute: rule.replacementDocNumber,
-        message: isReplacementHistoryNote
-          ? `Historical reference to superseded statute "${match[0]}" (replaced by ${rule.replacementDocNumber} on ${rule.expiredOn}).`
-          : hasProvisionRef
-            ? `${rule.reason} Review corresponding provision in "${rule.replacementDocNumber}" (${rule.replacementUri}) — article/clause numbering does not carry over automatically.`
-            : hasAttachedIssueDate
-              ? `${rule.reason} Update citation and issue date to "${rule.replacementDocNumber}" (${rule.replacementUri}).`
-              : `${rule.reason} Replace "${match[0]}" with "${rule.replacementDocNumber}" (${rule.replacementUri}).`,
+        message: isArt53TransitionNote
+          ? `Transitional reference to "${match[0]}" under Art. 53 of Decree ${rule.replacementDocNumber} (valid through ${rule.transitionUntil} for platforms confirmed/registered before ${rule.expiredOn}; otherwise governed by Law ${rule.parentLawDocNumber} & Decree ${rule.replacementDocNumber}).`
+          : isReplacementHistoryNote
+            ? `Historical reference to superseded statute "${match[0]}" (replaced by ${rule.parentLawDocNumber ? `${rule.parentLawDocNumber} & ` : ""}${rule.replacementDocNumber} on ${rule.expiredOn}).`
+            : hasProvisionRef
+              ? `${rule.reason} Review corresponding provision in "${rule.replacementDocNumber}" (${rule.replacementUri}) — article/clause numbering does not carry over automatically.`
+              : hasAttachedIssueDate
+                ? `${rule.reason} Update citation and issue date to "${rule.replacementDocNumber}" (${rule.replacementUri}).`
+                : `${rule.reason} Replace "${match[0]}" with "${rule.replacementDocNumber}" (${rule.replacementUri}).`,
         start,
         end,
         quickFix,
@@ -708,15 +887,40 @@ export function analyzeComplianceDocument(
           uriRange.start,
           uriRange.end
         );
-        const canAutoFix = isDocumentLevel && !hasSurroundingProvisionRef;
+        const uriSentenceContext =
+          sliceAfterLastSentenceBreak(text.slice(Math.max(0, uriRange.start - 120), uriRange.start)) +
+          uriRange.uri +
+          sliceBeforeNextSentenceBreak(text.slice(uriRange.end, Math.min(text.length, uriRange.end + 120)));
+        const lowerUriSentence = uriSentenceContext.toLowerCase();
+        const isUriHistoryNote =
+          lowerUriSentence.includes(rule.replacementDocNumber.toLowerCase()) ||
+          lowerUriSentence.includes(rule.replacementUri.toLowerCase()) ||
+          (Boolean(rule.parentLawDocNumber) &&
+            lowerUriSentence.includes(rule.parentLawDocNumber.toLowerCase())) ||
+          /(?:thay\s+thế|thay\s+bằng|bãi\s+bỏ|hết\s+hiệu\s+lực|\breplaces?\b|\breplaced\s+by\b|\bsupersedes?\b|\bsuperseded\s+by\b|\brepeals?\b|\brepealed\s+by\b)/i.test(
+            uriSentenceContext
+          );
+        const isUriArt53Transition =
+          Boolean(rule.transitionUntil) &&
+          effectiveDate <= rule.transitionUntil &&
+          ART53_TRANSITION_RE.test(uriSentenceContext);
+        const canAutoFix =
+          isDocumentLevel &&
+          !hasSurroundingProvisionRef &&
+          !isUriHistoryNote &&
+          !isUriArt53Transition;
         pushFinding({
           code: "SUPERSEDED_STATUTE",
-          severity: "error",
+          severity: isUriHistoryNote || isUriArt53Transition ? "information" : "error",
           vertical: rule.vertical,
           statute: rule.replacementDocNumber,
-          message: canAutoFix
-            ? `${rule.reason} Replace Canonical URI "${uriRange.uri}" with "${rule.replacementUri}".`
-            : `${rule.reason} Review corresponding provision in "${rule.replacementUri}" (article/clause numbering does not carry over automatically).`,
+          message: isUriArt53Transition
+            ? `Transitional Canonical URI "${uriRange.uri}" under Art. 53 of Decree ${rule.replacementDocNumber} (valid through ${rule.transitionUntil} for platforms confirmed/registered before ${rule.expiredOn}).`
+            : isUriHistoryNote
+              ? `Historical reference to superseded Canonical URI "${uriRange.uri}" (replaced by ${rule.replacementUri} on ${rule.expiredOn}).`
+              : canAutoFix
+                ? `${rule.reason} Replace Canonical URI "${uriRange.uri}" with "${rule.replacementUri}".`
+                : `${rule.reason} Review corresponding provision in "${rule.replacementUri}" (article/clause numbering does not carry over automatically).`,
           start: uriRange.start,
           end: uriRange.end,
           quickFix: canAutoFix
@@ -1208,37 +1412,49 @@ export function analyzeComplianceDocument(
 
   // -------------------------------------------------------------------------
   // 6. Vertical 4 — E-Commerce Platform Tax & VAT
-  //    (Decree 117/2025/NĐ-CP, VAT Law 48/2024/QH15, Decree 181/2025/NĐ-CP)
+  //    - On/after 2026-07-01: Decree 252/2026/NĐ-CP (Art. 44(1)-(2), replacing 117/2025/NĐ-CP),
+  //      Law 122/2025/QH15 + Decree 248/2026/NĐ-CP, VAT Law 48/2024/QH15 & Decree 181/2025/NĐ-CP
+  //    - 2025-07-01 through 2026-06-30: Decree 117/2025/NĐ-CP, VAT Law 48/2024/QH15 & 181/2025/NĐ-CP
   // -------------------------------------------------------------------------
   if (effectiveDate >= "2025-07-01") {
+    const isPost2026TaxCutover = effectiveDate >= "2026-07-01";
     const hasEcommerceContext =
-      /(?:e[-_\s]?commerce|thương\s+mại\s+điện\s+tử|marketplace|sàn\s+tmđt|(?<![\d/])117\/2025\/N[ĐD]-CP|shopee|tiktok\s+shop|lazada|household\s+(?:business\s+)?seller|hộ\s+kinh\s+doanh)/i.test(
+      /(?:e[-_\s]?commerce|thương\s+mại\s+điện\s+tử|marketplace|sàn\s+tmđt|(?<![\d/])(?:117\/2025|252\/2026|248\/2026|52\/2013|85\/2021|126\/2020|91\/2022)\/N[ĐD]-CP|(?<![\d/])(?:122\/2025|108\/2025)\/QH15|shopee|tiktok\s+shop|lazada|household\s+(?:business\s+)?seller|hộ\s+kinh\s+doanh)/i.test(
         text
       );
 
     if (hasEcommerceContext) {
-      // 6a. Decree 117/2025/NĐ-CP platform withholding omission / opt-out
+      // 6a. Payment-enabled platform withholding omission / opt-out
+      // (Decree 117/2025/NĐ-CP before 2026-07-01; Decree 252/2026/NĐ-CP Art. 44(1)-(2) on/after 2026-07-01)
       const withholdPatterns = [
         {
           re: /(?:does\s+not\s+withhold|no\s+tax\s+withholding)(?:\s+(?:VAT\/PIT|tax))?/gi,
           proseOnlyFix: true,
           requiresPlatformContext: true,
-          replacement:
-            "withholds and remits VAT/PIT for household & individual sellers per Decree 117/2025/NĐ-CP (goods: 1% VAT + 0.5%/1% PIT; services: 5% VAT + 2%/5% PIT; transport/attached: 3% VAT + 1.5%/2% PIT)",
-          title: "Enforce Decree 117/2025/NĐ-CP platform VAT/PIT withholding schedule",
+          replacement: isPost2026TaxCutover
+            ? "withholds and remits VAT/PIT for household & individual sellers per Decree 252/2026/NĐ-CP Art. 44 (goods: 1% VAT + 0.5%/1% PIT; services: 5% VAT + 2%/5% PIT; transport/attached: 3% VAT + 1.5%/2% PIT; Art. 44(2)(b) highest-rate fallback for unclassified transactions)"
+            : "withholds and remits VAT/PIT for household & individual sellers per Decree 117/2025/NĐ-CP (goods: 1% VAT + 0.5%/1% PIT; services: 5% VAT + 2%/5% PIT; transport/attached: 3% VAT + 1.5%/2% PIT)",
+          title: isPost2026TaxCutover
+            ? "Enforce Decree 252/2026/NĐ-CP Art. 44 platform VAT/PIT withholding schedule"
+            : "Enforce Decree 117/2025/NĐ-CP platform VAT/PIT withholding schedule",
         },
         {
           re: /không\s+khấu\s+trừ\s+thuế(?:\s+(?:GTGT\/TNCN|GTGT|TNCN|thuế))?/gi,
           proseOnlyFix: true,
           requiresPlatformContext: true,
-          replacement:
-            "khấu trừ và nộp thay thuế GTGT/TNCN cho hộ, cá nhân kinh doanh theo Nghị định 117/2025/NĐ-CP (hàng hóa: 1% GTGT + 0,5%/1% TNCN; dịch vụ: 5% GTGT + 2%/5% TNCN; vận tải/dịch vụ gắn hàng hóa: 3% GTGT + 1,5%/2% TNCN)",
-          title: "Áp dụng khấu trừ thuế GTGT/TNCN của sàn TMĐT theo Nghị định 117/2025/NĐ-CP",
+          replacement: isPost2026TaxCutover
+            ? "khấu trừ và nộp thay thuế GTGT/TNCN cho hộ, cá nhân kinh doanh theo Điều 44 Nghị định 252/2026/NĐ-CP (hàng hóa: 1% GTGT + 0,5%/1% TNCN; dịch vụ: 5% GTGT + 2%/5% TNCN; vận tải/dịch vụ gắn hàng hóa: 3% GTGT + 1,5%/2% TNCN; giao dịch chưa phân loại áp dụng mức cao nhất theo Điều 44(2)(b))"
+            : "khấu trừ và nộp thay thuế GTGT/TNCN cho hộ, cá nhân kinh doanh theo Nghị định 117/2025/NĐ-CP (hàng hóa: 1% GTGT + 0,5%/1% TNCN; dịch vụ: 5% GTGT + 2%/5% TNCN; vận tải/dịch vụ gắn hàng hóa: 3% GTGT + 1,5%/2% TNCN)",
+          title: isPost2026TaxCutover
+            ? "Áp dụng khấu trừ thuế GTGT/TNCN của sàn TMĐT theo Điều 44 Nghị định 252/2026/NĐ-CP"
+            : "Áp dụng khấu trừ thuế GTGT/TNCN của sàn TMĐT theo Nghị định 117/2025/NĐ-CP",
         },
         {
           re: /(["']?(?:withholdTax|withhold_tax|platformWithholding|platform_withholding|autoWithhold|auto_withhold)["']?\s*[:=]\s*)false\b/g,
           replacement: null,
-          title: "Enable Decree 117/2025/NĐ-CP platform VAT/PIT withholding (set true)",
+          title: isPost2026TaxCutover
+            ? "Enable Decree 252/2026/NĐ-CP Art. 44 platform VAT/PIT withholding (set true)"
+            : "Enable Decree 117/2025/NĐ-CP platform VAT/PIT withholding (set true)",
         },
       ];
       for (const item of withholdPatterns) {
@@ -1258,7 +1474,18 @@ export function analyzeComplianceDocument(
               Math.max(0, start - 140),
               Math.min(text.length, end + 100)
             );
-            if (!/(?:sàn|nền\s+tảng|marketplace|platform|117\/2025|shopee|tiktok\s+shop|lazada)/i.test(localWindow)) {
+            if (!/(?:sàn|nền\s+tảng|marketplace|platform|117\/2025|252\/2026|shopee|tiktok\s+shop|lazada)/i.test(localWindow)) {
+              continue;
+            }
+            // Exclude explicit non-payment platforms (no ordering + payment intermediation) scoped to the local sentence
+            const localClause =
+              sliceAfterLastSentenceBreak(text.slice(Math.max(0, start - 160), start)) +
+              m[0] +
+              sliceBeforeNextSentenceBreak(text.slice(end, Math.min(text.length, end + 120)));
+            if (
+              !PAYMENT_ENABLED_PLATFORM_CUE_RE.test(localClause) &&
+              NON_PAYMENT_PLATFORM_RE.test(localClause)
+            ) {
               continue;
             }
           }
@@ -1267,9 +1494,12 @@ export function analyzeComplianceDocument(
             code: "ECOM_DECREE_117_WITHHOLDING_RISK",
             severity: "error",
             vertical: "ecommerce-tax",
-            statute: "117/2025/NĐ-CP (Art. 5)",
-            message:
-              "Payment-enabled e-commerce platforms must withhold and remit VAT & PIT for household/individual sellers effective 2025-07-01 under Decree 117/2025/NĐ-CP (goods 1% VAT + 0.5%/1% PIT; services 5% VAT + 2%/5% PIT; transport/attached 3% VAT + 1.5%/2% PIT).",
+            statute: isPost2026TaxCutover
+              ? "252/2026/NĐ-CP (Art. 44(1)–(2); replaces 117/2025/NĐ-CP)"
+              : "117/2025/NĐ-CP (Art. 5)",
+            message: isPost2026TaxCutover
+              ? "Payment-enabled e-commerce platforms must withhold and remit VAT & PIT for household/individual sellers under Decree 252/2026/NĐ-CP Art. 44(1)–(2) (effective 2026-07-01, replacing Decree 117/2025/NĐ-CP; goods 1% VAT + 0.5%/1% PIT; services 5% VAT + 2%/5% PIT; transport/attached 3% VAT + 1.5%/2% PIT; unclassified transactions default to highest rate per Art. 44(2)(b))."
+              : "Payment-enabled e-commerce platforms must withhold and remit VAT & PIT for household/individual sellers effective 2025-07-01 under Decree 117/2025/NĐ-CP (goods 1% VAT + 0.5%/1% PIT; services 5% VAT + 2%/5% PIT; transport/attached 3% VAT + 1.5%/2% PIT).",
             start,
             end,
             quickFix:
@@ -1322,8 +1552,15 @@ export function analyzeComplianceDocument(
           if (isBiometricDailyContext || isPenaltyOrCapital || !hasLocalCashlessOrDeduction) {
             continue;
           }
-          const after20m = text.slice(amountEnd, Math.min(text.length, amountEnd + 60));
-          if (TRANSITION_TO_5M_RE.test(after20m)) {
+          const after20m = text.slice(amountEnd, Math.min(text.length, amountEnd + 90));
+          const before20m = text.slice(Math.max(0, m.index - 90), m.index);
+          const sentence20m = before20m + fullMatch + after20m;
+          if (
+            TRANSITION_TO_5M_RE.test(after20m) ||
+            RETIRED_20M_AFTER_RE.test(after20m) ||
+            RETIRED_20M_BEFORE_RE.test(before20m) ||
+            (RETIRED_20M_ADJECTIVE_RE.test(sentence20m) && AMOUNT_5M_RE.test(sentence20m))
+          ) {
             continue;
           }
         }

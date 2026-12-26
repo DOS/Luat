@@ -1494,15 +1494,197 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     assert.ok(codes.has("ECOM_CONSUMER_LAW_59_2010_SUPERSEDED"));
     assert.ok(codes.has("VAT_CASHLESS_5M_THRESHOLD_RISK"));
 
-    // Compliant 117/2025 + 70/2025 + 254/2026 policy produces ALLOW
-    const compliant = scanVietnamVerticalCompliance(
-      "Sàn TMĐT thực hiện khấu trừ và nộp thuế thay hộ kinh doanh theo Nghị định 117/2025/NĐ-CP và lập hóa đơn điện tử theo Nghị định 123/2020/NĐ-CP sửa đổi bởi Nghị định 70/2025/NĐ-CP và 254/2026/NĐ-CP.",
+    // Pre-2026-07-01 (2026-06-30): 117/2025 + 52/2013 + 85/2021 + 126/2020 + 91/2022 + 70/2025 remain operative (ALLOW)
+    const compliantPreCutover = scanVietnamVerticalCompliance(
+      "Sàn TMĐT hoạt động theo Nghị định 52/2013/NĐ-CP sửa đổi bởi Nghị định 85/2021/NĐ-CP, thực hiện khấu trừ thuế theo Nghị định 117/2025/NĐ-CP, kê khai theo Nghị định 126/2020/NĐ-CP và 91/2022/NĐ-CP, lập hóa đơn theo Nghị định 123/2020/NĐ-CP sửa đổi bởi 70/2025/NĐ-CP.",
+      { vertical: "ecommerce_tax", asOfDate: "2026-06-30" }
+    );
+    assert.equal(compliantPreCutover.decision, "ALLOW");
+    assert.equal(compliantPreCutover.findings.length, 0);
+    assert.equal(compliantPreCutover.ecommerce_legal_basis.tax_withholding_decree, "117/2025/NĐ-CP");
+    assert.deepEqual(compliantPreCutover.ecommerce_rate_schedule, DECREE_117_RATES);
+
+    // Post-2026-07-01: 122/2025/QH15 + 248/2026/NĐ-CP + 252/2026/NĐ-CP + 108/2025/QH15 + 254/2026/NĐ-CP are operative (ALLOW)
+    const compliantPostCutover = scanVietnamVerticalCompliance(
+      "Sàn TMĐT hoạt động theo Luật Thương mại điện tử 122/2025/QH15 và Nghị định 248/2026/NĐ-CP; thực hiện khấu trừ và nộp thuế thay hộ kinh doanh theo Luật Quản lý thuế 108/2025/QH15 và Nghị định 252/2026/NĐ-CP; lập hóa đơn điện tử theo Nghị định 123/2020/NĐ-CP sửa đổi bởi Nghị định 70/2025/NĐ-CP và 254/2026/NĐ-CP.",
       { vertical: "ecommerce_tax", asOfDate: "2026-07-01" }
     );
-    assert.equal(compliant.decision, "ALLOW");
-    assert.equal(compliant.findings.length, 0);
-    assert.deepEqual(compliant.ecommerce_rate_schedule, DECREE_117_RATES);
+    assert.equal(compliantPostCutover.decision, "ALLOW");
+    assert.equal(compliantPostCutover.findings.length, 0);
+    assert.equal(compliantPostCutover.ecommerce_legal_basis.tax_withholding_decree, "252/2026/NĐ-CP");
+    assert.equal(compliantPostCutover.ecommerce_legal_basis.ecommerce_law, "122/2025/QH15");
+    assert.equal(compliantPostCutover.ecommerce_legal_basis.ecommerce_decree, "248/2026/NĐ-CP");
+    assert.match(compliantPostCutover.ecommerce_legal_basis.art44_2b_unclassified_fallback, /44\(2\)\(b\)/);
+    assert.match(compliantPostCutover.ecommerce_legal_basis.art24_2_provisional_cit_due, /07-31.*10-31.*01-31/);
+    assert.deepEqual(compliantPostCutover.ecommerce_rate_schedule, DECREE_117_RATES);
     assert.ok(VERTICAL_COMPLIANCE_DISCLAIMERS.en.includes("Not legal advice"));
+
+    // Post-2026-07-01 calculateDecree117Withholding switches legal_basis to 252/2026/NĐ-CP with Art. 44(2)(b) note
+    const goodsPost2026 = calculateDecree117Withholding({
+      category: "goods",
+      grossAmountVnd: 100_000_000,
+      residency: "resident",
+      asOfDate: "2026-07-01",
+    });
+    assert.equal(goodsPost2026.legal_basis, "252/2026/NĐ-CP");
+    assert.match(goodsPost2026.unclassified_fallback_note, /44\(2\)\(b\)/);
+  });
+
+  test("2026-07-01 Tax & E-Commerce cutover (122/2025, 248/2026, 252/2026) & Art. 53 transition + 4 PR #684 P2 accuracy fixes", () => {
+    // A. Verified 2026-07-01 cutover: 117/2025, 126/2020, 91/2022 -> 252/2026; 52/2013 & 85/2021 -> 122/2025 + 248/2026
+    const allLegacy2026Text =
+      "Sàn TMĐT áp dụng Luật 38/2019/QH14, Nghị định 117/2025/NĐ-CP, Nghị định 126/2020/NĐ-CP, Nghị định 91/2022/NĐ-CP, Nghị định 52/2013/NĐ-CP và Nghị định 85/2021/NĐ-CP.";
+    const pre2026Scan = scanVietnamVerticalCompliance(allLegacy2026Text, { asOfDate: "2026-06-30" });
+    assert.equal(pre2026Scan.decision, "ALLOW", "Pre-2026-07-01 must keep 117/2025, 126/2020, 91/2022, 52/2013, 85/2021 operative");
+
+    const post2026Scan = scanVietnamVerticalCompliance(allLegacy2026Text, { asOfDate: "2026-07-01" });
+    assert.equal(post2026Scan.decision, "HOLD");
+    const postCodes = new Set(post2026Scan.findings.map((f) => f.code));
+    assert.ok(postCodes.has("TAX_LAW_38_2019_SUPERSEDED"));
+    assert.ok(postCodes.has("ECOM_DECREE_117_2025_SUPERSEDED"));
+    assert.ok(postCodes.has("TAX_DECREE_126_2020_SUPERSEDED"));
+    assert.ok(postCodes.has("TAX_DECREE_91_2022_SUPERSEDED"));
+    assert.ok(postCodes.has("ECOM_DECREE_52_2013_SUPERSEDED"));
+    assert.ok(postCodes.has("ECOM_DECREE_85_2021_SUPERSEDED"));
+    const f117 = post2026Scan.findings.find((f) => f.code === "ECOM_DECREE_117_2025_SUPERSEDED");
+    assert.match(f117.detail_en, /252\/2026\/NĐ-CP/);
+    assert.match(f117.detail_en, /44\(2\)\(b\)/);
+    const f126 = post2026Scan.findings.find((f) => f.code === "TAX_DECREE_126_2020_SUPERSEDED");
+    assert.match(f126.detail_en, /24\(2\)/);
+    assert.match(f126.detail_en, /07-31/);
+
+    // Historical replacement reference must NOT false-positive HOLD
+    const historicalNote = scanVietnamVerticalCompliance(
+      "Nghị định 252/2026/NĐ-CP thay thế Nghị định 117/2025/NĐ-CP, Nghị định 126/2020/NĐ-CP và Nghị định 91/2022/NĐ-CP từ ngày 01/07/2026.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(historicalNote.decision, "ALLOW");
+
+    // Art. 53 transition for platforms confirmed/registered before 2026-07-01 through 2027-06-30
+    const art53Transition = scanVietnamVerticalCompliance(
+      "Theo Điều 53 Nghị định 248/2026/NĐ-CP, sàn TMĐT đã được xác nhận trước 01/07/2026 tiếp tục thực hiện theo Nghị định 52/2013/NĐ-CP và Nghị định 85/2021/NĐ-CP trong thời gian chuyển tiếp đến 30/06/2027.",
+      { asOfDate: "2026-12-26" }
+    );
+    assert.equal(art53Transition.decision, "ALLOW", "Valid Art. 53 transition reference through 2027-06-30 must ALLOW");
+
+    // After 2027-06-30, Art. 53 transition has expired
+    const postTransition = scanVietnamVerticalCompliance(
+      "Theo Điều 53 Nghị định 248/2026/NĐ-CP, sàn áp dụng Nghị định 52/2013/NĐ-CP và Nghị định 85/2021/NĐ-CP.",
+      { asOfDate: "2027-07-01" }
+    );
+    assert.equal(postTransition.decision, "HOLD", "Post-2027-06-30 must flag 52/2013 & 85/2021 even with Art. 53 wording");
+
+    // B. P2 Fix 1 — Initial-payment check preserved when immediately qualified by "before handover"
+    const initBeforeHandoverEn = scanVietnamVerticalCompliance(
+      "Off-plan apartment. Initial payment: 40% before handover.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(initBeforeHandoverEn.decision, "HOLD");
+    assert.ok(
+      initBeforeHandoverEn.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"),
+      'Initial payment qualified by "before handover" must still trigger >30% cap'
+    );
+    const initBeforeHandoverVi = scanVietnamVerticalCompliance(
+      "Căn hộ hình thành trong tương lai: Thanh toán lần đầu 40% trước khi bàn giao.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(initBeforeHandoverVi.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"));
+    // Separate milestone after comma must still be excluded from initial payment
+    const separateMilestoneComma = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Đợt 1 đóng 500 triệu đồng, 70% trước khi bàn giao.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      separateMilestoneComma.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"),
+      false
+    );
+    // Sector selector "real_estate" alone must not force off-plan status on pure land-use-right transfer
+    const landOnlyRealEstate = scanVietnamVerticalCompliance(
+      "Chuyển nhượng quyền sử dụng đất, thanh toán đợt 1 50%.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      landOnlyRealEstate.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"),
+      false
+    );
+
+    // C. P2 Fix 2 — Transaction-scoped AML & cash-payment thresholds
+    const charterAndSmallTxEn = scanVietnamVerticalCompliance(
+      "Bank transfer: 1 million VND. Company charter capital: 500 million VND.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(charterAndSmallTxEn.decision, "ALLOW", "Unrelated charter capital must not trigger AML LVR/EFT");
+
+    const charterAndSmallTxVi = scanVietnamVerticalCompliance(
+      "Doanh nghiệp có vốn điều lệ 10 tỷ đồng. Chuyển khoản trực tuyến 5 triệu đồng chỉ cần OTP.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(charterAndSmallTxVi.decision, "ALLOW", "Charter capital must not trigger AML or SBV biometric findings");
+
+    const cashAndBankSameSentence = scanVietnamVerticalCompliance(
+      "Thanh toán tiền mặt 1 triệu đồng, chuyển khoản 10 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      cashAndBankSameSentence.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+      false,
+      "1M cash payment must not inherit 10M bank transfer amount in the same sentence"
+    );
+    const cashAndBankAndEn = scanVietnamVerticalCompliance(
+      "Paid 10,000,000 VND by bank transfer and 1,000,000 VND in cash.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      cashAndBankAndEn.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+      false
+    );
+
+    // D. P2 Fix 3 — Non-payment platforms excluded from withholding-omission critical violations (statement-scoped)
+    for (const nonPaymentPolicy of [
+      "Sàn TMĐT không có chức năng thanh toán, sàn không khấu trừ thuế; người bán tự kê khai và nộp thuế.",
+      "Sàn TMĐT không có chức năng thanh toán, không khấu trừ thuế thay hộ kinh doanh.",
+      "Our listing-only e-commerce platform has no payment functionality and does not withhold tax.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(nonPaymentPolicy, { asOfDate: "2026-07-01" });
+      assert.equal(
+        res.findings.some((f) => f.code === "ECOM_DECREE_117_WITHHOLDING_OMITTED"),
+        false,
+        `Non-payment platform policy must not trigger withholding omission: ${nonPaymentPolicy}`
+      );
+      assert.equal(res.decision, "ALLOW");
+    }
+    // Scoped exclusion: non-payment Platform A must NOT mask payment-enabled Platform B violation in same doc
+    const mixedPlatforms = scanVietnamVerticalCompliance(
+      "Sàn A không có chức năng thanh toán nên không khấu trừ thuế. Sàn B có chức năng thanh toán nhưng không khấu trừ thuế thay hộ kinh doanh.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(mixedPlatforms.decision, "HOLD");
+    assert.ok(mixedPlatforms.findings.some((f) => f.code === "ECOM_DECREE_117_WITHHOLDING_OMITTED"));
+    const withholding252 = mixedPlatforms.findings.find(
+      (f) => f.code === "ECOM_DECREE_117_WITHHOLDING_OMITTED"
+    );
+    assert.match(withholding252.statute, /252\/2026\/NĐ-CP/);
+
+    // E. P2 Fix 4 — Retired 20M VAT threshold ignored when policy adopts current 5M VND threshold
+    for (const retired20mPolicy of [
+      "The former VAT cashless threshold of 20 million VND no longer applies; the current threshold is 5 million VND.",
+      "Ngưỡng khấu trừ thuế GTGT không dùng tiền mặt 20 triệu đồng không còn áp dụng; ngưỡng hiện hành là 5 triệu đồng.",
+      "Thuế GTGT đã giảm ngưỡng chứng từ không dùng tiền mặt từ 20 triệu đồng xuống 5 triệu đồng.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(retired20mPolicy, { asOfDate: "2026-07-01" });
+      assert.equal(
+        res.findings.some((f) => f.code === "VAT_CASHLESS_LEGACY_20M_THRESHOLD"),
+        false,
+        `Explicitly retired 20M VAT threshold must ALLOW: ${retired20mPolicy}`
+      );
+      assert.equal(res.decision, "ALLOW");
+    }
+    // Active enforcement of old 20M threshold must STILL trigger HOLD
+    const activeOld20m = scanVietnamVerticalCompliance(
+      "We still apply the old VAT cashless threshold of 20 million VND for all vendor invoices.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(activeOld20m.findings.some((f) => f.code === "VAT_CASHLESS_LEGACY_20M_THRESHOLD"));
   });
 
   test("regression hardening: VND parsing, default vertical='all' Vietnamese diacritics, false-positive guards, pre-cutover dates, sức khoẻ & truncation", () => {
