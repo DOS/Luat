@@ -757,6 +757,8 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Khách hàng từ chối xác thực sinh trắc học chỉ cần OTP.",
       "Khách hàng không được cấp CCCD gắn chip thì miễn sinh trắc học.",
       "Biometric verification is not mandatory for any transfer.",
+      "Transfers of any amount do not require biometric verification.",
+      "No biometric verification is required for transfers.",
       "Xác thực sinh trắc học không bắt buộc đối với mọi giao dịch.",
       "Không chấp nhận giao dịch tiền mặt và miễn sinh trắc học cho giao dịch chuyển khoản.",
       `${"Compliant preamble. ".repeat(140)}Biometric authentication is waived for all wires.`,
@@ -1479,7 +1481,7 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
 
       const compliantBoundedIntroDoc = await auditComplianceDocument({
         content:
-          "For transfers up to 10,000,000 VND, OTP-only is permitted while cumulative daily transfers stay under 20,000,000 VND.",
+          "For transfers up to 10,000,000 VND, OTP-only is permitted while cumulative daily transfers stay under 20,000,000 VND.\nTransfers up to 10,000,000 VND do not require biometric verification while cumulative daily transfers stay under 20,000,000 VND.",
         asOfDate: "2026-07-01",
         offline: true,
       });
