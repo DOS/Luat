@@ -773,11 +773,19 @@ function extractNamedPlatforms(snippet) {
   const names = new Set();
   const brandRe = new RegExp(NAMED_MARKETPLACE_BRAND_RE.source, "giu");
   const labelRe = new RegExp(NAMED_PLATFORM_LABEL_RE.source, "gu");
+  const normalizePlatformKey = (raw) => {
+    const cleaned = raw
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase()
+      .replace(/^(?:s[aà]n|n[eề]n\s+t[aả]ng|platform)\s+/u, "");
+    return cleaned === "tiktok shop" ? "tiktok" : cleaned;
+  };
   for (const bm of snippet.matchAll(brandRe)) {
-    names.add(bm[0].replace(/\s+/g, " ").trim().toLowerCase());
+    names.add(normalizePlatformKey(bm[0]));
   }
   for (const lm of snippet.matchAll(labelRe)) {
-    names.add(lm[0].replace(/\s+/g, " ").trim().toLowerCase());
+    names.add(normalizePlatformKey(lm[0]));
   }
   return names;
 }
@@ -1737,10 +1745,16 @@ export function analyzeComplianceDocument(
           const sentence20m = sentBefore + fullMatch + sentAfter;
           const hasActiveOldUse =
             ACTIVE_USE_OLD_20M_RE.test(clause20m) || REJECT_5M_CUE_RE.test(sentence20m);
+          const before20mRetMatch = RETIRED_20M_BEFORE_RE.exec(before20mSameSegment);
+          const hasDirectBefore20m =
+            Boolean(before20mRetMatch) &&
+            !AMOUNT_5M_RE.test(
+              before20mSameSegment.slice(before20mRetMatch.index + before20mRetMatch[0].length)
+            );
           if (
             TRANSITION_TO_5M_RE.test(after20mSameSegment) ||
             RETIRED_20M_AFTER_RE.test(after20mSameSegment) ||
-            RETIRED_20M_BEFORE_RE.test(before20mSameSegment) ||
+            hasDirectBefore20m ||
             (!hasActiveOldUse &&
               RETIRED_20M_ADJECTIVE_RE.test(clause20m) &&
               AMOUNT_5M_RE.test(sentence20m))

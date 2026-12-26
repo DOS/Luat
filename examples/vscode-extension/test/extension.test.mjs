@@ -2697,6 +2697,8 @@ describe("End-to-end offline extension integration against loopback mock server"
       "Sàn TMĐT chưa có chức năng thanh toán nên không khấu trừ thuế thay người bán.",
       "Sàn rao vặt không còn thu phí nên không khấu trừ thuế thay người bán.",
       "Sàn ABC không có chức năng thanh toán nên Sàn ABC không khấu trừ thuế thay hộ kinh doanh.",
+      "Sàn ABC không có chức năng thanh toán nên nền tảng ABC không khấu trừ thuế thay hộ kinh doanh.",
+      "Shopee không có chức năng thanh toán nên sàn Shopee không khấu trừ thuế thay hộ kinh doanh.",
     ]) {
       assert.equal(
         analyzeComplianceDocument(nonPaymentText, { asOfDate: "2026-07-01" }).filter(
@@ -2755,6 +2757,7 @@ describe("End-to-end offline extension integration against loopback mock server"
       "Hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT, thuế suất đã được giảm còn 8%.",
       "Thuế GTGT giảm từ 10% xuống 8%, hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",
       "Công ty không còn áp dụng hóa đơn giấy, hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",
+      "Công ty không còn áp dụng ngưỡng 5 triệu đồng mà áp dụng hóa đơn từ 20 triệu đồng chuyển khoản để khấu trừ thuế GTGT.",
     ]) {
       assert.equal(
         analyzeComplianceDocument(crossSentence20m, { asOfDate: "2026-07-01" }).filter(

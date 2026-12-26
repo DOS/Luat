@@ -1769,6 +1769,9 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Chuyển khoản đợt 1: 5 triệu đồng; đợt 2: 500 triệu đồng.",
       "Chuyển khoản đợt 1: 5 triệu đồng\nĐợt 2: 500 triệu đồng",
       "Chuyển khoản:\n- Nguyễn A: 100 triệu đồng\n- Trần B: 500 triệu đồng",
+      "Chuyển khoản 5 triệu đồng cho Nguyễn A, 500 triệu đồng cho Trần B.",
+      "Chuyển khoản 5 triệu đồng cho Nguyễn A; 500 triệu đồng cho Trần B.",
+      "Bank transfer 5M VND to A, 500M VND to B.",
       "Chuyển khoản 20.000 USD, tương đương 500 triệu đồng.",
     ]) {
       const formRes = scanVietnamVerticalCompliance(multiLineForm, { asOfDate: "2026-07-01" });
@@ -1839,6 +1842,8 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Sàn TMĐT chưa có chức năng thanh toán nên không khấu trừ thuế thay người bán.",
       "Sàn rao vặt không còn thu phí nên không khấu trừ thuế thay người bán.",
       "Sàn ABC không có chức năng thanh toán nên Sàn ABC không khấu trừ thuế thay hộ kinh doanh.",
+      "Sàn ABC không có chức năng thanh toán nên nền tảng ABC không khấu trừ thuế thay hộ kinh doanh.",
+      "Shopee không có chức năng thanh toán nên sàn Shopee không khấu trừ thuế thay hộ kinh doanh.",
       "Our listing-only e-commerce platform has no payment functionality and does not withhold tax.",
     ]) {
       const res = scanVietnamVerticalCompliance(nonPaymentPolicy, { asOfDate: "2026-07-01" });
@@ -1897,6 +1902,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT, thuế suất đã được giảm còn 8%.",
       "Thuế GTGT giảm từ 10% xuống 8%, hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",
       "Công ty không còn áp dụng hóa đơn giấy, hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",
+      "Công ty không còn áp dụng ngưỡng 5 triệu đồng mà áp dụng ngưỡng 20 triệu đồng để khấu trừ thuế GTGT.",
       "Nghị định 252/2026/NĐ-CP thay thế Nghị định 117/2025/NĐ-CP; doanh nghiệp vẫn áp dụng ngưỡng 20 triệu đồng không dùng tiền mặt để khấu trừ thuế GTGT.",
     ]) {
       const res = scanVietnamVerticalCompliance(activeOld20mCase, { asOfDate: "2026-07-01" });

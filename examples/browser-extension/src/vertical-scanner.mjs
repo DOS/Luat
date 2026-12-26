@@ -293,11 +293,19 @@ function extractNamedPlatforms(snippet) {
   const names = new Set();
   const brandRe = new RegExp(NAMED_MARKETPLACE_BRAND_RE.source, "giu");
   const labelRe = new RegExp(NAMED_PLATFORM_LABEL_RE.source, "gu");
+  const normalizePlatformKey = (raw) => {
+    const cleaned = raw
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase()
+      .replace(/^(?:s[aà]n|n[eề]n\s+t[aả]ng|platform)\s+/u, "");
+    return cleaned === "tiktok shop" ? "tiktok" : cleaned;
+  };
   for (const bm of snippet.matchAll(brandRe)) {
-    names.add(bm[0].replace(/\s+/g, " ").trim().toLowerCase());
+    names.add(normalizePlatformKey(bm[0]));
   }
   for (const lm of snippet.matchAll(labelRe)) {
-    names.add(lm[0].replace(/\s+/g, " ").trim().toLowerCase());
+    names.add(normalizePlatformKey(lm[0]));
   }
   return names;
 }
@@ -892,6 +900,9 @@ const EQUIVALENCE_CONTINUATION_RE =
 const BARE_AMOUNT_SEGMENT_RE =
   /^\s*(?:v[aà]|and|ho[aặ]c|or)?\s*(?:s[oố]\s+ti[eề]n\s*[:=]?\s*)?(?:(?:vnd|vn[đd]|usd|\$|₫)\s*)?[\d.,]+(?:\s*(?:t[ỷỉ]|tri[eệ]u|tr|billion|bn|million|mn|m|vnd|vn[đd]|[đd][oồ]ng|[đd]|usd|\$|₫))*\s*$/iu;
 
+const RECIPIENT_CONTINUATION_RE =
+  /^\s*(?:v[aà]|and|ho[aặ]c|or)?\s*(?:s[oố]\s+ti[eề]n\s*[:=]?\s*)?(?:(?:vnd|vn[đd]|usd|\$|₫)\s*)?[\d.,]+(?:\s*(?:t[ỷỉ]|tri[eệ]u|tr|billion|bn|million|mn|m|vnd|vn[đd]|[đd][oồ]ng|[đd]|usd|\$|₫))+\s+(?:cho|t[oớ]i|[đd][eế]n|sang|v[aà]o|t[aạ]i|to|for|into)\s+\S/iu;
+
 function buildScanLineIndex(text) {
   const lines = [];
   const lineStarts = [];
@@ -987,7 +998,8 @@ function isAmountInTransactionContext(
   const isContinuationSub =
     INSTALMENT_CONTINUATION_RE.test(subText) ||
     EQUIVALENCE_CONTINUATION_RE.test(subText) ||
-    BARE_AMOUNT_SEGMENT_RE.test(subText);
+    BARE_AMOUNT_SEGMENT_RE.test(subText) ||
+    RECIPIENT_CONTINUATION_RE.test(subText);
   for (let i = segIdx - 1; i >= 0; i -= 1) {
     const prevSegText = segments[i].text;
     if (NON_TX_BALANCE_RE.test(prevSegText)) {
@@ -1025,12 +1037,16 @@ function isAmountInTransactionContext(
       !NON_TX_BALANCE_RE.test(s) && !hasMonetaryAmount(s);
 
     const isCurrentInstalment = INSTALMENT_CONTINUATION_RE.test(clause);
+    const isCurrentContinuation =
+      isCurrentInstalment ||
+      RECIPIENT_CONTINUATION_RE.test(clause) ||
+      EQUIVALENCE_CONTINUATION_RE.test(clause);
 
     // Same-line preceding clause/sentence (separated by ';' or '.', never crossing newline).
-    // For instalment continuations ("đợt 2: 500 triệu"), walk back through up to 4 contiguous
-    // non-balance clauses so "Chuyển khoản đợt 1: 5 triệu; đợt 2: 500 triệu" inherits context.
+    // For instalment/recipient continuations ("đợt 2: 500 triệu" or "500 triệu cho Trần B"),
+    // walk back through up to 4 contiguous non-balance clauses to inherit transaction context.
     let prevPos = clauseStart - 1;
-    const maxSameLineSteps = isCurrentInstalment ? 4 : 1;
+    const maxSameLineSteps = isCurrentContinuation ? 4 : 1;
     for (let step = 0; step < maxSameLineSteps; step += 1) {
       while (prevPos >= 0 && /[ \t.;]/.test(text[prevPos])) {
         prevPos -= 1;
@@ -1042,10 +1058,16 @@ function isAmountInTransactionContext(
       if (NON_TX_BALANCE_RE.test(prevNeighbor)) {
         break;
       }
-      if (contextRe.test(prevNeighbor) && (isCurrentInstalment || !hasMonetaryAmount(prevNeighbor))) {
+      if (
+        contextRe.test(prevNeighbor) &&
+        (isCurrentContinuation || !hasMonetaryAmount(prevNeighbor))
+      ) {
         return true;
       }
-      if (!isCurrentInstalment || !INSTALMENT_CONTINUATION_RE.test(prevNeighbor)) {
+      const prevIsContinuation =
+        INSTALMENT_CONTINUATION_RE.test(prevNeighbor) ||
+        RECIPIENT_CONTINUATION_RE.test(prevNeighbor);
+      if (!isCurrentContinuation || !prevIsContinuation) {
         break;
       }
       prevPos = prevStart - 1;
@@ -2266,9 +2288,17 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       const afterInClause = clause20m.slice(amountRelStart).split(/,(?!\d)/)[0];
       const hasActiveOldUse =
         activeUseOld20mRe.test(clause20m) || reject5mCueRe.test(sentence);
+      const beforeRetMatch = retired20mDirectBeforeRe.exec(beforeInClause);
+      // Ignore a "before" retirement cue when a 5M threshold sits between it and 20M
+      // (e.g. "không còn áp dụng ngưỡng 5 triệu mà áp dụng ngưỡng 20 triệu").
+      const hasDirectBefore20m =
+        Boolean(beforeRetMatch) &&
+        !current5mAdoptedRe.test(
+          beforeInClause.slice(beforeRetMatch.index + beforeRetMatch[0].length)
+        );
       const isRetired20m =
         retired20mDirectAfterRe.test(afterInClause) ||
-        retired20mDirectBeforeRe.test(beforeInClause) ||
+        hasDirectBefore20m ||
         retired20mDirectBeforeAmountRe.test(beforeAmountInClause) ||
         (!hasActiveOldUse &&
           retired20mAdjectiveRe.test(clause20m) &&
