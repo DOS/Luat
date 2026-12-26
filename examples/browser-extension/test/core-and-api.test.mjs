@@ -2413,5 +2413,58 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
         `Compliant prohibition must not trigger cash violation: ${compliantProhibition}`
       );
     }
+
+    // 59. Non-refundable over-cap deposits ("đặt cọc không hoàn lại 10%") & separate-sentence deposits MUST trigger HOLD
+    const nonRefundableDeposit = scanVietnamVerticalCompliance(
+      "Bên mua căn hộ đặt cọc không hoàn lại 10% giá bán.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      nonRefundableDeposit.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT")
+    );
+    const nextSentenceDeposit = scanVietnamVerticalCompliance(
+      "Phí giữ chỗ không hoàn lại. Đặt cọc 10% giá bán căn hộ.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      nextSentenceDeposit.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT")
+    );
+
+    // 60. Prohibited biometric bypasses ("Không được bỏ qua sinh trắc học...", "No transfer... without biometric") must NOT trigger bypass HOLD
+    const prohibBypassVi = scanVietnamVerticalCompliance(
+      "Không được bỏ qua sinh trắc học đối với giao dịch chuyển khoản trên 10 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      prohibBypassVi.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION"),
+      false
+    );
+    const prohibBypassEn = scanVietnamVerticalCompliance(
+      "No electronic transfer above 10 million VND may proceed without biometric verification.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      prohibBypassEn.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION"),
+      false
+    );
+
+    // 61. "thousand" and "usage" must NOT match "usa" as a cross-border cue -> WARN, not HOLD
+    const usdThousand = scanVietnamVerticalCompliance(
+      "Payment: USD 5,000 (five thousand dollars).",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(usdThousand.decision, "WARN");
+    assert.ok(usdThousand.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_VERIFY"));
+    const usdUsage = scanVietnamVerticalCompliance("Monthly API usage payment: $1,200.", {
+      asOfDate: "2026-07-01",
+    });
+    assert.equal(usdUsage.decision, "WARN");
+    assert.ok(usdUsage.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_VERIFY"));
+
+    // 62. Spaced phone numbers in customs text ("Hotline 1900 63 6789") must NOT truncate into a bogus HS code
+    const hotlineCustoms = detect545TthcAndHsInText(
+      "Biểu thuế nhập khẩu — Hotline hỗ trợ hải quan: 1900 63 6789"
+    );
+    assert.equal(hotlineCustoms.hs.length, 0);
   });
 });

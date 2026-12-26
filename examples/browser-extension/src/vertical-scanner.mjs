@@ -447,7 +447,7 @@ export function detect545TthcAndHsInText(text, asOfDate) {
     for (const m of safeText.matchAll(hsDotted44Re)) {
       hsSet.add(m[1].replace(/\./g, ""));
     }
-    const hsSpacedRe = /(?<![\d.])(\d{4} \d{2} \d{2})(?! \d{2}(?!%))/g;
+    const hsSpacedRe = /(?<![\d.])(\d{4} \d{2} \d{2})(?!\d)(?! \d{2}(?!%))/g;
     for (const m of safeText.matchAll(hsSpacedRe)) {
       hsSet.add(m[1].replace(/ +/g, ""));
     }
@@ -1037,7 +1037,19 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         const depositBackwardRejectGapRe =
           /(?<![\p{L}\p{M}\p{N}])(?:bao\s+g[oồ]m|g[oồ]m|including|sau\s+khi|after|v[aà]|and|of(?:\s+the)?)(?![\p{L}\p{M}\p{N}])|[-–—]/iu;
         const depositShareCueRe =
-          /(?<![\p{L}\p{M}\p{N}])(?:ho[aà]n\s+tr[aả]|ho[aà]n\s+l[aạ]i|tr[aả]\s+l[aạ]i|b[oồ]i\s+th[uư][oờ]ng|ph[aạ]t|m[aấ]t|kh[aấ]u\s+tr[uừ]|gi[uữ]\s+l[aạ]i|refund(?:s|ed)?|return(?:s|ed)?|forfeit(?:s|ed|ure)?|penalty|penali[sz]ed|deduct(?:s|ed)?|reimburs(?:e|ed))(?!\p{L}|\p{M}|\p{N})/iu;
+          /(?<![\p{L}\p{M}\p{N}])(?:ho[aà]n\s+tr[aả]|ho[aà]n\s+l[aạ]i|tr[aả]\s+l[aạ]i|b[oồ]i\s+th[uư][oờ]ng|ph[aạ]t|m[aấ]t|kh[aấ]u\s+tr[uừ]|gi[uữ]\s+l[aạ]i|refund(?:s|ed|able)?|return(?:s|ed)?|forfeit(?:s|ed|ure)?|penalty|penali[sz]ed|deduct(?:s|ed)?|reimburs(?:e|ed))(?!\p{L}|\p{M}|\p{N})/giu;
+        const negatedShareCueBeforeRe =
+          /(?:(?<![\p{L}\p{M}\p{N}])(?:kh[oô]ng(?:\s+[đd][uư][oợ]c)?|ch[uư]a|not|no)|non-?)\s*$/iu;
+        const hasAffirmativeDepositShareCue = (snippet) => {
+          for (const sm of snippet.matchAll(depositShareCueRe)) {
+            const smIdx = sm.index ?? 0;
+            const beforeCue = snippet.slice(Math.max(0, smIdx - 20), smIdx);
+            if (!negatedShareCueBeforeRe.test(beforeCue)) {
+              return true;
+            }
+          }
+          return false;
+        };
         const depositForwardRejectGapRe =
           /(?<![\p{L}\p{M}\p{N}])(?:v[aà]|and|then|sau\s+[đd][oó]|ti[eế]p\s+theo)(?![\p{L}\p{M}\p{N}])/iu;
         const initialPaymentCueRe =
@@ -1048,21 +1060,29 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         ];
         for (const { m, backward } of depositMatches) {
           const matchIdx = m.index ?? 0;
-          const beforeDeposit = text.slice(Math.max(0, matchIdx - 32), matchIdx);
+          const { start: clauseOffset } = extractClauseBoundsAt(text, matchIdx);
+          const beforeDeposit = text.slice(Math.max(clauseOffset, matchIdx - 32), matchIdx);
           if (depositIncludedBeforeRe.test(beforeDeposit)) continue;
           if (initialPaymentCueRe.test(m[0])) continue;
           if (backward) {
             if (depositBackwardRejectGapRe.test(m[0])) continue;
-            const { start: clauseOffset } = extractClauseBoundsAt(text, matchIdx);
             const precedingInClause = text.slice(clauseOffset, matchIdx);
             const subClauseBefore = precedingInClause.split(",").pop() ?? "";
-            if (initialPaymentCueRe.test(subClauseBefore) || depositShareCueRe.test(subClauseBefore)) {
+            if (
+              initialPaymentCueRe.test(subClauseBefore) ||
+              hasAffirmativeDepositShareCue(subClauseBefore)
+            ) {
               continue;
             }
           } else {
             if (precedingPercentBoundRe.test(beforeDeposit)) continue;
             if (depositForwardRejectGapRe.test(m[0])) continue;
-            if (depositShareCueRe.test(m[0]) || depositShareCueRe.test(beforeDeposit)) continue;
+            if (
+              hasAffirmativeDepositShareCue(m[0]) ||
+              hasAffirmativeDepositShareCue(beforeDeposit)
+            ) {
+              continue;
+            }
           }
           const pct = parsePercentage(m[1]);
           if (pct > REAL_ESTATE_CAPS.OFFPLAN_DEPOSIT_PCT && pct <= 100) {
@@ -1466,10 +1486,10 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         return !best || cur.amountUsd > best.amountUsd ? cur : best;
       }, null);
       if (maxUsd && maxUsd.amountUsd >= 1_000) {
-        const hasCrossBorderCue =
-          /(?:qu[oố]c\s+t[eế]|xuy[eê]n\s+bi[eê]n\s+gi[oớ]i|n[uư][oớ]c\s+ngo[aà]i|cross[- ]?border|overseas|international\s+(?:wire|transfer|remittance|payment)|foreign\s+(?:account|bank|beneficiary|remittance)|swift|iban|wire\s+transfer|remittance|offshore|singapore|hong\s*kong|united\s+states|usa|u\.s\.|japan|korea|europe|australia)/iu.test(
-            text
-          );
+        const hasCrossBorderCue = new RegExp(
+          `(?:${UNICODE_BOUNDARY_START}(?:qu[oố]c\\s+t[eế]|xuy[eê]n\\s+bi[eê]n\\s+gi[oớ]i|n[uư][oớ]c\\s+ngo[aà]i|cross[- ]?border|overseas|international\\s+(?:wire|transfer|remittance|payment)|foreign\\s+(?:account|bank|beneficiary|remittance)|swift|iban|wire\\s+transfer|remittance|offshore|singapore|hong\\s*kong|united\\s+states|usa|japan|korea|europe|australia)${UNICODE_BOUNDARY_END}|${UNICODE_BOUNDARY_START}u\\.s\\.(?![\\p{L}\\p{M}\\p{N}]))`,
+          "iu"
+        ).test(text);
         addFinding({
           id: "fintech-aml-cross-border-usd-eft",
           vertical: "fintech_aml",
@@ -1575,6 +1595,13 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       const positiveBioReqAfterRe =
         /^[^,.;\n]{0,40}?(?:(?:b[aắ]t\s+bu[oộ]c|ph[aả]i|y[eê]u\s+c[aầ]u)\s+(?:x[aá]c\s+th[uự]c\s+)?sinh\s+tr[aắ]c|(?:must|requires?)\s+(?:strong\s+)?biometric)/iu;
 
+      const bypassProhibBeforeRe =
+        /(?:kh[oô]ng\s+[đd][uư][oợ]c(?:\s+ph[eé]p)?|(?:nghi[eê]m\s+)?c[aấ]m|must\s+not|may\s+not|shall\s+not|cannot|can't|never|prohibited\s+from|forbidden\s+to)\s*(?:(?:vi[eệ]c|ph[eé]p|be)\s+)?$/iu;
+      const bypassClauseNegatorRe =
+        /(?<![\p{L}\p{M}\p{N}])(?:no\s+(?:[\p{L}-]+\s+){0,2}(?:transfer|transaction|payment|customer|user|order|wire|remittance|disbursement|withdrawal)|not\s+(?:allowed|permitted|proceed|execute)|cannot|can't|must\s+not|may\s+not|shall\s+not|never|prohibited|forbidden)(?![\p{L}\p{M}\p{N}])/iu;
+      const bypassProhibAfterRe =
+        /^\s*(?:(?:is|are|shall\s+be)\s+)?(?:prohibited|forbidden|not\s+(?:allowed|permitted)|b[iị]\s+(?:nghi[eê]m\s+)?c[aấ]m|kh[oô]ng\s+[đd][uư][oợ]c\s+(?:cho\s+)?ph[eé]p)/iu;
+
       let activeBypassMatch = null;
       let bypassClauseExceedsLimit = false;
       for (const bm of text.matchAll(bypassRe)) {
@@ -1594,6 +1621,18 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
 
         let bmSegIdx = segments.findIndex((seg) => relBm >= seg.start && relBm <= seg.end);
         if (bmSegIdx < 0) bmSegIdx = segments.length - 1;
+
+        const bmSeg = segments[bmSegIdx];
+        const beforeBmInSeg = bmSeg.text.slice(0, Math.max(0, relBm - bmSeg.start));
+        const afterBmInSeg = bmSeg.text.slice(Math.max(0, relBm - bmSeg.start + bm[0].length));
+        if (
+          bypassProhibBeforeRe.test(beforeBmInSeg) ||
+          bypassProhibAfterRe.test(afterBmInSeg) ||
+          (/without\s+biometric|no\s+biometric|skip\s+biometric|otp[- ]only/iu.test(bm[0]) &&
+            bypassClauseNegatorRe.test(beforeBmInSeg))
+        ) {
+          continue;
+        }
 
         const filterBypassAmounts = (segText) =>
           extractVndAmounts(segText).filter((amt) => {
