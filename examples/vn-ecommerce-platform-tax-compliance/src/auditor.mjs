@@ -878,7 +878,8 @@ function isClauseHistoricalReplacement(
   }
   if (repIndexes.length === 0) return false;
 
-  const negatesReplacement = repIndexes.some(({ repId }) =>
+  const uniqueRepIds = Array.from(new Set(repIndexes.map((r) => r.repId)));
+  const negatesReplacement = uniqueRepIds.some((repId) =>
     new RegExp(
       `(?:\\bnot\\b|không\\s+(?:phải|theo))\\s+(?:(?:the\\s+)?(?:decree|law|nghị\\s+định|luật)\\s+)?(?:no\\.?\\s*)?${escapeRegexLiteral(repId)}`,
       "iu"
@@ -894,6 +895,8 @@ function isClauseHistoricalReplacement(
   }
   if (expiredOccurrences.length === 0) return false;
 
+  let fwdPtr = 0;
+  let bwdPtr = 0;
   return expiredOccurrences.every(({ idx: expiredIdx, len: expiredLen }, occPos) => {
     const prevExpiredEnd =
       occPos > 0
@@ -909,40 +912,44 @@ function isClauseHistoricalReplacement(
       return false;
     }
 
-    for (const { idx: repIdx } of repIndexes) {
-      if (repIdx >= prevExpiredEnd && repIdx < expiredIdx) {
-        const span = clause.slice(repIdx, expiredIdx);
-        HIST_FORWARD_VERB_RE.lastIndex = 0;
-        let m;
-        while ((m = HIST_FORWARD_VERB_RE.exec(span)) !== null) {
-          const beforeVerb = span.slice(Math.max(0, m.index - 40), m.index);
-          const afterVerb = span.slice(m.index + m[0].length);
-          if (
-            !HIST_NEGATED_REPLACE_VERB_PREFIX_RE.test(beforeVerb) &&
-            !HIST_BETWEEN_OPERATIVE_VERB_RE.test(afterVerb)
-          ) {
-            return true;
-          }
+    while (fwdPtr < repIndexes.length && repIndexes[fwdPtr].idx < prevExpiredEnd) {
+      fwdPtr += 1;
+    }
+    for (let r = fwdPtr; r < repIndexes.length && repIndexes[r].idx < expiredIdx; r += 1) {
+      const repIdx = repIndexes[r].idx;
+      const span = clause.slice(repIdx, expiredIdx);
+      HIST_FORWARD_VERB_RE.lastIndex = 0;
+      let m;
+      while ((m = HIST_FORWARD_VERB_RE.exec(span)) !== null) {
+        const beforeVerb = span.slice(Math.max(0, m.index - 40), m.index);
+        const afterVerb = span.slice(m.index + m[0].length);
+        if (
+          !HIST_NEGATED_REPLACE_VERB_PREFIX_RE.test(beforeVerb) &&
+          !HIST_BETWEEN_OPERATIVE_VERB_RE.test(afterVerb)
+        ) {
+          return true;
         }
       }
     }
 
-    for (const { idx: repIdx } of repIndexes) {
-      if (expiredIdx < repIdx && repIdx <= nextExpiredStart) {
-        const span = clause.slice(expiredIdx + expiredLen, repIdx);
-        HIST_PASSIVE_VERB_RE.lastIndex = 0;
-        let m;
-        while ((m = HIST_PASSIVE_VERB_RE.exec(span)) !== null) {
-          const beforeVerb = span.slice(0, m.index);
-          const beforeVerbTail = beforeVerb.slice(Math.max(0, beforeVerb.length - 40));
-          const afterVerb = span.slice(m.index + m[0].length);
-          if (
-            !HIST_NEGATED_REPLACE_VERB_PREFIX_RE.test(beforeVerbTail) &&
-            !HIST_BETWEEN_OPERATIVE_VERB_RE.test(beforeVerb) &&
-            !HIST_BETWEEN_OPERATIVE_VERB_RE.test(afterVerb)
-          ) {
-            return true;
-          }
+    while (bwdPtr < repIndexes.length && repIndexes[bwdPtr].idx <= expiredIdx) {
+      bwdPtr += 1;
+    }
+    for (let r = bwdPtr; r < repIndexes.length && repIndexes[r].idx <= nextExpiredStart; r += 1) {
+      const repIdx = repIndexes[r].idx;
+      const span = clause.slice(expiredIdx + expiredLen, repIdx);
+      HIST_PASSIVE_VERB_RE.lastIndex = 0;
+      let m;
+      while ((m = HIST_PASSIVE_VERB_RE.exec(span)) !== null) {
+        const beforeVerb = span.slice(0, m.index);
+        const beforeVerbTail = beforeVerb.slice(Math.max(0, beforeVerb.length - 40));
+        const afterVerb = span.slice(m.index + m[0].length);
+        if (
+          !HIST_NEGATED_REPLACE_VERB_PREFIX_RE.test(beforeVerbTail) &&
+          !HIST_BETWEEN_OPERATIVE_VERB_RE.test(beforeVerb) &&
+          !HIST_BETWEEN_OPERATIVE_VERB_RE.test(afterVerb)
+        ) {
+          return true;
         }
       }
     }
@@ -951,23 +958,34 @@ function isClauseHistoricalReplacement(
   });
 }
 
+const MAX_EXTRACTED_CITATIONS = 500;
+const CITATION_PARA_CONTEXT = new WeakMap();
+
+function attachCitationParaContext(citation, paraContext) {
+  if (citation && paraContext) {
+    CITATION_PARA_CONTEXT.set(citation, paraContext);
+  }
+  return citation;
+}
+
 /**
  * Classifies an expired-statute citation across its full paragraph context:
  * Every clause mentioning the expired statute (by doc number OR canonical URI) must independently
  * qualify as either a lawful Art. 53 legacy confirmation transition (2026-07-01..2027-06-30) or a
- * non-operative historical replacement reference; if ANY clause is operative or unqualified,
- * returns `null` so the citation fails closed as `EXPIRED`.
+ * non-operative historical replacement reference; if ANY clause (or this citation's own clause)
+ * is operative or unqualified, returns `null` so the citation fails closed as `EXPIRED`.
+ *
+ * When invoked on citations extracted via `extractLegalCitations`, classifies against the full
+ * non-serialized shared paragraph context (`CITATION_PARA_CONTEXT`) with per-(paragraph, statute)
+ * caching so clauses over 480 characters are never truncated and memory stays O(paragraph size).
  */
 function classifyExpiredCitationContext(
   docNumberOrUri,
   replacementStatutes,
   claimText,
   validDate,
-  { transitionEndDate = null, ownClauseText = null } = {}
+  { transitionEndDate = null, paraContext = null } = {}
 ) {
-  const normalizedClaim = normalizeCitationText(claimText || "").toLowerCase();
-  if (!normalizedClaim) return null;
-
   const expiredIds = collectStatuteIdentifiers(docNumberOrUri);
   if (expiredIds.length === 0) return null;
   const expiredPattern = expiredIds.map(escapeRegexLiteral).join("|");
@@ -983,10 +1001,6 @@ function classifyExpiredCitationContext(
     replacementIdList.length > 0
       ? new RegExp(`(?:${replacementIdList.map(escapeRegexLiteral).join("|")})`, "gi")
       : null;
-
-  const clauses = splitLegalClauses(normalizedClaim);
-  const matchingClauses = clauses.filter((c) => expiredIdRe.test(c));
-  if (matchingClauses.length === 0) return null;
 
   const classifySingle = (clause) => {
     if (isClauseArt53Transitional(clause, docNumberOrUri, validDate)) {
@@ -1006,29 +1020,66 @@ function classifyExpiredCitationContext(
     return null;
   };
 
+  if (paraContext?.paraState) {
+    const { paraState, clauseIndex } = paraContext;
+    const cacheKey = `${String(docNumberOrUri || "").toLowerCase()}|${validDate}|${transitionEndDate || ""}|${replacementIdList.join(",")}`;
+    let cached = paraState.classificationCache.get(cacheKey);
+    if (!cached) {
+      if (!paraState.normalizedClauses) {
+        paraState.normalizedClauses = paraState.clauses.map((c) =>
+          normalizeCitationText(c).toLowerCase().trim()
+        );
+      }
+      const clauseStatusMap = new Map();
+      let matchingCount = 0;
+      let allValid = true;
+      for (let idx = 0; idx < paraState.normalizedClauses.length; idx += 1) {
+        const clause = paraState.normalizedClauses[idx];
+        if (!clause || !expiredIdRe.test(clause)) continue;
+        matchingCount += 1;
+        const status = classifySingle(clause);
+        clauseStatusMap.set(idx, status);
+        if (status === null) {
+          allValid = false;
+        }
+      }
+      cached = { allValid: matchingCount > 0 && allValid, clauseStatusMap };
+      paraState.classificationCache.set(cacheKey, cached);
+    }
+    if (!cached.allValid) return null;
+    const ownStatus = cached.clauseStatusMap.get(clauseIndex) ?? null;
+    return ownStatus;
+  }
+
+  const normalizedClaim = normalizeCitationText(claimText || "").toLowerCase();
+  if (!normalizedClaim) return null;
+  const clauses = splitLegalClauses(normalizedClaim);
+  const matchingClauses = clauses.filter((c) => expiredIdRe.test(c));
+  if (matchingClauses.length === 0) return null;
+
   const statuses = matchingClauses.map(classifySingle);
   if (statuses.some((s) => s === null)) {
     return null;
-  }
-
-  if (ownClauseText) {
-    const normalizedOwn = normalizeCitationText(ownClauseText).toLowerCase().trim();
-    const ownStatus = classifySingle(normalizedOwn);
-    if (ownStatus) return ownStatus;
   }
   return statuses.includes("TRANSITIONAL") ? "TRANSITIONAL" : "HISTORICAL_REFERENCE";
 }
 
 const LEGAL_CLAUSE_SPLIT_GLOBAL_RE = /(?:;|(?<!\b(?:Arts?|Nos?|Secs?|Cls?|Pts?|Ch))\.(?=\s|$))+/giu;
 
-function computeClauseStarts(text) {
-  const starts = [0];
+function computeClauseSpans(text) {
+  const starts = [];
+  const clauses = [];
   LEGAL_CLAUSE_SPLIT_GLOBAL_RE.lastIndex = 0;
+  let lastEnd = 0;
   let m;
   while ((m = LEGAL_CLAUSE_SPLIT_GLOBAL_RE.exec(text)) !== null) {
-    starts.push(m.index + m[0].length);
+    starts.push(lastEnd);
+    clauses.push(text.slice(lastEnd, m.index).trim());
+    lastEnd = m.index + m[0].length;
   }
-  return starts;
+  starts.push(lastEnd);
+  clauses.push(text.slice(lastEnd).trim());
+  return { starts, clauses };
 }
 
 function findClauseIndex(clauseStarts, pos) {
@@ -1044,13 +1095,22 @@ function findClauseIndex(clauseStarts, pos) {
 
 function buildLineParagraphContexts(lines) {
   const contexts = new Array(lines.length);
+  let nextParaId = 1;
   let block = null;
   const flush = () => {
     if (!block) return;
     const joined = block.parts.join(" ");
-    const clauseStarts = computeClauseStarts(joined);
+    const spans = computeClauseSpans(joined);
+    const paraState = {
+      id: nextParaId++,
+      text: joined,
+      clauseStarts: spans.starts,
+      clauses: spans.clauses,
+      normalizedClauses: null,
+      classificationCache: new Map(),
+    };
     for (const entry of block.entries) {
-      contexts[entry.lineIdx] = { text: joined, offset: entry.offset, clauseStarts };
+      contexts[entry.lineIdx] = { paraState, offset: entry.offset };
     }
     block = null;
   };
@@ -1059,14 +1119,31 @@ function buildLineParagraphContexts(lines) {
     const trimmed = normalized.trim();
     if (!trimmed) {
       flush();
-      contexts[i] = { text: normalized, offset: 0, clauseStarts: [0] };
+      const paraState = {
+        id: nextParaId++,
+        text: normalized,
+        clauseStarts: [0],
+        clauses: [""],
+        normalizedClauses: null,
+        classificationCache: new Map(),
+      };
+      contexts[i] = { paraState, offset: 0 };
       continue;
     }
     const isHeading = /^#{1,6}\s/.test(trimmed);
     const isListItem = /^(?:[-*+]\s|\d+[.)]\s|>)/.test(trimmed);
     if (isHeading) {
       flush();
-      contexts[i] = { text: normalized, offset: 0, clauseStarts: computeClauseStarts(normalized) };
+      const spans = computeClauseSpans(normalized);
+      const paraState = {
+        id: nextParaId++,
+        text: normalized,
+        clauseStarts: spans.starts,
+        clauses: spans.clauses,
+        normalizedClauses: null,
+        classificationCache: new Map(),
+      };
+      contexts[i] = { paraState, offset: 0 };
       continue;
     }
     if (!block || isListItem) {
@@ -1095,40 +1172,55 @@ export function extractLegalCitations(lines) {
   const all = [];
   const seen = new Set();
   const paragraphContexts = buildLineParagraphContexts(lines);
+  let truncated = false;
 
   for (let i = 0; i < lines.length; i += 1) {
+    if (truncated) break;
     const rawLine = normalizeCitationText(lines[i] ?? "");
     const lineNum = i + 1;
-    const paraCtx = paragraphContexts[i] || { text: rawLine, offset: 0, clauseStarts: [0] };
+    const lineCtx = paragraphContexts[i];
+    const paraState = lineCtx?.paraState || {
+      id: -(i + 1),
+      text: rawLine,
+      clauseStarts: [0],
+      clauses: [rawLine.trim()],
+      normalizedClauses: null,
+      classificationCache: new Map(),
+    };
     const leadingSpaces = rawLine.length - rawLine.trimStart().length;
-    const lineOffsetInPara = Math.max(0, paraCtx.offset - leadingSpaces);
+    const lineOffsetInPara = Math.max(0, (lineCtx?.offset || 0) - leadingSpaces);
 
     CANONICAL_URI_RE.lastIndex = 0;
     let uriMatch;
     while ((uriMatch = CANONICAL_URI_RE.exec(rawLine)) !== null) {
       const candidate = uriMatch[1].toLowerCase();
       const paraMatchPos = Math.max(0, lineOffsetInPara + uriMatch.index);
-      const clauseIndex = findClauseIndex(paraCtx.clauseStarts, paraMatchPos);
-      const clauseStart = paraCtx.clauseStarts[clauseIndex] ?? 0;
-      const clauseEnd = paraCtx.clauseStarts[clauseIndex + 1] ?? paraCtx.text.length;
-      const dedupeKey = `uri:${lineNum}:${clauseIndex}:${candidate}`;
+      const clauseIndex = findClauseIndex(paraState.clauseStarts, paraMatchPos);
+      const dedupeKey = `uri:${paraState.id}:${clauseIndex}:${candidate}`;
       if (seen.has(dedupeKey)) continue;
+      if (all.length >= MAX_EXTRACTED_CITATIONS) {
+        truncated = true;
+        break;
+      }
       seen.add(dedupeKey);
       const syntaxError = validateCanonicalUriSyntax(candidate);
-      all.push({
+      const citObj = {
         kind: "canonical_uri",
         raw: uriMatch[1],
         canonicalUri: candidate,
         citedDocNumber: null,
         citedArticle: null,
         line: lineNum,
-        claimText: extractContextWindow(paraCtx.text, paraMatchPos, uriMatch[0].length, 480),
-        clauseText: paraCtx.text.slice(clauseStart, clauseEnd).trim(),
+        claimText: extractContextWindow(paraState.text, paraMatchPos, uriMatch[0].length, 480),
         invalidSyntax: Boolean(syntaxError),
         syntaxError,
         isVbhn: isConsolidatedVbhn(candidate),
-      });
+      };
+      attachCitationParaContext(citObj, { paraState, clauseIndex });
+      all.push(citObj);
     }
+
+    if (truncated) break;
 
     STATUTORY_NUMBER_RE.lastIndex = 0;
     let docMatch;
@@ -1158,26 +1250,29 @@ export function extractLegalCitations(lines) {
       }
 
       const paraMatchPos = Math.max(0, lineOffsetInPara + docMatch.index);
-      const clauseIndex = findClauseIndex(paraCtx.clauseStarts, paraMatchPos);
-      const clauseStart = paraCtx.clauseStarts[clauseIndex] ?? 0;
-      const clauseEnd = paraCtx.clauseStarts[clauseIndex + 1] ?? paraCtx.text.length;
-      const dedupeKey = `doc:${lineNum}:${clauseIndex}:${docNumber}:${(citedArticle || "").toLowerCase()}`;
+      const clauseIndex = findClauseIndex(paraState.clauseStarts, paraMatchPos);
+      const dedupeKey = `doc:${paraState.id}:${clauseIndex}:${docNumber}:${(citedArticle || "").toLowerCase()}`;
       if (seen.has(dedupeKey)) continue;
+      if (all.length >= MAX_EXTRACTED_CITATIONS) {
+        truncated = true;
+        break;
+      }
       seen.add(dedupeKey);
 
-      all.push({
+      const citObj = {
         kind: "doc_number",
         raw: docMatch[1],
         citedDocNumber: docNumber,
         citedArticle,
         canonicalUri: null,
         line: lineNum,
-        claimText: extractContextWindow(paraCtx.text, paraMatchPos, docMatch[0].length, 480),
-        clauseText: paraCtx.text.slice(clauseStart, clauseEnd).trim(),
+        claimText: extractContextWindow(paraState.text, paraMatchPos, docMatch[0].length, 480),
         invalidSyntax: false,
         syntaxError: null,
         isVbhn: isConsolidatedVbhn(docNumber),
-      });
+      };
+      attachCitationParaContext(citObj, { paraState, clauseIndex });
+      all.push(citObj);
     }
   }
 
@@ -1186,6 +1281,7 @@ export function extractLegalCitations(lines) {
     all,
     operative: partitioned.operative,
     consolidatedVbhn: partitioned.consolidatedVbhn,
+    truncated,
   };
 }
 
@@ -1368,7 +1464,7 @@ export function verifyCitationOffline(citation, asOfDate) {
         validDate,
         {
           transitionEndDate: fixture.transition_end_date || null,
-          ownClauseText: citation.clauseText || null,
+          paraContext: CITATION_PARA_CONTEXT.get(citation) || null,
         }
       );
       if (contextStatus === "TRANSITIONAL" && fixture.transition_statute && fixture.transition_end_date) {
@@ -2242,7 +2338,7 @@ export class DosLawEcommerceClient {
             validDate,
             {
               transitionEndDate: liveFixture?.transition_end_date || null,
-              ownClauseText: citation.clauseText || null,
+              paraContext: CITATION_PARA_CONTEXT.get(citation) || null,
             }
           )
         : null;
@@ -4122,8 +4218,12 @@ export async function auditSettlementBatch({
         allFindings.push(unrecFinding);
       } else {
         for (const cit of extracted.all) {
-          const verifiedCit = await verifySingleCitation(
+          const orderCit = attachCitationParaContext(
             { ...cit, orderId: order.order_id, sellerId: order.seller_id, line: physicalLine },
+            CITATION_PARA_CONTEXT.get(cit) || null
+          );
+          const verifiedCit = await verifySingleCitation(
+            orderCit,
             effectiveDate,
             { offline, client }
           );
@@ -4132,6 +4232,33 @@ export async function auditSettlementBatch({
             orderFindings.push(verifiedCit.finding);
             allFindings.push(verifiedCit.finding);
           }
+        }
+        if (extracted.truncated) {
+          const capFinding = {
+            source: "citation",
+            ruleId: "citation-extraction-limit-exceeded",
+            category: "citation_verification",
+            severity: "high",
+            line: physicalLine,
+            orderId: order.order_id,
+            sellerId: order.seller_id,
+            excerpt: `Exceeded maximum ${MAX_EXTRACTED_CITATIONS} extracted legal citations`,
+            title: {
+              en: `Fail-closed HOLD: citation extraction cap (${MAX_EXTRACTED_CITATIONS}) exceeded`,
+              vi: `Tạm dừng an toàn (HOLD): vượt giới hạn trích xuất trích dẫn pháp luật (${MAX_EXTRACTED_CITATIONS})`,
+            },
+            riskSummary: {
+              en: `Input contained more than ${MAX_EXTRACTED_CITATIONS} distinct legal citations; remaining citations could not be verified.`,
+              vi: `Dữ liệu chứa nhiều hơn ${MAX_EXTRACTED_CITATIONS} trích dẫn pháp luật phân biệt; phần vượt ngưỡng chưa được xác minh.`,
+            },
+            remediation: {
+              en: "Split oversized legal reference fields into separate records or concise citations.",
+              vi: "Chia nhỏ trường dẫn chiếu pháp luật hoặc rút gọn trích dẫn trong giới hạn cho phép.",
+            },
+            statutoryRefs: [],
+          };
+          orderFindings.push(capFinding);
+          allFindings.push(capFinding);
         }
       }
     }
@@ -4527,11 +4654,24 @@ function auditPolicyClauses(text, asOfDate) {
           if (pct < 5) hasLowNumericRate = true;
         } else {
           pitRates.push(pct);
-          const localCtx = normalized.slice(
-            Math.max(0, m.index - 24),
-            Math.min(normalized.length, m.index + m[0].length + 24)
+          const nonResRe = /\bnon[- ]resident\b|không\s+cư\s+trú/iu;
+          // Bind residency strictly to this PIT token, stopping at delimiters or the next percentage
+          const beforeBound = normalized
+            .slice(Math.max(0, m.index - 32), m.index)
+            .replace(/^.*[%\/(),;+\n]/u, "");
+          const afterRaw = normalized.slice(
+            m.index + m[0].length,
+            Math.min(normalized.length, m.index + m[0].length + 40)
           );
-          const isNonRes = /\bnon[- ]resident\b|không\s+cư\s+trú/iu.test(localCtx);
+          const afterBound = afterRaw.replace(/[%\/(),;+\n].*$/u, "");
+          // Allow an immediate parenthesized qualifier ONLY when it contains no '%' (e.g. "2% PIT (non-resident)")
+          const parenQualMatch = /^\s*\(([^()%\n]{1,32})\)/u.exec(afterRaw);
+          const parenQual = parenQualMatch ? parenQualMatch[1] : "";
+          const isNonRes =
+            nonResRe.test(m[0]) ||
+            nonResRe.test(beforeBound) ||
+            nonResRe.test(afterBound) ||
+            (Boolean(parenQual) && nonResRe.test(parenQual));
           if (pct < (isNonRes ? 5 : 2)) hasLowNumericRate = true;
         }
       }
@@ -4590,30 +4730,112 @@ function auditPolicyClauses(text, asOfDate) {
       return hits.length > 0 ? hits : [clause];
     };
 
+    const extractMarkdownTableRateRows = (docLines) => {
+      const rows = [];
+      const tableLineSet = new Set();
+      const splitCells = (rawLine) => {
+        const trimmed = String(rawLine || "").trim();
+        if (!trimmed.includes("|")) return null;
+        const stripped = trimmed.replace(/^\|/, "").replace(/\|$/, "");
+        const cells = stripped.split("|").map((c) => c.trim());
+        return cells.length >= 2 ? cells : null;
+      };
+      const isSeparatorRow = (cells) =>
+        Array.isArray(cells) &&
+        cells.length >= 2 &&
+        cells.every((c) => /^:?-{2,}:?$/.test(c));
+      const classifyHeader = (cell) => {
+        const norm = normalizeCitationText(cell).toLowerCase();
+        const isVat = /\bvat\b|gtgt|giá\s+trị\s+gia\s+tăng/iu.test(norm);
+        const isPit = /\bpit\b|tncn|thu\s+nhập\s+cá\s+nhân/iu.test(norm);
+        if (isVat && !isPit) return "vat";
+        if (isPit && !isVat) {
+          return /\bnon[- ]resident\b|không\s+cư\s+trú/iu.test(norm)
+            ? "pit_non_resident"
+            : "pit_resident";
+        }
+        return null;
+      };
+      const barePctRe =
+        /(\d+(?:[.,]\d+)?\s*%)(?!\s*(?:(?:tax|thuế)\s+)?(?:(?:resident|non[- ]resident|cư\s+trú|không\s+cư\s+trú)\s+)?(?:vat|gtgt|pit|tncn)(?![\p{L}\p{N}]))/giu;
+
+      for (let i = 0; i + 1 < docLines.length; i += 1) {
+        const headerCells = splitCells(docLines[i]);
+        if (!headerCells) continue;
+        const sepCells = splitCells(docLines[i + 1]);
+        if (!isSeparatorRow(sepCells)) continue;
+        const colRoles = headerCells.map(classifyHeader);
+        if (!colRoles.some(Boolean)) continue;
+        tableLineSet.add(i + 1);
+        tableLineSet.add(i + 2);
+        let r = i + 2;
+        while (r < docLines.length) {
+          const cells = splitCells(docLines[r]);
+          if (!cells || isSeparatorRow(cells)) break;
+          tableLineSet.add(r + 1);
+          const labeledParts = [];
+          for (let c = 0; c < cells.length; c += 1) {
+            const cell = cells[c];
+            const role = colRoles[c] || null;
+            if (!role) {
+              labeledParts.push(cell);
+            } else if (role === "vat") {
+              labeledParts.push(cell.replace(barePctRe, "$1 VAT"));
+            } else if (role === "pit_non_resident") {
+              labeledParts.push(cell.replace(barePctRe, "$1 non-resident PIT"));
+            } else {
+              labeledParts.push(cell.replace(barePctRe, "$1 PIT"));
+            }
+          }
+          rows.push({
+            line: r + 1,
+            raw: docLines[r].trim(),
+            labeledText: labeledParts.join(" | "),
+          });
+          r += 1;
+        }
+        i = r - 1;
+      }
+      return { rows, tableLineSet };
+    };
+
+    const tableParsed = extractMarkdownTableRateRows(lines);
     let art44ViolationHit = null;
     let hasExplicitNumericUnclassifiedHighest = false;
-    for (const para of paragraphs) {
+    const evaluateArt44Segment = (seg, lineNum, excerptText) => {
+      const parsedRates = extractUnnegatedTaxRates(seg, negatedHighestPrefixRe);
+      const posNumericHighest = parsedRates.hasHighestNumericPair && !parsedRates.hasLowNumericRate;
+      if (posNumericHighest) {
+        hasExplicitNumericUnclassifiedHighest = true;
+      }
+      const hasLowRateViolation =
+        hasPositiveLowOrGoodsRate(seg) ||
+        extractUnnegatedTaxRates(seg, prohibitedLowPrefixRe).hasLowNumericRate;
+      if (hasLowRateViolation && !hasPositiveHighestRate(seg) && !posNumericHighest) {
+        art44ViolationHit = { line: lineNum, excerpt: excerptText.slice(0, 240) };
+      }
+    };
+
+    for (const row of tableParsed.rows) {
+      if (art44ViolationHit) break;
+      if (!undeterminedRe.test(row.labeledText)) continue;
+      evaluateArt44Segment(row.labeledText, row.line, row.raw);
+    }
+
+    const rule1bParagraphs =
+      tableParsed.tableLineSet.size > 0
+        ? buildPolicyParagraphs(
+            lines.map((l, idx) => (tableParsed.tableLineSet.has(idx + 1) ? "" : l))
+          )
+        : paragraphs;
+    for (const para of rule1bParagraphs) {
       if (art44ViolationHit) break;
       const clauses = splitLegalClauses(para.text);
       for (const clause of clauses) {
         if (!undeterminedRe.test(clause)) continue;
         for (const seg of extractUndeterminedSegments(clause)) {
-          const parsedRates = extractUnnegatedTaxRates(seg, negatedHighestPrefixRe);
-          const posNumericHighest = parsedRates.hasHighestNumericPair && !parsedRates.hasLowNumericRate;
-          if (posNumericHighest) {
-            hasExplicitNumericUnclassifiedHighest = true;
-          }
-          const hasLowRateViolation =
-            hasPositiveLowOrGoodsRate(seg) ||
-            extractUnnegatedTaxRates(seg, prohibitedLowPrefixRe).hasLowNumericRate;
-          if (
-            hasLowRateViolation &&
-            !hasPositiveHighestRate(seg) &&
-            !posNumericHighest
-          ) {
-            art44ViolationHit = { line: para.line, excerpt: para.text.slice(0, 240) };
-            break;
-          }
+          evaluateArt44Segment(seg, para.line, para.text);
+          if (art44ViolationHit) break;
         }
         if (art44ViolationHit) break;
       }
@@ -4642,7 +4864,11 @@ function auditPolicyClauses(text, asOfDate) {
         statutoryRefs: ["252/2026/NĐ-CP", "108/2025/QH15"],
       });
     } else {
-      const fullRates = extractUnnegatedTaxRates(normalizedFull, negatedHighestPrefixRe);
+      const tableRowsText = tableParsed.rows.map((r) => r.labeledText).join("\n");
+      const fullRates = extractUnnegatedTaxRates(
+        tableRowsText ? `${normalizedFull}\n${tableRowsText}` : normalizedFull,
+        negatedHighestPrefixRe
+      );
       const definesWithholdingRateSchedule =
         /(?:withhold|khấu\s+trừ)/iu.test(normalizedFull) &&
         ((fullRates.vatRates.some((r) => r > 0 && r < 5) &&
@@ -4965,6 +5191,29 @@ export async function auditPolicyDocument({
   }
 
   const citationFindings = verifiedCitations.map((c) => c.finding).filter(Boolean);
+  if (extracted.truncated) {
+    citationFindings.push({
+      source: "citation",
+      ruleId: "citation-extraction-limit-exceeded",
+      category: "citation_verification",
+      severity: "high",
+      line: 1,
+      excerpt: `Exceeded maximum ${MAX_EXTRACTED_CITATIONS} extracted legal citations`,
+      title: {
+        en: `Fail-closed HOLD: document exceeded ${MAX_EXTRACTED_CITATIONS}-citation extraction cap`,
+        vi: `Tạm dừng an toàn (HOLD): tài liệu vượt giới hạn ${MAX_EXTRACTED_CITATIONS} trích dẫn pháp luật`,
+      },
+      riskSummary: {
+        en: `Policy document contained more than ${MAX_EXTRACTED_CITATIONS} distinct legal citations; remaining citations were not verified (fail-closed HOLD).`,
+        vi: `Quy chế chứa nhiều hơn ${MAX_EXTRACTED_CITATIONS} trích dẫn pháp luật phân biệt; phần vượt ngưỡng chưa được xác minh (tạm dừng an toàn HOLD).`,
+      },
+      remediation: {
+        en: "Split oversized policy documents into smaller files before re-running compliance audit.",
+        vi: "Chia nhỏ tài liệu quy chế trước khi chạy lại kiểm tra tuân thủ.",
+      },
+      statutoryRefs: [],
+    });
+  }
   const clauseFindings = auditPolicyClauses(text, effectiveDate);
   const allFindings = [...clauseFindings, ...citationFindings];
   const partitioned = partitionOperativeAndVbhn(verifiedCitations);
