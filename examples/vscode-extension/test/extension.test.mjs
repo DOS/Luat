@@ -2628,13 +2628,16 @@ describe("End-to-end offline extension integration against loopback mock server"
     assert.equal(art53UriExpired.length, 1);
     assert.equal(art53UriExpired[0].severity, "error", "URI Art. 53 transition must escalate to error after 2027-06-30");
 
-    // Negative guards: Art. 53 of old 52/2013, negated transition, co-cited new law without repeal verb, and unrelated contract "thay thế"
+    // Negative guards: Art. 53 of old 52/2013, negated transition/registration, co-cited new law without repeal verb, active-voice "thay thế", and unrelated contract wording
     for (const mustBeErrorText of [
       "Sàn thực hiện thông báo theo Điều 53 Nghị định 52/2013/NĐ-CP.",
       "Sàn không thuộc diện chuyển tiếp theo Điều 53 Nghị định 248/2026/NĐ-CP nhưng vẫn áp dụng Nghị định 52/2013/NĐ-CP.",
+      "This platform was not registered before 2026-07-01 and applies Decree 52/2013/NĐ-CP.",
+      "Sàn chưa đăng ký trước 01/07/2026 theo Điều 53 Nghị định 248/2026/NĐ-CP vẫn áp dụng Nghị định 52/2013/NĐ-CP.",
       "Sàn cung cấp dịch vụ theo Nghị định 52/2013/NĐ-CP và Luật 122/2025/QH15.",
       "Hợp đồng này thay thế mọi thỏa thuận trước đó và áp dụng Nghị định 117/2025/NĐ-CP.",
       "Hợp đồng hết hiệu lực sau 12 tháng; áp dụng Nghị định 126/2020/NĐ-CP.",
+      "Kê khai theo Nghị định 126/2020/NĐ-CP thay thế Nghị định 83/2013/NĐ-CP.",
     ]) {
       const f = analyzeComplianceDocument(mustBeErrorText, { asOfDate: "2026-07-01" }).filter(
         (x) => x.code === "SUPERSEDED_STATUTE"
@@ -2663,6 +2666,7 @@ describe("End-to-end offline extension integration against loopback mock server"
       "Sàn TMĐT không hỗ trợ thanh toán tiền mặt và không khấu trừ thuế thay hộ kinh doanh.",
       "Shopee e-commerce platform does not withhold VAT/PIT when there is no payment receipt.",
       "Shopee platform does not withhold VAT/PIT without payment receipt.",
+      "Our e-commerce platform does not withhold tax and suspends sellers for non-payment of fees.",
     ]) {
       assert.equal(
         analyzeComplianceDocument(mustFlagWithholding, { asOfDate: "2026-07-01" }).filter(
@@ -2690,6 +2694,7 @@ describe("End-to-end offline extension integration against loopback mock server"
       "Thông tư này thay thế Thông tư 219/2013/TT-BTC. Hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",
       "Old Decree 13/2008/QH12 is retired. Invoices from 20 million VND require cashless payment for input VAT credit.",
       "Invoices from 20 million VND require cashless payment for input VAT credit. The old paper form was replaced.",
+      "We still use the old rule: cashless payment from 20 million VND instead of 5 million VND for input VAT credit.",
     ]) {
       assert.equal(
         analyzeComplianceDocument(crossSentence20m, { asOfDate: "2026-07-01" }).filter(

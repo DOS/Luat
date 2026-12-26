@@ -278,7 +278,7 @@ const NON_CASH_PAYMENT_METHOD_RE = buildTestBoundaryRegex(
 );
 
 const NON_PAYMENT_PLATFORM_RE =
-  /(?:kh[oô]ng\s+c[oó]\s+ch[uứ]c\s+n[aă]ng\s+(?:[đd][aặ]t\s+h[aà]ng\s+(?:tr[uự]c\s+tuy[eế]n\s+)?v[aà]\s+)?thanh\s+to[aá]n|kh[oô]ng\s+t[ií]ch\s+h[oợ]p\s+(?:ch[uứ]c\s+n[aă]ng\s+)?thanh\s+to[aá]n|kh[oô]ng\s+h[oỗ]\s+tr[oợ]\s+thanh\s+to[aá]n(?!\s+(?:ti[eề]n\s+m[aặ]t|cod|b[aằ]ng|qua|th[eẻ]|tr[aả]\s+g[oó]p|qu[oố]c\s+t[eế]))|kh[oô]ng\s+c[oó]\s+(?:t[ií]nh\s+n[aă]ng|c[oổ]ng)\s+thanh\s+to[aá]n|s[aà]n\s+(?:tm[đd]t\s+)?ch[iỉ]\s+ni[eê]m\s+y[eế]t|rao\s+v[aặ]t|(?:without|no|does\s+not\s+(?:have|provide|support|offer)|lacks?)\s+(?:online\s+)?(?:payment\s+(?:functionality|function|feature|capability|gateway|intermediation|processing)|payment[- ](?:intermediation|processing)(?!\s+fees?)(?:\s+(?:functionality|function|feature|capability|gateway))?)|non[- ]?payment(?:\s+(?:e[- ]?commerce\s+)?platform)?|listing[- ]only\s+(?:e[- ]?commerce\s+)?platform)/iu;
+  /(?:kh[oô]ng\s+c[oó]\s+ch[uứ]c\s+n[aă]ng\s+(?:[đd][aặ]t\s+h[aà]ng\s+(?:tr[uự]c\s+tuy[eế]n\s+)?v[aà]\s+)?thanh\s+to[aá]n|kh[oô]ng\s+t[ií]ch\s+h[oợ]p\s+(?:ch[uứ]c\s+n[aă]ng\s+)?thanh\s+to[aá]n|kh[oô]ng\s+h[oỗ]\s+tr[oợ]\s+thanh\s+to[aá]n(?!\s+(?:ti[eề]n\s+m[aặ]t|cod|b[aằ]ng|qua|th[eẻ]|tr[aả]\s+g[oó]p|qu[oố]c\s+t[eế]))|kh[oô]ng\s+c[oó]\s+(?:t[ií]nh\s+n[aă]ng|c[oổ]ng)\s+thanh\s+to[aá]n|s[aà]n\s+(?:tm[đd]t\s+)?ch[iỉ]\s+ni[eê]m\s+y[eế]t|rao\s+v[aặ]t|(?:without|no|does\s+not\s+(?:have|provide|support|offer)|lacks?)\s+(?:online\s+)?(?:payment\s+(?:functionality|function|feature|capability|gateway|intermediation|processing)|payment[- ](?:intermediation|processing)(?!\s+fees?)(?:\s+(?:functionality|function|feature|capability|gateway))?)|non[- ]?payment\s+(?:listing\s+)?(?:e[- ]?commerce\s+)?(?:platform|marketplace)|listing[- ]only\s+(?:e[- ]?commerce\s+)?(?:platform|marketplace))/iu;
 
 const NAMED_MARKETPLACE_BRAND_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:shopee|tiktok\s+shop|lazada|tiki|sendo)(?![\p{L}\p{M}\p{N}])/iu;
@@ -848,13 +848,50 @@ function splitClausePreservingNumbers(clause) {
   return segments;
 }
 
+const FEE_OR_TAX_LINE_RE =
+  /(?<![\p{L}\p{M}\p{N}])(?:ph[ií]|l[eệ]\s+ph[ií]|thu[eế]|vat|fee|charges?|tax|commission)(?![\p{L}\p{M}\p{N}])/iu;
+
+function buildScanLineIndex(text) {
+  const lines = [];
+  const lineStarts = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "\n" || ch === "\r") {
+      lines.push(text.slice(start, i));
+      lineStarts.push(start);
+      if (ch === "\r" && text[i + 1] === "\n") {
+        i += 1;
+      }
+      start = i + 1;
+    }
+  }
+  lines.push(text.slice(start));
+  lineStarts.push(start);
+  const findLineIndex = (offset) => {
+    let lo = 0;
+    let hi = lineStarts.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (lineStarts[mid] <= offset) lo = mid + 1;
+      else hi = mid - 1;
+    }
+    return Math.max(0, hi);
+  };
+  return { lines, lineStarts, findLineIndex };
+}
+
 function isAmountInTransactionContext(
   text,
   amtIndex,
   contextRe,
-  { allowSectorFallback = false, docHasContext = false } = {}
+  { allowSectorFallback = false, docHasContext = false, lineIndex = null } = {}
 ) {
   const { clause, start: clauseStart, end: clauseEnd } = extractClauseBoundsAt(text, amtIndex);
+  // Fast path: when the whole document has no transaction keyword, avoid O(amounts * text) work
+  if (!docHasContext) {
+    return Boolean(allowSectorFallback && !NON_TX_BALANCE_RE.test(clause));
+  }
   const relIdx = Math.max(0, amtIndex - clauseStart);
   const segments = splitClausePreservingNumbers(clause);
   let segIdx = segments.findIndex((seg) => relIdx >= seg.start && relIdx <= seg.end);
@@ -893,61 +930,60 @@ function isAmountInTransactionContext(
       return true;
     }
   }
-  // Multi-line / structured form support (e.g. "Số tiền: 500.000.000 VND\nPhương thức: chuyển khoản"
-  // or "Phương thức: chuyển khoản\nNgười nhận: A\nSố tiền: 500.000.000 VND"):
-  // when this clause is NOT a non-transaction balance, inspect amountless nearby lines in the same
-  // paragraph block (up to 3 non-blank lines above and below, plus same-line semicolon neighbors),
-  // stopping at blank lines, balance lines, or lines carrying their own monetary amount.
+  // Multi-sentence & multi-line structured form support:
+  // - Same-line adjacent sentence/clause (e.g. "Khách hàng chuyển khoản qua ngân hàng. Số tiền 500 triệu đồng.")
+  // - Same-block multi-line fields (e.g. "Phương thức: chuyển khoản\nPhí: 11.000 VND\nSố tiền: 500.000.000 VND"
+  //   or "Số tiền: 500.000.000 VND\nPhương thức: chuyển khoản"), stepping over ancillary fee/tax lines.
   if (!NON_TX_BALANCE_RE.test(clause)) {
+    const hasMonetaryAmount = (s) =>
+      extractVndAmounts(s).length > 0 || extractUsdAmounts(s).length > 0;
     const isAmountlessNonBalance = (s) =>
-      !NON_TX_BALANCE_RE.test(s) &&
-      extractVndAmounts(s).length === 0 &&
-      extractUsdAmounts(s).length === 0;
+      !NON_TX_BALANCE_RE.test(s) && !hasMonetaryAmount(s);
 
-    // Same-line semicolon neighbors (e.g. "Phương thức: chuyển khoản; Số tiền: 500.000.000 VND")
-    if (clauseStart > 0 && text[clauseStart - 1] === ";") {
-      const { clause: prevSemi } = extractClauseBoundsAt(text, clauseStart - 2);
-      if (isAmountlessNonBalance(prevSemi) && contextRe.test(prevSemi)) {
+    // Same-line preceding clause/sentence (separated by ';' or '.', never crossing newline)
+    let prevPos = clauseStart - 1;
+    while (prevPos >= 0 && /[ \t.;]/.test(text[prevPos])) {
+      prevPos -= 1;
+    }
+    if (prevPos >= 0 && text[prevPos] !== "\n" && text[prevPos] !== "\r") {
+      const { clause: prevNeighbor } = extractClauseBoundsAt(text, prevPos);
+      if (isAmountlessNonBalance(prevNeighbor) && contextRe.test(prevNeighbor)) {
         return true;
       }
     }
-    if (clauseEnd < text.length && text[clauseEnd] === ";") {
-      const nextPos = Math.min(text.length - 1, clauseEnd + 1);
-      const { clause: nextSemi } = extractClauseBoundsAt(text, nextPos);
-      if (isAmountlessNonBalance(nextSemi) && contextRe.test(nextSemi)) {
+    // Same-line following clause/sentence (separated by ';' or '.', never crossing newline)
+    let nextPos = clauseEnd;
+    while (nextPos < text.length && /[ \t.;]/.test(text[nextPos])) {
+      nextPos += 1;
+    }
+    if (nextPos < text.length && text[nextPos] !== "\n" && text[nextPos] !== "\r") {
+      const { clause: nextNeighbor } = extractClauseBoundsAt(text, nextPos);
+      if (isAmountlessNonBalance(nextNeighbor) && contextRe.test(nextNeighbor)) {
         return true;
       }
     }
 
-    // Same-block multi-line neighbors (up to 3 lines before & 3 lines after)
-    const lines = text.split(/\r?\n/);
-    let curLineIdx = 0;
-    let offset = 0;
-    for (let li = 0; li < lines.length; li += 1) {
-      const lineEnd = offset + lines[li].length;
-      if (amtIndex <= lineEnd) {
-        curLineIdx = li;
-        break;
-      }
-      offset = lineEnd + (text[lineEnd] === "\r" && text[lineEnd + 1] === "\n" ? 2 : 1);
-    }
+    // Same-block multi-line neighbors using precomputed line index (O(log L))
+    const idx = lineIndex ?? buildScanLineIndex(text);
+    const curLineIdx = idx.findLineIndex(amtIndex);
     for (const dir of [-1, 1]) {
-      for (let step = 1; step <= 3; step += 1) {
+      for (let step = 1; step <= 4; step += 1) {
         const li = curLineIdx + dir * step;
-        if (li < 0 || li >= lines.length) break;
-        const candidateLine = lines[li];
+        if (li < 0 || li >= idx.lines.length) break;
+        const candidateLine = idx.lines[li];
         if (!candidateLine.trim()) break; // blank line ends paragraph block
-        if (!isAmountlessNonBalance(candidateLine)) break; // stop at balance or separate monetary line
+        if (NON_TX_BALANCE_RE.test(candidateLine)) break;
+        if (hasMonetaryAmount(candidateLine)) {
+          if (FEE_OR_TAX_LINE_RE.test(candidateLine)) {
+            continue; // step over ancillary fee/tax line (e.g. "Phí: 11.000 VND")
+          }
+          break;
+        }
         if (contextRe.test(candidateLine)) {
           return true;
         }
       }
     }
-  }
-  // When explicit sector selector is used and the whole document has no transaction keyword anywhere,
-  // allow bare-amount snippets that are not non-transaction balances.
-  if (allowSectorFallback && !docHasContext && !NON_TX_BALANCE_RE.test(clause)) {
-    return true;
   }
   return false;
 }
@@ -956,13 +992,13 @@ const REPEAL_BEFORE_DIRECT_OBJ_RE =
   /(?:thay\s+th[eế](?:\s+cho)?|b[aã]i\s+b[oỏ]|thay\s+b[aằ]ng|\breplac(?:es?|ed|ing)\b|\bsupersed(?:es?|ed|ing)\b|\brepeal(?:s|ed|ing)\b)\s+(?:(?:to[aà]n\s+b[oộ]|c[aá]c|the|former|old|prior|legacy)\s+)*(?:(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9/_-]+)(?:\s*,\s*(?:v[aà]|and)\s*|\s*[,/]\s*|\s+(?:v[aà]|and)\s+))*(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?$/iu;
 
 const REPEAL_AFTER_SUBJECT_RE =
-  /^(?:(?:\s*,\s*(?:v[aà]|and)\s*|\s*[,/]\s*|\s+(?:v[aà]|and)\s+)(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9/_-]+))*(?:\s*(?:v[eề]\s+[^,;()]{2,40}|c[uủ]a\s+ch[ií]nh\s+ph[uủ]|c[uủ]a\s+qu[oố]c\s+h[oộ]i|\([^)]{1,30}\)))?\s*(?:(?:[đd][aã]\s+|[đd][uư][oợ]c\s+|b[iị]\s+|s[eẽ]\s+){0,2}(?:h[eế]t\s+hi[eệ]u\s+l[uự]c|b[aã]i\s+b[oỏ]|thay\s+th[eế](?:\s+b[oở]i)?|thay\s+b[aằ]ng)|(?:->|→)|(?:is|are|was|were|has\s+been|have\s+been|will\s+be)?\s*(?:replaced\s+by|superseded\s+by|repealed(?:\s+by)?|expired|no\s+longer\s+(?:in\s+effect|effective|applicable)))/iu;
+  /^(?:(?:\s*,\s*(?:v[aà]|and)\s*|\s*[,/]\s*|\s+(?:v[aà]|and)\s+)(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9/_-]+))*(?:\s*(?:v[eề]\s+[^,;()]{2,40}|c[uủ]a\s+ch[ií]nh\s+ph[uủ]|c[uủ]a\s+qu[oố]c\s+h[oộ]i|\([^)]{1,30}\)))?\s*(?:(?:[đd][aã]\s+|s[eẽ]\s+)?h[eế]t\s+hi[eệ]u\s+l[uự]c|(?:[đd][aã]\s+|s[eẽ]\s+)?(?:[đd][uư][oợ]c|b[iị])\s+(?:b[aã]i\s+b[oỏ]|thay\s+th[eế]|thay\s+b[aằ]ng)|(?:thay\s+th[eế]|b[aã]i\s+b[oỏ])\s+b[oở]i|(?:->|→)|(?:is|are|was|were|has\s+been|have\s+been|will\s+be)?\s*(?:replaced\s+by|superseded\s+by|repealed(?:\s+by)?|expired|no\s+longer\s+(?:in\s+effect|effective|applicable)))/iu;
 
 const HISTORICAL_STATUTE_CUE_RE =
   /(?:(?<![\p{L}\p{M}\p{N}])(?:tr[uư][oớ]c\s+[đd][aâ]y|c[uũ])(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously|prior)\b)/iu;
 
 const NEGATED_ART53_TRANSITION_RE =
-  /(?:kh[oô]ng\s+(?:thu[oộ]c\s+(?:di[eệ]n|tr[uư][oờ]ng\s+h[oợ]p)|[đd][uư][oợ]c\s+(?:h[uư][oở]ng|[aá]p\s+d[uụ]ng)|[aá]p\s+d[uụ]ng)\s+(?:quy\s+[đd][iị]nh\s+)?chuy[eể]n\s+ti[eế]p|h[eế]t\s+th[oờ]i\s+h[aạ]n\s+chuy[eể]n\s+ti[eế]p|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*53\s+)?transition(?:al)?\b)/iu;
+  /(?:kh[oô]ng\s+(?:thu[oộ]c\s+(?:di[eệ]n|tr[uư][oờ]ng\s+h[oợ]p)|[đd][uư][oợ]c\s+(?:h[uư][oở]ng|[aá]p\s+d[uụ]ng)|[aá]p\s+d[uụ]ng)\s+(?:quy\s+[đd][iị]nh\s+)?chuy[eể]n\s+ti[eế]p|h[eế]t\s+th[oờ]i\s+h[aạ]n\s+chuy[eể]n\s+ti[eế]p|(?:ch[uư]a|kh[oô]ng)\s+(?:[đd][uư][oợ]c\s+)?(?:x[aá]c\s+nh[aậ]n|[đd][aă]ng\s+k[yý])|\b(?:not|never)\s+(?:been\s+)?(?:confirmed|registered)\b|\b(?:unregistered|unconfirmed)\b|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*53\s+)?transition(?:al)?\b)/iu;
 
 const ART53_PRE_CUTOVER_REG_RE =
   /(?:[đd][aã]\s+(?:[đd][uư][oợ]c\s+)?(?:x[aá]c\s+nh[aậ]n|[đd][aă]ng\s+k[yý])[^.;\n]{0,50}tr[uư][oớ]c\s+(?:ng[aà]y\s+)?(?:01\/07\/2026|1\/7\/2026|2026-07-01)|(?:confirmed|registered)[^.;\n]{0,50}before\s+(?:2026-07-01|01\/07\/2026|july\s+1,?\s*2026))/iu;
@@ -1239,6 +1275,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
   }
 
   const vndAmounts = extractVndAmounts(text);
+  const scanLineIndex = buildScanLineIndex(text);
 
   // -------------------------------------------------------------------------
   // 1. Real Estate Vertical (31/2024/QH15, 27/2023/QH15, 29/2023/QH15, eff. 2024-08-01)
@@ -1743,6 +1780,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       isAmountInTransactionContext(text, cur.index, AML_TX_CONTEXT_RE, {
         allowSectorFallback: vertical === "fintech_aml",
         docHasContext: docHasAmlTxContext,
+        lineIndex: scanLineIndex,
       })
     );
     const maxLvrVndAmount = amlScopedVndAmounts.reduce((best, cur) => {
@@ -1802,6 +1840,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         isAmountInTransactionContext(text, cur.index, AML_TX_CONTEXT_RE, {
           allowSectorFallback: vertical === "fintech_aml",
           docHasContext: docHasAmlTxContext,
+          lineIndex: scanLineIndex,
         })
       );
       const maxUsd = usdAmounts.reduce((best, cur) => {
@@ -2002,6 +2041,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
           !isAmountInTransactionContext(text, cur.index, ELECTRONIC_TRANSFER_CONTEXT_RE, {
             allowSectorFallback: vertical === "fintech_aml",
             docHasContext: docHasElectronicTransferContext,
+            lineIndex: scanLineIndex,
           })
         ) {
           return best;
@@ -2073,6 +2113,10 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       /(?:\b(?:former|old|legacy|previous|obsolete|retired|superseded|outdated)\b|(?<![\p{L}\p{M}\p{N}])(?:c[uũ]|tr[uư][oớ]c\s+[đd][aâ]y)(?![\p{L}\p{M}\p{N}]))/iu;
     const current5mAdoptedRe =
       /(?<![\d.,])(?:5\s*(?:tri[eệ]u|tr|million|m\b)|5[.,]000[.,]000)(?!(?:\d|[.,]\d))/iu;
+    const activeUseOld20mRe =
+      /(?<![\p{L}\p{M}\p{N}])(?:still|continue\s+to|continues\s+to|keep\s+using|v[aẫ]n|ti[eế]p\s+t[uụ]c)(?![\p{L}\p{M}\p{N}])/iu;
+    const reject5mCueRe =
+      /(?:\b(?:instead\s+of|rather\s+than)\b|thay\s+v[iì])[^.;\n]{0,35}(?:5\s*(?:tri[eệ]u|tr|million|m\b)|5[.,]000[.,]000)/iu;
 
     for (const legacy20mVat of text.matchAll(legacy20mVatRe)) {
       const matchStart = legacy20mVat.index ?? 0;
@@ -2083,10 +2127,14 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       const relEnd = Math.min(clause20m.length, matchEnd - clauseStart);
       const beforeInClause = clause20m.slice(0, relEnd);
       const afterInClause = clause20m.slice(relStart);
+      const hasActiveOldUse =
+        activeUseOld20mRe.test(clause20m) || reject5mCueRe.test(sentence);
       const isRetired20m =
         retired20mDirectAfterRe.test(afterInClause) ||
         retired20mDirectBeforeRe.test(beforeInClause) ||
-        (retired20mAdjectiveRe.test(clause20m) && current5mAdoptedRe.test(sentence));
+        (!hasActiveOldUse &&
+          retired20mAdjectiveRe.test(clause20m) &&
+          current5mAdoptedRe.test(sentence));
       if (isRetired20m) {
         continue;
       }
