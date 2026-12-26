@@ -760,6 +760,7 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Transfers of any amount do not require biometric verification.",
       "No biometric verification is required for transfers.",
       "Transfers above 10,000,000 VND may bypass biometric verification.",
+      "Transfers are not prohibited from bypassing biometric verification.",
       "Giao dịch trên 10.000.000 VND được bỏ qua xác thực sinh trắc học.",
       "Giao dịch không phải thực hiện xác thực sinh trắc học.",
       "Xác thực sinh trắc học không bắt buộc đối với mọi giao dịch.",
@@ -822,6 +823,11 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
 
     for (const compliantWording of [
       "Transfers must not bypass biometric verification.",
+      "Do not bypass biometric verification.",
+      "Customers shall not skip biometric authentication.",
+      "Never bypass biometric checks.",
+      "No customer is exempt from biometric authentication.",
+      "Không bỏ qua xác thực sinh trắc học.",
       "Giao dịch không được bỏ qua xác thực sinh trắc học.",
       "OTP-only is permitted up to 10M VND while the daily total stays under 20M VND.",
       "Giao dịch không vượt quá 10.000.000 VND không yêu cầu sinh trắc học khi tổng trong ngày không vượt quá 20.000.000 VND.",

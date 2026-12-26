@@ -2038,9 +2038,22 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
       return true;
     }
 
-    // Handle Vietnamese "không miễn sinh trắc học" where "không" immediately precedes matched "miễn ..."
-    if (/^miễn(?![\p{L}\p{N}])/iu.test(match[0]) && /(?<![\p{L}\p{N}])không\s*$/iu.test(before)) {
-      return true;
+    // Handle direct negation immediately preceding verb/adjective waivers:
+    // "Do not bypass...", "shall not skip...", "Never bypass...", "No customer is exempt from...", "Không miễn/bỏ qua..."
+    if (/^(?:bypass|skip|exempt|miễn|bỏ\s*qua)(?![\p{L}\p{N}])/iu.test(match[0])) {
+      const beforeNegSegs = before.split(bioAfterSplitRe);
+      const localBefore = beforeNegSegs[beforeNegSegs.length - 1] || "";
+      if (
+        !negatedProhibitionVerbRe.test(localBefore) &&
+        (/(?:(?<![\p{L}\p{N}])(?:not|never|không)|n['’]t)\s+(?:(?:be|get)\s+)?$/iu.test(
+          localBefore
+        ) ||
+          /(?:^|[,;])\s*(?:[-*•]\s+)?(?<![\p{L}\p{N}])no\s+(?:customer|user|account|transfer|payment|transaction|disbursement|wire|client|member|entity)s?\s+(?:is|are|may|can|will|shall|should)\s+(?:be\s+)?$/iu.test(
+            localBefore
+          ))
+      ) {
+        return true;
+      }
     }
 
     // Carry a leading "No transfer/payment ..." subject negation ONLY when governed by an execution/permission predicate
