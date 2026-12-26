@@ -2020,7 +2020,7 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
   const subjectRefusalClauseRe =
     /(?:(?<![\p{L}\p{N}])(?:who|that|which)\s+(?:cannot|can['’]t|can\s+not|refuse(?:s|d)?)|(?<![\p{L}\p{N}])khách\s+hàng\s+(?:từ\s+chối|không\s+thể|không\s+được\s+cấp|chưa\s+được\s+cấp|không\s+có))/iu;
   const bioAfterSplitRe =
-    /(?:,(?!\d)|;)|(?<![\p{L}\p{N}])(?:and|but|or|while|whereas|và|nhưng)(?![\p{L}\p{N}])/iu;
+    /(?:,(?!\d)|;)|(?<![\p{L}\p{N}])(?:and|but|or|while|whereas|và|nhưng|(?:when|if|unless|where|whenever|khi|nếu|trừ\s+khi)(?!\s+(?:above|over|below|under|exceeding|at\s+least|at\s+most|greater\s+than|less\s+than|more\s+than|up\s+to|trên|dưới|vượt|từ|>=|<=|>|<|\d)))(?![\p{L}\p{N}])/iu;
   const bioBeforeSplitRe =
     /(?:,(?!\d)|;)|(?<![\p{L}\p{N}])(?:and|but|or|while|whereas|và|nhưng|may(?!\s+not(?![\p{L}\p{N}]))|can(?!['’]t(?![\p{L}\p{N}])|\s+not(?![\p{L}\p{N}]))|(?<!(?:not|cannot|can['’]t|never)\s+)(?:use|using)|(?<!không\s)được\s+phép|có\s+thể)(?![\p{L}\p{N}])/iu;
   const bioKeywordRe = /(?:biometric|sinh\s+trắc\s+học)/iu;
