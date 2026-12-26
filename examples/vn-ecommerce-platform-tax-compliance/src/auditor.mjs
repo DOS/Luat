@@ -787,20 +787,26 @@ function isArt53TransitionalContext(docNumberOrUri, claimText, validDate) {
   const targetClauses = clauses.filter(
     (c) => c.includes(docNumYear) || c.includes(idStr)
   );
-  const candidates = targetClauses.length > 0 ? targetClauses : clauses;
+  if (targetClauses.length === 0) return false;
 
-  return candidates.some((clause) => {
+  const priorConfirmationRe =
+    /(?:(?:confirmed|registered)\s+(?:with\s+moit\s+)?(?:before|prior\s+to)\s+(?:2026-07-01|july\s+1,?\s*2026|1\s+july\s+2026|0?1\/0?7\/2026)|(?:before|prior\s+to)\s+(?:2026-07-01|july\s+1,?\s*2026|1\s+july\s+2026|0?1\/0?7\/2026)|prior\s+(?:moit\s+)?(?:confirmation|registration)|legacy\s+(?:moit\s+)?(?:confirmation|registration)|(?:đã\s+(?:được\s+)?)?(?:đăng\s+ký|xác\s+nhận)[^;.]*trước\s+(?:ngày\s+)?(?:0?1\/0?7\/2026|2026-07-01)|trước\s+(?:ngày\s+)?(?:0?1\/0?7\/2026|2026-07-01)[^;.]*(?:đăng\s+ký|xác\s+nhận))/iu;
+  const negatedTransitionRe =
+    /(?:\bnot\b|\binstead\s+of\b|\brather\s+than\b|không\s+(?:phải|theo)|thay\s+vì)\s+(?:(?:the\s+)?(?:decree|nghị\s+định)\s+)?(?:248\/2026|248-nd-cp|art(?:icle)?\.?\s*53|điều\s+53)/iu;
+  const postCutoverRegDateRe =
+    /(?:registered|confirmed|launched|established|đăng\s+ký|xác\s+nhận|thành\s+lập)\s+(?:with\s+moit\s+)?(?:in|on|from|since|vào|từ)\s+(?:(?:july|august|september|october|november|december|aug|sep|sept|oct|nov|dec)\s+(?:\d{1,2},?\s+)?2026|2026-(?:0[7-9]|1[0-2])-\d{2}|202[7-9]-\d{2}-\d{2}|(?:tháng\s+)?(?:[7-9]|1[0-2])(?:\/|\s+năm\s+)2026)/iu;
+
+  return targetClauses.every((clause) => {
+    if (negatedTransitionRe.test(clause) || postCutoverRegDateRe.test(clause)) {
+      return false;
+    }
     const mentionsTransitionStatute =
       clause.includes("248/2026") || clause.includes("248-nd-cp");
     const mentionsArt53 =
       /(?:điều\s+53|dieu\s+53|\bart(?:icle)?\.?\s*53\b|chuyển\s+tiếp|transition(?:al)?)/iu.test(
         clause
       );
-    const mentionsLegacyConfirmation =
-      /(?:điều\s+53|dieu\s+53|\bart(?:icle)?\.?\s*53\b|confirmed|registered\s+before|prior\s+to\s+2026-07-01|before\s+2026-07-01|prior\s+confirmation|legacy\s+(?:registration|confirmation)|2027-06-30|30\/06\/2027|đã\s+(?:đăng\s+ký|xác\s+nhận)|trước\s+(?:ngày\s+)?0?1\/0?7\/2026|trước\s+2026-07-01)/iu.test(
-        clause
-      );
-    return mentionsTransitionStatute && mentionsArt53 && mentionsLegacyConfirmation;
+    return mentionsTransitionStatute && mentionsArt53 && priorConfirmationRe.test(clause);
   });
 }
 
@@ -840,7 +846,8 @@ function isHistoricalReplacementContext(
   const matchingClauses = clauses.filter((c) => expiredNumRe.test(c));
   if (matchingClauses.length === 0) return false;
 
-  for (const clause of matchingClauses) {
+  // Every clause mentioning the expired decree must qualify as a non-operative historical replacement reference.
+  return matchingClauses.every((clause) => {
     if (
       transitionEndDate &&
       validDate > transitionEndDate &&
@@ -848,7 +855,7 @@ function isHistoricalReplacementContext(
         clause
       )
     ) {
-      continue;
+      return false;
     }
 
     const repIndexes = replacementStatutes
@@ -857,7 +864,7 @@ function isHistoricalReplacementContext(
         return { repNum, idx: clause.indexOf(repNum) };
       })
       .filter((r) => r.idx >= 0);
-    if (repIndexes.length === 0) continue;
+    if (repIndexes.length === 0) return false;
 
     // Reject if the replacement statute itself is negated ("not Decree 252/2026")
     const negatesReplacement = repIndexes.some(({ repNum }) =>
@@ -866,10 +873,10 @@ function isHistoricalReplacementContext(
         "iu"
       ).test(clause)
     );
-    if (negatesReplacement) continue;
+    if (negatesReplacement) return false;
 
     // Reject if operative wording directly governs this expired decree in the clause
-    if (operativeGoverningRe.test(clause)) continue;
+    if (operativeGoverningRe.test(clause)) return false;
 
     const expiredIdx = clause.indexOf(expiredNumYear);
 
@@ -903,9 +910,9 @@ function isHistoricalReplacementContext(
         }
       }
     }
-  }
 
-  return false;
+    return false;
+  });
 }
 
 function buildLineParagraphContexts(lines) {
@@ -936,11 +943,16 @@ function buildLineParagraphContexts(lines) {
     }
     if (!block || isListItem) {
       flush();
-      block = { parts: [trimmed], entries: [{ lineIdx: i, offset: 0, leadTrim: normalized.indexOf(trimmed) }] };
+      block = {
+        parts: [trimmed],
+        length: trimmed.length,
+        entries: [{ lineIdx: i, offset: 0 }],
+      };
     } else {
-      const offset = block.parts.join(" ").length + 1;
+      const offset = block.length + 1;
       block.parts.push(trimmed);
-      block.entries.push({ lineIdx: i, offset, leadTrim: normalized.indexOf(trimmed) });
+      block.length += 1 + trimmed.length;
+      block.entries.push({ lineIdx: i, offset });
     }
   }
   flush();
@@ -2118,6 +2130,47 @@ export class DosLawEcommerceClient {
         };
       }
 
+      // Live parity for explicit historical/replacement context
+      const liveFixture = lookupOfflineFixture({ citedDocNumber: docNumber, canonicalUri: firstUri });
+      const liveReplacements = Array.isArray(liveFixture?.replaced_by_statutes)
+        ? liveFixture.replaced_by_statutes
+        : liveFixture?.replaced_by_doc_number
+          ? [liveFixture.replaced_by_doc_number]
+          : [];
+      if (
+        !isVbhn &&
+        liveFixture &&
+        isHistoricalReplacementContext(
+          liveFixture.doc_number,
+          liveReplacements,
+          citation.claimText,
+          validDate,
+          liveFixture.transition_end_date || null
+        )
+      ) {
+        return {
+          ...citation,
+          mode: "live",
+          asOfDate: validDate,
+          docNumber,
+          canonicalUri: firstUri,
+          verdict: "historical_reference",
+          status: "HISTORICAL_REFERENCE",
+          severity: null,
+          verified: true,
+          superseded: false,
+          historicalReference: true,
+          replacedBy: liveFixture.replaced_by_doc_number || null,
+          isVbhn: false,
+          resolvedUrl,
+          warnings: [
+            ...apiWarnings,
+            `${docNumber} expired; cited in historical/replacement context alongside operative ${liveReplacements.join(" & ")}.`,
+          ],
+          finding: null,
+        };
+      }
+
       return {
         ...citation,
         mode: "live",
@@ -2357,6 +2410,47 @@ export class DosLawEcommerceClient {
           warnings: [
             ...(Array.isArray(apiData.warnings) ? apiData.warnings : []),
             `${uri} was repealed on 2026-07-01 by 122/2025/QH15 & 248/2026/NĐ-CP; recognized solely under Decree 248/2026/NĐ-CP Art. 53 legacy MOIT confirmation transition through ${DECREE_248_2026_ART53_TRANSITION_END_DATE}.`,
+          ],
+          finding: null,
+        };
+      }
+
+      // Live parity for explicit historical/replacement context
+      const liveUriFixture = lookupOfflineFixture({ canonicalUri: uri, citedDocNumber: citation.citedDocNumber });
+      const liveUriReplacements = Array.isArray(liveUriFixture?.replaced_by_statutes)
+        ? liveUriFixture.replaced_by_statutes
+        : liveUriFixture?.replaced_by_doc_number
+          ? [liveUriFixture.replaced_by_doc_number]
+          : [];
+      if (
+        !isVbhn &&
+        liveUriFixture &&
+        isHistoricalReplacementContext(
+          liveUriFixture.doc_number,
+          liveUriReplacements,
+          citation.claimText,
+          validDate,
+          liveUriFixture.transition_end_date || null
+        )
+      ) {
+        return {
+          ...citation,
+          mode: "live",
+          asOfDate: validDate,
+          docNumber: citation.citedDocNumber || uri,
+          canonicalUri: uri,
+          verdict: "historical_reference",
+          status: "HISTORICAL_REFERENCE",
+          severity: null,
+          verified: true,
+          superseded: false,
+          historicalReference: true,
+          replacedBy: liveUriFixture.replaced_by_doc_number || null,
+          isVbhn: false,
+          resolvedUrl,
+          warnings: [
+            ...(Array.isArray(apiData.warnings) ? apiData.warnings : []),
+            `${uri} expired; cited in historical/replacement context alongside operative ${liveUriReplacements.join(" & ")}.`,
           ],
           finding: null,
         };
@@ -4283,21 +4377,52 @@ function auditPolicyClauses(text, asOfDate) {
     const lowOrGoodsRateRe =
       /(?:\blowest\s+(?:applicable\s+)?(?:tax\s+|withholding\s+)?rate\b|\bminimum\s+rate\b|\bdefault(?:s|ing)?\s+to\s+(?:the\s+)?(?:1%|0\.5%|goods\s+rate|zero|0%)|\bgoods\s+(?:tax\s+|withholding\s+)?rate\b|\b(?:1%\s*vat|0\.5%\s*pit)\b|\b(?:0%|zero|no)\s+withholding\b|exempt(?:ed)?\s+from\s+withholding|mức\s+(?:thuế\s+suất\s+)?thấp\s+nhất|tỷ\s+lệ\s*%?\s*thấp\s+nhất|mức\s+hàng\s+hóa|1%\s*gtgt|0[.,]5%\s*tncn|không\s+khấu\s+trừ)/iu;
     const highestRateMarkerRe =
-      /(?:\bhighest\s+(?:applicable\s+)?(?:%|percent(?:age)?\s+)?(?:tax\s+|withholding\s+)?rate\b|tỷ\s+lệ\s*%?\s*cao\s+nhất|mức\s+(?:thuế\s+suất\s+)?cao\s+nhất)/iu;
+      /(?:\bhighest\s+(?:applicable\s+)?(?:%|percent(?:age)?\s+)?(?:tax\s+|withholding\s+)?rate\b|tỷ\s+lệ\s*%?\s*cao\s+nhất|mức\s+(?:thuế\s+suất\s+)?cao\s+nhất)/giu;
+    const negatedHighestPrefixRe =
+      /(?:\b(?:not|never|without|no)\b|\binstead\s+of\b|\brather\s+than\b|không\s+(?:áp\s+dụng|theo|dùng|phải)|thay\s+vì|chứ\s+không)\s*(?:the\s+|applying\s+(?:the\s+)?|using\s+(?:the\s+)?|theo\s+)?$/iu;
+    const explicitHighestNumericRe =
+      /(?:5%\s*(?:vat|gtgt)[^;,.]{0,30}(?:2%|5%)\s*(?:(?:resident|non[- ]resident)\s+)?(?:pit|tncn))/iu;
+    const hasPositiveHighestRate = (str) => {
+      const normalized = normalizeCitationText(str || "");
+      highestRateMarkerRe.lastIndex = 0;
+      let m;
+      while ((m = highestRateMarkerRe.exec(normalized)) !== null) {
+        const prefix = normalized.slice(Math.max(0, m.index - 40), m.index);
+        if (!negatedHighestPrefixRe.test(prefix)) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const extractUndeterminedSegments = (clause) => {
+      // Split comma-separated category lists (e.g. "Goods 1% VAT, services 5% VAT, unclassified 5% VAT")
+      // only when a comma separates distinct category entries with rates so goods rates don't bleed into unclassified.
+      const commaParts = clause.split(/,\s*(?=(?:goods|services|transport|unclassified|undetermined|indeterminate|mixed|hàng\s+hóa|dịch\s+vụ|vận\s+tải|chưa\s+phân\s+loại|không\s+xác\s+định)\b)/iu);
+      const hits = commaParts.filter((part) => undeterminedRe.test(part));
+      return hits.length > 0 ? hits : [clause];
+    };
 
     let art44ViolationHit = null;
+    let hasExplicitNumericUnclassifiedHighest = false;
     for (const para of paragraphs) {
       if (art44ViolationHit) break;
       const clauses = splitLegalClauses(para.text);
       for (const clause of clauses) {
-        if (
-          undeterminedRe.test(clause) &&
-          lowOrGoodsRateRe.test(clause) &&
-          !highestRateMarkerRe.test(clause)
-        ) {
-          art44ViolationHit = { line: para.line, excerpt: para.text.slice(0, 240) };
-          break;
+        if (!undeterminedRe.test(clause)) continue;
+        for (const seg of extractUndeterminedSegments(clause)) {
+          if (explicitHighestNumericRe.test(seg) && !negatedHighestPrefixRe.test(seg)) {
+            hasExplicitNumericUnclassifiedHighest = true;
+          }
+          if (
+            lowOrGoodsRateRe.test(seg) &&
+            !hasPositiveHighestRate(seg) &&
+            !explicitHighestNumericRe.test(seg)
+          ) {
+            art44ViolationHit = { line: para.line, excerpt: para.text.slice(0, 240) };
+            break;
+          }
         }
+        if (art44ViolationHit) break;
       }
     }
 
@@ -4329,8 +4454,9 @@ function auditPolicyClauses(text, asOfDate) {
         /(?:1%\s*(?:vat|gtgt)|goods[^\n]{0,40}1%)/iu.test(normalizedFull) &&
         /(?:5%\s*(?:vat|gtgt)|services[^\n]{0,40}5%)/iu.test(normalizedFull);
       const hasArt44FallbackMention =
-        highestRateMarkerRe.test(normalizedFull) &&
-        (undeterminedRe.test(normalizedFull) || /44\(2\)\(b\)|điều\s+44/iu.test(normalizedFull));
+        hasExplicitNumericUnclassifiedHighest ||
+        (hasPositiveHighestRate(normalizedFull) &&
+          (undeterminedRe.test(normalizedFull) || /44\(2\)\(b\)|điều\s+44/iu.test(normalizedFull)));
       if (definesWithholdingRateSchedule && !hasArt44FallbackMention) {
         findings.push({
           source: "policy_clause",

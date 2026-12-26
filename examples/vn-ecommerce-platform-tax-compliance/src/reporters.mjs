@@ -83,19 +83,27 @@ function formatMdCodeSpan(raw) {
   return `\`\` ${clean.replace(/`/g, "'")} \`\``;
 }
 
-function resolveRuleMetadata(ruleId, timeline) {
-  const is252 = Boolean(timeline?.decree_252_2026_active);
-  const wStatute = is252 ? "Decree 252/2026/NĐ-CP" : "Decree 117/2025/NĐ-CP";
-  const wClause = is252
-    ? "Decree 252/2026/NĐ-CP Ch. III (Arts. 43-46, guiding Law 108/2025/QH15, effective 2026-07-01)"
-    : "Decree 117/2025/NĐ-CP Art. 5 (effective 2025-07-01 through 2026-06-30)";
+function resolveRuleMetadata(ruleId, regime) {
+  const wStatute =
+    regime === "mixed"
+      ? "Decree 117/2025/NĐ-CP (through 2026-06-30) / Decree 252/2026/NĐ-CP (from 2026-07-01)"
+      : regime === "decree_252"
+        ? "Decree 252/2026/NĐ-CP"
+        : "Decree 117/2025/NĐ-CP";
+  const wClause =
+    regime === "mixed"
+      ? "Decree 117/2025/NĐ-CP Art. 5 (through 2026-06-30) or Decree 252/2026/NĐ-CP Ch. III Arts. 43-46 (from 2026-07-01)"
+      : regime === "decree_252"
+        ? "Decree 252/2026/NĐ-CP Ch. III (Arts. 43-46, guiding Law 108/2025/QH15, effective 2026-07-01)"
+        : "Decree 117/2025/NĐ-CP Art. 5 (effective 2025-07-01 through 2026-06-30)";
+  const includes252 = regime === "decree_252" || regime === "mixed";
 
   const table = {
     "decree-117-under-withholding": {
       short: `Platform VAT/PIT under-withholding under ${wStatute}`,
       full: `Payment-enabled e-commerce platform withheld less VAT or PIT than mandated by ${wClause}.`,
-      help: is252
-        ? "Hold seller payout and withhold full statutory VAT & PIT rates (Goods 1%/0.5%-1%, Services 5%/2%-5%, Transport/Attached 3%/1.5%-2%; undetermined category defaults to highest rate 5% VAT + 2%/5% PIT per Art. 44(2)(b))."
+      help: includes252
+        ? "Hold seller payout and withhold full statutory VAT & PIT rates (Goods 1%/0.5%-1%, Services 5%/2%-5%, Transport/Attached 3%/1.5%-2%; from 2026-07-01 undetermined category defaults to highest rate 5% VAT + 2%/5% PIT per Decree 252/2026 Art. 44(2)(b))."
         : "Hold seller payout and withhold full statutory VAT & PIT rates (Goods 1%/0.5%-1%, Services 5%/2%-5%, Transport/Attached 3%/1.5%-2%).",
     },
     "decree-117-over-withholding": {
@@ -197,6 +205,25 @@ export function buildSarifReport(report, { lang = "en", secretsToRedact = [] } =
     safeReport.document?.relPath || safeReport.batch?.relPath || "ecommerce-tax-target";
   const artifactUri = encodeSarifArtifactUri(relPath);
 
+  // Determine the actual statutory regime(s) per ruleId from finding.statutoryRefs so mixed-date
+  // batches (e.g. June 2026 + Dec 2026 orders) never mislabel a Decree 117 finding as Decree 252.
+  const ruleRegimes = new Map();
+  for (const finding of safeReport.allFindings || []) {
+    const rid = String(finding.ruleId || "ecommerce-tax-finding");
+    const refs = Array.isArray(finding.statutoryRefs) ? finding.statutoryRefs : [];
+    const has252 = refs.includes("252/2026/NĐ-CP");
+    const has117 = refs.includes("117/2025/NĐ-CP");
+    const prev = ruleRegimes.get(rid) || { has117: false, has252: false };
+    ruleRegimes.set(rid, { has117: prev.has117 || has117, has252: prev.has252 || has252 });
+  }
+  const getRuleRegime = (rid) => {
+    const seen = ruleRegimes.get(rid);
+    if (seen?.has117 && seen?.has252) return "mixed";
+    if (seen?.has252) return "decree_252";
+    if (seen?.has117) return "decree_117";
+    return safeReport.timeline?.decree_252_2026_active ? "decree_252" : "decree_117";
+  };
+
   for (const finding of safeReport.allFindings || []) {
     const ruleId = String(finding.ruleId || "ecommerce-tax-finding");
     const level = severityToSarifLevel(finding.severity);
@@ -205,10 +232,14 @@ export function buildSarifReport(report, { lang = "en", secretsToRedact = [] } =
     const remediationText = pickLocalizedText(finding.remediation, lang);
 
     if (!rulesById.has(ruleId)) {
-      const meta = resolveRuleMetadata(ruleId, safeReport.timeline);
-      const primaryTaxTag = safeReport.timeline?.decree_252_2026_active
-        ? "decree-252-2026"
-        : "decree-117-2025";
+      const regime = getRuleRegime(ruleId);
+      const meta = resolveRuleMetadata(ruleId, regime);
+      const regimeTags =
+        regime === "mixed"
+          ? ["decree-117-2025", "decree-252-2026"]
+          : regime === "decree_252"
+            ? ["decree-252-2026"]
+            : ["decree-117-2025"];
       rulesById.set(ruleId, {
         id: ruleId,
         name: ruleId
@@ -236,7 +267,7 @@ export function buildSarifReport(report, { lang = "en", secretsToRedact = [] } =
           tags: [
             "vietnam-law",
             "ecommerce-tax",
-            primaryTaxTag,
+            ...regimeTags,
             String(finding.category || "ecommerce_tax_compliance"),
           ],
         },

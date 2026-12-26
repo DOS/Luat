@@ -2301,6 +2301,7 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
     // 1. P1 regression: historical_reference must NOT hide operative reliance on expired 117/2025 across clauses or "before 2026-07-01"
     for (const deceptivePolicy of [
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nDecree 252/2026/NĐ-CP replaces Decree 126/2020/NĐ-CP; the platform withholds VAT & PIT under Decree 117/2025/NĐ-CP.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nDecree 252/2026/NĐ-CP replaces Decree 117/2025/NĐ-CP. The platform withholds VAT & PIT under Decree 117/2025/NĐ-CP.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nThe platform continues to withhold under Decree 117/2025/NĐ-CP, not Decree 252/2026/NĐ-CP, as before 2026-07-01.",
     ]) {
       const res = await auditPolicyDocument({
@@ -2314,10 +2315,29 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       assert.equal(c117?.superseded, true);
     }
 
-    // 2. P1 regression: citing Art. 44(2)(b) / Điều 44 while applying lowest/goods rate MUST still HOLD (EN & VI)
+    // 1b. P1 regression: ineligible Art. 53 claims (post-cutover registration, negated 248/2026, mixed operative clause) MUST HOLD
+    for (const badArt53Policy of [
+      "MOIT online.gov.vn & refund policy (Law 19/2023/QH15).\nThis platform registered in August 2026 under Decree 52/2013/NĐ-CP pursuant to Decree 248/2026/NĐ-CP Art. 53.",
+      "MOIT online.gov.vn & refund policy (Law 19/2023/QH15).\nDecree 52/2013/NĐ-CP, not Decree 248/2026/NĐ-CP Art. 53, governs this platform.",
+      "MOIT online.gov.vn & refund policy (Law 19/2023/QH15).\nConfirmed prior to 2026-07-01 under Decree 52/2013/NĐ-CP under Decree 248/2026/NĐ-CP Art. 53 transition. New sellers register under Decree 52/2013/NĐ-CP.",
+    ]) {
+      const res = await auditPolicyDocument({
+        content: badArt53Policy,
+        asOfDate: "2026-12-26",
+        offline: true,
+      });
+      assert.equal(res.decision, "HOLD", `Must HOLD invalid Art. 53 claim:\n${badArt53Policy}`);
+      assert.ok(
+        res.citations.operative.some((c) => c.docNumber === "52/2013/NĐ-CP" && c.status === "EXPIRED")
+      );
+    }
+
+    // 2. P1 regression: citing Art. 44(2)(b) / Điều 44 or negating "highest rate" while applying lowest/goods rate MUST still HOLD (EN & VI)
     for (const badArt44Policy of [
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions under Decree 252/2026/NĐ-CP Art. 44(2)(b) are withheld at the lowest rate.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nTheo điểm b khoản 2 Điều 44 Nghị định 252/2026/NĐ-CP, giao dịch không xác định được hàng hóa hay dịch vụ áp dụng mức thuế suất thấp nhất (1% GTGT).",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions are withheld at the goods rate, not the highest rate.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nGiao dịch không xác định được hàng hóa hay dịch vụ khấu trừ theo mức hàng hóa, không áp dụng mức cao nhất.",
     ]) {
       const res = await auditPolicyDocument({
         content: badArt44Policy,
@@ -2330,6 +2350,47 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
         `Expected policy-decree-252-art44-2b-unclassified-rate-violation for:\n${badArt44Policy}`
       );
     }
+
+    // 2b. P2 regression: lawful one-sentence withholding schedule with explicit 5% VAT + 2% PIT on unclassified must ALLOW
+    const oneLineLawful = await auditPolicyDocument({
+      content:
+        "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUnder Decree 252/2026/NĐ-CP, the platform withholds: Goods 1% VAT + 0.5% PIT, services 5% VAT + 2% PIT, unclassified transactions 5% VAT + 2% PIT.",
+      asOfDate: "2026-12-26",
+      offline: true,
+    });
+    assert.equal(oneLineLawful.decision, "ALLOW");
+    assert.equal(oneLineLawful.summary.totalFindings, 0);
+
+    // 2c. P2 regression: SARIF rule metadata respects per-order regime on pre-2026-07-01 and mixed-date batches
+    const preOrderPostAsOfBatch = await auditSettlementBatch({
+      input: {
+        orders: [
+          {
+            order_id: "JUNE-SHORT",
+            seller_id: "HKD-J1",
+            seller_type: "household_business",
+            residency_status: "resident",
+            seller_cccd: "001095012345",
+            supply_category: "goods",
+            gross_revenue_vnd: 10_000_000,
+            vat_withheld_vnd: 0,
+            pit_withheld_vnd: 0,
+            settlement_date: "2026-06-30",
+            einvoice_issued: true,
+          },
+        ],
+      },
+      asOfDate: "2026-12-26",
+      offline: true,
+    });
+    const preOrderSarif = buildSarifReport(preOrderPostAsOfBatch);
+    const preUnderRule = preOrderSarif.runs[0].tool.driver.rules.find(
+      (r) => r.id === "decree-117-under-withholding"
+    );
+    assert.ok(preUnderRule.shortDescription.text.includes("117/2025/NĐ-CP"));
+    assert.equal(preUnderRule.shortDescription.text.includes("252/2026/NĐ-CP"), false);
+    assert.ok(preUnderRule.properties.tags.includes("decree-117-2025"));
+    assert.equal(preUnderRule.properties.tags.includes("decree-252-2026"), false);
 
     // 3. P2 regression: hard-wrapped Art. 53 transition across physical lines must be recognized
     const wrappedArt53 = await auditPolicyDocument({
@@ -2404,7 +2465,7 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
     assert.ok(idFinding?.riskSummary.en.includes("Art. 11"));
     assert.ok(idFinding?.riskSummary.vi.includes("Điều 11"));
 
-    // 6. P2 regression: live mode parity for Decree 248/2026 Art. 53 transition (ALLOW on 2026-12-26, HOLD on 2027-07-01)
+    // 6. P2 regression: live mode parity for Decree 248/2026 Art. 53 transition & historical replacement
     const mockArt53Api = http.createServer((req, res) => {
       const chunks = [];
       req.on("data", (c) => chunks.push(c));
@@ -2412,7 +2473,15 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
         const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
         res.writeHead(200, { "Content-Type": "application/json" });
         if (req.url === "/v1/law/citations/verify") {
-          const isOld = body.cited_doc_number === "52/2013/NĐ-CP";
+          const isOld = body.cited_doc_number === "52/2013/NĐ-CP" || body.cited_doc_number === "117/2025/NĐ-CP";
+          const uri =
+            body.cited_doc_number === "52/2013/NĐ-CP"
+              ? "vn/nd/2013/52-nd-cp"
+              : body.cited_doc_number === "117/2025/NĐ-CP"
+                ? "vn/nd/2025/117-nd-cp"
+                : body.cited_doc_number === "252/2026/NĐ-CP"
+                  ? "vn/nd/2026/252-nd-cp"
+                  : "vn/nd/2026/248-nd-cp";
           res.end(
             JSON.stringify({
               verdict: isOld ? "expired" : "supported",
@@ -2422,7 +2491,7 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
                 query_as_of_date: body.as_of_date,
                 answer_mode: "extractive",
                 confidence: "high",
-                evidence: [{ node_uri: isOld ? "vn/nd/2013/52-nd-cp" : "vn/nd/2026/248-nd-cp", doc_number: body.cited_doc_number }],
+                evidence: [{ node_uri: uri, doc_number: body.cited_doc_number }],
                 wiki_context: [],
                 warnings: [],
               },
@@ -2449,7 +2518,7 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       const { port } = mockArt53Api.address();
       const baseUrl = `http://127.0.0.1:${port}/v1/law`;
       const liveArt53Doc =
-        "Confirmed with MOIT (https://online.gov.vn/) prior to 2026-07-01 under Decree 52/2013/NĐ-CP (vn/nd/2013/52-nd-cp) and operating under Decree 248/2026/NĐ-CP Art. 53 transition through 2027-06-30.\nRefund & complaint channel per Law 19/2023/QH15.";
+        "Confirmed with MOIT (https://online.gov.vn/) prior to 2026-07-01 under Decree 52/2013/NĐ-CP (vn/nd/2013/52-nd-cp) and operating under Decree 248/2026/NĐ-CP Art. 53 transition through 2027-06-30.\nDecree 252/2026/NĐ-CP (replacing Decree 117/2025/NĐ-CP) governs withholding.\nRefund & complaint channel per Law 19/2023/QH15.";
 
       const liveDuring = await auditPolicyDocument({
         content: liveArt53Doc,
@@ -2464,6 +2533,22 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
         liveDuring.citations.operative.filter((c) => c.status === "TRANSITIONAL").length,
         2
       );
+      assert.equal(
+        liveDuring.citations.operative.find((c) => c.docNumber === "117/2025/NĐ-CP")?.status,
+        "HISTORICAL_REFERENCE"
+      );
+
+      // Ineligible post-cutover registration under Art. 53 must HOLD in live mode too
+      const liveIneligible = await auditPolicyDocument({
+        content:
+          "MOIT online.gov.vn & refund channel (Law 19/2023/QH15).\nRegistered in August 2026 under Decree 52/2013/NĐ-CP pursuant to Decree 248/2026/NĐ-CP Art. 53.",
+        asOfDate: "2026-12-26",
+        offline: false,
+        apiKey: "dos_sk_mock_art53_live_0001",
+        baseUrl,
+        allowLoopback: true,
+      });
+      assert.equal(liveIneligible.decision, "HOLD");
 
       const liveAfter = await auditPolicyDocument({
         content: liveArt53Doc,
