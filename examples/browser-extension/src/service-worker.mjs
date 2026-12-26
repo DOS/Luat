@@ -17,6 +17,7 @@ import {
   isProcedureSlug,
   isValidCaseLawSlug,
   isValidCuratedTemplateId,
+  isValidIsoDate,
   isValidProcedureCodeOrSlug,
   isValidTaxCode,
   isValidTemplateId,
@@ -1044,6 +1045,18 @@ export function registerServiceWorker(chromeApi, deps = {}) {
         if (!text) {
           return { ok: false, error: "Compliance scan text must be a non-empty string." };
         }
+        const rawAsOfDate =
+          typeof message.asOfDate === "string" && message.asOfDate.trim()
+            ? message.asOfDate.trim()
+            : typeof message.as_of_date === "string" && message.as_of_date.trim()
+              ? message.as_of_date.trim()
+              : undefined;
+        if (rawAsOfDate !== undefined && !isValidIsoDate(rawAsOfDate)) {
+          return {
+            ok: false,
+            error: "Invalid asOfDate/as_of_date (expected YYYY-MM-DD).",
+          };
+        }
         const storedConfig = await readStoredConfig();
         const requestId =
           typeof message.requestId === "string" && message.requestId.trim()
@@ -1055,7 +1068,7 @@ export function registerServiceWorker(chromeApi, deps = {}) {
           tab: "compliance",
           action: "compliance_scan",
           vertical: typeof message.vertical === "string" ? message.vertical : "all",
-          asOfDate: typeof message.asOfDate === "string" ? message.asOfDate : undefined,
+          asOfDate: rawAsOfDate,
           liveVerify:
             typeof message.liveVerify === "boolean"
               ? message.liveVerify

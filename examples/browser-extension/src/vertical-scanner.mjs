@@ -452,9 +452,9 @@ export function detect545TthcAndHsInText(text, asOfDate) {
       hsSet.add(m[1].replace(/ +/g, ""));
     }
   }
-  // 2. Explicitly prefixed bare 8-digit HS codes (e.g. "Mã HS: 19011020", "HS 21011111") — never reject as dates
+  // 2. Explicitly prefixed bare 8-digit HS codes (e.g. "Mã HS: 19011020", "HS 21011111") — never reject as dates, require left word boundary (avoid "6 months 20250101")
   const hsPrefixedRe =
-    /(?:m[aã]\s*(?:s[oố]\s*)?hs|hs\s*(?:code)?)\s*[:#-]?\s*(\d{8})(?!\d)/giu;
+    /(?<![\p{L}\p{M}\p{N}_])(?:m[aã]\s*(?:s[oố]\s*)?hs|hs\s*(?:code)?)\s*[:#-]?\s*(\d{8})(?!\d)/giu;
   for (const m of safeText.matchAll(hsPrefixedRe)) {
     hsSet.add(m[1]);
   }
@@ -534,8 +534,9 @@ export function extractVndAmounts(text) {
       unit === "billion" ||
       unit === "bn";
     // Treat dot-grouped thousands (e.g. "1.200 tỷ", "1.200.000 tỷ", "1.200 triệu") or comma-grouped thousands before triệu/million
-    const isDotGroupedThousands = /^\d{1,3}(?:\.\d{3})+$/.test(numToken);
-    const isCommaGroupedThousands = /^\d{1,3}(?:,\d{3})+$/.test(numToken);
+    // Require non-zero leading digit so "0.500 tỷ" stays decimal 0.5 tỷ (500M VND), not 500 tỷ
+    const isDotGroupedThousands = /^[1-9]\d{0,2}(?:\.\d{3})+$/.test(numToken);
+    const isCommaGroupedThousands = /^[1-9]\d{0,2}(?:,\d{3})+$/.test(numToken);
     const rawNum =
       isDotGroupedThousands || (!isBillion && isCommaGroupedThousands)
         ? numToken.replace(/[.,]/g, "")
@@ -563,13 +564,15 @@ export function extractVndAmounts(text) {
     coveredRanges.some(([s, e]) => idx >= s && idx < e);
 
   const FOREIGN_PREFIX_RE = /(?:[$€£¥]|(?:usd|eur|gbp|jpy|sgd|aud|cny|rmb|krw|usdt|usdc|btc|eth)\s*)$/iu;
-  const FOREIGN_OR_COUNT_SUFFIX_RE =
-    /^\s*(?:[$€£¥]|(?:usd|eur|gbp|jpy|sgd|aud|cny|rmb|krw|usdt|usdc|btc|eth|dollars?|euros?|pounds?|users?|customers?|accounts?|downloads?|views?|people|ng[uư][oờ]i|kh[aá]ch\s+h[aà]ng|t[aà]i\s+kho[aả]n|l[uư][oợ]t)(?![\p{L}\p{M}\p{N}]))/iu;
+  const FOREIGN_SUFFIX_RE =
+    /^\s*(?:[$€£¥]|(?:usd|eur|gbp|jpy|sgd|aud|cny|rmb|krw|usdt|usdc|btc|eth|dollars?|euros?|pounds?)(?![\p{L}\p{M}\p{N}]))/iu;
+  const COUNT_NOUN_SUFFIX_RE =
+    /^\s*(?:users?|customers?|accounts?|downloads?|views?|people|ng[uư][oờ]i|kh[aá]ch\s+h[aà]ng|t[aà]i\s+kho[aả]n|l[uư][oợ]t)(?![\p{L}\p{M}\p{N}])/iu;
 
   // 1b. Suffix/unit-scaled forms:
   //     - English "million"/"mn"/"billion"/"bn"/"M" REQUIRE an explicit VND/đồng/₫ marker (avoid "500 million users" / "10 million USD")
   //     - Vietnamese "tỷ"/"tỉ" reject ratio/rate compounds ("tỷ lệ", "tỷ giá", "tỷ suất", "tỷ trọng", "tỷ số")
-  //     - Vietnamese "triệu"/"tr"/"tỷ"/"tỉ" reject adjacent foreign currency ("10 triệu USD") or count nouns ("5 triệu người")
+  //     - Vietnamese "triệu"/"tr"/"tỷ"/"tỉ" reject adjacent foreign currency ("10 triệu USD") or count nouns ("5 triệu người") when no explicit VND marker was captured
   const scaledRe =
     /(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{1,6}(?:[.,]\d{1,3})?)\s*(t[ỷỉ](?!\s+(?:l[eệ]|gi[aá]|su[aấ]t|tr[oọ]ng|s[oố])(?![\p{L}\p{M}\p{N}]))|tri[eệ]u|tr|(?:billion|bn|million|mn|m)(?=\s*(?:vnd|vn[đd]|₫|[đd][oồ]ng|\/(?:tx|day|gd|ng[aà]y|l[aầ]n))))(?![\p{L}\p{M}\p{N}])(\s*(?:vnd|vn[đd]|₫|[đd][oồ]ng|[đd](?![\p{L}\p{M}\p{N}])))?/giu;
   for (const m of safeText.matchAll(scaledRe)) {
@@ -578,7 +581,12 @@ export function extractVndAmounts(text) {
     if (isCovered(start)) continue;
     const beforeSnippet = safeText.slice(Math.max(0, start - 10), start);
     const afterSnippet = safeText.slice(end, Math.min(safeText.length, end + 24));
-    if (FOREIGN_PREFIX_RE.test(beforeSnippet) || FOREIGN_OR_COUNT_SUFFIX_RE.test(afterSnippet)) {
+    const hasExplicitVndSuffix = Boolean(m[3] && m[3].trim());
+    if (
+      FOREIGN_PREFIX_RE.test(beforeSnippet) ||
+      FOREIGN_SUFFIX_RE.test(afterSnippet) ||
+      (!hasExplicitVndSuffix && COUNT_NOUN_SUFFIX_RE.test(afterSnippet))
+    ) {
       continue;
     }
     const amountVnd = computeScaled(m[1], m[2]);
@@ -638,15 +646,19 @@ function extractUsdAmounts(text) {
     const raw = m[1] ?? m[3];
     const u = (m[2] ?? m[4]).toLowerCase();
     const isBillion = (u.startsWith("t") && u !== "tr" && !u.startsWith("tri")) || u === "billion" || u === "bn";
-    const isDotGrouped = /^\d{1,3}(?:\.\d{3})+$/.test(raw);
-    const isCommaGrouped = /^\d{1,3}(?:,\d{3})+$/.test(raw);
+    const isDotGrouped = /^[1-9]\d{0,2}(?:\.\d{3})+$/.test(raw);
+    const isCommaGrouped = /^[1-9]\d{0,2}(?:,\d{3})+$/.test(raw);
     const rawNum =
       isDotGrouped || (!isBillion && isCommaGrouped)
         ? raw.replace(/[.,]/g, "")
         : raw.replace(",", ".");
     const num = Number(rawNum);
     if (Number.isFinite(num) && num > 0) {
-      out.push({ amountUsd: Math.round(num * (isBillion ? 1_000_000_000 : 1_000_000)), matchedText: m[0].trim() });
+      out.push({
+        amountUsd: Math.round(num * (isBillion ? 1_000_000_000 : 1_000_000)),
+        matchedText: m[0].trim(),
+        index: m.index ?? 0,
+      });
     }
   }
   const plainUsdRe =
@@ -655,7 +667,7 @@ function extractUsdAmounts(text) {
     const digits = (m[1] ?? m[2]).replace(/[.,]/g, "");
     const num = Number(digits);
     if (Number.isFinite(num) && num > 0) {
-      out.push({ amountUsd: num, matchedText: m[0].trim() });
+      out.push({ amountUsd: num, matchedText: m[0].trim(), index: m.index ?? 0 });
     }
   }
   return out;
@@ -688,6 +700,14 @@ function extractClauseAt(text, matchIndex) {
     }
   }
   return text.slice(start, end);
+}
+
+const EXCLUSIVE_UPPER_BOUND_RE =
+  /(?:(?<![\p{L}\p{M}\p{N}])(?:d[uư][oớ]i|ch[uư]a\s+[đd][eế]n|nh[oỏ]\s+h[oơ]n|[ií]t\s+h[oơ]n|under|below|less\s+than|fewer\s+than)\s*|(?<![<>=])<(?!\s*=)\s*)$/iu;
+
+function isExclusiveUpperBound(text, matchIndex) {
+  const before = text.slice(Math.max(0, matchIndex - 28), matchIndex);
+  return EXCLUSIVE_UPPER_BOUND_RE.test(before);
 }
 
 function parsePercentage(raw) {
@@ -958,7 +978,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         // Allow grouped VND numbers & "(" before percentage (e.g. "đặt cọc 300.000.000 đồng (10% giá bán)")
         // and natural English order ("10% deposit"), while excluding "(bao gồm tiền đặt cọc): 30%" and sentence breaks
         const depositForwardRe =
-          /(?:[đd][aặ]t\s+c[oọ]c|ti[eề]n\s+c[oọ]c|off[- ]?plan\s+deposit|reservation\s+deposit|deposit)(?:[^,;.)%\n]|[.,](?=\d)){0,55}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
+          /(?:[đd][aặ]t\s+c[oọ]c|ti[eề]n\s+c[oọ]c|off[- ]?plan\s+deposit|reservation\s+deposit|deposit)(?:[^,;.)%\n]|[.,](?=\d)|,(?=\s*(?:t[uư][oơ]ng\s+[đd][uư][oơ]ng|t[uư][oơ]ng\s+[uứ]ng|b[aằ]ng|chi[eế]m|equivalent\s+to|equal\s+to|representing))){0,75}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
         const depositBackwardRe =
           /(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^,;.()%\n]{0,20}?(?:off[- ]?plan\s+deposit|reservation\s+deposit|deposit|[đd][aặ]t\s+c[oọ]c|ti[eề]n\s+c[oọ]c)/giu;
         const depositIncludedBeforeRe =
@@ -1260,19 +1280,36 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       vertical === "fintech_aml" || AML_TX_CONTEXT_RE.test(text);
 
     // 400M VND AML LVR (eff. 2023-12-01) / 500M VND Domestic EFT (eff. 2025-11-01) — select MAX qualifying amount
+    // Skip exclusive upper bounds at threshold (e.g. "dưới 400 triệu đồng", "under 400M VND")
     const maxVndAmount = vndAmounts.reduce(
       (best, cur) => (!best || cur.amountVnd > best.amountVnd ? cur : best),
       null
     );
+    const maxLvrVndAmount = vndAmounts.reduce((best, cur) => {
+      if (
+        cur.amountVnd === FINTECH_AML_THRESHOLDS_VND.AML_LVR_VND &&
+        isExclusiveUpperBound(text, cur.index)
+      ) {
+        return best;
+      }
+      return !best || cur.amountVnd > best.amountVnd ? cur : best;
+    }, null);
     if (
       asOfDate >= CUTOVER_DATES.DECISION_11_2023 &&
       hasAmlTxContext &&
-      maxVndAmount &&
-      maxVndAmount.amountVnd >= FINTECH_AML_THRESHOLDS_VND.AML_LVR_VND
+      maxLvrVndAmount &&
+      maxLvrVndAmount.amountVnd >= FINTECH_AML_THRESHOLDS_VND.AML_LVR_VND
     ) {
       const triggersEft =
         asOfDate >= CUTOVER_DATES.CIRCULAR_27_2025 &&
-        maxVndAmount.amountVnd >= FINTECH_AML_THRESHOLDS_VND.AML_DOMESTIC_EFT_VND;
+        vndAmounts.some(
+          (cur) =>
+            cur.amountVnd >= FINTECH_AML_THRESHOLDS_VND.AML_DOMESTIC_EFT_VND &&
+            !(
+              cur.amountVnd === FINTECH_AML_THRESHOLDS_VND.AML_DOMESTIC_EFT_VND &&
+              isExclusiveUpperBound(text, cur.index)
+            )
+        );
       addFinding({
         id: "fintech-aml-400m-lvr",
         vertical: "fintech_aml",
@@ -1283,18 +1320,18 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
           ? "14/2022/QH15 Art. 25; 11/2023/QĐ-TTg; 27/2025/TT-NHNN"
           : "14/2022/QH15 Art. 25; 11/2023/QĐ-TTg",
         title_vi: triggersEft
-          ? `Kích hoạt ngưỡng báo cáo AML ≥ 400 triệu & EFT nội địa ≥ 500 triệu VND (${maxVndAmount.matchedText})`
-          : `Kích hoạt ngưỡng báo cáo giao dịch giá trị lớn AML ≥ 400 triệu VND (${maxVndAmount.matchedText})`,
+          ? `Kích hoạt ngưỡng báo cáo AML ≥ 400 triệu & EFT nội địa ≥ 500 triệu VND (${maxLvrVndAmount.matchedText})`
+          : `Kích hoạt ngưỡng báo cáo giao dịch giá trị lớn AML ≥ 400 triệu VND (${maxLvrVndAmount.matchedText})`,
         title_en: triggersEft
-          ? `AML Large-Value (>=400M VND) & Domestic EFT (>=500M VND) Reporting Triggered (${maxVndAmount.matchedText})`
-          : `AML Large-Value Transaction Report (LVR >= 400M VND) Triggered (${maxVndAmount.matchedText})`,
+          ? `AML Large-Value (>=400M VND) & Domestic EFT (>=500M VND) Reporting Triggered (${maxLvrVndAmount.matchedText})`
+          : `AML Large-Value Transaction Report (LVR >= 400M VND) Triggered (${maxLvrVndAmount.matchedText})`,
         detail_vi: triggersEft
           ? "Giao dịch từ 400.000.000 VND trở lên phải rà soát báo cáo giá trị lớn (LVR) theo QĐ 11/2023/QĐ-TTg & Luật 14/2022/QH15; chuyển tiền điện tử nội địa ≥ 500.000.000 VND hoặc quốc tế ≥ 1.000 USD phải báo cáo EFT theo TT 27/2025/TT-NHNN."
           : "Giao dịch từ 400.000.000 VND trở lên phải rà soát báo cáo giao dịch có giá trị lớn (LVR) gửi Cục Phòng, chống rửa tiền (NHNN) theo QĐ 11/2023/QĐ-TTg & Điều 25 Luật 14/2022/QH15.",
         detail_en: triggersEft
           ? "Transactions >= 400,000,000 VND trigger mandatory AML Large-Value Reporting (Decision 11/2023/QĐ-TTg & Law 14/2022/QH15); domestic EFT >= 500,000,000 VND or cross-border >= USD 1,000 triggers EFT reporting under Circular 27/2025/TT-NHNN."
           : "Transactions >= 400,000,000 VND trigger mandatory AML Large-Value Transaction Reporting (LVR) to the SBV AML Department under Decision 11/2023/QĐ-TTg & Art. 25 Law 14/2022/QH15.",
-        matched_text: maxVndAmount.matchedText,
+        matched_text: maxLvrVndAmount.matchedText,
         recommended_endpoint: "POST /v1/law/risk/lookup",
       });
     }
@@ -1302,10 +1339,12 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
     // Cross-border USD EFT >= USD 1,000 (Circular 27/2025/TT-NHNN, eff. 2025-11-01)
     if (asOfDate >= CUTOVER_DATES.CIRCULAR_27_2025 && hasAmlTxContext) {
       const usdAmounts = extractUsdAmounts(text);
-      const maxUsd = usdAmounts.reduce(
-        (best, cur) => (!best || cur.amountUsd > best.amountUsd ? cur : best),
-        null
-      );
+      const maxUsd = usdAmounts.reduce((best, cur) => {
+        if (cur.amountUsd === 1_000 && isExclusiveUpperBound(text, cur.index)) {
+          return best;
+        }
+        return !best || cur.amountUsd > best.amountUsd ? cur : best;
+      }, null);
       if (maxUsd && maxUsd.amountUsd >= 1_000) {
         const hasCrossBorderCue =
           /(?:qu[oố]c\s+t[eế]|xuy[eê]n\s+bi[eê]n\s+gi[oớ]i|n[uư][oớ]c\s+ngo[aà]i|cross[- ]?border|overseas|international\s+(?:wire|transfer|remittance|payment)|foreign\s+(?:account|bank|beneficiary|remittance)|swift|iban|wire\s+transfer|remittance|offshore|singapore|hong\s*kong|united\s+states|usa|u\.s\.|japan|korea|europe|australia)/iu.test(
@@ -1495,11 +1534,18 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       const clause = extractClauseAt(text, cashPaymentMatch.index ?? 0);
       const clauseAmounts = extractVndAmounts(clause);
       const clauseVatCashTx = clauseAmounts.reduce(
-        (best, cur) =>
-          cur.amountVnd >= FINTECH_AML_THRESHOLDS_VND.VAT_CASHLESS_VND &&
-          (!best || cur.amountVnd > best.amountVnd)
+        (best, cur) => {
+          if (
+            cur.amountVnd === FINTECH_AML_THRESHOLDS_VND.VAT_CASHLESS_VND &&
+            isExclusiveUpperBound(clause, cur.index)
+          ) {
+            return best;
+          }
+          return cur.amountVnd >= FINTECH_AML_THRESHOLDS_VND.VAT_CASHLESS_VND &&
+            (!best || cur.amountVnd > best.amountVnd)
             ? cur
-            : best,
+            : best;
+        },
         null
       );
       if (!clauseVatCashTx) continue;

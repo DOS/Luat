@@ -930,6 +930,28 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     });
     assert.equal(noCodesLive.response.ok, true);
     assert.equal(noCodesLive.response.data.live_verified, false);
+
+    // 5. SCAN_COMPLIANCE accepts snake_case as_of_date and rejects malformed dates fail-closed
+    const snakeHistorical = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+      text: "Theo Nghị định 01/2021/NĐ-CP đăng ký doanh nghiệp.",
+      vertical: "all",
+      as_of_date: "2024-06-01",
+      live_verify: false,
+    });
+    assert.equal(snakeHistorical.response.ok, true);
+    assert.equal(snakeHistorical.response.data.as_of_date, "2024-06-01");
+    assert.equal(
+      snakeHistorical.response.data.findings.some((f) => f.code === "DECREE_01_2021_SUPERSEDED"),
+      false
+    );
+    const badDate = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+      text: "Theo Nghị định 01/2021/NĐ-CP.",
+      as_of_date: "2026-02-30",
+    });
+    assert.equal(badDate.response.ok, false);
+    assert.match(badDate.response.error, /YYYY-MM-DD/);
   });
 
   it("escalates compliance decision fail-safe on live drift (HOLD) or live API error (WARN)", async () => {

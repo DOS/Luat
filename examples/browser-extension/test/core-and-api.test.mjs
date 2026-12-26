@@ -1996,8 +1996,63 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       false
     );
 
-    // 38. Birth dates before 1990 (e.g. 1985.05.12) must NOT be misclassified as HS codes without customs context
-    const birthDateText = detect545TthcAndHsInText("Ngày sinh khách hàng: 1985.05.12");
+    // 38. Birth dates before 1990 (e.g. 1985.05.12) & words ending in "hs" ("6 months 20250101") must NOT be HS codes
+    const birthDateText = detect545TthcAndHsInText("Ngày sinh khách hàng: 1985.05.12; duration 6 months 20250101");
     assert.equal(birthDateText.hs.length, 0);
+
+    // 39. Exclusive upper-bound phrasing ("dưới 5 triệu", "under 5M", "dưới 400 triệu") must NOT trigger >= threshold HOLD
+    const vatUnder5mVi = scanVietnamVerticalCompliance(
+      "Hóa đơn dưới 5 triệu đồng được thanh toán bằng tiền mặt.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      vatUnder5mVi.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+      false
+    );
+    const vatUnder5mEn = scanVietnamVerticalCompliance(
+      "Invoices under 5 million VND may be paid in cash.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      vatUnder5mEn.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+      false
+    );
+    const amlUnder400m = scanVietnamVerticalCompliance(
+      "Giao dịch chuyển khoản dưới 400 triệu đồng không phải báo cáo giá trị lớn.",
+      { vertical: "fintech_aml", asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      amlUnder400m.findings.some((f) => f.code === "FINTECH_AML_400M_LVR_TRIGGERED"),
+      false
+    );
+
+    // 40. Off-plan deposit with equivalence comma ("đặt cọc 300.000.000 đồng, tương đương 10%") MUST be caught, while non-equivalence comma still breaks
+    const depositEquivComma = scanVietnamVerticalCompliance(
+      "Bên mua căn hộ đặt cọc 300.000.000 đồng, tương đương 10% giá bán.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.ok(depositEquivComma.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"));
+    const depositNonEquivComma = scanVietnamVerticalCompliance(
+      "Bên mua căn hộ đặt cọc 5%, đợt 1 thanh toán 30% giá bán.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      depositNonEquivComma.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"),
+      false
+    );
+
+    // 41. Explicit VND marker followed by "người thụ hưởng" must NOT be dropped as a count noun; "0.500 tỷ" must be 500M (not 500B)
+    const beneficiaryVnd = scanVietnamVerticalCompliance(
+      "Chuyển khoản 500 triệu đồng người thụ hưởng: Nguyễn Văn A.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      beneficiaryVnd.findings.some((f) => f.code === "FINTECH_AML_LVR_AND_EFT_TRIGGERED")
+    );
+    const leadingZeroDecimal = extractVndAmounts("Giá trị 0.500 tỷ đồng");
+    assert.deepEqual(
+      leadingZeroDecimal.map((a) => a.amountVnd),
+      [500_000_000]
+    );
   });
 });
