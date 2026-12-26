@@ -2018,11 +2018,11 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
   const leadingNoProhibitionConflictRe =
     /(?<![\p{L}\p{N}])(?:reject(?:ed)?|block(?:ed)?|deni(?:ed|es)|declin(?:ed|es)|prohibit(?:ed)?|forbid(?:den)?)(?![\p{L}\p{N}])/iu;
   const subjectRefusalClauseRe =
-    /(?:(?<![\p{L}\p{N}])(?:who|that|which)\s+(?:cannot|can['’]t|can\s+not|refuse(?:s|d)?)|(?<![\p{L}\p{N}])khách\s+hàng\s+(?:từ\s+chối|không\s+thể|không\s+được\s+cấp|chưa\s+được\s+cấp|không\s+có))/iu;
+    /(?:(?<![\p{L}\p{N}])(?:who|that|which)\s+(?:cannot|can['’]t|can\s+not|refuse(?:s|d)?)|(?<![\p{L}\p{N}])khách\s+hàng\s+(?:từ\s+chối|không\s+thể|không\s+được\s+cấp|chưa\s+được\s+cấp|không\s+có)|(?<![\p{L}\p{N}])(?:if|when|whenever|in\s+case|in\s+the\s+event|khi|nếu|trường\s+hợp)\s+(?:(?:the|a|an|their)\s+)?(?:biometric|face|fingerprint|cccd|vneid|sinh\s+trắc\s+học)(?:[^,.;]{0,48})(?:fail(?:s|ed)?|reject(?:s|ed)?|declin(?:e[sd]?)|deni(?:e[sd]?)|block(?:s|ed)?|bị\s+(?:từ\s+chối|lỗi|chặn)|không\s+(?:thành\s+công|khớp|được)))/iu;
   const bioAfterSplitRe =
-    /(?:,(?!\d)|;)|(?<![\p{L}\p{N}])(?:and|but|or|while|whereas|và|nhưng|(?:when|if|unless|where|whenever|khi|nếu|trừ\s+khi)(?!\s+(?:above|over|below|under|exceeding|at\s+least|at\s+most|greater\s+than|less\s+than|more\s+than|up\s+to|trên|dưới|vượt|từ|>=|<=|>|<|\d)))(?![\p{L}\p{N}])/iu;
+    /(?:,(?!\d)|;)|(?<![\p{L}\p{N}])(?:and|but|or|while|whereas|và|nhưng|in\s+case|in\s+the\s+event|because|since|after|once|trong\s+trường\s+hợp|trường\s+hợp|sau\s+khi|do|vì|(?:when|if|unless|where|whenever|khi|nếu|trừ\s+khi)(?!\s+(?:above|over|below|under|exceeding|at\s+least|at\s+most|greater\s+than|less\s+than|more\s+than|up\s+to|trên|dưới|vượt|từ|>=|<=|>|<|\d)))(?![\p{L}\p{N}])/iu;
   const bioBeforeSplitRe =
-    /(?:,(?!\d)|;)|(?<![\p{L}\p{N}])(?:and|but|or|while|whereas|và|nhưng|may(?!\s+not(?![\p{L}\p{N}]))|can(?!['’]t(?![\p{L}\p{N}])|\s+not(?![\p{L}\p{N}]))|(?<!(?:not|cannot|can['’]t|never)\s+)(?:use|using)|(?<!không\s)được\s+phép|có\s+thể)(?![\p{L}\p{N}])/iu;
+    /(?:,(?!\d)|;)|(?<![\p{L}\p{N}])(?:and|but|or|while|whereas|then|và|nhưng|thì|may(?!\s+not(?![\p{L}\p{N}]))|can(?!['’]t(?![\p{L}\p{N}])|\s+not(?![\p{L}\p{N}]))|(?<!(?:not|cannot|can['’]t|never)\s+)(?:use|using)|(?<!không\s)được\s+phép|có\s+thể)(?![\p{L}\p{N}])/iu;
   const bioKeywordRe = /(?:biometric|sinh\s+trắc\s+học)/iu;
 
   const isSingleWaiverMatchProhibited = (clause, match) => {
@@ -2205,16 +2205,24 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
             waiverToSubIdx.set(waiverMatch, subIdx);
           }
 
+          const ownAmountOrUpperRe =
+            /(?:\d|(?<![\p{L}\p{N}])(?:above|over|exceeding|more\s+than|greater\s+than|trên|vượt)(?![\p{L}\p{N}])|>)/iu;
+          const independentActionVerbRe =
+            /(?<![\p{L}\p{N}])(?:require(?:s|d)?|must|shall|should|use(?:s|d)?|allow(?:s|ed)?|permit(?:s|ted)?|cần|dùng|phải|yêu\s+cầu|cho\s+phép)(?![\p{L}\p{N}])/iu;
+
           for (const waiverMatch of unprohibitedWaivers) {
             const idx = waiverToSubIdx.get(waiverMatch);
             const predicateSegments = [subclauses[idx].text];
             if (
               idx > 0 &&
               plainCommaSepRe.test(subclauses[idx].leadingSep) &&
-              !subHasUnprohibitedWaiver.has(idx - 1)
+              !subHasUnprohibitedWaiver.has(idx - 1) &&
+              !ownAmountOrUpperRe.test(subclauses[idx].text)
             ) {
               for (let j = idx - 1; j >= 0; j -= 1) {
-                if (subHasUnprohibitedWaiver.has(j)) break;
+                if (subHasUnprohibitedWaiver.has(j) || independentActionVerbRe.test(subclauses[j].text)) {
+                  break;
+                }
                 predicateSegments.push(subclauses[j].text);
                 if (bioContrastiveSepRe.test(subclauses[j].leadingSep)) break;
               }
