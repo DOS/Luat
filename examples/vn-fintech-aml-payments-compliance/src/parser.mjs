@@ -64,6 +64,12 @@ const HEADER_ALIASES = Object.freeze({
   so_tien: "amount_vnd",
   so_tien_vnd: "amount_vnd",
 
+  currency: "currency",
+  currency_code: "currency",
+  ccy: "currency",
+  loai_tien: "currency",
+  don_vi_tien_te: "currency",
+
   payment_channel: "payment_channel",
   channel: "payment_channel",
   payment_method: "payment_channel",
@@ -365,7 +371,21 @@ function cleanOptionalString(raw) {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function normalizeRawTransactionRecord(rawObj, index, { defaultTxDate = null, sourceLine = null } = {}) {
+function normalizeCurrencyCode(raw) {
+  const cleaned = cleanOptionalString(raw);
+  if (!cleaned) return null;
+  const upper = cleaned.toUpperCase();
+  if (upper === "VND" || upper === "VNĐ" || normalizeAsciiSlug(cleaned) === "dong") {
+    return "VND";
+  }
+  return upper;
+}
+
+function normalizeRawTransactionRecord(
+  rawObj,
+  index,
+  { defaultTxDate = null, defaultCurrency = null, sourceLine = null } = {}
+) {
   const mapped = Object.create(null);
   for (const [rawKey, rawVal] of Object.entries(rawObj ?? {})) {
     const key = normalizeHeaderName(rawKey);
@@ -380,6 +400,7 @@ function normalizeRawTransactionRecord(rawObj, index, { defaultTxDate = null, so
 
   const txId = cleanOptionalString(mapped.tx_id) ?? `TX-${String(index + 1).padStart(3, "0")}`;
   const amountVnd = parseStrictMoneyVnd(mapped.amount_vnd);
+  const currency = normalizeCurrencyCode(mapped.currency) ?? defaultCurrency ?? "VND";
   const explicitDate = cleanOptionalString(mapped.tx_date);
   const authMethod = normalizeAsciiSlug(mapped.auth_method) || "none";
 
@@ -418,6 +439,7 @@ function normalizeRawTransactionRecord(rawObj, index, { defaultTxDate = null, so
     counterparty_name: cleanOptionalString(mapped.counterparty_name),
     tx_date: explicitDate ?? defaultTxDate ?? null,
     amount_vnd: amountVnd,
+    currency,
     payment_channel: normalizePaymentChannel(mapped.payment_channel),
     auth_method: authMethod,
     biometric_verified: biometricVerified,
@@ -514,11 +536,15 @@ export function parseJsonTransactions(
   let batchId = null;
   let envelopeAsOfDate = defaultTxDate;
   let rowDefaultDate = defaultTxDate;
+  let envelopeCurrency = null;
 
   if (Array.isArray(parsed)) {
     rawItems = parsed;
   } else if (parsed && typeof parsed === "object") {
     batchId = cleanOptionalString(parsed.batch_id ?? parsed.disbursement_id ?? parsed.settlement_id);
+    envelopeCurrency = normalizeCurrencyCode(
+      parsed.currency ?? parsed.currency_code ?? parsed.ccy ?? parsed.loai_tien
+    );
     const parsedAsOf = cleanOptionalString(parsed.as_of_date);
     const parsedBatchTxDate = cleanOptionalString(parsed.tx_date ?? parsed.batch_date);
     if (parsedAsOf) {
@@ -559,6 +585,7 @@ export function parseJsonTransactions(
     }
     return normalizeRawTransactionRecord(item, idx, {
       defaultTxDate: rowDefaultDate,
+      defaultCurrency: envelopeCurrency,
       sourceLine: null,
     });
   });

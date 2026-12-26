@@ -1391,6 +1391,38 @@ export class DosLawFintechClient {
         },
         statutoryRefs: [docNumber],
       };
+    } else if (
+      (verdict === "supported" || verdict === "partially_supported") &&
+      evidenceItems.length === 0
+    ) {
+      status = "INSUFFICIENT_EVIDENCE";
+      severity = "high";
+      warnings.push(
+        `DOS Legal API returned verdict="${verdict}" with empty evidence array for ${docNumber} as of ${validDate}.`
+      );
+      finding = {
+        source: "citation",
+        ruleId: "citation-insufficient-evidence",
+        category: "citation_verification",
+        severity: "high",
+        line: citation.line ?? null,
+        txId: citation.txId || null,
+        customerId: citation.customerId || null,
+        excerpt: claimText,
+        title: {
+          en: `Fail-closed: DOS Legal API returned no primary evidence for ${docNumber}`,
+          vi: `Khóa an toàn (fail-closed): DOS Legal API không trả về bằng chứng văn bản gốc cho ${docNumber}`,
+        },
+        riskSummary: {
+          en: `EvidencePack contained zero evidence provisions for ${docNumber} (verdict="${verdict}") on ${validDate}; fail-closed citation gate forces HOLD.`,
+          vi: `EvidencePack không có điều khoản chứng cứ nào cho ${docNumber} (verdict="${verdict}") tại ngày ${validDate}; hệ thống khóa an toàn HOLD.`,
+        },
+        remediation: {
+          en: `Verify the operative primary text of ${docNumber} directly on https://luat.app/ before relying on this citation.`,
+          vi: `Đối chiếu trực tiếp văn bản quy phạm gốc ${docNumber} trên https://luat.app/ trước khi áp dụng.`,
+        },
+        statutoryRefs: [docNumber],
+      };
     } else if (isHistoricalReplacement) {
       status = "HISTORICAL_SUPERSEDED_REFERENCE";
       severity = null;
@@ -1521,35 +1553,6 @@ export class DosLawFintechClient {
           en: `Verify the operative primary statute text for ${docNumber} on https://luat.app/ instead of relying solely on VBHN.`,
           vi: `Đối chiếu trực tiếp văn bản quy phạm gốc của ${docNumber} trên https://luat.app/ thay vì chỉ dựa vào VBHN.`,
         },
-      };
-    } else if (verdict === "supported" && partitioned.operative.length === 0) {
-      status = "INSUFFICIENT_EVIDENCE";
-      severity = "high";
-      warnings.push(
-        `DOS Legal API returned verdict="supported" with empty operative evidence array for ${docNumber} as of ${validDate}.`
-      );
-      finding = {
-        source: "citation",
-        ruleId: "citation-insufficient-evidence",
-        category: "citation_verification",
-        severity: "high",
-        line: citation.line ?? null,
-        txId: citation.txId || null,
-        customerId: citation.customerId || null,
-        excerpt: claimText,
-        title: {
-          en: `Fail-closed: DOS Legal API returned no operative primary evidence for ${docNumber}`,
-          vi: `Khóa an toàn (fail-closed): DOS Legal API không trả về bằng chứng văn bản gốc cho ${docNumber}`,
-        },
-        riskSummary: {
-          en: `EvidencePack contained zero operative primary provisions for ${docNumber} on ${validDate}; fail-closed citation gate forces HOLD.`,
-          vi: `EvidencePack không có điều khoản quy phạm gốc nào cho ${docNumber} tại ngày ${validDate}; hệ thống khóa an toàn HOLD.`,
-        },
-        remediation: {
-          en: `Verify the operative primary text of ${docNumber} directly on https://luat.app/ before relying on this citation.`,
-          vi: `Đối chiếu trực tiếp văn bản quy phạm gốc ${docNumber} trên https://luat.app/ trước khi áp dụng.`,
-        },
-        statutoryRefs: [docNumber],
       };
     }
 
@@ -2714,12 +2717,39 @@ export async function auditPaymentBatch({
       }
     }
 
-    const validAmount =
+    const normalizedCurrency = tx.currency || "VND";
+    const isSupportedCurrency = normalizedCurrency === "VND";
+    if (!isSupportedCurrency) {
+      txFindings.push({
+        source: "payment_rule",
+        ruleId: "tx-unsupported-currency",
+        category: "data_integrity",
+        severity: "high",
+        line: findingLine,
+        txId: tx.tx_id,
+        customerId: tx.customer_id || null,
+        excerpt: `currency="${normalizedCurrency}", amount=${String(tx.amount_vnd)}`,
+        title: {
+          en: `Transaction ${tx.tx_id} uses non-VND currency "${normalizedCurrency}" (fail-closed HOLD)`,
+          vi: `Giao dịch ${tx.tx_id} sử dụng đơn vị tiền tệ không phải VND "${normalizedCurrency}" (khóa an toàn HOLD)`,
+        },
+        riskSummary: {
+          en: `Vietnam AML (400M VND), SBV biometric (10M/20M VND), and VAT (5M VND) statutory thresholds are denominated in VND; auditing foreign-currency amount "${normalizedCurrency}" directly as VND would silently bypass statutory gates.`,
+          vi: `Các ngưỡng AML (400 triệu VND), sinh trắc học NHNN (10/20 triệu VND) và GTGT (5 triệu VND) tính theo VND; không thể đối chiếu trực tiếp số tiền "${normalizedCurrency}" như VND.`,
+        },
+        remediation: {
+          en: "Convert foreign-currency transfers to VND using the applicable SBV / commercial bank settlement rate and supply amount_vnd with currency=VND before re-auditing.",
+          vi: "Quy đổi giao dịch ngoại tệ sang VND theo tỷ giá thanh toán áp dụng và cung cấp amount_vnd cùng currency=VND trước khi kiểm tra lại.",
+        },
+      });
+    }
+
+    const validNumericAmount =
       typeof tx.amount_vnd === "number" &&
       Number.isFinite(tx.amount_vnd) &&
       tx.amount_vnd > 0 &&
       tx.amount_vnd <= MAX_TX_AMOUNT_VND;
-    if (!validAmount) {
+    if (!validNumericAmount) {
       txFindings.push({
         source: "payment_rule",
         ruleId: "tx-invalid-amount",
@@ -2743,6 +2773,7 @@ export async function auditPaymentBatch({
         },
       });
     }
+    const validAmount = validNumericAmount && isSupportedCurrency;
 
     if (!tx.customer_id) {
       const cddBasis = getCddStatutoryBasis(effectiveDate);
@@ -3547,6 +3578,7 @@ export async function auditPaymentBatch({
       counterparty_tax_code: tx.counterparty_tax_code,
       tx_date: tx.effective_date,
       amount_vnd: tx.valid_amount ? tx.amount_vnd : null,
+      currency: tx.currency || "VND",
       payment_channel: tx.payment_channel,
       auth_method: tx.auth_method,
       biometric_verified: hasBiometricAuthentication(tx),

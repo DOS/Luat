@@ -1251,8 +1251,8 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
         )
       );
 
-      // Regression 3: Live HTTP 200 response missing required EvidencePack (or supported with empty evidence[])
-      // must fail closed (HOLD), never silently default evidence to [] and return ALLOW
+      // Regression 3: Live HTTP 200 response missing required EvidencePack (or supported/partially_supported with
+      // empty evidence[], including effective_on_date: null) must fail closed (HOLD), never downgrade to WARN/ALLOW
       for (const badPayload of [
         { verdict: "supported", citation_exists: true, effective_on_date: true },
         {
@@ -1263,6 +1263,18 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
         },
         {
           verdict: "supported",
+          citation_exists: true,
+          effective_on_date: true,
+          evidence_pack: { confidence: "high", evidence: [], warnings: [] },
+        },
+        {
+          verdict: "supported",
+          citation_exists: true,
+          effective_on_date: null,
+          evidence_pack: { confidence: "high", evidence: [], warnings: [] },
+        },
+        {
+          verdict: "partially_supported",
           citation_exists: true,
           effective_on_date: true,
           evidence_pack: { confidence: "high", evidence: [], warnings: [] },
@@ -1287,6 +1299,51 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
           `Expected fail-closed HOLD for invalid/empty EvidencePack: ${JSON.stringify(badPayload)}`
         );
       }
+
+      // Regression 6 (P1): Non-VND currency rows (CSV column & JSON envelope) must fail closed (tx-unsupported-currency / HOLD)
+      // and be excluded from VND totals so USD/EUR wires never silently pass as tiny VND amounts
+      const usdCsvBatch = await auditPaymentBatch({
+        input:
+          "tx_id,customer_id,tx_date,amount,currency,payment_channel,auth_method,ekyc_status\n" +
+          "USD-1,C-FX,2026-07-01,50000,USD,swift,otp_sms,verified\n" +
+          "VND-1,C-FX,2026-07-01,5000000,VND,bank_transfer,otp_sms,verified\n",
+        format: "csv",
+        asOfDate: "2026-07-01",
+        offline: true,
+      });
+      assert.equal(usdCsvBatch.decision, "HOLD");
+      assert.ok(
+        usdCsvBatch.allFindings.some(
+          (f) => f.ruleId === "tx-unsupported-currency" && f.severity === "high" && f.txId === "USD-1"
+        )
+      );
+      assert.equal(usdCsvBatch.batch.totalVolumeVnd, 5_000_000, "USD row must be excluded from VND totals");
+
+      const eurJsonBatch = await auditPaymentBatch({
+        batch: {
+          batch_id: "FX-EUR-01",
+          as_of_date: "2026-07-01",
+          currency: "EUR",
+          transactions: [
+            {
+              tx_id: "EUR-1",
+              customer_id: "C-EUR",
+              amount: 25000,
+              payment_channel: "international_wire",
+              auth_method: "otp_sms",
+              ekyc_status: "verified",
+            },
+          ],
+        },
+        offline: true,
+      });
+      assert.equal(eurJsonBatch.decision, "HOLD");
+      assert.ok(
+        eurJsonBatch.allFindings.some(
+          (f) => f.ruleId === "tx-unsupported-currency" && f.severity === "high" && f.txId === "EUR-1"
+        )
+      );
+      assert.equal(eurJsonBatch.batch.totalVolumeVnd, 0);
 
       // Regression 4: Expired statute in historical-replacement phrasing returning confidence="insufficient_evidence"
       // must fail closed to HOLD (never cleared by historical-replacement exception)
