@@ -2305,5 +2305,62 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       viAmountBeforeCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED")
     );
     assert.ok(viAmountBeforeCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+
+    // 53. Deposit refund / penalty / forfeiture shares ("hoàn trả 100% tiền đặt cọc", "phạt 10% tiền đặt cọc", "refund 100% of the deposit") must ALLOW
+    for (const lawfulDepositShare of [
+      "Chủ đầu tư căn hộ hoàn trả 100% tiền đặt cọc cho bên mua.",
+      "Hợp đồng căn hộ: phạt 10% tiền đặt cọc nếu vi phạm nghĩa vụ.",
+      "Off-plan apartment developer shall refund 100% of the deposit upon cancellation.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(lawfulDepositShare, { asOfDate: "2026-07-01" });
+      assert.equal(
+        res.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"),
+        false,
+        `Must not flag deposit cap on refund/penalty clause: ${lawfulDepositShare}`
+      );
+    }
+
+    // 54. Comma-separated compliant SBV biometric restatement must NOT trigger bypass HOLD; bare "tổng số tiền 15 triệu" (no day cue) MUST trigger HOLD
+    const compliantSbvComma = scanVietnamVerticalCompliance(
+      "Giao dịch chuyển khoản dưới 10 triệu đồng không cần sinh trắc học, giao dịch trên 10 triệu đồng bắt buộc sinh trắc học.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      compliantSbvComma.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION"),
+      false
+    );
+    const bareTotal15mBypass = scanVietnamVerticalCompliance(
+      "Chuyển khoản tổng số tiền 15 triệu đồng không cần sinh trắc học.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      bareTotal15mBypass.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION")
+    );
+
+    // 55. "transfer or cash" / "chuyển khoản hoặc tiền mặt" must trigger Art. 48 & VAT 5M (and respect negations)
+    const viTransferOrCash = scanVietnamVerticalCompliance(
+      "Bên mua căn hộ thanh toán 50 triệu đồng bằng chuyển khoản hoặc tiền mặt.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(viTransferOrCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"));
+    assert.ok(viTransferOrCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+    const enTransferOrCash = scanVietnamVerticalCompliance(
+      "Real estate developer: the buyer may pay 50,000,000 VND by bank transfer or cash.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(enTransferOrCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"));
+    assert.ok(enTransferOrCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+    const enNegatedByCash = scanVietnamVerticalCompliance(
+      "Real estate developer: the buyer shall not pay 50,000,000 VND by bank transfer or cash.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      enNegatedByCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"),
+      false
+    );
+    assert.equal(
+      enNegatedByCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+      false
+    );
   });
 });

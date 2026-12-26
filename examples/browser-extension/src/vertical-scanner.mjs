@@ -734,7 +734,8 @@ function isNegatedCashPhrase(text, matchIndex, matchLength = 0) {
       /(?:kh[oô]ng(?:\s+(?:ph[aả]i|d[uù]ng|[đd][uư][oợ]c(?:\s+ph[eé]p)?|nh[aậ]n|ch[aấ]p\s+nh[aậ]n))?|thay\s+v[iì]|(?:nghi[eê]m\s+)?c[aấ]m)\s+(?:(?:vi[eệ]c|ph[eé]p)\s+)?(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t$/iu.test(
         matchedSpan
       ) ||
-      /(?:not|never|no|instead\s+of|rather\s+than)\s+in\s+cash$/iu.test(matchedSpan) ||
+      /(?:not|never|no|instead\s+of|rather\s+than)\s+(?:in|by)\s+cash$/iu.test(matchedSpan) ||
+      /\bneither\b[^.;\n]{0,30}\bnor\s+(?:(?:in|by)\s+)?cash$/iu.test(matchedSpan) ||
       /\b(?:must\s+not|may\s+not|shall\s+not|cannot|can't|do\s+not|does\s+not|will\s+not)\s+(?:be\s+)?(?:pay|paid|settle|settled|collect|collected)\b/iu.test(
         matchedSpan
       )
@@ -1027,7 +1028,9 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         const depositIncludedBeforeRe =
           /(?:bao\s+g[oồ]m(?:\s+c[aả])?|g[oồ]m(?:\s+c[aả])?|including(?:\s+the)?)\s+(?:ti[eề]n\s+)?$/iu;
         const depositBackwardRejectGapRe =
-          /(?<![\p{L}\p{M}\p{N}])(?:bao\s+g[oồ]m|g[oồ]m|including|sau\s+khi|after|v[aà]|and)(?![\p{L}\p{M}\p{N}])|[-–—]/iu;
+          /(?<![\p{L}\p{M}\p{N}])(?:bao\s+g[oồ]m|g[oồ]m|including|sau\s+khi|after|v[aà]|and|of(?:\s+the)?)(?![\p{L}\p{M}\p{N}])|[-–—]/iu;
+        const depositShareCueRe =
+          /(?<![\p{L}\p{M}\p{N}])(?:ho[aà]n\s+tr[aả]|ho[aà]n\s+l[aạ]i|tr[aả]\s+l[aạ]i|b[oồ]i\s+th[uư][oờ]ng|ph[aạ]t|m[aấ]t|kh[aấ]u\s+tr[uừ]|gi[uữ]\s+l[aạ]i|refunds?|returns?|forfeits?|forfeiture|penalty|deducts?)(?![\p{L}\p{M}\p{N}])/iu;
         const depositForwardRejectGapRe =
           /(?<![\p{L}\p{M}\p{N}])(?:v[aà]|and|then|sau\s+[đd][oó]|ti[eế]p\s+theo|khi\s+k[yý]|on\s+(?:contract\s+)?signing)(?![\p{L}\p{M}\p{N}])/iu;
         const initialPaymentCueRe =
@@ -1047,7 +1050,9 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
             const clauseOffset = text.lastIndexOf(beforeClause, matchIdx);
             const precedingInClause = text.slice(clauseOffset >= 0 ? clauseOffset : Math.max(0, matchIdx - 48), matchIdx);
             const subClauseBefore = precedingInClause.split(",").pop() ?? "";
-            if (initialPaymentCueRe.test(subClauseBefore)) continue;
+            if (initialPaymentCueRe.test(subClauseBefore) || depositShareCueRe.test(subClauseBefore)) {
+              continue;
+            }
           } else {
             if (precedingPercentBoundRe.test(beforeDeposit)) continue;
             if (depositForwardRejectGapRe.test(m[0])) continue;
@@ -1286,9 +1291,10 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       const cashVerbRePart = `${UNICODE_BOUNDARY_START}(?:thanh\\s+to[aá]n|[đd][aặ]t\\s+c[oọ]c|nh[aậ]n|[đd][oó]ng|(?<!b[aà]n\\s+)giao|n[oộ]p|thu|tr[aả])${UNICODE_BOUNDARY_END}`;
       const cashStopRePart = `(?:ti[eề]n\\s+m[aặ]t|${cashVerbRePart})`;
       const enCashVerbRePart = `${UNICODE_BOUNDARY_START}(?:pay|pays|paid|payable|payments?|settle|settled|collect|collected)${UNICODE_BOUNDARY_END}`;
-      const enCashStopRePart = `(?:in\\s+cash|${enCashVerbRePart})`;
+      const enCashTerminalRePart = `${UNICODE_BOUNDARY_START}(?:in|by|or|and)\\s+cash${UNICODE_BOUNDARY_END}`;
+      const enCashStopRePart = `(?:${enCashTerminalRePart}|${enCashVerbRePart})`;
       const cashRe = new RegExp(
-        `(?:${cashVerbRePart}(?:\\s+(?:b[aằ]ng\\s+)?ti[eề]n\\s+m[aặ]t|(?:(?!${cashStopRePart})[^.;\\n]){1,60}?(?:b[aằ]ng|(?:vnd|vn[đd]|₫|[đd][oồ]ng|tri[eệ]u|t[ỷỉ]))\\s+ti[eề]n\\s+m[aặ]t)|${enCashVerbRePart}(?:\\s+in\\s+cash|(?:(?!${enCashStopRePart})[^.;\\n]){1,60}?${UNICODE_BOUNDARY_START}in\\s+cash${UNICODE_BOUNDARY_END})|${UNICODE_BOUNDARY_START}cash\\s+payments?${UNICODE_BOUNDARY_END})`,
+        `(?:${cashVerbRePart}(?:\\s+(?:b[aằ]ng\\s+)?ti[eề]n\\s+m[aặ]t|(?:(?!${cashStopRePart})[^.;\\n]){1,60}?(?:b[aằ]ng|(?:ho[aặ]c|hay|v[aà])(?:\\s+b[aằ]ng)?|(?:vnd|vn[đd]|₫|[đd][oồ]ng|tri[eệ]u|t[ỷỉ]))\\s+ti[eề]n\\s+m[aặ]t)|${enCashVerbRePart}(?:\\s+(?:in|by)\\s+cash|(?:(?!${enCashStopRePart})[^.;\\n]){1,60}?${enCashTerminalRePart})|${UNICODE_BOUNDARY_START}cash\\s+payments?${UNICODE_BOUNDARY_END})`,
         "giu"
       );
       for (const m of text.matchAll(cashRe)) {
@@ -1527,7 +1533,8 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         /(?:[đd][eế]n|d[uư][oớ]i|kh[oô]ng\s+qu[aá]|t[oố]i\s+[đd]a|<=|≤|under|below|up\s+to|at\s+most)\s*(?:10\s*(?:tri[eệ]u|tr|million|m\b)|10[.,]000[.,]000)/iu;
 
       const dailyCueAfterRe = /^\s*(?:\/\s*(?:ng[aà]y|day)|m[oỗ]i\s+ng[aà]y|trong\s+ng[aà]y|h[aà]ng\s+ng[aà]y|daily|per\s+day)/iu;
-      const dailyCueBeforeRe = /(?:t[oổ]ng(?:\s+s[oố]\s+ti[eề]n)?|cumulative|daily|trong\s+ng[aà]y|h[aà]ng\s+ng[aà]y)[^.;\n]{0,24}$/iu;
+      const dailyCueBeforeRe =
+        /(?:daily|per\s+day|trong\s+ng[aà]y|h[aà]ng\s+ng[aà]y|m[oỗ]i\s+ng[aà]y)[^.;\n]{0,28}$/iu;
       const negatedUpperCapBeforeRe =
         /(?:kh[oô]ng\s+(?:v[uư][oợ]t\s+)?qu[aá]|t[oố]i\s+[đd]a|<=|≤|at\s+most|up\s+to|no\s+more\s+than)\s*$/iu;
       const exclusiveLowerBeforeRe =
@@ -1556,17 +1563,43 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         return { exceeds: false, isDaily };
       };
 
+      const bypassSubSplitRe =
+        /(?:,(?!\d)|(?<![\p{L}\p{M}\p{N}])(?:c[oò]n|nh[uư]ng|trong\s+khi|whereas|while|but|however)(?![\p{L}\p{M}\p{N}]))/giu;
+      const positiveBioReqAfterRe =
+        /^[^,.;\n]{0,40}?(?:(?:b[aắ]t\s+bu[oộ]c|ph[aả]i|y[eê]u\s+c[aầ]u)\s+(?:x[aá]c\s+th[uự]c\s+)?sinh\s+tr[aắ]c|(?:must|requires?)\s+(?:strong\s+)?biometric)/iu;
+
       let activeBypassMatch = null;
       let bypassClauseExceedsLimit = false;
       for (const bm of text.matchAll(bypassRe)) {
-        const clause = extractClauseAt(text, bm.index ?? 0);
-        const clauseAmounts = extractVndAmounts(clause);
+        const bmIdx = bm.index ?? 0;
+        const clause = extractClauseAt(text, bmIdx);
+        const clauseOffset = text.lastIndexOf(clause, bmIdx);
+        const relBm = Math.max(0, bmIdx - (clauseOffset >= 0 ? clauseOffset : bmIdx));
+        let subStart = 0;
+        let subEnd = clause.length;
+        for (const sm of clause.matchAll(bypassSubSplitRe)) {
+          const sIdx = sm.index ?? 0;
+          const sEnd = sIdx + sm[0].length;
+          if (sEnd <= relBm) {
+            subStart = sEnd;
+          } else if (sIdx >= relBm + bm[0].length) {
+            subEnd = sIdx;
+            break;
+          }
+        }
+        const bypassSubClause = clause.slice(subStart, subEnd);
+        const clauseAmounts = extractVndAmounts(bypassSubClause).filter((amt) => {
+          const afterAmt = bypassSubClause.slice(amt.index + amt.matchedText.length);
+          return !positiveBioReqAfterRe.test(afterAmt);
+        });
         // Classify each amount as daily (<= 20M exempt) vs per-transaction (<= 10M exempt), honoring "trên 10 triệu" / "10 triệu trở lên"
-        const clauseExceedsAnyLimit = clauseAmounts.some((amt) => exceedsSbvLimit(clause, amt).exceeds);
+        const clauseExceedsAnyLimit = clauseAmounts.some(
+          (amt) => exceedsSbvLimit(bypassSubClause, amt).exceeds
+        );
         if (clauseAmounts.length > 0 && !clauseExceedsAnyLimit) {
           continue;
         }
-        if (clauseAmounts.length === 0 && exemptSub10mRe.test(clause)) {
+        if (clauseAmounts.length === 0 && exemptSub10mRe.test(bypassSubClause)) {
           continue;
         }
         activeBypassMatch = bm;
@@ -1658,9 +1691,10 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
     const vatCashVerbPart = `${UNICODE_BOUNDARY_START}(?:thanh\\s+to[aá]n|[đd][aặ]t\\s+c[oọ]c|nh[aậ]n|[đd][oó]ng|(?<!b[aà]n\\s+)giao|tr[aả]|n[oộ]p|thu)${UNICODE_BOUNDARY_END}`;
     const vatCashStopPart = `(?:ti[eề]n\\s+m[aặ]t|${vatCashVerbPart})`;
     const vatEnCashVerbPart = `${UNICODE_BOUNDARY_START}(?:pay|pays|paid|payable|payments?|settle|settled|collect|collected)${UNICODE_BOUNDARY_END}`;
-    const vatEnCashStopPart = `(?:in\\s+cash|${vatEnCashVerbPart})`;
+    const vatEnCashTerminalPart = `${UNICODE_BOUNDARY_START}(?:in|by|or|and)\\s+cash${UNICODE_BOUNDARY_END}`;
+    const vatEnCashStopPart = `(?:${vatEnCashTerminalPart}|${vatEnCashVerbPart})`;
     const cashPaymentRe = new RegExp(
-      `(?:${vatCashVerbPart}(?:\\s+(?:b[aằ]ng\\s+)?ti[eề]n\\s+m[aặ]t|(?:(?!${vatCashStopPart})[^.;\\n]){1,60}?(?:b[aằ]ng|(?:vnd|vn[đd]|₫|[đd][oồ]ng|tri[eệ]u|t[ỷỉ]))\\s+ti[eề]n\\s+m[aặ]t)|h[oó]a\\s+[đd][oơ]n\\s+ti[eề]n\\s+m[aặ]t|cod\\s+ti[eề]n\\s+m[aặ]t|${vatEnCashVerbPart}(?:\\s+in\\s+cash|(?:(?!${vatEnCashStopPart})[^.;\\n]){1,60}?${UNICODE_BOUNDARY_START}in\\s+cash${UNICODE_BOUNDARY_END})|${UNICODE_BOUNDARY_START}(?:cash\\s+invoice|cash\\s+payments?|cod\\s+cash)${UNICODE_BOUNDARY_END})`,
+      `(?:${vatCashVerbPart}(?:\\s+(?:b[aằ]ng\\s+)?ti[eề]n\\s+m[aặ]t|(?:(?!${vatCashStopPart})[^.;\\n]){1,60}?(?:b[aằ]ng|(?:ho[aặ]c|hay|v[aà])(?:\\s+b[aằ]ng)?|(?:vnd|vn[đd]|₫|[đd][oồ]ng|tri[eệ]u|t[ỷỉ]))\\s+ti[eề]n\\s+m[aặ]t)|h[oó]a\\s+[đd][oơ]n\\s+ti[eề]n\\s+m[aặ]t|cod\\s+ti[eề]n\\s+m[aặ]t|${vatEnCashVerbPart}(?:\\s+(?:in|by)\\s+cash|(?:(?!${vatEnCashStopPart})[^.;\\n]){1,60}?${vatEnCashTerminalPart})|${UNICODE_BOUNDARY_START}(?:cash\\s+invoice|cash\\s+payments?|cod\\s+cash)${UNICODE_BOUNDARY_END})`,
       "giu"
     );
     for (const cashPaymentMatch of text.matchAll(cashPaymentRe)) {
