@@ -2221,5 +2221,89 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     assert.ok(
       pre2024ReOnly.findings.some((f) => f.code === "RE_PRE_2024_CUTOVER_NOT_EVALUATED")
     );
+
+    // 49. Negated upper bounds ("không dưới", "not less than", "not under") mean >= threshold and MUST trigger HOLD
+    const notUnder400m = scanVietnamVerticalCompliance(
+      "Giao dịch chuyển khoản không dưới 400 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(notUnder400m.findings.some((f) => f.code === "FINTECH_AML_400M_LVR_TRIGGERED"));
+    const notLessThan500m = scanVietnamVerticalCompliance(
+      "Electronic bank transfer not less than 500 million VND.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(notLessThan500m.findings.some((f) => f.code === "FINTECH_AML_LVR_AND_EFT_TRIGGERED"));
+    const notUnder1000Usd = scanVietnamVerticalCompliance(
+      "International wire transfer not under USD 1,000 to Singapore.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      notUnder1000Usd.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_TRIGGERED")
+    );
+    const notLessThan5mCash = scanVietnamVerticalCompliance(
+      "Hóa đơn thanh toán bằng tiền mặt không ít hơn 5 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      notLessThan5mCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK")
+    );
+
+    // 50. "khi nhận thông báo" is NOT a handover/certificate milestone — 40% initial & 80% pre-handover MUST trigger HOLD
+    const initOnNotice = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Đợt 1 thanh toán 40% khi nhận thông báo nộp tiền.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(initOnNotice.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"));
+    const preHandoverOnNotice = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Trước khi bàn giao, bên mua thanh toán 80% khi nhận thông báo.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      preHandoverOnNotice.findings.some((f) => f.code === "RE_PRE_HANDOVER_DOMESTIC_EXCEEDS_70_PCT")
+    );
+
+    // 51. Single sentence contrasting domestic (70%) and FDI (60%) developers MUST catch FDI 60% breach
+    const domesticAndFdiSameSentence = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ trong nước thu trước bàn giao 70%, chủ đầu tư FDI thu trước bàn giao 60%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      domesticAndFdiSameSentence.findings.some(
+        (f) => f.code === "RE_PRE_HANDOVER_FDI_EXCEEDS_50_PCT"
+      )
+    );
+
+    // 52. Split English cash ("pay 50,000,000 VND in cash", "pay in cash") & VI amount-before-tiền-mặt ("thanh toán 50 triệu đồng tiền mặt")
+    const enSplitCash = scanVietnamVerticalCompliance(
+      "Real estate developer: the buyer shall pay 50,000,000 VND in cash.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(enSplitCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"));
+    assert.ok(enSplitCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+    const enVatPayInCash = scanVietnamVerticalCompliance(
+      "Customers may pay in cash for invoices of 20 million VND.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(enVatPayInCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+    const enNegatedSplitCash = scanVietnamVerticalCompliance(
+      "Real estate developer: the buyer shall not pay 50,000,000 VND in cash; payment of 50,000,000 VND via bank transfer, not in cash.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      enNegatedSplitCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"),
+      false
+    );
+    assert.equal(
+      enNegatedSplitCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+      false
+    );
+    const viAmountBeforeCash = scanVietnamVerticalCompliance(
+      "Bên mua căn hộ thanh toán 50 triệu đồng tiền mặt.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      viAmountBeforeCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED")
+    );
+    assert.ok(viAmountBeforeCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
   });
 });

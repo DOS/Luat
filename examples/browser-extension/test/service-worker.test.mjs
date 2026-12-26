@@ -972,6 +972,23 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     });
     assert.equal(lookupBadDate.response.ok, false);
     assert.match(lookupBadDate.response.error, /YYYY-MM-DD/);
+
+    // 7. DOS_LAW_LOOKUP with action="impact" forwards snake_case project_id
+    const impactRes = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      action: "impact",
+      doc_uri: "vn://law/qh15/2023/29",
+      date_a: "2024-08-01",
+      date_b: "2026-07-01",
+      project_id: "11111111-1111-4111-8111-111111111111",
+    });
+    assert.equal(impactRes.response.ok, true);
+    const impactCall = fetchCalls.find((c) => c.url.includes("/compliance/impact"));
+    assert.ok(impactCall);
+    assert.equal(
+      JSON.parse(impactCall.init.body).project_id,
+      "11111111-1111-4111-8111-111111111111"
+    );
   });
 
   it("escalates compliance decision fail-safe on live drift (HOLD) or live API error (WARN)", async () => {

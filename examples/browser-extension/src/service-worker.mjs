@@ -291,6 +291,7 @@ async function performDefaultLookup({
   periodYm,
   entityProfile,
   entityProfileId,
+  projectId,
   baseUrl,
   apiKey,
   fetchImpl = globalThis.fetch,
@@ -422,6 +423,7 @@ async function performDefaultLookup({
       dateB,
       entityProfile,
       entityProfileId,
+      projectId,
     });
   }
   if (effectiveAction === "entitlements") {
@@ -1017,6 +1019,12 @@ export function registerServiceWorker(chromeApi, deps = {}) {
               ? message.entityProfileId
               : typeof message.entity_profile_id === "string"
                 ? message.entity_profile_id
+                : undefined,
+          projectId:
+            typeof message.projectId === "string"
+              ? message.projectId
+              : typeof message.project_id === "string"
+                ? message.project_id
                 : undefined,
           baseUrl,
           apiKey: storedConfig.apiKey,
