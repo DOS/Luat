@@ -542,9 +542,17 @@ export function parseJsonTransactions(
     rawItems = parsed;
   } else if (parsed && typeof parsed === "object") {
     batchId = cleanOptionalString(parsed.batch_id ?? parsed.disbursement_id ?? parsed.settlement_id);
-    envelopeCurrency = normalizeCurrencyCode(
-      parsed.currency ?? parsed.currency_code ?? parsed.ccy ?? parsed.loai_tien
-    );
+    for (const [rawKey, rawVal] of Object.entries(parsed)) {
+      if (normalizeHeaderName(rawKey) !== "currency") continue;
+      const candidate = normalizeCurrencyCode(rawVal);
+      if (!candidate) continue;
+      if (envelopeCurrency && envelopeCurrency !== candidate) {
+        throw new Error(
+          `Conflicting envelope currency fields ("${envelopeCurrency}" vs "${candidate}" via "${rawKey}").`
+        );
+      }
+      envelopeCurrency = candidate;
+    }
     const parsedAsOf = cleanOptionalString(parsed.as_of_date);
     const parsedBatchTxDate = cleanOptionalString(parsed.tx_date ?? parsed.batch_date);
     if (parsedAsOf) {

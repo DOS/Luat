@@ -1345,6 +1345,53 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       );
       assert.equal(eurJsonBatch.batch.totalVolumeVnd, 0);
 
+      // Envelope currency case-insensitive & alias coverage (Currency, don_vi_tien_te, empty+populated alias, conflict)
+      for (const envExtra of [
+        { Currency: "USD" },
+        { don_vi_tien_te: "SGD" },
+        { currency: "", currency_code: "JPY" },
+      ]) {
+        const fxEnvBatch = await auditPaymentBatch({
+          batch: {
+            as_of_date: "2026-07-01",
+            ...envExtra,
+            transactions: [
+              {
+                tx_id: "FX-ENV-1",
+                customer_id: "C-FX-ENV",
+                amount: 10000,
+                payment_channel: "swift",
+                auth_method: "otp_sms",
+                ekyc_status: "verified",
+              },
+            ],
+          },
+          offline: true,
+        });
+        assert.equal(fxEnvBatch.decision, "HOLD", `Expected HOLD for envelope ${JSON.stringify(envExtra)}`);
+        assert.ok(fxEnvBatch.allFindings.some((f) => f.ruleId === "tx-unsupported-currency"));
+        assert.equal(fxEnvBatch.batch.totalVolumeVnd, 0);
+      }
+      await assert.rejects(
+        () =>
+          auditPaymentBatch({
+            batch: {
+              currency: "USD",
+              currency_code: "EUR",
+              transactions: [
+                {
+                  tx_id: "FX-CONFLICT",
+                  customer_id: "C-FX",
+                  amount: 1000,
+                  payment_channel: "swift",
+                },
+              ],
+            },
+            offline: true,
+          }),
+        /Conflicting envelope currency/
+      );
+
       // Regression 4: Expired statute in historical-replacement phrasing returning confidence="insufficient_evidence"
       // must fail closed to HOLD (never cleared by historical-replacement exception)
       const histInsufficientDoc = await auditComplianceDocument({
