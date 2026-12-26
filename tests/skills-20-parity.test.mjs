@@ -396,10 +396,17 @@ describe("DOS/Luat 20 Vietnam Enterprise & Vertical Agent Skills Parity (Issue #
       "https://thuongmaidientu.gdt.gov.vn/",
       "https://hoadondientu.gdt.gov.vn/",
       "https://online.gov.vn/",
+      "POST /risk/invoice-check",
       "examples/vn-ecommerce-platform-tax-compliance/src/cli.mjs",
+      "Note on starter scope (`>= 2026-07-01`)",
     ]) {
       assert.ok(content.includes(marker), `vn-ecommerce-tax-117-2025 missing required marker: ${marker}`);
     }
+    assert.equal(
+      content.includes("invoice-vendor-check"),
+      false,
+      "vn-ecommerce-tax-117-2025 must use canonical REST path /risk/invoice-check, not /risk/invoice-vendor-check"
+    );
 
     const calendarContent = readFileSync(join(SKILLS_DIR, "vn-statutory-calendar/SKILL.md"), "utf8");
     for (const marker of [
@@ -419,6 +426,9 @@ describe("DOS/Luat 20 Vietnam Enterprise & Vertical Agent Skills Parity (Issue #
       "248/2026/NĐ-CP",
       "Art. 53",
       "2027-06-30",
+      "Note on starter scope (`>= 2026-07-01` quarterly provisional CIT)",
+      "2026-07-31",
+      "2026-11-02",
     ]) {
       assert.ok(
         calendarContent.includes(marker),

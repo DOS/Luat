@@ -63,6 +63,7 @@ Use the zero-dependency reference generator `examples/vn-statutory-deadline-cale
 - `node examples/vn-statutory-deadline-calendar/src/cli.mjs generate --year 2026 --cadence quarterly --format ics --offline --output vn-deadlines-2026.ics`
 - `node examples/vn-statutory-deadline-calendar/src/cli.mjs serve --offline --host 127.0.0.1 --port 8789`
 - `node examples/vn-statutory-deadline-calendar/src/cli.mjs remind --year 2026 --cadence quarterly --from 2026-04-25 --window-days 14 --webhook-format slack --dry-run --offline`
+- **Note on starter scope (`>= 2026-07-01` quarterly provisional CIT):** Older offline builds of that starter CLI may still emit day `30` under Decrees `126/2020/NĐ-CP` / `91/2022/NĐ-CP` for post-cutover quarters. Whenever generating schedules containing quarterly provisional CIT events due on or after `2026-07-01`, verify and override those CIT events to the **last day of the 1st month of the following quarter** under **Decree `252/2026/NĐ-CP` Art. 24(2)** (`vn/nd/2026/252-nd-cp/art-24/cl-2` — e.g., Q2 2026 `2026-07-31`; Q3 2026 nominal `2026-10-31` rolled forward under Circular `80/2021/TT-BTC` Art. 86 to `2026-11-02`; Q4 2026 nominal `2027-01-31` rolled forward to `2027-02-01`) and confirm via live `check_obligations` / `check_effectiveness`.
 
 ## Output Discipline
 
