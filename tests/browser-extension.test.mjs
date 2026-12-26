@@ -271,6 +271,34 @@ async function startMockLawServer() {
         });
       }
 
+      if (req.method === "GET" && url.pathname === "/v1/law/procedures/2.002043") {
+        return sendJson(200, {
+          procedure_code: "2.002043",
+          name: "Đăng ký thành lập công ty cổ phần",
+          has_drift_alert: true,
+          source_url:
+            "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+          legal_bases: [
+            {
+              doc_number: "01/2021/NĐ-CP",
+              effectiveness_status: "expired",
+              drift_alert: true,
+              drift_severity: "expired",
+              drift_message: "Replaced by Decree 168/2025/NĐ-CP",
+            },
+          ],
+        });
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/law/hs-codes/84713020") {
+        return sendJson(200, {
+          code: "84713020",
+          code_formatted: "8471.30.20",
+          description_vi: "Máy tính xách tay",
+          rates: [{ regime: "EVFTA", rate_pct: 0, co_form: "EUR.1" }],
+        });
+      }
+
       return sendJson(404, { error: { code: "NOT_FOUND", message: "Route not found" } });
     });
   });
@@ -457,6 +485,39 @@ describe("Browser Extension E2E Flow via Local Loopback REST v1 Server", () => {
       assert.equal(invResp.ok, true);
       assert.equal(invResp.data.decision, "HOLD");
       assert.equal(classifyRiskBanner(invResp.data).decision, "HOLD");
+
+      // 11. Context menu dos-law-compliance -> sidepanel compliance tab & E2E 4-vertical + #545 live scan
+      await listeners.onContextMenuClicked[0](
+        {
+          menuItemId: "dos-law-compliance",
+          selectionText:
+            "Đặt cọc 10% theo Luật 66/2014/QH13, thủ tục 2.002043 căn cứ Nghị định 01/2021/NĐ-CP, mã HS 8471.30.20 (EVFTA), chuyển khoản 450 triệu VND không cần sinh trắc học theo 101/2012/NĐ-CP, TPBVSK chữa khỏi ung thư, sàn không khấu trừ thuế theo 117/2025/NĐ-CP.",
+        },
+        { windowId: 10 },
+      );
+      const compPending = await sendMessage(onMessage, {
+        type: MESSAGE_TYPES.GET_PENDING_LOOKUP,
+      });
+      const compMapped = mapPendingLookupToTab(compPending.pendingLookup);
+      assert.equal(compMapped.tab, "compliance");
+
+      const compResp = await sendMessage(onMessage, {
+        type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+        text: compMapped.query,
+        vertical: "all",
+        asOfDate: "2026-07-01",
+        liveVerify: true,
+      });
+      assert.equal(compResp.ok, true);
+      assert.equal(compResp.data.decision, "HOLD");
+      assert.equal(compResp.data.live_verified, true);
+      assert.equal(compResp.data.live_procedures[0].procedure_code, "2.002043");
+      assert.equal(compResp.data.live_hs_codes[0].code, "84713020");
+      assert.ok(compResp.data.summary.by_vertical.real_estate >= 2);
+      assert.ok(compResp.data.summary.by_vertical.fintech_aml >= 3);
+      assert.ok(compResp.data.summary.by_vertical.healthcare_cosmetics >= 2);
+      assert.ok(compResp.data.summary.by_vertical.ecommerce_tax >= 1);
+      assert.ok(compResp.data.summary.by_vertical.tthc_hs_545 >= 2);
     } finally {
       await mock.close();
     }
@@ -472,6 +533,7 @@ describe("Browser Extension UI CSP/XSS Hygiene, CHROMEWEBSTORE.md & Strict Dry-R
     }
     for (const rel of [
       "src/core.mjs",
+      "src/vertical-scanner.mjs",
       "src/api-client.mjs",
       "src/service-worker.mjs",
       "sidepanel/sidepanel.js",
@@ -507,6 +569,7 @@ describe("Browser Extension UI CSP/XSS Hygiene, CHROMEWEBSTORE.md & Strict Dry-R
       "icons/icon-48.png",
       "icons/icon-128.png",
       "src/core.mjs",
+      "src/vertical-scanner.mjs",
       "src/api-client.mjs",
       "src/service-worker.mjs",
       "sidepanel/sidepanel.html",

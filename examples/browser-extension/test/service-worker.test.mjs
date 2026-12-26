@@ -252,7 +252,7 @@ describe("service-worker.mjs — static MV3 hygiene", () => {
 });
 
 describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
-  it("onInstalled sets openPanelOnActionClick: true and registers 7 selection context menus", async () => {
+  it("onInstalled sets openPanelOnActionClick: true and registers 8 selection context menus", async () => {
     const { chromeApi, listeners, calls } = createMockChrome();
     registerServiceWorker(chromeApi);
 
@@ -261,11 +261,12 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
 
     assert.deepEqual(calls.setPanelBehavior, [{ openPanelOnActionClick: true }]);
     assert.equal(calls.contextMenusRemoveAll, 1);
-    assert.equal(calls.contextMenusCreate.length, 7);
+    assert.equal(calls.contextMenusCreate.length, 8);
     assert.deepEqual(
       calls.contextMenusCreate.map((m) => m.id),
       CONTEXT_MENU_ITEMS.map((m) => m.id),
     );
+    assert.ok(calls.contextMenusCreate.some((m) => m.id === "dos-law-compliance"));
     for (const item of calls.contextMenusCreate) {
       assert.deepEqual(item.contexts, ["selection"]);
     }
@@ -803,5 +804,107 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     assert.equal(searchProc.response.data.items.length, 1);
     assert.ok(fetchCalls[1].url.startsWith("https://api.dos.ai/v1/law/procedures?"));
     assert.ok(fetchCalls[1].url.includes("level=ministry"));
+  });
+
+  it("handles DOS_LAW_SCAN_COMPLIANCE offline & live-verified (#545 TTHC + HS + 4 VN verticals) and 22-tool parity actions", async () => {
+    const { chromeApi, listeners } = createMockChrome();
+    const fetchCalls = [];
+    registerServiceWorker(chromeApi, {
+      async fetchImpl(url, init) {
+        fetchCalls.push({ url, init });
+        if (url.includes("/procedures/2.002043")) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "x-request-id": "req-sw-545-proc" }),
+            async text() {
+              return JSON.stringify({
+                procedure_code: "2.002043",
+                name: "Đăng ký thành lập công ty cổ phần",
+                has_drift_alert: true,
+                source_url:
+                  "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=2.002043",
+              });
+            },
+          };
+        }
+        if (url.includes("/hs-codes/84713020")) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "x-request-id": "req-sw-545-hs" }),
+            async text() {
+              return JSON.stringify({
+                code: "84713020",
+                code_formatted: "8471.30.20",
+                rates: [{ regime: "EVFTA", rate_pct: 0 }],
+              });
+            },
+          };
+        }
+        if (url.includes("/entitlements")) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "x-request-id": "req-sw-ent" }),
+            async text() {
+              return JSON.stringify({ tier: "usage_based_cloud", can_write: true });
+            },
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "x-request-id": "req-sw-gen" }),
+          async text() {
+            return JSON.stringify({ ok: true });
+          },
+        };
+      },
+    });
+    const onMessage = listeners.onMessage[0];
+
+    await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SAVE_CONFIG,
+      baseUrl: "https://api.dos.ai",
+      apiKey: "dos_sk_sw_compliance_key",
+    });
+
+    // 1. Offline scan requires zero network calls
+    const offlineScan = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+      text: "Đặt cọc 10% căn hộ hình thành trong tương lai theo Luật 66/2014/QH13 và thủ tục 2.002043.",
+      vertical: "all",
+      asOfDate: "2026-07-01",
+      liveVerify: false,
+    });
+    assert.equal(offlineScan.response.ok, true);
+    assert.equal(offlineScan.response.data.decision, "HOLD");
+    assert.equal(fetchCalls.length, 0);
+
+    // 2. Live-verified scan calls GET /procedures/2.002043 and GET /hs-codes/84713020
+    const liveScan = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SCAN_COMPLIANCE,
+      text: "Thủ tục 2.002043 căn cứ Nghị định 01/2021/NĐ-CP và mã HS 8471.30.20 (EVFTA).",
+      vertical: "all",
+      asOfDate: "2026-07-01",
+      liveVerify: true,
+    });
+    assert.equal(liveScan.response.ok, true);
+    assert.equal(liveScan.response.data.live_verified, true);
+    assert.equal(liveScan.response.data.live_procedures[0].procedure_code, "2.002043");
+    assert.equal(liveScan.response.data.live_hs_codes[0].code, "84713020");
+    assert.equal(fetchCalls.length, 2);
+    assert.match(fetchCalls[0].url, /\/v1\/law\/procedures\/2\.002043/);
+    assert.match(fetchCalls[1].url, /\/v1\/law\/hs-codes\/84713020/);
+
+    // 3. 22-tool parity lookup action (entitlements)
+    const entRes = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      action: "entitlements",
+      query: "entitlements",
+    });
+    assert.equal(entRes.response.ok, true);
+    assert.equal(entRes.response.data.tier, "usage_based_cloud");
   });
 });

@@ -4,21 +4,30 @@ import { after, before, describe, test } from "node:test";
 
 import {
   BETA_API_BASE_URL,
+  CANONICAL_545_PROCEDURES,
+  CANONICAL_MCP_TOOLS,
+  CANONICAL_REST_V1_OPERATIONS,
   CURATED_CONTRACT_CATEGORIES,
+  DECREE_117_RATES,
   DEFAULT_API_BASE_URL,
   HS_TARIFF_DISCLAIMERS,
   HS_TARIFF_REGIMES,
+  MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER_VI,
   PROCEDURE_DISCLAIMERS,
   PROCEDURE_LEVELS,
   TEMPLATE_LANGUAGES,
   TEMPLATE_SOURCE_FILTERS,
   TEMPLATE_SOURCE_TYPES,
+  VERTICAL_COMPLIANCE_DISCLAIMERS,
   assertAllowedApiBaseUrl,
+  calculateDecree117Withholding,
   classifyRiskGate,
+  detect545TthcAndHsInText,
   detectHsCode8,
   detectProcedureCode,
   detectSelectionIntent,
   formatHsCodeDisplay,
+  getCanonical545Procedure,
   isAllowedApiBaseUrl,
   isConsolidatedVbhn,
   isOfficialDvcqgUrl,
@@ -29,14 +38,17 @@ import {
   isValidDocxDownloadPath,
   isValidHsCode,
   isValidIsoDate,
+  isValidPeriodYm,
   isValidProcedureCodeOrSlug,
   isValidTaxCode,
   isValidTemplateId,
+  isValidUuid,
   normalizeHsCodeInput,
   partitionOperativeAndVbhn,
   redactSecrets,
   sanitizeDvcqgSourceUrl,
   sanitizeOfficialGovDownloadUrl,
+  scanVietnamVerticalCompliance,
   summarizeProcedureDrift,
 } from "../src/core.mjs";
 import {
@@ -1202,5 +1214,285 @@ describe("api-client.mjs — all 9 REST v1 routes & security guards", () => {
     } finally {
       await new Promise((r) => srv.close(r));
     }
+  });
+});
+
+describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4 VN vertical scanners", () => {
+  test("exports exact 22 canonical MCP tools and 37 REST v1 operations with full client method parity", async () => {
+    assert.equal(CANONICAL_MCP_TOOLS.length, 22);
+    assert.equal(new Set(CANONICAL_MCP_TOOLS).size, 22);
+    assert.equal(CANONICAL_REST_V1_OPERATIONS.length, 37);
+    assert.equal(new Set(CANONICAL_REST_V1_OPERATIONS).size, 37);
+    assert.equal(HS_TARIFF_REGIMES.length, 21);
+
+    assert.equal(isValidPeriodYm("2026-12"), true);
+    assert.equal(isValidPeriodYm("2026-13"), false);
+    assert.equal(isValidUuid("123e4567-e89b-12d3-a456-426614174000"), true);
+    assert.equal(isValidUuid("not-a-uuid"), false);
+
+    const calls = [];
+    const client = createDosLawExtensionClient({
+      baseUrl: "https://api.dos.ai/v1/law",
+      apiKey: "dos_sk_parity_test_key",
+      async fetchImpl(url, init) {
+        calls.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : null });
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "x-request-id": "req-parity-1" }),
+          async text() {
+            return JSON.stringify({ ok: true });
+          },
+        };
+      },
+    });
+
+    const uuid = "123e4567-e89b-12d3-a456-426614174000";
+    await client.getArticle({ nodeUri: "vn/nd/2025/168-nd-cp/art-1", asOfDate: "2026-07-01" });
+    await client.getLawAsOf({ docUri: "vn/nd/2025/168-nd-cp", asOfDate: "2026-07-01", locale: "vi" });
+    await client.compareVersions({ nodeUri: "vn/luat/2024/48-2024-qh15/art-14", dateA: "2025-07-01", dateB: "2026-01-01" });
+    await client.getRelatedLaws({ docUri: "vn/nd/2025/117-nd-cp", depth: 2 });
+    await client.getRecentChanges({ sinceDate: "2025-07-01", domains: ["tax"] });
+    await client.browseCatalog({ q: "bất động sản", scope: "central", page: 1, limit: 10 });
+    await client.getWikiTopic({ slugOrQuery: "thue-tmdt-117-2025" });
+    await client.getWikiTopicBySlug("thue-tmdt-117-2025", { includeStale: false });
+    await client.checkObligations({ periodYm: "2026-07", entityProfile: { entity_type: "sme" } });
+    await client.assessRegulatoryImpact({
+      docUri: "vn/nd/2025/117-nd-cp",
+      dateA: "2025-06-01",
+      dateB: "2025-07-01",
+      entityProfile: { entity_type: "hkd" },
+    });
+    await client.subscribeChanges({ domains: ["tax"], deliveryMode: "in_app_only" });
+    await client.listWatchSubscriptions();
+    await client.deleteWatchSubscription(uuid);
+    await client.submitFeedback({
+      category: "effectiveness_status",
+      summary: "Decree 01/2021/NĐ-CP replaced by 168/2025/NĐ-CP",
+      officialReferenceUrl: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx",
+    });
+    await client.listAnnotations();
+    await client.createAnnotation({
+      kind: "bookmark",
+      nodeUri: "vn/luat/2023/29-2023-qh15/art-25",
+      title: "Off-plan payment caps",
+    });
+    await client.deleteAnnotation(uuid);
+    await client.getEntitlements();
+    await client.listMstWatchlist({ limit: 20, offset: 0 });
+    await client.addMstWatchlistItems({ items: [{ tax_code: "0101234567" }] });
+    await client.deleteMstWatchlistItem(uuid);
+    await client.createBusinessRiskCorrection({
+      taxCode: "0101234567",
+      evidenceNote: "Tax status restored to 00 active per official notice.",
+    });
+    await client.checkBusinessRisk({ taxCode: "0101234567" });
+
+    assert.equal(calls.length, 23);
+    assert.equal(calls[0].method, "GET");
+    assert.match(calls[0].url, /\/v1\/law\/article\?node_uri=/);
+    assert.equal(calls[12].method, "DELETE");
+    assert.match(calls[12].url, /\/v1\/law\/watch\/subscriptions\/123e4567/);
+
+    // Local validation guards
+    await assert.rejects(() => client.browseCatalog({ scope: "central", province: "ha-noi" }), /Cannot combine/);
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          docUri: "vn/nd/2025/117-nd-cp",
+          dateA: "2026-07-01",
+          dateB: "2025-07-01",
+          entityProfile: { entity_type: "sme" },
+        }),
+      /date_a <= date_b/
+    );
+    await assert.rejects(() => client.deleteAnnotation("bad-id"), /Invalid annotation id/);
+    await assert.rejects(
+      () =>
+        client.submitFeedback({
+          category: "text_error",
+          summary: "Valid length summary text here",
+          officialReferenceUrl: "https://evil.example.com/fake",
+        }),
+      /\.gov\.vn/
+    );
+  });
+
+  test("preserves exact canonical #545 TTHC titles (never swapped) and point-in-time Decree 01/2021 -> 168/2025 drift", () => {
+    assert.equal(CANONICAL_545_PROCEDURES["2.002043"].name_en, "Enterprise Registration");
+    assert.equal(CANONICAL_545_PROCEDURES["1.001193"].name_en, "Birth Registration");
+    assert.equal(
+      CANONICAL_545_PROCEDURES["1.004602"].name_en,
+      "International Travel Business Licensing"
+    );
+
+    const preDrift = getCanonical545Procedure("2.002043", "2025-06-30");
+    assert.equal(preDrift.has_drift_alert, false);
+    assert.equal(preDrift.decision, "ALLOW");
+
+    const postDrift = getCanonical545Procedure("2.002043.H26", "2025-07-01");
+    assert.equal(postDrift.has_drift_alert, true);
+    assert.equal(postDrift.decision, "HOLD");
+    assert.equal(postDrift.name_en, "Enterprise Registration");
+    assert.match(postDrift.source_url, /^https:\/\/dichvucong\.gov\.vn\//);
+
+    const birth = getCanonical545Procedure("1.001193", "2026-07-01");
+    assert.equal(birth.name_vi, "Đăng ký khai sinh");
+    assert.equal(birth.has_drift_alert, false);
+
+    const travel = getCanonical545Procedure("1.004602", "2026-07-01");
+    assert.equal(travel.name_vi, "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế");
+    assert.equal(travel.has_drift_alert, false);
+
+    const extracted = detect545TthcAndHsInText(
+      "Nộp hồ sơ mã 2.002043., 1.001193 và 1.004602; nhập khẩu mã HS 8471.30.20 áp dụng EVFTA / CPTPP / VIFTA.",
+      "2026-07-01"
+    );
+    assert.deepEqual(
+      extracted.tthc.map((p) => p.procedure_code),
+      ["2.002043", "1.001193", "1.004602"]
+    );
+    assert.deepEqual(
+      extracted.hs.map((h) => h.code),
+      ["84713020"]
+    );
+    assert.ok(extracted.regimes.includes("EVFTA"));
+    assert.ok(extracted.regimes.includes("CPTPP"));
+    assert.ok(extracted.regimes.includes("VIFTA"));
+  });
+
+  test("Vertical 1 — Real Estate scanner flags superseded 45/2013, 65/2014, 66/2014, payment caps & Art. 48 cash", () => {
+    const risky = scanVietnamVerticalCompliance(
+      "Hợp đồng mua bán căn hộ hình thành trong tương lai căn cứ Luật Đất đai 45/2013/QH13, Luật Nhà ở 65/2014/QH13 và Luật Kinh doanh BĐS 66/2014/QH13. Chủ đầu tư FDI yêu cầu đặt cọc 10%, thanh toán lần đầu 35%, thu trước khi bàn giao 60%, trước khi cấp Sổ hồng 98% và bên mua thanh toán bằng tiền mặt tại văn phòng.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.equal(risky.decision, "HOLD");
+    const codes = new Set(risky.findings.map((f) => f.code));
+    assert.ok(codes.has("RE_SUPERSEDED_LAND_LAW_2013"));
+    assert.ok(codes.has("RE_SUPERSEDED_HOUSING_LAW_2014"));
+    assert.ok(codes.has("RE_SUPERSEDED_RE_BUSINESS_LAW_2014"));
+    assert.ok(codes.has("RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"));
+    assert.ok(codes.has("RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"));
+    assert.ok(codes.has("RE_PRE_HANDOVER_FDI_EXCEEDS_50_PCT"));
+    assert.ok(codes.has("RE_PRE_PINK_BOOK_EXCEEDS_95_PCT"));
+    assert.ok(codes.has("RE_ART48_CASH_PAYMENT_PROHIBITED"));
+    assert.ok(risky.disclaimer.en.includes("Not legal advice, not medical advice, and not tax advice"));
+    assert.ok(risky.disclaimer.vi.includes("Không phải tư vấn pháp lý, không phải tư vấn y tế và không phải tư vấn thuế"));
+
+    // Domestic >70% pre-handover cap check
+    const domesticOver70 = scanVietnamVerticalCompliance(
+      "Chủ đầu tư trong nước thu trước khi bàn giao 75% giá trị hợp đồng.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.ok(domesticOver70.findings.some((f) => f.code === "RE_PRE_HANDOVER_DOMESTIC_EXCEEDS_70_PCT"));
+
+    // Compliant contract must ALLOW (no false positive on non-cash / <= caps)
+    const compliant = scanVietnamVerticalCompliance(
+      "Áp dụng Luật 31/2024/QH15, 27/2023/QH15 và 29/2023/QH15. Đặt cọc 5%, thanh toán lần đầu 30%, trước bàn giao 70%, trước sổ hồng 95%, thanh toán không dùng tiền mặt qua tài khoản ngân hàng.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.equal(compliant.decision, "ALLOW");
+    assert.equal(compliant.findings.length, 0);
+  });
+
+  test("Vertical 2 — FinTech & AML scanner flags 101/2012 -> 52/2024, 400M LVR/STR, 10M/20M biometric & 5M VAT cashless", () => {
+    const risky = scanVietnamVerticalCompliance(
+      "Chính sách theo Nghị định 101/2012/NĐ-CP và Thông tư 09/2023/TT-NHNN: chuyển khoản 550.000.000 VND không cần xác thực sinh trắc học (OTP-only), chia nhỏ giao dịch để né ngưỡng báo cáo, và hóa đơn 8.000.000 VND thanh toán bằng tiền mặt được khấu trừ VAT theo ngưỡng 20 triệu đồng.",
+      { vertical: "fintech_aml", asOfDate: "2026-07-01" }
+    );
+    assert.equal(risky.decision, "HOLD");
+    const codes = new Set(risky.findings.map((f) => f.code));
+    assert.ok(codes.has("FINTECH_DECREE_101_2012_SUPERSEDED"));
+    assert.ok(codes.has("FINTECH_CIRCULAR_09_2023_SUPERSEDED"));
+    assert.ok(codes.has("FINTECH_AML_LVR_AND_EFT_TRIGGERED"));
+    assert.ok(codes.has("FINTECH_AML_STR_STRUCTURING_SIGNAL"));
+    assert.ok(codes.has("FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION"));
+    assert.ok(codes.has("VAT_CASHLESS_LEGACY_20M_THRESHOLD"));
+    assert.ok(codes.has("VAT_CASHLESS_5M_THRESHOLD_RISK"));
+
+    // 15M/tx transfer without bypass produces WARN biometric check
+    const bioWarn = scanVietnamVerticalCompliance(
+      "Chuyển khoản trực tuyến 15 triệu đồng qua ví điện tử theo NĐ 52/2024/NĐ-CP.",
+      { vertical: "fintech_aml", asOfDate: "2026-07-01" }
+    );
+    assert.equal(bioWarn.decision, "WARN");
+    assert.ok(bioWarn.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_REQUIRED"));
+  });
+
+  test("Vertical 3 — Healthcare/Cosmetics/Supplements flags curative claims & missing Art. 27 disclaimer without false positives on statutory disclaimer", () => {
+    const risky = scanVietnamVerticalCompliance(
+      "Thực phẩm bảo vệ sức khỏe XYZ chữa khỏi tiểu đường, đặc trị ung thư, bác sĩ khuyên dùng thay thế thuốc chữa bệnh. Áp dụng Nghị định 36/2016/NĐ-CP.",
+      { vertical: "healthcare_cosmetics", asOfDate: "2026-07-01" }
+    );
+    assert.equal(risky.decision, "HOLD");
+    const codes = new Set(risky.findings.map((f) => f.code));
+    assert.ok(codes.has("HC_PROHIBITED_CURATIVE_CLAIM"));
+    assert.ok(codes.has("HC_MISSING_ART27_SUPPLEMENT_DISCLAIMER"));
+    assert.ok(codes.has("HC_MEDICAL_DEVICE_DECREE_SUPERSEDED"));
+
+    // Compliant supplement ad WITH verbatim Art. 27 disclaimer must ALLOW (no false positive on "thuốc chữa bệnh" inside disclaimer)
+    const compliant = scanVietnamVerticalCompliance(
+      `Thực phẩm bảo vệ sức khỏe hỗ trợ tăng cường đề kháng theo Nghị định 15/2018/NĐ-CP. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER_VI}.`,
+      { vertical: "healthcare_cosmetics", asOfDate: "2026-07-01" }
+    );
+    assert.equal(compliant.decision, "ALLOW");
+    assert.equal(compliant.findings.length, 0);
+  });
+
+  test("Vertical 4 — E-Commerce Platform Tax (117/2025/NĐ-CP) rates, withholding omission & 70/2025 / 254/2026 e-invoice refs", () => {
+    assert.deepEqual(DECREE_117_RATES.goods, { vat_pct: 1, pit_resident_pct: 0.5, pit_non_resident_pct: 1 });
+    assert.deepEqual(DECREE_117_RATES.services, { vat_pct: 5, pit_resident_pct: 2, pit_non_resident_pct: 5 });
+    assert.deepEqual(DECREE_117_RATES.transport_or_attached_services, {
+      vat_pct: 3,
+      pit_resident_pct: 1.5,
+      pit_non_resident_pct: 2,
+    });
+
+    const goodsCalc = calculateDecree117Withholding({
+      category: "goods",
+      grossAmountVnd: 100_000_000,
+      residency: "resident",
+    });
+    assert.equal(goodsCalc.vat_vnd, 1_000_000);
+    assert.equal(goodsCalc.pit_vnd, 500_000);
+    assert.equal(goodsCalc.total_withholding_vnd, 1_500_000);
+
+    const servicesNonRes = calculateDecree117Withholding({
+      category: "services",
+      grossAmountVnd: 10_000_000,
+      residency: "non_resident",
+    });
+    assert.equal(servicesNonRes.vat_vnd, 500_000);
+    assert.equal(servicesNonRes.pit_vnd, 500_000);
+
+    const transportCalc = calculateDecree117Withholding({
+      category: "transport_or_attached_services",
+      grossAmountVnd: 20_000_000,
+      residency: "resident",
+    });
+    assert.equal(transportCalc.vat_vnd, 600_000);
+    assert.equal(transportCalc.pit_vnd, 300_000);
+
+    const risky = scanVietnamVerticalCompliance(
+      "Chính sách sàn TMĐT Shopee: sàn không khấu trừ thuế thay hộ kinh doanh, áp dụng Nghị định 123/2020/NĐ-CP và Luật 59/2010/QH12, chấp nhận COD tiền mặt 6.000.000 VND khấu trừ VAT.",
+      { vertical: "ecommerce_tax", asOfDate: "2026-07-01" }
+    );
+    assert.equal(risky.decision, "HOLD");
+    assert.ok(risky.ecommerce_rate_schedule);
+    const codes = new Set(risky.findings.map((f) => f.code));
+    assert.ok(codes.has("ECOM_DECREE_117_WITHHOLDING_OMITTED"));
+    assert.ok(codes.has("ECOM_EINVOICE_AMENDMENT_UPDATE"));
+    assert.ok(codes.has("ECOM_CONSUMER_LAW_59_2010_SUPERSEDED"));
+    assert.ok(codes.has("VAT_CASHLESS_5M_THRESHOLD_RISK"));
+
+    // Compliant 117/2025 + 70/2025 + 254/2026 policy produces ALLOW
+    const compliant = scanVietnamVerticalCompliance(
+      "Sàn TMĐT thực hiện khấu trừ và nộp thuế thay hộ kinh doanh theo Nghị định 117/2025/NĐ-CP và lập hóa đơn điện tử theo Nghị định 123/2020/NĐ-CP sửa đổi bởi Nghị định 70/2025/NĐ-CP và 254/2026/NĐ-CP.",
+      { vertical: "ecommerce_tax", asOfDate: "2026-07-01" }
+    );
+    assert.equal(compliant.decision, "ALLOW");
+    assert.equal(compliant.findings.length, 0);
+    assert.deepEqual(compliant.ecommerce_rate_schedule, DECREE_117_RATES);
+    assert.ok(VERTICAL_COMPLIANCE_DISCLAIMERS.en.includes("Not legal advice"));
   });
 });
