@@ -1,0 +1,40 @@
+meta {
+  name: 04. Check Developer / Payment Counterparty Risk (AML 14/2022/QH15)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/risk/lookup
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "tax_code": "0101234567",
+    "include_industries": true,
+    "include_fuzzy_matches": false,
+    "force_refresh": false
+  }
+}
+
+docs {
+  Step 4/4 (Bất động sản & Thanh toán AML): Strictly POST JSON body (never GET) to run counterparty enterprise MST registration and adverse public bulletin due diligence supporting AML Law 14/2022/QH15 CDD and Decree 52/2024/NĐ-CP cashless disbursement controls (Paid tier).
+
+  Look up Vietnamese taxpayer registration status and public business risk bulletins (POST JSON only)
+
+  Strictly POST with a JSON body (never GET, keeping MST/CCCD tax codes out of URLs and access logs). Returns official taxpayer status, confirmed active adverse bulletins, upcoming notices, optional fuzzy candidates, 1-click official portal deep links, and coverage disclaimers. Requires paid tier.
+
+  Operation ID: checkBusinessRisk
+  Access: Paid tier
+}

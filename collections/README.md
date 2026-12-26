@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Ready-to-import **Postman**, **Insomnia**, and **Bruno** collections generated deterministically from [`docs/openapi-v1.yaml`](../docs/openapi-v1.yaml) (all **19 REST v1 operations** plus **`GET /openapi.json`** = **20 endpoint requests** across 5 domain folders, plus **4 end-to-end Vietnamese legal workflow scenario packs** = **16 scenario requests** under `Scenarios`).
+Ready-to-import **Postman**, **Insomnia**, and **Bruno** collections generated deterministically from [`docs/openapi-v1.yaml`](../docs/openapi-v1.yaml) (all **37 REST v1 operations** plus **`GET /openapi.json`** = **38 endpoint requests** across 6 domain folders, plus **9 end-to-end Vietnamese legal workflow scenario packs** = **36 scenario requests** under `Scenarios`).
 
 ---
 
@@ -43,15 +43,16 @@ All collections default `base_url` to `https://api.dos.ai/v1/law` and leave `api
 
 ---
 
-## Domain Folders & Endpoint Coverage (20 Requests)
+## Domain Folders & Endpoint Coverage (38 Requests)
 
 | Folder | Endpoints | Auth & Tier Notes |
 |---|---|---|
 | **Discovery** | `GET /v1/law/openapi.json` (`{{base_url}}/openapi.json`) | Public (unauthenticated OpenAPI 3.1.0 discovery) |
-| **Laws & Bitemporal** | `POST /v1/law/search`, `GET /v1/law/article`, `GET /v1/law/as-of`, `POST /v1/law/effectiveness`, `POST /v1/law/compare`, `POST /v1/law/related`, `POST /v1/law/recent-changes`, `GET /v1/law/catalog` | Bearer `{{api_key}}` — Free & Paid tiers |
+| **Laws & Bitemporal** | `POST /v1/law/search`, `GET /v1/law/article`, `GET /v1/law/as-of`, `POST /v1/law/effectiveness`, `POST /v1/law/compare`, `POST /v1/law/related`, `POST /v1/law/recent-changes`, `GET /v1/law/catalog`, `GET /v1/law/case-law`, `GET /v1/law/case-law/{slug}`, `GET /v1/law/templates`, `GET /v1/law/templates/{id}`, `GET /v1/law/templates/{id}/docx`, `GET /v1/law/hs-codes`, `GET /v1/law/hs-codes/{code}`, `POST /v1/law/hs-codes/calculate`, `GET /v1/law/procedures`, `GET /v1/law/procedures/{codeOrSlug}` | Bearer `{{api_key}}` — Free & Paid tiers |
 | **Citations & Wiki** | `POST /v1/law/wiki/topics`, `GET /v1/law/wiki/topics/{slug}`, `POST /v1/law/citations/verify` | Bearer `{{api_key}}` — Free & Paid tiers |
-| **Compliance & Watch** | `POST /v1/law/compliance/obligations`, `POST /v1/law/watch/subscriptions`, `GET /v1/law/watch/subscriptions`, `DELETE /v1/law/watch/subscriptions/{id}` | Bearer `{{api_key}}` — Paid tier (mutations require non-viewer org role) |
+| **Compliance & Watch** | `POST /v1/law/compliance/obligations`, `POST /v1/law/compliance/impact`, `POST /v1/law/watch/subscriptions`, `GET /v1/law/watch/subscriptions`, `DELETE /v1/law/watch/subscriptions/{id}` | Bearer `{{api_key}}` — Paid tier (mutations require non-viewer org role) |
 | **Feedback & Annotations** | `POST /v1/law/feedback`, `GET /v1/law/annotations`, `POST /v1/law/annotations`, `DELETE /v1/law/annotations/{id}` | Bearer `{{api_key}}` — Paid tier (mutations require non-viewer org role) |
+| **Business Risk & Entitlements** | `GET /v1/law/entitlements`, `POST /v1/law/risk/lookup`, `POST /v1/law/risk/invoice-check`, `GET /v1/law/risk/watchlist`, `POST /v1/law/risk/watchlist`, `DELETE /v1/law/risk/watchlist/{id}`, `POST /v1/law/risk/corrections` | Bearer `{{api_key}}` — `GET /entitlements` Free & Paid; `/risk/*` Paid tier (POST JSON only; mutations require write role) |
 
 > **Notes on optional query parameters & security:**
 > - Optional query parameters without active defaults (such as `locale` on `/v1/law/as-of`, `as_of_date`/`status`/`issuer`/`year`/`scope`/`province` on `/v1/law/catalog`, and `include_stale` on `/v1/law/wiki/topics/{slug}`) are included in each collection as disabled examples so requests succeed immediately and can be toggled on in one click. Note that `province` cannot be combined with `scope=central` (HTTP 400).
@@ -60,9 +61,9 @@ All collections default `base_url` to `https://api.dos.ai/v1/law` and leave `api
 
 ---
 
-## End-to-End Vietnamese Legal Scenario Packs (`Scenarios/`, 16 Requests)
+## End-to-End Vietnamese Legal Scenario Packs (`Scenarios/`, 36 Requests)
 
-Alongside the 5 OpenAPI domain folders, every collection includes a **`Scenarios`** folder (`collections/bruno/scenarios/`) with **4 ready-to-run real-world workflow packs** (4 sequential steps each) demonstrating bitemporal point-in-time queries, citation verification, compliance rules, and Legal Watch webhooks:
+Alongside the 6 OpenAPI domain folders, every collection includes a **`Scenarios`** folder (`collections/bruno/scenarios/`) with **9 ready-to-run real-world workflow packs** (4 sequential steps each) demonstrating bitemporal point-in-time queries, citation verification, compliance rules, Legal Watch webhooks, Business Risk audits, HS/FTA customs tariffs, DVCQG TTHC drift checks, Real Estate & FinTech/AML compliance, and Healthcare/Cosmetics & E-Commerce Platform Tax workflows:
 
 | Scenario Pack | Domain Focus | Sequential API Workflow | Tier & Notes |
 |---|---|---|---|
@@ -73,6 +74,8 @@ Alongside the 5 OpenAPI domain folders, every collection includes a **`Scenarios
 | **5. Business Risk & Invoice Vendor Audit (`Rủi ro doanh nghiệp & Hóa đơn`)** | Taxpayer registration & e-invoice vendor risk | `GET /entitlements` → `POST /risk/lookup` → `POST /risk/invoice-check` → `POST /risk/watchlist` | Step 1 Free & Paid; Steps 2–4 Paid tier (Step 4 requires write role) |
 | **6. Import/Export HS Code & FTA Tariff Comparison (`Mã HS & Thuế quan FTA`)** | HS nomenclature, MFN/EVFTA/ATIGA landed cost & Decree `26/2023/NĐ-CP` provenance | `GET /hs-codes` → `GET /hs-codes/{code}` → `POST /hs-codes/calculate` → `POST /citations/verify` | Free & Paid tiers (`as_of`: `2026-01-01`, HS `09012110`, EVFTA vs MFN comparison). *Not legal advice, not tax advice, and not professional advice.* |
 | **7. Administrative Procedures & Legal-Basis Drift Audit (`Thủ tục hành chính TTHC`)** | DVCQG procedures (`https://dichvucong.gov.vn/`), dossier checklists, fees & linked VBQPPL drift audit (`59/2020/QH14`) | `GET /procedures` → `GET /procedures/{codeOrSlug}` → `POST /effectiveness` → `POST /citations/verify` | Free & Paid tiers (`as_of_date`: `2026-01-01`, procedure `1.000123`, Law on Enterprises `59/2020/QH14`). *Not legal advice, not tax advice, and not professional advice.* |
+| **8. Vietnam Real Estate & FinTech/AML Compliance (`Bất động sản & Thanh toán AML`)** | Land Law (`31/2024/QH15`), Real Estate Business Law (`29/2023/QH15`), AML Law (`14/2022/QH15`) & Cashless Payments (`52/2024/NĐ-CP`) | `POST /citations/verify` → `POST /effectiveness` → `POST /compliance/impact` → `POST /risk/lookup` | Steps 1–2 Free & Paid; Steps 3–4 Paid tier (`date_a`: `2024-01-01` ≤ `date_b`: `2026-07-01`, `as_of_date`: `2026-07-01`, POST JSON MST lookup). *Not legal advice, not tax advice, and not professional advice.* |
+| **9. Vietnam Healthcare/Cosmetics DVCQG & E-Commerce Tax (`Y tế/Mỹ phẩm & Thuế TMĐT`)** | Cosmetics/Food/Medical Device regulations (`06/2011/TT-BYT`, `15/2018/NĐ-CP`, `98/2021/NĐ-CP`), canonical `#545` DVCQG codes (`2.002043` Enterprise / `1.001193` Birth / `1.004602` International Travel) & E-Commerce Platform Tax (`117/2025/NĐ-CP`) | `GET /procedures/{codeOrSlug}` → `GET /hs-codes/{code}` → `POST /citations/verify` → `POST /risk/invoice-check` | Steps 1–3 Free & Paid; Step 4 Paid tier (`as_of_date`: `2026-07-01`, procedure `2.002043`, HS `33049930`, `5,000,000 VND` cashless check). *Not legal advice, not medical advice, not tax advice, and not professional advice.* |
 
 > **Running a scenario pack:**
 > - **Postman:** Select any subfolder under **Scenarios** and click **Run folder** in Collection Runner. In Scenario 4, Step 2 automatically stores `subscription_id` in the `watch_subscription_id` collection variable so Step 4 deletes the newly created subscription (replace `https://example.com/webhooks/dos-law` in Step 2 with your HTTPS webhook endpoint before running live).

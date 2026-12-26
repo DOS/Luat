@@ -555,7 +555,7 @@ export const SCENARIOS_GROUP = {
   name: "Scenarios",
   seq: 7,
   description:
-    "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, Legal Watch monitoring, Business Risk & invoice vendor audit, Import/Export HS Code & FTA Tariff comparison, and Administrative Procedures & Legal-Basis Drift Audit).",
+    "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, Legal Watch monitoring, Business Risk & invoice vendor audit, Import/Export HS Code & FTA Tariff comparison, Administrative Procedures & Legal-Basis Drift Audit, Vietnam Real Estate & FinTech/AML compliance, and Healthcare/Cosmetics DVCQG & E-Commerce Platform Tax).",
 };
 
 export const SCENARIO_PACKS = [
@@ -969,6 +969,131 @@ export const SCENARIO_PACKS = [
       },
     ],
   },
+  {
+    key: "real-estate-fintech-aml",
+    dirSlug: "08-real-estate-fintech-aml",
+    seq: 8,
+    name: "Scenario 8 — Vietnam Real Estate & FinTech/AML Compliance (Bất động sản & Thanh toán AML)",
+    description:
+      "End-to-end Vietnam Real Estate (Land Law 31/2024/QH15 & Real Estate Business Law 29/2023/QH15) and FinTech/AML (AML Law 14/2022/QH15 & Cashless Payments Decree 52/2024/NĐ-CP) compliance workflow: verify the off-plan housing deposit cap citation (29/2023/QH15 Art. 23), check Land Law 31/2024/QH15 effectiveness (vn/luat/2024/31-2024-qh15), assess before-vs-after regulatory impact across the 2024-07-01 Decree 52/2024/NĐ-CP & AML Law 14/2022/QH15 cutover (date_a <= date_b), and run counterparty MST risk due diligence via POST JSON only. Not legal advice, not tax advice, and not professional advice.",
+    steps: [
+      {
+        operationId: "verifyCitation",
+        slug: "01-verify-real-estate-deposit-citation",
+        displayName: "01. Verify Real Estate Deposit Cap Citation (29/2023/QH15 Art. 23)",
+        note: "Step 1/4 (Bất động sản & Thanh toán AML): Anti-hallucination verification of the <= 5% off-plan housing deposit cap under Real Estate Business Law 29/2023/QH15 Điều 23 Khoản 5 (vn/luat/2023/29-2023-qh15, effective 2024-08-01) as of 2026-07-01. Not legal advice, not tax advice, and not professional advice.",
+        bodyOverride: {
+          claim_text:
+            "Chủ đầu tư dự án bất động sản chỉ được thu tiền đặt cọc không quá 5% giá bán, cho thuê mua nhà ở, công trình xây dựng hình thành trong tương lai khi đã có đủ các điều kiện đưa vào kinh doanh theo Luật Kinh doanh bất động sản 29/2023/QH15.",
+          cited_doc_number: "29/2023/QH15",
+          cited_article: "Điều 23",
+          as_of_date: "2026-07-01",
+        },
+      },
+      {
+        operationId: "checkEffectiveness",
+        slug: "02-check-land-law-effectiveness",
+        displayName: "02. Check Land Law Effectiveness (31/2024/QH15 on 2026-07-01)",
+        note: "Step 2/4 (Bất động sản & Thanh toán AML): Deterministically verify point-in-time effectiveness of Land Law 31/2024/QH15 (vn/luat/2024/31-2024-qh15, replacing 45/2013/QH13 from 2024-08-01) as of 2026-07-01.",
+        bodyOverride: {
+          doc_uri_or_node_uri: "vn/luat/2024/31-2024-qh15",
+          as_of_date: "2026-07-01",
+        },
+      },
+      {
+        operationId: "assessRegulatoryImpact",
+        slug: "03-assess-fintech-aml-impact",
+        displayName: "03. Assess FinTech & AML Regulatory Impact (52/2024/ND-CP & 14/2022/QH15)",
+        note: "Step 3/4 (Bất động sản & Thanh toán AML): Assess before-vs-after regulatory impact across the 2024-07-01 Cashless Payments Decree 52/2024/NĐ-CP (vn/nd/2024/52-nd-cp) and AML Law 14/2022/QH15 (vn/luat/2022/14-2022-qh15) cutover from 2024-01-01 to 2026-07-01 (date_a <= date_b; Paid tier; tenant organization ID is server-bound). Not legal advice, not tax advice, and not professional advice.",
+        bodyOverride: {
+          doc_uri: "vn/nd/2024/52-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2026-07-01",
+          entity_profile: {
+            entity_type: "jsc",
+            industry_code: "6810",
+            annual_revenue_vnd: 120000000000,
+            employee_count: 85,
+            tax_method: "deduction",
+          },
+          domains: ["real_estate", "banking", "aml"],
+        },
+      },
+      {
+        operationId: "checkBusinessRisk",
+        slug: "04-check-counterparty-mst-risk",
+        displayName: "04. Check Developer / Payment Counterparty Risk (AML 14/2022/QH15)",
+        note: "Step 4/4 (Bất động sản & Thanh toán AML): Strictly POST JSON body (never GET) to run counterparty enterprise MST registration and adverse public bulletin due diligence supporting AML Law 14/2022/QH15 CDD and Decree 52/2024/NĐ-CP cashless disbursement controls (Paid tier).",
+        bodyOverride: {
+          tax_code: "0101234567",
+          include_industries: true,
+          include_fuzzy_matches: false,
+          force_refresh: false,
+        },
+      },
+    ],
+  },
+  {
+    key: "healthcare-ecommerce-tax",
+    dirSlug: "09-healthcare-ecommerce-tax",
+    seq: 9,
+    name: "Scenario 9 — Vietnam Healthcare/Cosmetics DVCQG & E-Commerce Tax (Y tế/Mỹ phẩm & Thuế TMĐT)",
+    description:
+      "End-to-end Vietnam Healthcare/Cosmetics DVCQG (06/2011/TT-BYT, 15/2018/NĐ-CP, 98/2021/NĐ-CP) and E-Commerce Platform Tax (Decree 117/2025/NĐ-CP) workflow: inspect DVCQG procedure 2.002043 (Enterprise Registration #545 drift — preserving exact non-swapped #545 codes 2.002043 Enterprise, 1.001193 Birth Registration, and 1.004602 International Travel), inspect cosmetics HS 33049930 & FTA tariff rates, verify Decree 117/2025/NĐ-CP platform VAT/PIT withholding citation, and run point-in-time e-invoice vendor risk audit against the 5,000,000 VND cashless threshold. Not legal advice, not medical advice, not tax advice, and not professional advice.",
+    steps: [
+      {
+        operationId: "getProcedure",
+        slug: "01-get-dvcqg-procedure-detail",
+        displayName: "01. Get DVCQG Procedure Detail & #545 Drift (2.002043)",
+        note: "Step 1/4 (Y tế/Mỹ phẩm & Thuế TMĐT): Fetch DVCQG administrative procedure 2.002043 (Enterprise Registration — #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP legal-basis drift on/after 2025-07-01; https://dichvucong.gov.vn/) as of 2026-07-01 before filing MOH dossiers under 06/2011/TT-BYT, 15/2018/NĐ-CP, and 98/2021/NĐ-CP. Preserves exact non-swapped #545 DVCQG codes: 2.002043 (Enterprise Registration), 1.001193 (Birth Registration), 1.004602 (International Travel). Not legal advice, not medical advice, not tax advice, and not professional advice.",
+        pathOverrides: {
+          codeOrSlug: "2.002043",
+        },
+        queryOverrides: {
+          as_of_date: { value: "2026-07-01", enabled: true },
+        },
+      },
+      {
+        operationId: "getHsCodeDetail",
+        slug: "02-get-cosmetics-hs-code-detail",
+        displayName: "02. Get Cosmetics HS Code & FTA Tariff Detail (33049930)",
+        note: "Step 2/4 (Y tế/Mỹ phẩm & Thuế TMĐT): Inspect Vietnam 8-digit HS code 33049930 (cosmetics/skincare regulated under Circular 06/2011/TT-BYT; compare with 21069072 health supplements under Decree 15/2018/NĐ-CP and 90189090 medical devices under Decree 98/2021/NĐ-CP) and active MFN, EVFTA, ATIGA, AKFTA, and VAT rates as of 2026-07-01.",
+        pathOverrides: {
+          code: "33049930",
+        },
+        queryOverrides: {
+          regime: { value: "EVFTA", enabled: false },
+          as_of: { value: "2026-07-01", enabled: true },
+          as_of_date: { value: "2026-07-01", enabled: false },
+        },
+      },
+      {
+        operationId: "verifyCitation",
+        slug: "03-verify-ecommerce-tax-citation",
+        displayName: "03. Verify E-Commerce Platform Tax Citation (117/2025/ND-CP Art. 5)",
+        note: "Step 3/4 (Y tế/Mỹ phẩm & Thuế TMĐT): Anti-hallucination citation verification for payment-enabled e-commerce platform VAT/PIT withholding rates (1% VAT, 0.5% resident PIT for goods) on household/individual sellers under Decree 117/2025/NĐ-CP Điều 5 (vn/nd/2025/117-nd-cp, effective 2025-07-01) as of 2026-07-01.",
+        bodyOverride: {
+          claim_text:
+            "Tổ chức quản lý nền tảng thương mại điện tử có chức năng thanh toán thực hiện khấu trừ, nộp thuế thay thuế giá trị gia tăng và thuế thu nhập cá nhân đối với giao dịch bán hàng hóa, cung cấp dịch vụ của hộ, cá nhân kinh doanh trên nền tảng theo tỷ lệ quy định tại Điều 5 Nghị định 117/2025/NĐ-CP.",
+          cited_doc_number: "117/2025/NĐ-CP",
+          cited_article: "Điều 5",
+          as_of_date: "2026-07-01",
+        },
+      },
+      {
+        operationId: "checkInvoiceVendorRisk",
+        slug: "04-check-ecommerce-invoice-vendor-risk",
+        displayName: "04. Check E-Commerce Seller Invoice Risk (2026-07-01)",
+        note: "Step 4/4 (Y tế/Mỹ phẩm & Thuế TMĐT): Evaluate point-in-time e-invoice vendor risk for a 12,000,000 VND corporate marketplace seller VAT invoice on 2026-07-01 against adverse tax notice windows and the 5,000,000 VND cashless threshold under Law 48/2024/QH15 and Decree 117/2025/NĐ-CP corporate-seller rules (Paid tier). Not legal advice, not tax advice, and not professional advice.",
+        bodyOverride: {
+          tax_code: "0101234567",
+          invoice_date: "2026-07-01",
+          invoice_amount_vnd: 12000000,
+          invoice_type: "vat_einvoice",
+        },
+      },
+    ],
+  },
 ];
 
 function deterministicUuid(seed) {
@@ -1107,6 +1232,17 @@ function assertSafeRequestBody(operationId, body, requiredFields = []) {
   if (body && typeof body === "object" && "tenant_org_id" in body) {
     throw new Error(
       `Security violation: sample body for ${operationId} must never include tenant_org_id`
+    );
+  }
+  if (
+    body &&
+    typeof body === "object" &&
+    typeof body.date_a === "string" &&
+    typeof body.date_b === "string" &&
+    body.date_a > body.date_b
+  ) {
+    throw new Error(
+      `Invalid date range in ${operationId}: date_a (${body.date_a}) must be <= date_b (${body.date_b})`
     );
   }
   for (const reqField of requiredFields) {
@@ -1940,9 +2076,9 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   if (operations.length !== 38) {
     errors.push(`Expected 38 total operations (37 REST v1 + GET /openapi.json), got ${operations.length}`);
   }
-  if (scenarios.length !== 7 || expectedScenarioRequestCount !== 28) {
+  if (scenarios.length !== 9 || expectedScenarioRequestCount !== 36) {
     errors.push(
-      `Expected 7 scenario packs with 28 total requests, got ${scenarios.length} packs / ${expectedScenarioRequestCount} requests`
+      `Expected 9 scenario packs with 36 total requests, got ${scenarios.length} packs / ${expectedScenarioRequestCount} requests`
     );
   }
 

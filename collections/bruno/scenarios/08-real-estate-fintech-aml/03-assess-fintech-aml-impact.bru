@@ -1,0 +1,51 @@
+meta {
+  name: 03. Assess FinTech & AML Regulatory Impact (52/2024/ND-CP & 14/2022/QH15)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/compliance/impact
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "doc_uri": "vn/nd/2024/52-nd-cp",
+    "date_a": "2024-01-01",
+    "date_b": "2026-07-01",
+    "entity_profile": {
+      "entity_type": "jsc",
+      "industry_code": "6810",
+      "annual_revenue_vnd": 120000000000,
+      "employee_count": 85,
+      "tax_method": "deduction"
+    },
+    "domains": [
+      "real_estate",
+      "banking",
+      "aml"
+    ]
+  }
+}
+
+docs {
+  Step 3/4 (Bất động sản & Thanh toán AML): Assess before-vs-after regulatory impact across the 2024-07-01 Cashless Payments Decree 52/2024/NĐ-CP (vn/nd/2024/52-nd-cp) and AML Law 14/2022/QH15 (vn/luat/2022/14-2022-qh15) cutover from 2024-01-01 to 2026-07-01 (date_a <= date_b; Paid tier; tenant organization ID is server-bound). Not legal advice, not tax advice, and not professional advice.
+
+  Deterministic before-vs-after regulatory impact assessment correlating legal diffs with human-approved compliance obligations
+
+  Paid tenant endpoint that correlates clause-level legal diffs between date_a and date_b (date_a <= date_b) with human_approved compliance obligation deltas for an inline entity_profile, saved entity_profile_id, or project_id. Always returns human_review_required: true.
+
+  Operation ID: assessRegulatoryImpact
+  Access: Paid tier
+}

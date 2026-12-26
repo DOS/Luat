@@ -182,8 +182,8 @@ describe("collections scenario packs & OpenAPI parity", () => {
     const result = verifyCollections({ repoRoot: REPO_ROOT });
     assert.equal(result.ok, true, `verifyCollections failed: ${result.errors.join("; ")}`);
     assert.equal(result.operationCount, 38);
-    assert.equal(result.scenarioCount, 7);
-    assert.equal(result.scenarioRequestCount, 28);
+    assert.equal(result.scenarioCount, 9);
+    assert.equal(result.scenarioRequestCount, 36);
   });
 
   it("preserves all 6 domain folders and 38 OpenAPI endpoint requests across Postman, Insomnia, and Bruno", () => {
@@ -247,11 +247,11 @@ describe("collections scenario packs & OpenAPI parity", () => {
     assert.ok(brunoDocx.includes(`Accept: ${expectedDocxAccept}`));
   });
 
-  it("includes all 7 ordered scenario folders and 28 equivalent requests across Postman, Insomnia, and Bruno", () => {
+  it("includes all 9 ordered scenario folders and 36 equivalent requests across Postman, Insomnia, and Bruno", () => {
     const postman = JSON.parse(readFileSync(POSTMAN_PATH, "utf8"));
     const postmanScenariosRoot = postman.item.find((f) => f.name === SCENARIOS_GROUP.name);
     assert.ok(postmanScenariosRoot, "Postman collection missing Scenarios folder");
-    assert.equal(postmanScenariosRoot.item.length, 7);
+    assert.equal(postmanScenariosRoot.item.length, 9);
 
     const insomnia = JSON.parse(readFileSync(INSOMNIA_PATH, "utf8"));
     const workspace = insomnia.resources.find((r) => r._type === "workspace");
@@ -265,7 +265,7 @@ describe("collections scenario packs & OpenAPI parity", () => {
     const insomniaScenarioGroups = insomnia.resources
       .filter((r) => r._type === "request_group" && r.parentId === insomniaScenariosRoot._id)
       .sort((a, b) => a.metaSortKey - b.metaSortKey);
-    assert.equal(insomniaScenarioGroups.length, 7);
+    assert.equal(insomniaScenarioGroups.length, 9);
 
     const brunoScenariosRoot = join(BRUNO_ROOT, SCENARIOS_GROUP.key);
     assert.ok(
@@ -337,6 +337,24 @@ describe("collections scenario packs & OpenAPI parity", () => {
           ["POST", "/citations/verify"],
         ],
       },
+      {
+        label: "Bất động sản & Thanh toán AML",
+        steps: [
+          ["POST", "/citations/verify"],
+          ["POST", "/effectiveness"],
+          ["POST", "/compliance/impact"],
+          ["POST", "/risk/lookup"],
+        ],
+      },
+      {
+        label: "Y tế/Mỹ phẩm & Thuế TMĐT",
+        steps: [
+          ["GET", "/procedures/:codeOrSlug"],
+          ["GET", "/hs-codes/:code"],
+          ["POST", "/citations/verify"],
+          ["POST", "/risk/invoice-check"],
+        ],
+      },
     ];
 
     SCENARIO_PACKS.forEach((pack, sIdx) => {
@@ -406,7 +424,7 @@ describe("collections scenario packs & OpenAPI parity", () => {
     });
 
     // Domain-specific workflow assertions (using Postman parsed payloads; cross-client parity already proven)
-    const [s1, s2, s3, s4, _s5, s6, s7] = postmanScenariosRoot.item.map((folder) =>
+    const [s1, s2, s3, s4, _s5, s6, s7, s8, s9] = postmanScenariosRoot.item.map((folder) =>
       folder.item.map(normalizePostmanRequest)
     );
 
@@ -480,6 +498,57 @@ describe("collections scenario packs & OpenAPI parity", () => {
     assert.equal(s7[3].body.cited_article, "Điều 26");
     assert.equal(s7[3].body.as_of_date, "2026-01-01");
 
+    // Scenario 8: Vietnam Real Estate (31/2024/QH15 & 29/2023/QH15) & FinTech/AML (14/2022/QH15 & 52/2024/NĐ-CP)
+    assert.equal(s8[0].body.cited_doc_number, "29/2023/QH15");
+    assert.equal(s8[0].body.cited_article, "Điều 23");
+    assert.equal(s8[0].body.as_of_date, "2026-07-01");
+    assert.equal(CANONICAL_URI_RE.test(s8[1].body.doc_uri_or_node_uri), true);
+    assert.equal(s8[1].body.doc_uri_or_node_uri, "vn/luat/2024/31-2024-qh15");
+    assert.equal(s8[1].body.as_of_date, "2026-07-01");
+    assert.equal(CANONICAL_URI_RE.test(s8[2].body.doc_uri), true);
+    assert.equal(s8[2].body.doc_uri, "vn/nd/2024/52-nd-cp");
+    assert.match(s8[2].body.date_a, ISO_DATE_RE);
+    assert.match(s8[2].body.date_b, ISO_DATE_RE);
+    assert.ok(s8[2].body.date_a <= s8[2].body.date_b, "Scenario 8 impact date_a must be <= date_b");
+    assert.equal(s8[2].body.entity_profile.entity_type, "jsc");
+    assert.equal("tenant_org_id" in s8[2].body, false);
+    assert.equal(s8[3].method, "POST");
+    assert.equal(s8[3].path, "/risk/lookup");
+    assert.match(s8[3].body.tax_code, /^(?:\d{10}|\d{10}-\d{3}|\d{12})$/);
+
+    // Scenario 9: Vietnam Healthcare/Cosmetics DVCQG (06/2011, 15/2018, 98/2021) & E-Commerce Tax (117/2025/NĐ-CP)
+    assert.equal(s9[0].pathParams.codeOrSlug, "2.002043");
+    assert.equal(s9[0].enabledQuery.as_of_date, "2026-07-01");
+    assert.equal(s9[1].pathParams.code, "33049930");
+    assert.equal(s9[1].enabledQuery.as_of, "2026-07-01");
+    assert.equal(s9[2].body.cited_doc_number, "117/2025/NĐ-CP");
+    assert.equal(s9[2].body.cited_article, "Điều 5");
+    assert.equal(s9[2].body.as_of_date, "2026-07-01");
+    assert.equal(s9[3].method, "POST");
+    assert.equal(s9[3].path, "/risk/invoice-check");
+    assert.match(s9[3].body.tax_code, /^(?:\d{10}|\d{10}-\d{3}|\d{12})$/);
+    assert.equal(s9[3].body.invoice_date, "2026-07-01");
+    assert.equal(s9[3].body.invoice_amount_vnd, 12000000);
+    assert.equal(s9[3].body.invoice_type, "vat_einvoice");
+
+    // Preserve exact non-swapped #545 DVCQG codes in Scenario 9 descriptions across all 3 formats
+    const pmS9Desc = postmanScenariosRoot.item[8].description;
+    const insS9Desc = insomniaScenarioGroups[8].description;
+    const bruS9Step1 = readFileSync(
+      join(brunoScenariosRoot, "09-healthcare-ecommerce-tax/01-get-dvcqg-procedure-detail.bru"),
+      "utf8"
+    );
+    for (const desc of [pmS9Desc, insS9Desc, bruS9Step1]) {
+      assert.ok(desc.includes("2.002043"), "Scenario 9 missing canonical DVCQG code 2.002043");
+      assert.ok(desc.includes("1.001193"), "Scenario 9 missing canonical DVCQG code 1.001193");
+      assert.ok(desc.includes("1.004602"), "Scenario 9 missing canonical DVCQG code 1.004602");
+      assert.equal(
+        /\b1\.007410\b|\b1\.004912\b/.test(desc),
+        false,
+        "Scenario 9 must not reference obsolete/mismatched DVCQG codes"
+      );
+    }
+
     // Verify Scenario 4 subscription_id variable chaining & default UUID across all 3 clients
     const pmVars = Object.fromEntries(postman.variable.map((v) => [v.key, v.value]));
     assert.match(pmVars.watch_subscription_id, UUID_RE);
@@ -551,7 +620,7 @@ describe("collections scenario packs & OpenAPI parity", () => {
     }
   });
 
-  it("documents all 4 scenario packs in bilingual collections/README*.md with preserved language switchers", () => {
+  it("documents all 9 scenario packs in bilingual collections/README*.md with preserved language switchers", () => {
     const enDoc = readFileSync(join(REPO_ROOT, "collections/README.md"), "utf8");
     const viDoc = readFileSync(join(REPO_ROOT, "collections/README.vi.md"), "utf8");
 
@@ -568,6 +637,20 @@ describe("collections scenario packs & OpenAPI parity", () => {
         "https://example.com/webhooks/dos-law",
         "Thủ tục hành chính TTHC",
         "https://dichvucong.gov.vn/",
+        "Bất động sản & Thanh toán AML",
+        "31/2024/QH15",
+        "29/2023/QH15",
+        "14/2022/QH15",
+        "52/2024/NĐ-CP",
+        "Y tế/Mỹ phẩm & Thuế TMĐT",
+        "06/2011/TT-BYT",
+        "15/2018/NĐ-CP",
+        "98/2021/NĐ-CP",
+        "117/2025/NĐ-CP",
+        "2.002043",
+        "1.001193",
+        "1.004602",
+        "33049930",
       ]) {
         assert.ok(doc.includes(marker), `README missing scenario marker '${marker}'`);
       }

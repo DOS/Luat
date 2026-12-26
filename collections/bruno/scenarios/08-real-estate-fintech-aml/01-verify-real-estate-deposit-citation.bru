@@ -1,0 +1,38 @@
+meta {
+  name: 01. Verify Real Estate Deposit Cap Citation (29/2023/QH15 Art. 23)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{base_url}}/citations/verify
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "claim_text": "Chủ đầu tư dự án bất động sản chỉ được thu tiền đặt cọc không quá 5% giá bán, cho thuê mua nhà ở, công trình xây dựng hình thành trong tương lai khi đã có đủ các điều kiện đưa vào kinh doanh theo Luật Kinh doanh bất động sản 29/2023/QH15.",
+    "cited_doc_number": "29/2023/QH15",
+    "cited_article": "Điều 23",
+    "as_of_date": "2026-07-01"
+  }
+}
+
+docs {
+  Step 1/4 (Bất động sản & Thanh toán AML): Anti-hallucination verification of the <= 5% off-plan housing deposit cap under Real Estate Business Law 29/2023/QH15 Điều 23 Khoản 5 (vn/luat/2023/29-2023-qh15, effective 2024-08-01) as of 2026-07-01. Not legal advice, not tax advice, and not professional advice.
+
+  Anti-hallucination citation verification
+
+  Operation ID: verifyCitation
+  Access: Free & Paid tiers
+}
