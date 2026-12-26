@@ -1767,5 +1767,64 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       { asOfDate: "2026-07-01" }
     );
     assert.ok(negatedThenReal.findings.some((f) => f.code === "HC_PROHIBITED_CURATIVE_CLAIM"));
+
+    // 23. Compliant initial-payment clauses mentioning "(bao gồm tiền đặt cọc): 30%" must NOT trigger 5% deposit cap
+    for (const okInitial of [
+      "Hợp đồng căn hộ: Thanh toán lần đầu (bao gồm tiền đặt cọc): 30%.",
+      "Off-plan apartment: initial payment (including deposit) of 30%.",
+      "Hợp đồng căn hộ đã nhận tiền đặt cọc. Thanh toán đợt 1: 30%.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(okInitial, { asOfDate: "2026-07-01" });
+      assert.equal(
+        res.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"),
+        false,
+        `Must not flag 5% deposit cap on: ${okInitial}`
+      );
+    }
+
+    // 24. HS codes in newline/tab lists and followed by tariff rate (10%) are preserved; TTHC without space after ":" detected
+    const listAndColon = detect545TthcAndHsInText(
+      "Mã TTHC:2.002043\n8471.30.20\n8517.13.00\t10%\nMã HS 8471.30.20 10%",
+      "2026-07-01"
+    );
+    assert.deepEqual(
+      listAndColon.tthc.map((p) => p.procedure_code),
+      ["2.002043"]
+    );
+    assert.deepEqual(
+      listAndColon.hs.map((h) => h.code),
+      ["84713020", "85171300"]
+    );
+
+    // 25. Cash violations with intervening amount ("thanh toán hóa đơn 8 triệu đồng bằng tiền mặt") & exempt internal negation
+    const vatSplitCash = scanVietnamVerticalCompliance(
+      "Thanh toán hóa đơn 8 triệu đồng bằng tiền mặt.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(vatSplitCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+    const reSplitCash = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ yêu cầu thanh toán 500 triệu đồng bằng tiền mặt.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(reSplitCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"));
+    const reInternalNeg = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ quy định thanh toán không được bằng tiền mặt.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(reInternalNeg.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"), false);
+
+    // 26. "tỷ lệ" / "tỷ giá" must NOT parse as billions; "trước khi được cấp Sổ hồng 98%" & cross-sentence FDI 60% caught
+    assert.deepEqual(extractVndAmounts("Thanh toán đợt 2 tỷ lệ 20% theo tỷ giá ngân hàng."), []);
+    const duocCapPinkBook = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ thu trước khi được cấp Sổ hồng 98% và chưa được cấp Giấy chứng nhận 97%.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.ok(duocCapPinkBook.findings.some((f) => f.code === "RE_PRE_PINK_BOOK_EXCEEDS_95_PCT"));
+    const crossSentenceFdi = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ là doanh nghiệp FDI. Thu trước khi bàn giao 60%.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.equal(crossSentenceFdi.decision, "WARN");
+    assert.ok(crossSentenceFdi.findings.some((f) => f.code === "RE_PRE_HANDOVER_FDI_VERIFY_50_PCT"));
   });
 });

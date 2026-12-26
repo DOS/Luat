@@ -425,27 +425,31 @@ export function detect545TthcAndHsInText(text, asOfDate) {
   const effectiveDate = resolveAsOfDate(asOfDate);
 
   const tthcSet = new Set();
-  const tthcRe = /(?<![A-Za-z0-9._:])([1-3]\.0\d{5}(?:\.[A-Z0-9]{2,6}){0,4})(?![A-Za-z0-9]|\.[A-Za-z0-9])/gi;
+  const tthcRe =
+    /(?<![A-Za-z0-9._])(?<!(?:proc|app):)([1-3]\.0\d{5}(?:\.[A-Z0-9]{2,6}){0,4})(?![A-Za-z0-9]|\.[A-Za-z0-9])/gi;
   for (const m of safeText.matchAll(tthcRe)) {
     tthcSet.add(m[1].toUpperCase());
   }
 
   const hsSet = new Set();
   const hasHsContext = HS_CUSTOMS_CONTEXT_RE.test(safeText);
-  // 1a. Standard 4.2.2 dotted 8-digit HS codes (e.g. 8471.30.20, 2101.11.11) — reject phone-number chains
-  const hsDotted422Re = /(?<![\d.])(\d{4}\.\d{2}\.\d{2})(?![\s.]?\d)/g;
+  // 1a. Standard 4.2.2 dotted 8-digit HS codes (e.g. 8471.30.20, 2101.11.11) — allow newline/tab/rate after, reject 0912.34.56.78
+  const hsDotted422Re = /(?<![\d.])(\d{4}\.\d{2}\.\d{2})(?!\.?\d)/g;
   for (const m of safeText.matchAll(hsDotted422Re)) {
     const digits = m[1].replace(/\./g, "");
     if (hasHsContext || !isCompactIsoDate8(digits)) {
       hsSet.add(digits);
     }
   }
-  // 1b. 4.4 dotted or spaced 4-2-2 HS codes require explicit HS/customs context (avoid phone numbers like 0912 34 56 78 / 028.3822.1234)
+  // 1b. 4.4 dotted or spaced 4-2-2 HS codes require explicit HS/customs context (reject phone numbers 0912 34 56 78 / 028.3822.1234)
   if (hasHsContext) {
-    const hsAltRe = /(?<![\d.])(\d{4}\.\d{4}|\d{4}\s\d{2}\s\d{2})(?![\s.]?\d)/g;
-    for (const m of safeText.matchAll(hsAltRe)) {
-      const digits = m[1].replace(/[. ]+/g, "");
-      hsSet.add(digits);
+    const hsDotted44Re = /(?<![\d.])(\d{4}\.\d{4})(?!\.?\d)/g;
+    for (const m of safeText.matchAll(hsDotted44Re)) {
+      hsSet.add(m[1].replace(/\./g, ""));
+    }
+    const hsSpacedRe = /(?<![\d.])(\d{4} \d{2} \d{2})(?! \d{2}(?!%))/g;
+    for (const m of safeText.matchAll(hsSpacedRe)) {
+      hsSet.add(m[1].replace(/ +/g, ""));
     }
   }
   // 2. Explicitly prefixed bare 8-digit HS codes (e.g. "Mã HS: 19011020", "HS 21011111") — never reject as dates
@@ -562,9 +566,10 @@ export function extractVndAmounts(text) {
 
   // 1b. Suffix/unit-scaled forms:
   //     - English "million"/"mn"/"billion"/"bn"/"M" REQUIRE an explicit VND/đồng/₫ marker (avoid "500 million users" / "10 million USD")
+  //     - Vietnamese "tỷ"/"tỉ" reject ratio/rate compounds ("tỷ lệ", "tỷ giá", "tỷ suất", "tỷ trọng", "tỷ số")
   //     - Vietnamese "triệu"/"tr"/"tỷ"/"tỉ" reject adjacent foreign currency ("10 triệu USD") or count nouns ("5 triệu người")
   const scaledRe =
-    /(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{1,6}(?:[.,]\d{1,3})?)\s*(t[ỷỉ]|tri[eệ]u|tr|(?:billion|bn|million|mn|m)(?=\s*(?:vnd|vn[đd]|₫|[đd][oồ]ng|\/(?:tx|day|gd|ng[aà]y|l[aầ]n))))(?![\p{L}\p{M}\p{N}])(\s*(?:vnd|vn[đd]|₫|[đd][oồ]ng|[đd](?![\p{L}\p{M}\p{N}])))?/giu;
+    /(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{1,6}(?:[.,]\d{1,3})?)\s*(t[ỷỉ](?!\s+(?:l[eệ]|gi[aá]|su[aấ]t|tr[oọ]ng|s[oố])(?![\p{L}\p{M}\p{N}]))|tri[eệ]u|tr|(?:billion|bn|million|mn|m)(?=\s*(?:vnd|vn[đd]|₫|[đd][oồ]ng|\/(?:tx|day|gd|ng[aà]y|l[aầ]n))))(?![\p{L}\p{M}\p{N}])(\s*(?:vnd|vn[đd]|₫|[đd][oồ]ng|[đd](?![\p{L}\p{M}\p{N}])))?/giu;
   for (const m of safeText.matchAll(scaledRe)) {
     const start = m.index ?? 0;
     const end = start + m[0].length;
@@ -686,6 +691,14 @@ function isNegatedCashPhrase(text, matchIndex, matchLength = 0) {
   if (prefixNegated) return true;
 
   if (matchLength > 0) {
+    const matchedSpan = text.slice(matchIndex, matchIndex + matchLength).toLowerCase();
+    if (
+      /(?:kh[oô]ng\s+(?:d[uù]ng|[đd][uư][oợ]c(?:\s+ph[eé]p)?|nh[aậ]n|ch[aấ]p\s+nh[aậ]n)|(?:nghi[eê]m\s+)?c[aấ]m|non[- ]|not\s+(?:be\s+)?)/iu.test(
+        matchedSpan
+      )
+    ) {
+      return true;
+    }
     const clause = extractClauseAt(text, matchIndex);
     const clauseStart = text.lastIndexOf(clause, matchIndex);
     const afterStart = Math.max(0, matchIndex + matchLength - (clauseStart >= 0 ? clauseStart : matchIndex));
@@ -927,9 +940,18 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       // Off-plan statutory caps (Art. 23(5) & Art. 25(1)-(2) Law 29/2023/QH15) apply ONLY to off-plan housing
       if (hasOffPlanContext) {
         // Off-plan deposit > 5% (Art. 23(5) Law 29/2023/QH15)
+        // Exclude parenthetical "bao gồm tiền đặt cọc" / "including deposit" and never cross ")", ".", or installment phrases
         const depositRe =
-          /(?:[đd][aặ]t\s+c[oọ]c|ti[eề]n\s+c[oọ]c|off[- ]?plan\s+deposit|reservation\s+deposit|deposit)[^,;%\n]{0,45}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
+          /(?:[đd][aặ]t\s+c[oọ]c|ti[eề]n\s+c[oọ]c|off[- ]?plan\s+deposit|reservation\s+deposit|deposit)[^,;.()%\n]{0,40}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
+        const depositIncludedBeforeRe =
+          /(?:bao\s+g[oồ]m(?:\s+c[aả])?|g[oồ]m(?:\s+c[aả])?|including(?:\s+the)?)\s+(?:ti[eề]n\s+)?$/iu;
         for (const m of text.matchAll(depositRe)) {
+          const matchIdx = m.index ?? 0;
+          const beforeDeposit = text.slice(Math.max(0, matchIdx - 32), matchIdx);
+          if (depositIncludedBeforeRe.test(beforeDeposit)) continue;
+          if (/(?:thanh\s+to[aá]n\s+(?:l[aầ]n|[đd][oợ]t)|[đd][oợ]t\s+1|initial\s+payment|first\s+installment)/iu.test(m[0])) {
+            continue;
+          }
           const pct = parsePercentage(m[1]);
           if (pct > REAL_ESTATE_CAPS.OFFPLAN_DEPOSIT_PCT && pct <= 100) {
             addFinding({
@@ -972,7 +994,9 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
           }
         }
 
-        // Pre-handover cumulative payment > 70% domestic or > 50% FDI (Art. 25(1)-(2) Law 29/2023/QH15) — clause-scoped FDI
+        // Pre-handover cumulative payment > 70% domestic or > 50% FDI (Art. 25(1)-(2) Law 29/2023/QH15)
+        // Evaluate FDI per clause; if clause names neither type while doc mentions FDI, emit WARN for >50%..<=70%
+        const docHasFdi = REAL_ESTATE_FDI_CONTEXT_RE.test(text);
         const preHandoverForwardRe =
           /(?:tr[uư][oớ]c\s+(?:khi\s+)?b[aà]n\s+giao|pre[- ]?handover|before\s+handover|prior\s+to\s+handover)[^,;%\n]{0,50}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
         const preHandoverBackwardRe =
@@ -1016,15 +1040,36 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
               matched_text: m[0].trim(),
               recommended_endpoint: "POST /v1/law/citations/verify",
             });
+          } else if (!clauseIsDomestic && docHasFdi && pct > REAL_ESTATE_CAPS.PRE_HANDOVER_FDI_PCT) {
+            addFinding({
+              id: "re-prehandover-fdi-review",
+              vertical: "real_estate",
+              severity: "medium",
+              decision: "WARN",
+              code: "RE_PRE_HANDOVER_FDI_VERIFY_50_PCT",
+              statute: "29/2023/QH15 Art. 25(2)",
+              title_vi: `Cần xác minh trần 50% trước bàn giao cho chủ đầu tư FDI (${pct}%)`,
+              title_en: `Verify 50% FDI pre-handover collection cap (${pct}%)`,
+              detail_vi: `Tài liệu có đề cập doanh nghiệp FDI; nếu chủ đầu tư là tổ chức kinh tế có vốn đầu tư nước ngoài, Khoản 2 Điều 25 Luật 29/2023/QH15 giới hạn thu trước bàn giao tối đa 50% (phát hiện ${pct}%).`,
+              detail_en: `Document references an FDI developer; if the seller is foreign-invested, Art. 25(2) of Law 29/2023/QH15 caps pre-handover collection at 50% (detected ${pct}%).`,
+              matched_text: m[0].trim(),
+              recommended_endpoint: "POST /v1/law/citations/verify",
+            });
           }
         }
       }
 
       // Pre-pink-book / pre-LURC > 95% (Art. 25(3) Law 29/2023/QH15)
-      const prePinkBookForwardRe =
-        /(?:tr[uư][oớ]c\s+(?:khi\s+)?(?:c[aấ]p\s+)?(?:s[oổ]\s+h[oồ]ng|s[oổ]\s+[đd][oỏ]|gi[aấ]y\s+ch[uứ]ng\s+nh[aậ]n|gcnqsd[đd])|pre[- ]?pink[- ]?book|before\s+(?:pink[- ]?book|lurc|certificate))[^,;%\n]{0,50}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
-      const prePinkBookBackwardRe =
-        /(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^,;%\n]{0,40}?(?:tr[uư][oớ]c\s+(?:khi\s+)?(?:c[aấ]p\s+)?(?:s[oổ]\s+h[oồ]ng|s[oổ]\s+[đd][oỏ]|gi[aấ]y\s+ch[uứ]ng\s+nh[aậ]n|gcnqsd[đd])|pre[- ]?pink[- ]?book|before\s+(?:pink[- ]?book|lurc|certificate))/giu;
+      const prePinkBookPhrase =
+        "(?:(?:tr[uư][oớ]c\\s+(?:khi\\s+)?|ch[uư]a\\s+)(?:[đd][uư][oợ]c\\s+)?(?:c[aấ]p\\s+)?(?:s[oổ]\\s+h[oồ]ng|s[oổ]\\s+[đd][oỏ]|gi[aấ]y\\s+ch[uứ]ng\\s+nh[aậ]n|gcnqsd[đd])|pre[- ]?pink[- ]?book|before\\s+(?:pink[- ]?book|lurc|certificate))";
+      const prePinkBookForwardRe = new RegExp(
+        `${prePinkBookPhrase}[^,;%\\n]{0,50}?(\\d{1,3}(?:[.,]\\d{1,2})?)\\s*%`,
+        "giu"
+      );
+      const prePinkBookBackwardRe = new RegExp(
+        `(\\d{1,3}(?:[.,]\\d{1,2})?)\\s*%[^,;%\\n]{0,40}?${prePinkBookPhrase}`,
+        "giu"
+      );
       for (const m of [
         ...text.matchAll(prePinkBookForwardRe),
         ...text.matchAll(prePinkBookBackwardRe),
@@ -1050,7 +1095,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
 
       // Art. 48 Law 29/2023/QH15: Mandatory non-cash bank payment for real estate business enterprises
       const cashRe =
-        /(?:thanh\s+to[aá]n\s+(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t|n[oộ]p\s+ti[eề]n\s+m[aặ]t|thu\s+ti[eề]n\s+m[aặ]t|paid\s+in\s+cash|cash\s+payments?|pay\s+in\s+cash)/giu;
+        /(?:(?:thanh\s+to[aá]n|n[oộ]p|thu|tr[aả])(?:\s+(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t|[^.;\n]{1,60}?b[aằ]ng\s+ti[eề]n\s+m[aặ]t)|paid\s+in\s+cash|cash\s+payments?|pay\s+in\s+cash)/giu;
       for (const m of text.matchAll(cashRe)) {
         if (isNegatedCashPhrase(text, m.index ?? 0, m[0].length)) continue;
         addFinding({
@@ -1356,7 +1401,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
     }
 
     const cashPaymentRe =
-      /(?:thanh\s+to[aá]n\s+(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t|tr[aả]\s+ti[eề]n\s+m[aặ]t|h[oó]a\s+[đd][oơ]n\s+ti[eề]n\s+m[aặ]t|cod\s+ti[eề]n\s+m[aặ]t|cash\s+invoice|paid\s+in\s+cash|cash\s+payments?|cod\s+cash)/giu;
+      /(?:(?:thanh\s+to[aá]n|tr[aả]|n[oộ]p|thu)(?:\s+(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t|[^.;\n]{1,60}?b[aằ]ng\s+ti[eề]n\s+m[aặ]t)|h[oó]a\s+[đd][oơ]n\s+ti[eề]n\s+m[aặ]t|cod\s+ti[eề]n\s+m[aặ]t|cash\s+invoice|paid\s+in\s+cash|cash\s+payments?|cod\s+cash)/giu;
     for (const cashPaymentMatch of text.matchAll(cashPaymentRe)) {
       if (isNegatedCashPhrase(text, cashPaymentMatch.index ?? 0, cashPaymentMatch[0].length)) continue;
       const clause = extractClauseAt(text, cashPaymentMatch.index ?? 0);
