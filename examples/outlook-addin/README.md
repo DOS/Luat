@@ -85,7 +85,7 @@ Microsoft Outlook requires the taskpane and BFF to be served over **HTTPS** (`ht
 | Route | Method | Upstream DOS Legal Core Endpoint | Purpose |
 | --- | --- | --- | --- |
 | `/taskpane.html` | `GET` | — | Serves Outlook Taskpane UI with strict CSP headers |
-| `/api/healthz` | `GET` | — | BFF mode (`offline`/`live`), version (`0.55.0`), `Asia/Ho_Chi_Minh` date |
+| `/api/healthz` | `GET` | — | BFF mode (`offline`/`live`), version (`0.56.0`), `Asia/Ho_Chi_Minh` date |
 | `/api/outlook/audit-email` | `POST` | `/citations/verify`, `/effectiveness`, `/procedures/{code}`, `/hs-codes/{code}`, `/risk/lookup`, `/risk/invoice-check` | Full Outlook email compliance audit (`HOLD`/`WARN`/`ALLOW`) |
 | `/api/outlook/invoice-check` | `POST` | `/risk/invoice-check` | Supplier MST + Law `48/2024/QH15` `5,000,000 VND` cashless e-invoice gate |
 | `/api/outlook/procedures/:code` | `GET` | `/procedures/{code}` | DVCQG TTHC dossier + `#545` drift alerts (`1.001193`, `1.004602`, `2.002043`) |

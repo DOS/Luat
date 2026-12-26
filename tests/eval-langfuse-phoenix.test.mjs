@@ -3,7 +3,7 @@
  * (Issue #601).
  *
  * Verifies:
- * 1. Exact required starter file layout and zero-dependency `package.json` @ `0.55.0`
+ * 1. Exact required starter file layout and zero-dependency `package.json` @ `0.56.0`
  *    (matching `sdks/typescript/package.json`), `Apache-2.0`, Node.js >= 20 ESM.
  * 2. Zero retired `law.dos.ai` hosts, zero `tenant_org_id`, zero real `dos_sk_*`
  *    keys, and zero obsolete TTHC codes (`1.007410`, `1.004567`, `1.004912`) across
@@ -86,7 +86,7 @@ function collectFiles(dir) {
 }
 
 describe("Langfuse & Arize Phoenix Legal Citation Eval Starter — Repo Contract (Issue #601)", () => {
-  it("ships all required files and zero-dependency package.json at 0.55.0 (Node.js >= 20 ESM)", () => {
+  it("ships all required files and zero-dependency package.json at 0.56.0 (Node.js >= 20 ESM)", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(
         existsSync(join(STARTER_DIR, rel)),
@@ -98,7 +98,7 @@ describe("Langfuse & Arize Phoenix Legal Citation Eval Starter — Repo Contract
     const pkg = JSON.parse(readFileSync(join(STARTER_DIR, "package.json"), "utf8"));
 
     assert.equal(pkg.version, tsPkg.version);
-    assert.equal(pkg.version, "0.55.0");
+    assert.equal(pkg.version, "0.56.0");
     assert.equal(pkg.license, "Apache-2.0");
     assert.equal(pkg.private, true);
     assert.equal(pkg.type, "module");

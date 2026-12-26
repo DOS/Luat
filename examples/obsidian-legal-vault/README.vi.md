@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** [English](./README.md) | Tiếng Việt
 
-Công cụ CLI Node.js ESM **không phụ thuộc thư viện bên thứ ba** (`Node.js >= 20`) kết hợp mẫu **Obsidian Community Plugin** (`manifest.json` v`0.55.0`) giúp quét toàn bộ kho ghi chú Markdown nghiên cứu pháp lý (Obsidian Vault) để phát hiện **Canonical URI pháp luật Việt Nam (`vn/...`)**, **nghị định đã hết hiệu lực / bị thay thế (`01/2021/NĐ-CP` → `168/2025/NĐ-CP`)**, **mã Thủ tục hành chính DVCQG / TTHC (`1.001193`, `1.004602`, `2.002043`)** và **mã HS / biểu thuế FTA**, xác thực qua **DOS Legal Core (`https://api.dos.ai/v1/law`)** và sinh tự động Obsidian Callout (`> [!danger]`, `> [!warning]`, `> [!success]`) cùng YAML frontmatter an toàn.
+Công cụ CLI Node.js ESM **không phụ thuộc thư viện bên thứ ba** (`Node.js >= 20`) kết hợp mẫu **Obsidian Community Plugin** (`manifest.json` v`0.56.0`) giúp quét toàn bộ kho ghi chú Markdown nghiên cứu pháp lý (Obsidian Vault) để phát hiện **Canonical URI pháp luật Việt Nam (`vn/...`)**, **nghị định đã hết hiệu lực / bị thay thế (`01/2021/NĐ-CP` → `168/2025/NĐ-CP`)**, **mã Thủ tục hành chính DVCQG / TTHC (`1.001193`, `1.004602`, `2.002043`)** và **mã HS / biểu thuế FTA**, xác thực qua **DOS Legal Core (`https://api.dos.ai/v1/law`)** và sinh tự động Obsidian Callout (`> [!danger]`, `> [!warning]`, `> [!success]`) cùng YAML frontmatter an toàn.
 
 Xây dựng hoàn toàn bằng API có sẵn của Node.js (`fetch`, `node:crypto`, `node:fs`, `node:path`, `node:test`) — **0 dependency bên ngoài**.
 

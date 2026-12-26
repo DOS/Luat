@@ -1,6 +1,6 @@
 {
   "name": "erp-sap-netsuite-adapter",
-  "version": "0.55.0",
+  "version": "0.56.0",
   "private": true,
   "description": "Zero-dependency Node.js 22+ ESM compliance & HMAC webhook adapter starter bridging SAP Business One and Oracle NetSuite FDI/import-export workflows to DOS Legal Core canonical REST APIs (https://api.dos.ai/v1/law).",
   "license": "Apache-2.0",

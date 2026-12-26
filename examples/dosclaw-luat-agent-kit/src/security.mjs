@@ -8,7 +8,7 @@
  * @license Apache-2.0
  */
 
-export const KIT_VERSION = "0.55.0";
+export const KIT_VERSION = "0.56.0";
 export const DEFAULT_AGENT_API_ORIGIN = "https://api.dos.ai";
 export const CANONICAL_MCP_ENDPOINT = "https://api.dos.ai/mcp/law";
 export const CANONICAL_MCP_PROTOCOL_VERSION = "2025-03-26";
@@ -253,14 +253,14 @@ export function validateSessionUser(rawUser = DEFAULT_SESSION_USER) {
 export function validateReleaseTag(rawTag) {
   if (typeof rawTag !== "string" || rawTag.trim().length === 0) {
     throw new KitValidationError(
-      "Release tag is required (expected semver tag like v0.55.0)"
+      "Release tag is required (expected semver tag like v0.56.0)"
     );
   }
   const trimmed = rawTag.trim();
   const match = trimmed.match(STRICT_TAG_RE);
   if (!match) {
     throw new KitValidationError(
-      `Invalid release tag "${redactSecrets(trimmed)}": expected semver tag like v0.55.0`
+      `Invalid release tag "${redactSecrets(trimmed)}": expected semver tag like v0.56.0`
     );
   }
   const version = match[1];

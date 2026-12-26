@@ -2,8 +2,8 @@ apiVersion: v2
 name: dos-law-mcp-gateway
 description: Production-hardened Kubernetes Helm Chart for the self-hosted Enterprise MCP Gateway forwarding Streamable HTTP MCP 2025-03-26 traffic (22 tools) to https://api.dos.ai/mcp/law
 type: application
-version: 0.55.0
-appVersion: "0.55.0"
+version: 0.56.0
+appVersion: "0.56.0"
 kubeVersion: ">=1.26.0-0"
 keywords:
   - dos-ai

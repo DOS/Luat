@@ -65,7 +65,7 @@ function collectFiles(dir) {
 }
 
 describe("examples/cloud-drive-legal-folder-auditor repo-level contract (Issue #639)", () => {
-  it("contains all required starter files and valid zero-dependency manifest pinned at 0.55.0", () => {
+  it("contains all required starter files and valid zero-dependency manifest pinned at 0.56.0", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(
         existsSync(join(STARTER_DIR, rel)),
@@ -75,7 +75,7 @@ describe("examples/cloud-drive-legal-folder-auditor repo-level contract (Issue #
 
     const pkg = JSON.parse(readFileSync(join(STARTER_DIR, "package.json"), "utf8"));
     assert.equal(pkg.name, "dos-law-cloud-drive-legal-folder-auditor");
-    assert.equal(pkg.version, "0.55.0");
+    assert.equal(pkg.version, "0.56.0");
     assert.equal(pkg.type, "module");
     assert.equal(pkg.license, "Apache-2.0");
     assert.match(pkg.engines?.node || "", />=20/);

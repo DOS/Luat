@@ -9,7 +9,7 @@
  * @license Apache-2.0
  */
 
-export const PACKAGE_VERSION = "0.55.0";
+export const PACKAGE_VERSION = "0.56.0";
 export const USER_AGENT = `dos-law-eval-langfuse-phoenix/${PACKAGE_VERSION}`;
 export const VIETNAM_TIMEZONE = "Asia/Ho_Chi_Minh";
 

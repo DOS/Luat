@@ -14,7 +14,7 @@ import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import net from "node:net";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
-export const PACKAGE_VERSION = "0.55.0";
+export const PACKAGE_VERSION = "0.56.0";
 export const TOOL_NAME = "vn-healthcare-cosmetics-dvcqg-compliance";
 export const USER_AGENT = `dos-law-vn-healthcare-cosmetics-dvcqg-compliance/${PACKAGE_VERSION}`;
 export const DEFAULT_API_BASE_URL = "https://api.dos.ai/v1/law";

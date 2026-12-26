@@ -9,7 +9,7 @@
  * @license Apache-2.0
  */
 
-export const PACKAGE_VERSION = "0.55.0";
+export const PACKAGE_VERSION = "0.56.0";
 export const DEFAULT_DOS_LAW_BASE_URL = "https://api.dos.ai/v1/law";
 export const DVCQG_PORTAL_PREFIX = "https://dichvucong.gov.vn/";
 export const LUAT_APP_PREFIX = "https://luat.app/";

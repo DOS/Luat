@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.55.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.56.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -617,6 +617,13 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | --- | --- | --- |
 | **Đồng bộ OpenAPI, 8 SDK, MCP Manifest, Connectors & Rào chắn cho 25 Công cụ MCP & `modifying_edges[].notes`** | [`#697`](https://github.com/DOS/Luat/issues/697) (PR `#698`) | **Shipped:** Đồng bộ OpenAPI v1, `mcp/tools.json` (`22 -> 25` công cụ: `check_vat_2027`, `screen_decree_141`, `screen_decree_441`), cả 8 SDK không phụ thuộc ngoài (hỗ trợ kiểu tường minh cho `check_vat_2027`, `screen_decree_141`, `screen_decree_441` và trường tùy chọn `CheckEffectivenessResponse.modifying_edges[].notes`), bộ kết nối AI framework & IDE, rào chắn DOS Claw, bộ kiểm định MCP, dashboard OTel/Grafana/Datadog và tài liệu song ngữ. |
 | **Chuẩn bị Phát hành `v0.55.0`, Đồng bộ GitBook & Tái tạo Docs Portal** | [`#697`](https://github.com/DOS/Luat/issues/697) | **Shipped:** Cập nhật `CHANGELOG.md`, `ROADMAP*.md` và `CHROMEWEBSTORE.md`, đồng bộ `docs/en/**` & `site/**` (`llms.txt`, `llms-full.txt`, `site/dist/`), và nâng nguyên tử toàn bộ điểm neo phiên bản trên cả 8 SDK, `server.json` và hệ sinh thái từ `0.54.0` lên `0.55.0`. |
+
+### `v0.56.0` (2026-12-26) — Đồng bộ 26 Công cụ `MCP 2025-03-26` (`check_pit_bhxh_2026` & Nghị định `253/2026/NĐ-CP` Điều 50(2))
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Đồng bộ MCP Manifest, 8 SDK, Connectors, Rào chắn & Tài liệu cho Công cụ MCP thứ 26 `check_pit_bhxh_2026`** | [`#700`](https://github.com/DOS/Luat/issues/700) (PR `#701`) | **Shipped:** Mở rộng `mcp/tools.json` (`25 -> 26` công cụ: 21 Free + 5 Paid) bổ sung `check_pit_bhxh_2026` (Luật `109/2025/QH15`, Luật `41/2024/QH15` BHXH, Luật `74/2025/QH15` BHTN, Nghị định `253/2026/NĐ-CP` Điều 50(2) ngưỡng khấu trừ TNCN 10% ngắn hạn `5 triệu` vs `2 triệu VNĐ`), đồng bộ cả 8 SDK không phụ thuộc ngoài, bộ kết nối AI framework & IDE, rào chắn DOS Claw, bộ kiểm định MCP, dashboard OTel/Grafana/Datadog và tài liệu song ngữ. |
+| **Chuẩn bị Phát hành `v0.56.0`, Đồng bộ GitBook & Tái tạo Docs Portal** | [`#700`](https://github.com/DOS/Luat/issues/700) | **Shipped:** Cập nhật `CHANGELOG.md`, `ROADMAP*.md` và `CHROMEWEBSTORE.md`, đồng bộ `docs/en/**` & `site/**` (`llms.txt`, `llms-full.txt`, `site/dist/`), và nâng nguyên tử toàn bộ điểm neo phiên bản trên cả 8 SDK, `server.json` và hệ sinh thái từ `0.55.0` lên `0.56.0`. |
 
 ---
 

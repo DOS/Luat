@@ -22,7 +22,7 @@ Bản thiết kế **Helm Chart** và **Terraform Module** cứng hóa bảo m�
 
 | Đường dẫn | Vai trò |
 | --- | --- |
-| [`charts/dos-law-mcp-gateway/Chart.yaml`](./charts/dos-law-mcp-gateway/Chart.yaml) | Khai báo Helm Chart v2 (`version: 0.55.0`, `appVersion: "0.55.0"`, `Apache-2.0`) |
+| [`charts/dos-law-mcp-gateway/Chart.yaml`](./charts/dos-law-mcp-gateway/Chart.yaml) | Khai báo Helm Chart v2 (`version: 0.56.0`, `appVersion: "0.56.0"`, `Apache-2.0`) |
 | [`charts/dos-law-mcp-gateway/values.yaml`](./charts/dos-law-mcp-gateway/values.yaml) | Giá trị mặc định cứng hóa (non-root `10001`, HPA, PDB, NetworkPolicy, TLS Ingress, ExternalSecrets) |
 | [`charts/dos-law-mcp-gateway/values.schema.json`](./charts/dos-law-mcp-gateway/values.schema.json) | JSON Schema Draft-07 (tương thích Helm v3.0+ & `hashicorp/helm ~> 2.14`) kiểm tra bảo mật, ghim `^https://api\.dos\.ai/mcp/law$`, giới hạn HPA & tài nguyên |
 | [`charts/dos-law-mcp-gateway/templates/`](./charts/dos-law-mcp-gateway/templates/) | 11 template: `_helpers.tpl`, `deployment.yaml`, `service.yaml`, `serviceaccount.yaml`, `configmap.yaml`, `hpa.yaml`, `pdb.yaml`, `ingress.yaml`, `networkpolicy.yaml`, `externalsecret.yaml`, `NOTES.txt` |
@@ -41,8 +41,8 @@ Bản thiết kế **Helm Chart** và **Terraform Module** cứng hóa bảo m�
 Xây dựng từ [`examples/mcp-proxy-docker/Dockerfile`](../mcp-proxy-docker/Dockerfile) và đẩy lên registry nội bộ được phê duyệt (Artifact Registry trên GKE, ECR trên EKS hoặc ACR trên AKS), sau đó ghim mã băm bất biến `sha256:...`:
 
 ```bash
-docker build -t ghcr.io/your-org/dos-law-mcp-gateway:0.55.0 examples/mcp-proxy-docker
-docker push ghcr.io/your-org/dos-law-mcp-gateway:0.55.0
+docker build -t ghcr.io/your-org/dos-law-mcp-gateway:0.56.0 examples/mcp-proxy-docker
+docker push ghcr.io/your-org/dos-law-mcp-gateway:0.56.0
 ```
 
 ### 2. Triển khai bằng Helm (GKE / EKS / AKS)
@@ -65,7 +65,7 @@ helm upgrade --install dos-law-mcp-gateway \
   examples/mcp-proxy-helm-terraform/charts/dos-law-mcp-gateway \
   --namespace dos-law-gateway \
   --set image.repository=ghcr.io/your-org/dos-law-mcp-gateway \
-  --set image.tag=0.55.0 \
+  --set image.tag=0.56.0 \
   --atomic --wait
 ```
 

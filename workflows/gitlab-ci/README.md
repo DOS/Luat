@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md) · [Workflows Index](../README.md) · [Main README](../../README.md)
 
-Zero-dependency **GitLab CI** (GitLab.com & Self-Hosted) reusable compliance gate templates and Node.js 20+ ESM runner (`scripts/gitlab-legal-gate.mjs`) powered by the canonical DOS Legal Core REST API ([`https://api.dos.ai/v1/law`](https://luat.app/api-mcp), pinned CLI reference `@dos.ai/law@0.55.0`, pinned runtime `node:22-alpine`).
+Zero-dependency **GitLab CI** (GitLab.com & Self-Hosted) reusable compliance gate templates and Node.js 20+ ESM runner (`scripts/gitlab-legal-gate.mjs`) powered by the canonical DOS Legal Core REST API ([`https://api.dos.ai/v1/law`](https://luat.app/api-mcp), pinned CLI reference `@dos.ai/law@0.56.0`, pinned runtime `node:22-alpine`).
 
 ---
 
@@ -39,7 +39,7 @@ Zero-dependency **GitLab CI** (GitLab.com & Self-Hosted) reusable compliance gat
 
 ## Security & Hygiene Controls
 
-- **Pinned runtime & version:** `node:22-alpine`, `@dos.ai/law@0.55.0`, and zero third-party npm dependencies (`dependencies: {}`).
+- **Pinned runtime & version:** `node:22-alpine`, `@dos.ai/law@0.56.0`, and zero third-party npm dependencies (`dependencies: {}`).
 - **Strict URL allowlists & fail-closed SSRF guard:** Only `https://api.dos.ai/v1/law` (and `https://beta-api.dos.ai/v1/law`) on default HTTPS port 443; DVCQG links strictly pinned to `https://dichvucong.gov.vn/`; portal links pinned to `https://luat.app/`; `redirect: "manual"` rejects all 3xx redirects; response bodies are capped at 2 MiB.
 - **Workspace path-traversal & symlink-escape protection:** Input files, globs, and output artifact paths are validated segment-by-segment inside the workspace root.
 - **Deep secret redaction:** `DOS_API_KEY`, `Bearer` tokens, `whsec_`, GitLab PATs (`glpat-`), and custom secret literals are redacted recursively from all reports, summaries, and error logs.

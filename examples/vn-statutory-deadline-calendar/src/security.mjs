@@ -18,7 +18,7 @@ import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 
-export const PACKAGE_VERSION = "0.55.0";
+export const PACKAGE_VERSION = "0.56.0";
 export const DEFAULT_API_BASE_URL = "https://api.dos.ai/v1/law";
 export const ALLOWED_DOS_HOSTS = Object.freeze(new Set(["api.dos.ai", "beta-api.dos.ai"]));
 export const ALLOWED_GOV_APEX_HOSTS = Object.freeze(new Set(["vbpl.vn", "quochoi.vn"]));

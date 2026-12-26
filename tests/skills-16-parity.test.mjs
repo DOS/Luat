@@ -108,7 +108,7 @@ describe("DOS/Luat 16 Vietnam Enterprise Agent Skills Parity (Issue #653)", () =
     }
   });
 
-  it("enforces @dos.ai/law@0.55.0 anchor, bilingual EN+VI disclaimers, and Closed-Core boundaries on the 4 new skills", () => {
+  it("enforces @dos.ai/law@0.56.0 anchor, bilingual EN+VI disclaimers, and Closed-Core boundaries on the 4 new skills", () => {
     const toolSchemas = new Map(
       mcpToolsJson.tools.map((t) => [t.name, new Set(Object.keys(t.inputSchema?.properties || {}))])
     );
@@ -116,7 +116,7 @@ describe("DOS/Luat 16 Vietnam Enterprise Agent Skills Parity (Issue #653)", () =
       const rel = `skills/${dirName}/SKILL.md`;
       const content = readFileSync(join(REPO_ROOT, rel), "utf8");
 
-      assert.ok(content.includes("@dos.ai/law@0.55.0"), `${rel} must anchor @dos.ai/law@0.55.0`);
+      assert.ok(content.includes("@dos.ai/law@0.56.0"), `${rel} must anchor @dos.ai/law@0.56.0`);
       assert.equal(content.includes("0.50.0"), false, `${rel} must not contain stale 0.50.0 anchor`);
       assert.ok(content.includes("https://api.dos.ai/v1/law"), `${rel} missing canonical REST v1 endpoint`);
       assert.ok(content.includes(EN_DISCLAIMER), `${rel} missing canonical EN non-legal/non-tax disclaimer`);
@@ -305,7 +305,7 @@ describe("DOS/Luat 16 Vietnam Enterprise Agent Skills Parity (Issue #653)", () =
       ["skills/README.md", readmeEn],
       ["skills/README.vi.md", readmeVi],
     ]) {
-      assert.ok(md.includes("@dos.ai/law@0.55.0"), `${label} must preserve @dos.ai/law@0.55.0 anchor`);
+      assert.ok(md.includes("@dos.ai/law@0.56.0"), `${label} must preserve @dos.ai/law@0.56.0 anchor`);
       assert.equal(/\b12 (?:skills|kỹ năng)\b/i.test(md), false, `${label} still has stale 12-skill count`);
       assert.match(md, /\b(?:16|20) (?:skills|kỹ năng)/i, `${label} must announce at least 16 skills`);
       const tableRows = md.split(/\r?\n/).filter((line) => line.startsWith("| **`vn-"));

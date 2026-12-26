@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.55.0`)
+## Shipped Milestones (`v0.1.0` – `v0.56.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -617,6 +617,13 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | --- | --- | --- |
 | **OpenAPI, 8-SDK, MCP Manifest, Connectors & Guardrails Sync for 25 MCP Tools & `modifying_edges[].notes`** | [`#697`](https://github.com/DOS/Luat/issues/697) (PR `#698`) | **Shipped:** Synced OpenAPI v1, `mcp/tools.json` (`22 -> 25` tools: `check_vat_2027`, `screen_decree_141`, `screen_decree_441`), all 8 zero-dependency SDKs (typed `check_vat_2027`, `screen_decree_141`, `screen_decree_441` & optional `CheckEffectivenessResponse.modifying_edges[].notes`), AI framework & IDE connectors, DOS Claw guardrails, MCP conformance harness, OTel/Grafana/Datadog dashboards, and bilingual docs. |
 | **Atomic `v0.55.0` Release Prep, GitBook Sync & Docs Portal Rebuild** | [`#697`](https://github.com/DOS/Luat/issues/697) | **Shipped:** Updated `CHANGELOG.md`, `ROADMAP*.md`, and `CHROMEWEBSTORE.md`, synced `docs/en/**` & `site/**` (`llms.txt`, `llms-full.txt`, `site/dist/`), and atomically bumped all active version anchors across all 8 SDKs, `server.json`, and the ecosystem from `0.54.0` to `0.55.0`. |
+
+### `v0.56.0` (2026-12-26) — 26-Tool `MCP 2025-03-26` Parity (`check_pit_bhxh_2026` & Decree `253/2026/NĐ-CP` Art. 50(2))
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **MCP Manifest, 8-SDK, Connectors, Guardrails & Docs Sync for 26th MCP Tool `check_pit_bhxh_2026`** | [`#700`](https://github.com/DOS/Luat/issues/700) (PR `#701`) | **Shipped:** Expanded `mcp/tools.json` (`25 -> 26` tools: 21 Free + 5 Paid) with `check_pit_bhxh_2026` (Law `109/2025/QH15`, Law `41/2024/QH15` BHXH, Law `74/2025/QH15` BHTN, Decree `253/2026/NĐ-CP` Art. 50(2) short-term 10% PIT threshold `5M` vs `2M VNĐ`), synced all 8 zero-dependency SDKs, AI framework & IDE connectors, DOS Claw guardrails, MCP conformance harness, OTel/Grafana/Datadog dashboards, and bilingual docs. |
+| **Atomic `v0.56.0` Release Prep, GitBook Sync & Docs Portal Rebuild** | [`#700`](https://github.com/DOS/Luat/issues/700) | **Shipped:** Updated `CHANGELOG.md`, `ROADMAP*.md`, and `CHROMEWEBSTORE.md`, synced `docs/en/**` & `site/**` (`llms.txt`, `llms-full.txt`, `site/dist/`), and atomically bumped all active version anchors across all 8 SDKs, `server.json`, and the ecosystem from `0.55.0` to `0.56.0`. |
 
 ---
 

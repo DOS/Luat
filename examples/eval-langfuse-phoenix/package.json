@@ -1,6 +1,6 @@
 {
   "name": "dos-law-eval-langfuse-phoenix",
-  "version": "0.55.0",
+  "version": "0.56.0",
   "private": true,
   "description": "Zero-dependency Node.js 20+ ESM Vietnamese Legal AI citation evaluator and Langfuse / Arize Phoenix (OpenInference OTLP/HTTP JSON) exporter powered by DOS Legal Public API v1 (https://api.dos.ai/v1/law).",
   "license": "Apache-2.0",
