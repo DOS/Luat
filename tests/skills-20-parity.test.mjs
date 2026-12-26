@@ -119,6 +119,14 @@ describe("DOS/Luat 20 Vietnam Enterprise & Vertical Agent Skills Parity (Issue #
           `${rel} double-quoted YAML description contains unescaped quote`
         );
       }
+      if (dirName === "vn-statutory-calendar" || dirName === "vn-ecommerce-tax-117-2025") {
+        const unquotedDesc =
+          isDoubleQuoted || isSingleQuoted ? rawDescVal.slice(1, -1) : rawDescVal;
+        assert.ok(
+          unquotedDesc.length <= 1024,
+          `${rel} frontmatter description must be <= 1024 chars (got ${unquotedDesc.length})`
+        );
+      }
 
       const toolsGroupMatch = descMatch[1].match(/MCP tools \(([^)]+)\)/);
       assert.ok(toolsGroupMatch, `${rel} frontmatter description must include 'MCP tools (...)'`);
