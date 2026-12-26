@@ -801,7 +801,18 @@ function collectStatuteIdentifiers(docNumberOrUri) {
   return Array.from(ids).sort((a, b) => b.length - a.length);
 }
 
-function isArt53TransitionalContext(docNumberOrUri, claimText, validDate) {
+const ART_53_PRIOR_CONFIRMATION_RE =
+  /(?:(?:confirmed|registered)\s+(?:with\s+moit\s+)?(?:before|prior\s+to)\s+(?:2026-07-01|july\s+1,?\s*2026|1\s+july\s+2026|0?1\/0?7\/2026)|(?:before|prior\s+to)\s+(?:2026-07-01|july\s+1,?\s*2026|1\s+july\s+2026|0?1\/0?7\/2026)|prior\s+(?:moit\s+)?(?:confirmation|registration)|legacy\s+(?:moit\s+)?(?:confirmation|registration)|(?:đã\s+(?:được\s+)?)?(?:đăng\s+ký|xác\s+nhận)[^;.]*trước\s+(?:ngày\s+)?(?:0?1\/0?7\/2026|2026-07-01)|trước\s+(?:ngày\s+)?(?:0?1\/0?7\/2026|2026-07-01)[^;.]*(?:đăng\s+ký|xác\s+nhận))/iu;
+const ART_53_NEGATED_TRANSITION_RE =
+  /(?:\bnot\b|\binstead\s+of\b|\brather\s+than\b|không\s+(?:phải|theo)|thay\s+vì)\s+(?:(?:the\s+)?(?:decree|nghị\s+định)\s+)?(?:248\/2026|248-nd-cp|art(?:icle)?\.?\s*53|điều\s+53)/iu;
+const ART_53_NEGATED_PRIOR_REG_RE =
+  /(?:(?:\b(?:not|never)\b|(?<!\p{L})(?:chưa|không)(?!\p{L}))(?:\s+(?:yet|previously|formerly|been|được))*\s+(?:confirmed|registered|đăng\s+ký|xác\s+nhận)|\bunregistered\b|\bwithout\s+prior\s+(?:moit\s+)?(?:confirmation|registration)\b)/iu;
+const ART_53_POST_CUTOVER_REG_DATE_RE =
+  /(?:registered|confirmed|launched|established|đăng\s+ký|xác\s+nhận|thành\s+lập)\s+(?:with\s+moit\s+)?(?:in|on|from|since|vào|từ)\s+(?:(?:july|august|september|october|november|december|aug|sep|sept|oct|nov|dec)\s+(?:\d{1,2},?\s+)?2026|2026-(?:0[7-9]|1[0-2])-\d{2}|202[7-9]-\d{2}-\d{2}|(?:tháng\s+)?(?:[7-9]|1[0-2])(?:\/|\s+năm\s+)2026)/iu;
+const ART_53_MENTION_RE =
+  /(?:điều\s+53|dieu\s+53|\bart(?:icle)?\.?\s*53\b|chuyển\s+tiếp|transition(?:al)?)/iu;
+
+function isClauseArt53Transitional(clause, docNumberOrUri, validDate) {
   if (
     !validDate ||
     validDate < DECREE_248_2026_EFFECTIVE_DATE ||
@@ -809,181 +820,203 @@ function isArt53TransitionalContext(docNumberOrUri, claimText, validDate) {
   ) {
     return false;
   }
-  const idStr = String(docNumberOrUri || "").toLowerCase();
-  if (!ART_53_LEGACY_DOC_RE.test(idStr)) {
+  if (!ART_53_LEGACY_DOC_RE.test(String(docNumberOrUri || "").toLowerCase())) {
     return false;
   }
-  const normalizedClaim = normalizeCitationText(claimText || "").toLowerCase();
-  if (!normalizedClaim) return false;
-
-  const legacyIds = collectStatuteIdentifiers(docNumberOrUri);
-  const clauses = splitLegalClauses(normalizedClaim);
-  const targetClauses = clauses.filter((c) => legacyIds.some((id) => c.includes(id)));
-  if (targetClauses.length === 0) return false;
-
-  const priorConfirmationRe =
-    /(?:(?:confirmed|registered)\s+(?:with\s+moit\s+)?(?:before|prior\s+to)\s+(?:2026-07-01|july\s+1,?\s*2026|1\s+july\s+2026|0?1\/0?7\/2026)|(?:before|prior\s+to)\s+(?:2026-07-01|july\s+1,?\s*2026|1\s+july\s+2026|0?1\/0?7\/2026)|prior\s+(?:moit\s+)?(?:confirmation|registration)|legacy\s+(?:moit\s+)?(?:confirmation|registration)|(?:đã\s+(?:được\s+)?)?(?:đăng\s+ký|xác\s+nhận)[^;.]*trước\s+(?:ngày\s+)?(?:0?1\/0?7\/2026|2026-07-01)|trước\s+(?:ngày\s+)?(?:0?1\/0?7\/2026|2026-07-01)[^;.]*(?:đăng\s+ký|xác\s+nhận))/iu;
-  const negatedTransitionRe =
-    /(?:\bnot\b|\binstead\s+of\b|\brather\s+than\b|không\s+(?:phải|theo)|thay\s+vì)\s+(?:(?:the\s+)?(?:decree|nghị\s+định)\s+)?(?:248\/2026|248-nd-cp|art(?:icle)?\.?\s*53|điều\s+53)/iu;
-  const negatedPriorRegRe =
-    /(?:(?:\b(?:not|never)\b|(?<!\p{L})(?:chưa|không)(?!\p{L}))(?:\s+(?:yet|previously|formerly|been|được))*\s+(?:confirmed|registered|đăng\s+ký|xác\s+nhận)|\bunregistered\b|\bwithout\s+prior\s+(?:moit\s+)?(?:confirmation|registration)\b)/iu;
-  const postCutoverRegDateRe =
-    /(?:registered|confirmed|launched|established|đăng\s+ký|xác\s+nhận|thành\s+lập)\s+(?:with\s+moit\s+)?(?:in|on|from|since|vào|từ)\s+(?:(?:july|august|september|october|november|december|aug|sep|sept|oct|nov|dec)\s+(?:\d{1,2},?\s+)?2026|2026-(?:0[7-9]|1[0-2])-\d{2}|202[7-9]-\d{2}-\d{2}|(?:tháng\s+)?(?:[7-9]|1[0-2])(?:\/|\s+năm\s+)2026)/iu;
-
-  return targetClauses.every((clause) => {
-    if (
-      negatedTransitionRe.test(clause) ||
-      negatedPriorRegRe.test(clause) ||
-      postCutoverRegDateRe.test(clause)
-    ) {
-      return false;
-    }
-    const mentionsTransitionStatute =
-      clause.includes("248/2026") || clause.includes("248-nd-cp");
-    const mentionsArt53 =
-      /(?:điều\s+53|dieu\s+53|\bart(?:icle)?\.?\s*53\b|chuyển\s+tiếp|transition(?:al)?)/iu.test(
-        clause
-      );
-    return mentionsTransitionStatute && mentionsArt53 && priorConfirmationRe.test(clause);
-  });
+  if (
+    ART_53_NEGATED_TRANSITION_RE.test(clause) ||
+    ART_53_NEGATED_PRIOR_REG_RE.test(clause) ||
+    ART_53_POST_CUTOVER_REG_DATE_RE.test(clause)
+  ) {
+    return false;
+  }
+  const mentionsTransitionStatute =
+    clause.includes("248/2026") || clause.includes("248-nd-cp");
+  return (
+    mentionsTransitionStatute &&
+    ART_53_MENTION_RE.test(clause) &&
+    ART_53_PRIOR_CONFIRMATION_RE.test(clause)
+  );
 }
 
-function isHistoricalReplacementContext(
-  expiredDocNumber,
-  replacementStatutes,
-  claimText,
+const HIST_OPERATIVE_PREFIX_RE =
+  /(?:\b(?:under|pursuant\s+to|in\s+accordance\s+with|based\s+on|per|comply\s+with|withheld\s+(?:at|under|per|by)|deducted\s+(?:at|under|per|by)|applied\s+(?:at|under|per|by)|still\s+(?:applies|apply|uses|use|withholds|withhold|operates|operate|follows|follow)|applies|uses|follows|governs|continues?\s+(?:to\s+)?(?:withhold|apply|use|operate|follow))\b|(?<!\p{L})(?:theo|căn\s+cứ(?:\s+vào)?|dựa\s+trên|phù\s+hợp\s+với|vẫn\s+(?:áp\s+dụng|khấu\s+trừ|dùng|thực\s+hiện)|áp\s+dụng|tiếp\s+tục\s+(?:áp\s+dụng|khấu\s+trừ)))\s*(?:(?:the\s+)?(?:decree|law|circular|nghị\s+định|luật|thông\s+tư)\s+)?(?:no\.?\s*)?$/iu;
+const HIST_OPERATIVE_SUFFIX_RE =
+  /^\s*(?:\b(?:governs?|still\s+applies|applies|remains?\s+(?:in\s+force|operative|effective|applicable))\b|(?<!\p{L})(?:vẫn\s+(?:còn\s+)?(?:có\s+hiệu\s+lực|áp\s+dụng)|đang\s+có\s+hiệu\s+lực))/iu;
+const HIST_BETWEEN_OPERATIVE_VERB_RE =
+  /(?:\b(?:withholds?|withheld|withholding|deducts?|deducted|deducting|appl(?:y|ies|ied|ying)|uses?|using|follows?|operat(?:es?|ing)|governs?|continues?|still|under|pursuant|accordance|based|per|not|but|however|yet|while|whereas)\b|(?<!\p{L})(?:khấu\s+trừ|áp\s+dụng|dùng|thực\s+hiện|theo|căn\s+cứ|dựa\s+trên|phù\s+hợp|tiếp\s+tục|vẫn|nhưng|tuy\s+nhiên|không)(?!\p{L}))/iu;
+const HIST_FORWARD_VERB_RE =
+  /(?:\breplac(?:e|es|ed|ing)\b|\bsupersed(?:e|es|ed|ing)\b|\brepeal(?:s|ed|ing)?\b|(?<!\p{L})(?:thay\s+thế|bãi\s+bỏ)(?!\p{L}))/giu;
+const HIST_PASSIVE_VERB_RE =
+  /(?:(?:(?:was|is|has\s+been)\s+)?(?:replaced|superseded|repealed)\s+by|được\s+thay\s+thế\s+bởi|bị\s+bãi\s+bỏ\s+(?:bởi|theo)|thay\s+thế\s+bởi)/giu;
+const HIST_NEGATED_REPLACE_VERB_PREFIX_RE =
+  /(?:\b(?:not|never|cannot|can['’]t|won['’]t|doesn['’]t|don['’]t|didn['’]t|hasn['’]t|haven['’]t)\b|(?<!\p{L})(?:không|chưa)(?!\p{L}))(?:\s+(?:yet|been|được|bị|còn|hề))*\s*$/iu;
+
+function isClauseHistoricalReplacement(
+  clause,
+  expiredGlobalRe,
+  repGlobalRe,
   validDate,
   transitionEndDate = null
 ) {
-  if (!Array.isArray(replacementStatutes) || replacementStatutes.length === 0) {
+  if (!repGlobalRe) return false;
+  if (
+    transitionEndDate &&
+    validDate > transitionEndDate &&
+    /(?:điều\s+53|dieu\s+53|\bart(?:icle)?\.?\s*53\b|chuyển\s+tiếp|transition(?:al)?|continues?\s+operating|tiếp\s+tục\s+hoạt\s+động)/iu.test(
+      clause
+    )
+  ) {
     return false;
   }
+
+  const repIndexes = [];
+  repGlobalRe.lastIndex = 0;
+  let rm;
+  while ((rm = repGlobalRe.exec(clause)) !== null) {
+    repIndexes.push({ repId: rm[0], idx: rm.index });
+  }
+  if (repIndexes.length === 0) return false;
+
+  const negatesReplacement = repIndexes.some(({ repId }) =>
+    new RegExp(
+      `(?:\\bnot\\b|không\\s+(?:phải|theo))\\s+(?:(?:the\\s+)?(?:decree|law|nghị\\s+định|luật)\\s+)?(?:no\\.?\\s*)?${escapeRegexLiteral(repId)}`,
+      "iu"
+    ).test(clause)
+  );
+  if (negatesReplacement) return false;
+
+  const expiredOccurrences = [];
+  expiredGlobalRe.lastIndex = 0;
+  let occ;
+  while ((occ = expiredGlobalRe.exec(clause)) !== null) {
+    expiredOccurrences.push({ idx: occ.index, len: occ[0].length });
+  }
+  if (expiredOccurrences.length === 0) return false;
+
+  return expiredOccurrences.every(({ idx: expiredIdx, len: expiredLen }, occPos) => {
+    const prevExpiredEnd =
+      occPos > 0
+        ? expiredOccurrences[occPos - 1].idx + expiredOccurrences[occPos - 1].len
+        : 0;
+    const nextExpiredStart =
+      occPos + 1 < expiredOccurrences.length
+        ? expiredOccurrences[occPos + 1].idx
+        : clause.length;
+    const beforeOcc = clause.slice(Math.max(0, expiredIdx - 80), expiredIdx);
+    const afterOcc = clause.slice(expiredIdx + expiredLen, expiredIdx + expiredLen + 80);
+    if (HIST_OPERATIVE_PREFIX_RE.test(beforeOcc) || HIST_OPERATIVE_SUFFIX_RE.test(afterOcc)) {
+      return false;
+    }
+
+    for (const { idx: repIdx } of repIndexes) {
+      if (repIdx >= prevExpiredEnd && repIdx < expiredIdx) {
+        const span = clause.slice(repIdx, expiredIdx);
+        HIST_FORWARD_VERB_RE.lastIndex = 0;
+        let m;
+        while ((m = HIST_FORWARD_VERB_RE.exec(span)) !== null) {
+          const beforeVerb = span.slice(Math.max(0, m.index - 40), m.index);
+          const afterVerb = span.slice(m.index + m[0].length);
+          if (
+            !HIST_NEGATED_REPLACE_VERB_PREFIX_RE.test(beforeVerb) &&
+            !HIST_BETWEEN_OPERATIVE_VERB_RE.test(afterVerb)
+          ) {
+            return true;
+          }
+        }
+      }
+    }
+
+    for (const { idx: repIdx } of repIndexes) {
+      if (expiredIdx < repIdx && repIdx <= nextExpiredStart) {
+        const span = clause.slice(expiredIdx + expiredLen, repIdx);
+        HIST_PASSIVE_VERB_RE.lastIndex = 0;
+        let m;
+        while ((m = HIST_PASSIVE_VERB_RE.exec(span)) !== null) {
+          const beforeVerb = span.slice(0, m.index);
+          const beforeVerbTail = beforeVerb.slice(Math.max(0, beforeVerb.length - 40));
+          const afterVerb = span.slice(m.index + m[0].length);
+          if (
+            !HIST_NEGATED_REPLACE_VERB_PREFIX_RE.test(beforeVerbTail) &&
+            !HIST_BETWEEN_OPERATIVE_VERB_RE.test(beforeVerb) &&
+            !HIST_BETWEEN_OPERATIVE_VERB_RE.test(afterVerb)
+          ) {
+            return true;
+          }
+        }
+      }
+    }
+
+    return false;
+  });
+}
+
+/**
+ * Classifies an expired-statute citation across its full paragraph context:
+ * Every clause mentioning the expired statute (by doc number OR canonical URI) must independently
+ * qualify as either a lawful Art. 53 legacy confirmation transition (2026-07-01..2027-06-30) or a
+ * non-operative historical replacement reference; if ANY clause is operative or unqualified,
+ * returns `null` so the citation fails closed as `EXPIRED`.
+ */
+function classifyExpiredCitationContext(
+  docNumberOrUri,
+  replacementStatutes,
+  claimText,
+  validDate,
+  { transitionEndDate = null, ownClauseText = null } = {}
+) {
   const normalizedClaim = normalizeCitationText(claimText || "").toLowerCase();
-  if (!normalizedClaim) return false;
+  if (!normalizedClaim) return null;
 
-  const expiredIds = collectStatuteIdentifiers(expiredDocNumber);
-  if (expiredIds.length === 0) return false;
-
+  const expiredIds = collectStatuteIdentifiers(docNumberOrUri);
+  if (expiredIds.length === 0) return null;
   const expiredPattern = expiredIds.map(escapeRegexLiteral).join("|");
   const expiredIdRe = new RegExp(`(?:${expiredPattern})`, "i");
   const expiredGlobalRe = new RegExp(`(?:${expiredPattern})`, "gi");
-  const operativePrefixRe =
-    /(?:\b(?:under|pursuant\s+to|in\s+accordance\s+with|based\s+on|per|comply\s+with|withheld\s+(?:at|under|per|by)|deducted\s+(?:at|under|per|by)|applied\s+(?:at|under|per|by)|still\s+(?:applies|apply|uses|use|withholds|withhold|operates|operate|follows|follow)|applies|uses|follows|governs|continues?\s+(?:to\s+)?(?:withhold|apply|use|operate|follow))\b|(?<!\p{L})(?:theo|căn\s+cứ(?:\s+vào)?|dựa\s+trên|phù\s+hợp\s+với|vẫn\s+(?:áp\s+dụng|khấu\s+trừ|dùng|thực\s+hiện)|áp\s+dụng|tiếp\s+tục\s+(?:áp\s+dụng|khấu\s+trừ)))\s*(?:(?:the\s+)?(?:decree|law|circular|nghị\s+định|luật|thông\s+tư)\s+)?(?:no\.?\s*)?$/iu;
-  const operativeSuffixRe =
-    /^\s*(?:\b(?:governs?|still\s+applies|applies|remains?\s+(?:in\s+force|operative|effective|applicable))\b|(?<!\p{L})(?:vẫn\s+(?:còn\s+)?(?:có\s+hiệu\s+lực|áp\s+dụng)|đang\s+có\s+hiệu\s+lực))/iu;
-  const betweenOperativeVerbRe =
-    /(?:\b(?:withholds?|withheld|withholding|deducts?|deducted|deducting|appl(?:y|ies|ied|ying)|uses?|using|follows?|operat(?:es?|ing)|governs?|continues?|still|under|pursuant|accordance|based|per|not|but|however|yet|while|whereas)\b|(?<!\p{L})(?:khấu\s+trừ|áp\s+dụng|dùng|thực\s+hiện|theo|căn\s+cứ|dựa\s+trên|phù\s+hợp|tiếp\s+tục|vẫn|nhưng|tuy\s+nhiên|không)(?!\p{L}))/iu;
-  const forwardVerbRe =
-    /(?:\breplac(?:e|es|ed|ing)\b|\bsupersed(?:e|es|ed|ing)\b|\brepeal(?:s|ed|ing)?\b|(?<!\p{L})(?:thay\s+thế|bãi\s+bỏ)(?!\p{L}))/giu;
-  const passiveVerbRe =
-    /(?:(?:(?:was|is|has\s+been)\s+)?(?:replaced|superseded|repealed)\s+by|được\s+thay\s+thế\s+bởi|bị\s+bãi\s+bỏ\s+(?:bởi|theo)|thay\s+thế\s+bởi)/giu;
-  const negatedReplaceVerbPrefixRe =
-    /(?:\b(?:not|never|cannot|can['’]t|won['’]t|doesn['’]t|don['’]t|didn['’]t|hasn['’]t|haven['’]t)\b|(?<!\p{L})(?:không|chưa)(?!\p{L}))(?:\s+(?:yet|been|được|bị|còn|hề))*\s*$/iu;
 
-  const replacementIdList = Array.from(
-    new Set(replacementStatutes.flatMap((doc) => collectStatuteIdentifiers(doc)))
-  ).sort((a, b) => b.length - a.length);
-  if (replacementIdList.length === 0) return false;
-  const repGlobalRe = new RegExp(`(?:${replacementIdList.map(escapeRegexLiteral).join("|")})`, "gi");
+  const replacementIdList = Array.isArray(replacementStatutes)
+    ? Array.from(new Set(replacementStatutes.flatMap((doc) => collectStatuteIdentifiers(doc)))).sort(
+        (a, b) => b.length - a.length
+      )
+    : [];
+  const repGlobalRe =
+    replacementIdList.length > 0
+      ? new RegExp(`(?:${replacementIdList.map(escapeRegexLiteral).join("|")})`, "gi")
+      : null;
 
   const clauses = splitLegalClauses(normalizedClaim);
   const matchingClauses = clauses.filter((c) => expiredIdRe.test(c));
-  if (matchingClauses.length === 0) return false;
+  if (matchingClauses.length === 0) return null;
 
-  // Every clause mentioning the expired decree (by doc number OR canonical URI) — and EVERY
-  // occurrence within that clause — must qualify as a non-operative historical replacement reference.
-  return matchingClauses.every((clause) => {
+  const classifySingle = (clause) => {
+    if (isClauseArt53Transitional(clause, docNumberOrUri, validDate)) {
+      return "TRANSITIONAL";
+    }
     if (
-      transitionEndDate &&
-      validDate > transitionEndDate &&
-      /(?:điều\s+53|dieu\s+53|\bart(?:icle)?\.?\s*53\b|chuyển\s+tiếp|transition(?:al)?|continues?\s+operating|tiếp\s+tục\s+hoạt\s+động)/iu.test(
-        clause
+      isClauseHistoricalReplacement(
+        clause,
+        expiredGlobalRe,
+        repGlobalRe,
+        validDate,
+        transitionEndDate
       )
     ) {
-      return false;
+      return "HISTORICAL_REFERENCE";
     }
+    return null;
+  };
 
-    const repIndexes = [];
-    repGlobalRe.lastIndex = 0;
-    let rm;
-    while ((rm = repGlobalRe.exec(clause)) !== null) {
-      repIndexes.push({ repId: rm[0], idx: rm.index });
-    }
-    if (repIndexes.length === 0) return false;
+  const statuses = matchingClauses.map(classifySingle);
+  if (statuses.some((s) => s === null)) {
+    return null;
+  }
 
-    // Reject if any replacement statute is negated ("not Decree 252/2026")
-    const negatesReplacement = repIndexes.some(({ repId }) =>
-      new RegExp(
-        `(?:\\bnot\\b|không\\s+(?:phải|theo))\\s+(?:(?:the\\s+)?(?:decree|law|nghị\\s+định|luật)\\s+)?(?:no\\.?\\s*)?${escapeRegexLiteral(repId)}`,
-        "iu"
-      ).test(clause)
-    );
-    if (negatesReplacement) return false;
-
-    const expiredOccurrences = [];
-    expiredGlobalRe.lastIndex = 0;
-    let occ;
-    while ((occ = expiredGlobalRe.exec(clause)) !== null) {
-      expiredOccurrences.push({ idx: occ.index, len: occ[0].length });
-    }
-    if (expiredOccurrences.length === 0) return false;
-
-    return expiredOccurrences.every(({ idx: expiredIdx, len: expiredLen }, occPos) => {
-      const prevExpiredEnd =
-        occPos > 0
-          ? expiredOccurrences[occPos - 1].idx + expiredOccurrences[occPos - 1].len
-          : 0;
-      const nextExpiredStart =
-        occPos + 1 < expiredOccurrences.length
-          ? expiredOccurrences[occPos + 1].idx
-          : clause.length;
-      const beforeOcc = clause.slice(Math.max(0, expiredIdx - 80), expiredIdx);
-      const afterOcc = clause.slice(expiredIdx + expiredLen, expiredIdx + expiredLen + 80);
-      if (operativePrefixRe.test(beforeOcc) || operativeSuffixRe.test(afterOcc)) {
-        return false;
-      }
-
-      // Pattern A: <replacement> ... replace(s/d/ing)/repeal(s/ed/ing)/supersede(s/d/ing) ... <this expired occurrence>
-      // Never allow an earlier replacement verb to carry past a prior occurrence of the same expired decree.
-      for (const { idx: repIdx } of repIndexes) {
-        if (repIdx >= prevExpiredEnd && repIdx < expiredIdx) {
-          const span = clause.slice(repIdx, expiredIdx);
-          forwardVerbRe.lastIndex = 0;
-          let m;
-          while ((m = forwardVerbRe.exec(span)) !== null) {
-            const beforeVerb = span.slice(Math.max(0, m.index - 40), m.index);
-            const afterVerb = span.slice(m.index + m[0].length);
-            if (!negatedReplaceVerbPrefixRe.test(beforeVerb) && !betweenOperativeVerbRe.test(afterVerb)) {
-              return true;
-            }
-          }
-        }
-      }
-
-      // Pattern B: <this expired occurrence> ... replaced/superseded/repealed by ... <replacement>
-      for (const { idx: repIdx } of repIndexes) {
-        if (expiredIdx < repIdx && repIdx <= nextExpiredStart) {
-          const span = clause.slice(expiredIdx + expiredLen, repIdx);
-          passiveVerbRe.lastIndex = 0;
-          let m;
-          while ((m = passiveVerbRe.exec(span)) !== null) {
-            const beforeVerb = span.slice(0, m.index);
-            const beforeVerbTail = beforeVerb.slice(Math.max(0, beforeVerb.length - 40));
-            const afterVerb = span.slice(m.index + m[0].length);
-            if (
-              !negatedReplaceVerbPrefixRe.test(beforeVerbTail) &&
-              !betweenOperativeVerbRe.test(beforeVerb) &&
-              !betweenOperativeVerbRe.test(afterVerb)
-            ) {
-              return true;
-            }
-          }
-        }
-      }
-
-      return false;
-    });
-  });
+  if (ownClauseText) {
+    const normalizedOwn = normalizeCitationText(ownClauseText).toLowerCase().trim();
+    const ownStatus = classifySingle(normalizedOwn);
+    if (ownStatus) return ownStatus;
+  }
+  return statuses.includes("TRANSITIONAL") ? "TRANSITIONAL" : "HISTORICAL_REFERENCE";
 }
 
 const LEGAL_CLAUSE_SPLIT_GLOBAL_RE = /(?:;|(?<!\b(?:Arts?|Nos?|Secs?|Cls?|Pts?|Ch))\.(?=\s|$))+/giu;
@@ -1076,6 +1109,8 @@ export function extractLegalCitations(lines) {
       const candidate = uriMatch[1].toLowerCase();
       const paraMatchPos = Math.max(0, lineOffsetInPara + uriMatch.index);
       const clauseIndex = findClauseIndex(paraCtx.clauseStarts, paraMatchPos);
+      const clauseStart = paraCtx.clauseStarts[clauseIndex] ?? 0;
+      const clauseEnd = paraCtx.clauseStarts[clauseIndex + 1] ?? paraCtx.text.length;
       const dedupeKey = `uri:${lineNum}:${clauseIndex}:${candidate}`;
       if (seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
@@ -1088,6 +1123,7 @@ export function extractLegalCitations(lines) {
         citedArticle: null,
         line: lineNum,
         claimText: extractContextWindow(paraCtx.text, paraMatchPos, uriMatch[0].length, 480),
+        clauseText: paraCtx.text.slice(clauseStart, clauseEnd).trim(),
         invalidSyntax: Boolean(syntaxError),
         syntaxError,
         isVbhn: isConsolidatedVbhn(candidate),
@@ -1123,6 +1159,8 @@ export function extractLegalCitations(lines) {
 
       const paraMatchPos = Math.max(0, lineOffsetInPara + docMatch.index);
       const clauseIndex = findClauseIndex(paraCtx.clauseStarts, paraMatchPos);
+      const clauseStart = paraCtx.clauseStarts[clauseIndex] ?? 0;
+      const clauseEnd = paraCtx.clauseStarts[clauseIndex + 1] ?? paraCtx.text.length;
       const dedupeKey = `doc:${lineNum}:${clauseIndex}:${docNumber}:${(citedArticle || "").toLowerCase()}`;
       if (seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
@@ -1135,6 +1173,7 @@ export function extractLegalCitations(lines) {
         canonicalUri: null,
         line: lineNum,
         claimText: extractContextWindow(paraCtx.text, paraMatchPos, docMatch[0].length, 480),
+        clauseText: paraCtx.text.slice(clauseStart, clauseEnd).trim(),
         invalidSyntax: false,
         syntaxError: null,
         isVbhn: isConsolidatedVbhn(docNumber),
@@ -1320,13 +1359,19 @@ export function verifyCitationOffline(citation, asOfDate) {
         replacementStatutes.length > 0 ? replacementStatutes.join(" & ") : "successor statute";
       const normalizedClaim = normalizeCitationText(citation.claimText || "").toLowerCase();
 
-      // Recognize Decree 248/2026/NĐ-CP Art. 53 transition for pre-2026-07-01 confirmed/registered
-      // platforms strictly during 2026-07-01..2027-06-30 when explicitly framed under Art. 53.
-      if (
-        fixture.transition_statute &&
-        fixture.transition_end_date &&
-        isArt53TransitionalContext(fixture.doc_number, citation.claimText, validDate)
-      ) {
+      // Recognize lawful Art. 53 transition (2026-07-01..2027-06-30) and/or non-operative
+      // historical replacement references — every clause citing this decree must qualify.
+      const contextStatus = classifyExpiredCitationContext(
+        fixture.doc_number,
+        replacementStatutes,
+        citation.claimText,
+        validDate,
+        {
+          transitionEndDate: fixture.transition_end_date || null,
+          ownClauseText: citation.clauseText || null,
+        }
+      );
+      if (contextStatus === "TRANSITIONAL" && fixture.transition_statute && fixture.transition_end_date) {
         return {
           ...citation,
           mode: "offline",
@@ -1350,18 +1395,7 @@ export function verifyCitationOffline(citation, asOfDate) {
           finding: null,
         };
       }
-
-      // Respect explicit historical/replacement context strictly within the same clause when
-      // a replacement verb directly governs this expired decree (never operative reliance).
-      if (
-        isHistoricalReplacementContext(
-          fixture.doc_number,
-          replacementStatutes,
-          citation.claimText,
-          validDate,
-          fixture.transition_end_date || null
-        )
-      ) {
+      if (contextStatus === "HISTORICAL_REFERENCE") {
         return {
           ...citation,
           mode: "offline",
@@ -2193,8 +2227,26 @@ export class DosLawEcommerceClient {
         };
       }
 
-      // Live parity for Decree 248/2026/NĐ-CP Art. 53 transition (2026-07-01..2027-06-30)
-      if (!isVbhn && isArt53TransitionalContext(docNumber, citation.claimText, validDate)) {
+      // Live parity for Decree 248/2026/NĐ-CP Art. 53 transition & historical replacement context
+      const liveFixture = lookupOfflineFixture({ citedDocNumber: docNumber, canonicalUri: firstUri });
+      const liveReplacements = Array.isArray(liveFixture?.replaced_by_statutes)
+        ? liveFixture.replaced_by_statutes
+        : liveFixture?.replaced_by_doc_number
+          ? [liveFixture.replaced_by_doc_number]
+          : [];
+      const liveContextStatus = !isVbhn
+        ? classifyExpiredCitationContext(
+            liveFixture?.doc_number || docNumber,
+            liveReplacements,
+            citation.claimText,
+            validDate,
+            {
+              transitionEndDate: liveFixture?.transition_end_date || null,
+              ownClauseText: citation.clauseText || null,
+            }
+          )
+        : null;
+      if (liveContextStatus === "TRANSITIONAL") {
         return {
           ...citation,
           mode: "live",
@@ -2218,25 +2270,7 @@ export class DosLawEcommerceClient {
           finding: null,
         };
       }
-
-      // Live parity for explicit historical/replacement context
-      const liveFixture = lookupOfflineFixture({ citedDocNumber: docNumber, canonicalUri: firstUri });
-      const liveReplacements = Array.isArray(liveFixture?.replaced_by_statutes)
-        ? liveFixture.replaced_by_statutes
-        : liveFixture?.replaced_by_doc_number
-          ? [liveFixture.replaced_by_doc_number]
-          : [];
-      if (
-        !isVbhn &&
-        liveFixture &&
-        isHistoricalReplacementContext(
-          liveFixture.doc_number,
-          liveReplacements,
-          citation.claimText,
-          validDate,
-          liveFixture.transition_end_date || null
-        )
-      ) {
+      if (liveContextStatus === "HISTORICAL_REFERENCE") {
         return {
           ...citation,
           mode: "live",
@@ -2249,7 +2283,7 @@ export class DosLawEcommerceClient {
           verified: true,
           superseded: false,
           historicalReference: true,
-          replacedBy: liveFixture.replaced_by_doc_number || null,
+          replacedBy: liveFixture?.replaced_by_doc_number || null,
           isVbhn: false,
           resolvedUrl,
           warnings: [
@@ -2478,8 +2512,26 @@ export class DosLawEcommerceClient {
     const isVbhn = Boolean(citation.isVbhn || isConsolidatedVbhn(uri));
 
     if (effStatus === "expired") {
-      // Live parity for Decree 248/2026/NĐ-CP Art. 53 transition (2026-07-01..2027-06-30)
-      if (!isVbhn && isArt53TransitionalContext(uri, citation.claimText, validDate)) {
+      // Live parity for Decree 248/2026/NĐ-CP Art. 53 transition & historical replacement context
+      const liveUriFixture = lookupOfflineFixture({ canonicalUri: uri, citedDocNumber: citation.citedDocNumber });
+      const liveUriReplacements = Array.isArray(liveUriFixture?.replaced_by_statutes)
+        ? liveUriFixture.replaced_by_statutes
+        : liveUriFixture?.replaced_by_doc_number
+          ? [liveUriFixture.replaced_by_doc_number]
+          : [];
+      const liveUriContextStatus = !isVbhn
+        ? classifyExpiredCitationContext(
+            liveUriFixture?.doc_number || uri,
+            liveUriReplacements,
+            citation.claimText,
+            validDate,
+            {
+              transitionEndDate: liveUriFixture?.transition_end_date || null,
+              ownClauseText: citation.clauseText || null,
+            }
+          )
+        : null;
+      if (liveUriContextStatus === "TRANSITIONAL") {
         return {
           ...citation,
           mode: "live",
@@ -2503,25 +2555,7 @@ export class DosLawEcommerceClient {
           finding: null,
         };
       }
-
-      // Live parity for explicit historical/replacement context
-      const liveUriFixture = lookupOfflineFixture({ canonicalUri: uri, citedDocNumber: citation.citedDocNumber });
-      const liveUriReplacements = Array.isArray(liveUriFixture?.replaced_by_statutes)
-        ? liveUriFixture.replaced_by_statutes
-        : liveUriFixture?.replaced_by_doc_number
-          ? [liveUriFixture.replaced_by_doc_number]
-          : [];
-      if (
-        !isVbhn &&
-        liveUriFixture &&
-        isHistoricalReplacementContext(
-          liveUriFixture.doc_number,
-          liveUriReplacements,
-          citation.claimText,
-          validDate,
-          liveUriFixture.transition_end_date || null
-        )
-      ) {
+      if (liveUriContextStatus === "HISTORICAL_REFERENCE") {
         return {
           ...citation,
           mode: "live",
@@ -2534,7 +2568,7 @@ export class DosLawEcommerceClient {
           verified: true,
           superseded: false,
           historicalReference: true,
-          replacedBy: liveUriFixture.replaced_by_doc_number || null,
+          replacedBy: liveUriFixture?.replaced_by_doc_number || null,
           isVbhn: false,
           resolvedUrl,
           warnings: [
@@ -4464,15 +4498,48 @@ function auditPolicyClauses(text, asOfDate) {
     const undeterminedRe =
       /(?:cannot\s+determine|unable\s+to\s+determine|unclassified|undetermined|indeterminate|mixed\s+(?:goods\s+(?:and|or)\s+services|supply)|không\s+xác\s+định\s+được|chưa\s+phân\s+loại|không\s+phân\s+(?:tách|loại)\s+được)/iu;
     const lowOrGoodsRateRe =
-      /(?:\blowest\s+(?:applicable\s+)?(?:tax\s+|withholding\s+)?rate\b|\bminimum\s+rate\b|\bdefault(?:s|ing)?\s+to\s+(?:the\s+)?(?:1%|0\.5%|goods\s+rate|zero|0%)|\bgoods\s+(?:tax\s+|withholding\s+)?rate\b|\b(?:1%\s*vat|0\.5%\s*pit)\b|\b(?:0%|zero|no)\s+withholding\b|exempt(?:ed)?\s+from\s+withholding|mức\s+(?:thuế\s+suất\s+)?thấp\s+nhất|tỷ\s+lệ\s*%?\s*thấp\s+nhất|mức\s+hàng\s+hóa|1%\s*gtgt|0[.,]5%\s*tncn|không\s+khấu\s+trừ)/giu;
+      /(?:\blowest\s+(?:applicable\s+)?(?:tax\s+|withholding\s+)?rates?\b|\bminimum\s+rates?\b|\bdefault(?:s|ing)?\s+to\s+(?:the\s+)?(?:1%|0\.5%|3%|1\.5%|goods\s+rate|transport\s+rate|zero|0%)|\bgoods\s+(?:tax\s+|withholding\s+)?rates?\b|\b(?:0%|zero|no)\s+withholding\b|exempt(?:ed)?\s+from\s+withholding|mức\s+(?:thuế\s+suất\s+|khấu\s+trừ\s+)?thấp\s+nhất|tỷ\s+lệ\s*%?\s*thấp\s+nhất|mức\s+hàng\s+hóa|không\s+khấu\s+trừ)/giu;
     const prohibitedLowPrefixRe =
-      /(?:\b(?:must\s+not|shall\s+not|may\s+not|do(?:es)?\s+not|will\s+not|cannot|can['’]t|won['’]t|never|prohibit(?:s|ed)?|not\s+allowed\s+to)\b|(?<!\p{L})(?:không\s+(?:được|áp\s+dụng|dùng|cho\s+phép)|cấm(?:\s+áp\s+dụng)?))\s*(?:(?:default(?:ing)?\s+to|apply(?:ing)?|us(?:e|ing)|be\s+withheld\s+at|applying|the|theo)\s+)*$/iu;
+      /(?:\b(?:must\s+not|shall\s+not|may\s+not|do(?:es)?\s+not|will\s+not|cannot|can['’]t|won['’]t|never|not|prohibit(?:s|ed)?|not\s+allowed\s+to)\b|\binstead\s+of\b|\brather\s+than\b|(?<!\p{L})(?:không\s+(?:được|áp\s+dụng|dùng|cho\s+phép|phải|theo)|cấm(?:\s+áp\s+dụng)?|thay\s+vì|chứ\s+không)(?!\p{L}))(?:\s+(?:default(?:ing)?\s+to|apply(?:ing)?|us(?:e|ing)|be\s+withheld\s+at|applying|at|the|theo|mức)){0,5}\s*$/iu;
     const highestRateMarkerRe =
-      /(?:\bhighest\s+(?:applicable\s+)?(?:%|percent(?:age)?\s+)?(?:tax\s+|withholding\s+)?rate\b|tỷ\s+lệ\s*%?\s*cao\s+nhất|mức\s+(?:thuế\s+suất\s+)?cao\s+nhất)/giu;
+      /(?:\bhighest\s+(?:applicable\s+)?(?:(?:%|percent(?:age)?|tax|withholding|vat|pit|vat\s*(?:&|\/|and)\s*pit)\s+){0,3}rates?\b|(?:tỷ\s+lệ|mức)(?:\s+(?:%|thuế|thuế\s+suất|khấu\s+trừ|gtgt|tncn|gtgt\s*(?:&|\/|và)\s*tncn)){0,3}\s+cao\s+nhất)/giu;
     const negatedHighestPrefixRe =
       /(?:\b(?:not|never|without|no|don['’]t|doesn['’]t|won['’]t|can['’]t|cannot|do\s+not|does\s+not|will\s+not|shall\s+not|must\s+not|has\s+not|have\s+not)\b|\binstead\s+of\b|\brather\s+than\b|(?<!\p{L})(?:không|chưa|thay\s+vì|chứ\s+không)(?!\p{L}))(?:\s+(?:the|a|an|be|being|to|at|by|for|on|in|of|apply|applies|applied|applying|use|uses|used|using|withhold|withholds|withheld|withholding|deduct|deducts|deducted|deducting|default|defaulting|charge|charging|áp\s+dụng|khấu\s+trừ|dùng|sử\s+dụng|theo|bằng|ở|tại|mức|phải|cần|được|thu)){0,6}\s*$/iu;
-    const explicitHighestNumericRe =
-      /(?:5%\s*(?:vat|gtgt)[^;,.]{0,30}(?:2%|5%)\s*(?:(?:resident|non[- ]resident)\s+)?(?:pit|tncn))/giu;
+    const taxRateTokenRe =
+      /(?:(\d+(?:[.,]\d+)?)\s*%\s*(?:(?:tax|thuế)\s+)?(?:(?:resident|non[- ]resident|cư\s+trú|không\s+cư\s+trú)\s+)?(vat|gtgt|pit|tncn)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])(vat|gtgt|pit|tncn)\s*(?:(?:resident|non[- ]resident|cư\s+trú|không\s+cư\s+trú)\s+)?(?::\s*|\s+)(\d+(?:[.,]\d+)?)\s*%)/giu;
+
+    const extractUnnegatedTaxRates = (str, negPrefixRe) => {
+      const normalized = normalizeCitationText(str || "");
+      const vatRates = [];
+      const pitRates = [];
+      let hasLowNumericRate = false;
+      taxRateTokenRe.lastIndex = 0;
+      let m;
+      while ((m = taxRateTokenRe.exec(normalized)) !== null) {
+        const prefix = normalized.slice(Math.max(0, m.index - 64), m.index);
+        if (negPrefixRe.test(prefix)) continue;
+        const rawPct = m[1] || m[4];
+        const rawTax = (m[2] || m[3] || "").toLowerCase();
+        const pct = Number(rawPct.replace(",", "."));
+        if (!Number.isFinite(pct)) continue;
+        if (rawTax === "vat" || rawTax === "gtgt") {
+          vatRates.push(pct);
+          if (pct < 5) hasLowNumericRate = true;
+        } else {
+          pitRates.push(pct);
+          const localCtx = normalized.slice(
+            Math.max(0, m.index - 24),
+            Math.min(normalized.length, m.index + m[0].length + 24)
+          );
+          const isNonRes = /\bnon[- ]resident\b|không\s+cư\s+trú/iu.test(localCtx);
+          if (pct < (isNonRes ? 5 : 2)) hasLowNumericRate = true;
+        }
+      }
+      const hasHighestNumericPair =
+        vatRates.some((r) => r >= 5) && pitRates.some((r) => r >= 2);
+      return { vatRates, pitRates, hasLowNumericRate, hasHighestNumericPair };
+    };
+
     const hasUnnegatedMatch = (str, globalRe, negPrefixRe) => {
       const normalized = normalizeCitationText(str || "");
       globalRe.lastIndex = 0;
@@ -4487,16 +4554,29 @@ function auditPolicyClauses(text, asOfDate) {
     };
     const hasPositiveHighestRate = (str) =>
       hasUnnegatedMatch(str, highestRateMarkerRe, negatedHighestPrefixRe);
-    const hasPositiveExplicitHighestNumeric = (str) =>
-      hasUnnegatedMatch(str, explicitHighestNumericRe, negatedHighestPrefixRe);
     const hasPositiveLowOrGoodsRate = (str) =>
       hasUnnegatedMatch(str, lowOrGoodsRateRe, prohibitedLowPrefixRe);
+
+    const anyCategoryKeywordRe =
+      /(?:goods|services|transport|unclassified|undetermined|indeterminate|mixed|cannot\s+determine|unable\s+to\s+determine|hàng\s+hóa|dịch\s+vụ|vận\s+tải|chưa\s+phân\s+loại|không\s+xác\s+định|không\s+phân\s+(?:tách|loại))(?![\p{L}\p{N}])/iu;
     const categorySplitRe =
       /(?:,\s*(?:(?:and|or|while|whereas|for|và|hoặc|còn|đối\s+với|với)\s+)?|\s+(?:and|or|while|whereas|và|hoặc|còn)\s+)(?=(?:(?:any|all|các)\s+)?(?:(?:giao\s+dịch|đơn\s+hàng|transactions?|orders?)\s+)?(?:goods|services|transport|unclassified|undetermined|indeterminate|mixed|cannot\s+determine|unable\s+to\s+determine|hàng\s+hóa|dịch\s+vụ|vận\s+tải|chưa\s+phân\s+loại|không\s+xác\s+định|không\s+phân\s+(?:tách|loại))(?![\p{L}\p{N}]))/iu;
+    const rateFirstSplitRe =
+      /(?:(?:,\s+|(?<!\d),)(?:(?:and|or|while|whereas|và|hoặc|còn)\s+)?|\s+(?:while|whereas|còn)\s+)(?=(?:(?:tax|thuế)\s+)?(?:(?:vat|gtgt|pit|tncn)\s*(?::\s*|\s+))?\d+(?:[.,]\d+)?\s*%)/iu;
     const ratePctRe = /\d+(?:[.,]\d+)?\s*%/;
     const extractUndeterminedSegments = (clause) => {
-      // Split comma-separated category schedule items ONLY when the preceding item already carries
-      // its own % rate (so "goods, services, or transport, it defaults to 1%" stays intact as one segment).
+      // Detect rate-first schedule items ("1% VAT + 0.5% PIT for goods and unclassified, 5% VAT + 2% PIT for services")
+      // so each rate binds to the categories following it up to the next rate group.
+      const firstRateMatch = ratePctRe.exec(clause);
+      const firstCatMatch = anyCategoryKeywordRe.exec(clause);
+      if (firstRateMatch && firstCatMatch && firstRateMatch.index < firstCatMatch.index) {
+        const rateParts = clause.split(rateFirstSplitRe);
+        const hits = rateParts.filter((part) => undeterminedRe.test(part));
+        return hits.length > 0 ? hits : [clause];
+      }
+
+      // Category-first schedule items: split ONLY when the preceding part already carries its own % rate
+      // (so "goods, services, or transport, it defaults to 1%" stays intact as one segment).
       const rawParts = clause.split(categorySplitRe);
       const merged = [];
       for (const part of rawParts) {
@@ -4518,14 +4598,18 @@ function auditPolicyClauses(text, asOfDate) {
       for (const clause of clauses) {
         if (!undeterminedRe.test(clause)) continue;
         for (const seg of extractUndeterminedSegments(clause)) {
-          const posNumeric = hasPositiveExplicitHighestNumeric(seg);
-          if (posNumeric) {
+          const parsedRates = extractUnnegatedTaxRates(seg, negatedHighestPrefixRe);
+          const posNumericHighest = parsedRates.hasHighestNumericPair && !parsedRates.hasLowNumericRate;
+          if (posNumericHighest) {
             hasExplicitNumericUnclassifiedHighest = true;
           }
+          const hasLowRateViolation =
+            hasPositiveLowOrGoodsRate(seg) ||
+            extractUnnegatedTaxRates(seg, prohibitedLowPrefixRe).hasLowNumericRate;
           if (
-            hasPositiveLowOrGoodsRate(seg) &&
+            hasLowRateViolation &&
             !hasPositiveHighestRate(seg) &&
-            !posNumeric
+            !posNumericHighest
           ) {
             art44ViolationHit = { line: para.line, excerpt: para.text.slice(0, 240) };
             break;
@@ -4558,10 +4642,13 @@ function auditPolicyClauses(text, asOfDate) {
         statutoryRefs: ["252/2026/NĐ-CP", "108/2025/QH15"],
       });
     } else {
+      const fullRates = extractUnnegatedTaxRates(normalizedFull, negatedHighestPrefixRe);
       const definesWithholdingRateSchedule =
         /(?:withhold|khấu\s+trừ)/iu.test(normalizedFull) &&
-        /(?:1%\s*(?:vat|gtgt)|goods[^\n]{0,40}1%)/iu.test(normalizedFull) &&
-        /(?:5%\s*(?:vat|gtgt)|services[^\n]{0,40}5%)/iu.test(normalizedFull);
+        ((fullRates.vatRates.some((r) => r > 0 && r < 5) &&
+          fullRates.vatRates.some((r) => r >= 5)) ||
+          (/(?:goods|hàng\s+hóa)[^\n]{0,40}1%/iu.test(normalizedFull) &&
+            /(?:services|dịch\s+vụ)[^\n]{0,40}5%/iu.test(normalizedFull)));
       const hasArt44FallbackMention =
         hasExplicitNumericUnclassifiedHighest ||
         (hasPositiveHighestRate(normalizedFull) &&
