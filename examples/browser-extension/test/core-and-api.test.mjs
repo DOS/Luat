@@ -1724,10 +1724,14 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "ALLOW"
     );
     assert.deepEqual(extractVndAmounts("Chuyển khoản 10 triệu USD"), []);
-    const usdTransfer = scanVietnamVerticalCompliance("Chuyển khoản 10 triệu USD.", {
+    const usdTransfer = scanVietnamVerticalCompliance("Chuyển khoản 10 triệu USD ra nước ngoài.", {
       asOfDate: "2026-07-01",
     });
     assert.ok(usdTransfer.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_TRIGGERED"));
+    const usdTransferVerify = scanVietnamVerticalCompliance("Chuyển khoản 10 triệu USD.", {
+      asOfDate: "2026-07-01",
+    });
+    assert.ok(usdTransferVerify.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_VERIFY"));
 
     // 19. Ordinary land-use-right transfer (not off-plan) must NOT trigger off-plan 30% initial cap
     const landTransfer = scanVietnamVerticalCompliance(
@@ -1881,5 +1885,119 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       { asOfDate: "2026-07-01" }
     );
     assert.equal(commaDisclaimer.decision, "ALLOW");
+
+    // 32. Backward deposit regex must NOT misread compliant initial-payment or post-deposit clauses
+    const compliantInitInclDeposit = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Thanh toán lần đầu 30% bao gồm tiền đặt cọc.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      compliantInitInclDeposit.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"),
+      false
+    );
+    const compliantAfterDeposit = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Thanh toán 25% sau khi đặt cọc.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      compliantAfterDeposit.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"),
+      false
+    );
+
+    // 33. Comma-separated pre-handover (>70%) & pre-pink-book (>95%) clauses must be caught
+    const commaPreHandover = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ: Trước khi bàn giao nhà, bên mua thanh toán 80% giá trị hợp đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      commaPreHandover.findings.some((f) => f.code === "RE_PRE_HANDOVER_DOMESTIC_EXCEEDS_70_PCT")
+    );
+    const commaPrePinkBook = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Trước khi cấp sổ hồng, bên mua thanh toán 100% giá trị hợp đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(commaPrePinkBook.findings.some((f) => f.code === "RE_PRE_PINK_BOOK_EXCEEDS_95_PCT"));
+
+    // 34. initialPayRe: catch grouped-number comma ("VND 1,200,000,000 (40%)") & reject sentence-crossing Đợt 1 -> Đợt 2
+    const initGroupedComma = scanVietnamVerticalCompliance(
+      "Off-plan apartment: First installment: VND 1,200,000,000 (40%).",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(initGroupedComma.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"));
+    const initCrossSentence = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Đợt 1: 500 triệu đồng. Đợt 2: 40%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      initCrossSentence.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"),
+      false
+    );
+
+    // 35. Prefix scaled USD ("USD 10 million", "$5 million") & non-cross-border USD ("Monthly SaaS payment: $1,200" -> WARN, not HOLD)
+    const usdPrefixMillion = scanVietnamVerticalCompliance(
+      "Wire transfer of USD 10 million to Singapore.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      usdPrefixMillion.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_TRIGGERED")
+    );
+    const dollarPrefixMillion = scanVietnamVerticalCompliance(
+      "International wire transfer of $5 million overseas.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      dollarPrefixMillion.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_TRIGGERED")
+    );
+    const domesticSaasUsd = scanVietnamVerticalCompliance("Monthly SaaS payment: $1,200", {
+      asOfDate: "2026-07-01",
+    });
+    assert.equal(domesticSaasUsd.decision, "WARN");
+    assert.ok(
+      domesticSaasUsd.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_VERIFY")
+    );
+
+    // 36. Additional Vietnamese cash prohibitions ("không bằng tiền mặt", "thay vì bằng tiền mặt", "không được phép")
+    for (const compliantCashClause of [
+      "Chủ đầu tư căn hộ: Thanh toán bằng chuyển khoản, không bằng tiền mặt.",
+      "Chủ đầu tư căn hộ: Thanh toán qua ngân hàng thay vì bằng tiền mặt 500 triệu đồng.",
+      "Chủ đầu tư căn hộ: Thanh toán bằng tiền mặt không được phép.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(compliantCashClause, { asOfDate: "2026-07-01" });
+      assert.equal(
+        res.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"),
+        false,
+        `Must not flag Art. 48 on: ${compliantCashClause}`
+      );
+      assert.equal(
+        res.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+        false,
+        `Must not flag VAT cash on: ${compliantCashClause}`
+      );
+    }
+
+    // 37. Directly negated health statements must NOT trigger HC_PROHIBITED_CURATIVE_CLAIM (missing Art. 27 still fires on partial disclaimer)
+    const partialNegatedSupp = scanVietnamVerticalCompliance(
+      "Thực phẩm bảo vệ sức khỏe này không thay thế thuốc chữa bệnh.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      partialNegatedSupp.findings.some((f) => f.code === "HC_PROHIBITED_CURATIVE_CLAIM"),
+      false
+    );
+    assert.ok(
+      partialNegatedSupp.findings.some((f) => f.code === "HC_MISSING_ART27_SUPPLEMENT_DISCLAIMER")
+    );
+    const directNegatedCosmetic = scanVietnamVerticalCompliance(
+      "Mỹ phẩm này không điều trị bệnh.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      directNegatedCosmetic.findings.some((f) => f.code === "HC_PROHIBITED_CURATIVE_CLAIM"),
+      false
+    );
+
+    // 38. Birth dates before 1990 (e.g. 1985.05.12) must NOT be misclassified as HS codes without customs context
+    const birthDateText = detect545TthcAndHsInText("Ngày sinh khách hàng: 1985.05.12");
+    assert.equal(birthDateText.hs.length, 0);
   });
 });

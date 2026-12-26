@@ -402,7 +402,7 @@ export function calculateDecree117Withholding({
 }
 
 function isCompactIsoDate8(digits8) {
-  if (!/^(?:199\d|20\d{2})\d{4}$/.test(digits8)) {
+  if (!/^(?:19\d{2}|20\d{2})\d{4}$/.test(digits8)) {
     return false;
   }
   return isValidIsoDateLocal(
@@ -617,8 +617,8 @@ export function extractVndAmounts(text) {
 }
 
 /**
- * Extracts USD amounts from text (e.g. "10 triệu USD", "USD 50,000.00", "$5,000.00", "50,000.00 USD")
- * for Circular 27/2025/TT-NHNN cross-border EFT >= USD 1,000 checks.
+ * Extracts USD amounts from text (e.g. "10 triệu USD", "USD 10 million", "$5 million",
+ * "USD 50,000.00", "$5,000.00", "50,000.00 USD") for Circular 27/2025/TT-NHNN cross-border EFT >= USD 1,000 checks.
  */
 function extractUsdAmounts(text) {
   const safeText =
@@ -626,24 +626,31 @@ function extractUsdAmounts(text) {
       ? text.slice(0, MAX_SCAN_TEXT_LENGTH).normalize("NFC")
       : "";
   const out = [];
-  const scaledUsdRe =
-    /(?:(?<![\p{L}\p{M}\p{N}])usd\s*|\$\s*)?(\d{1,3}(?:[.,]\d{3})+|\d{1,6}(?:[.,]\d{1,3})?)\s*(t[ỷỉ]|billion|bn|million|mn|tri[eệ]u|tr|m)(?![\p{L}\p{M}\p{N}])\s*(?:usd|us\s*dollars?|\$)/giu;
+  const usdNum = "(\\d{1,3}(?:[.,]\\d{3})+|\\d{1,6}(?:[.,]\\d{1,3})?)";
+  const usdScale = "(t[ỷỉ]|billion|bn|million|mn|tri[eệ]u|tr|m)(?![\\p{L}\\p{M}\\p{N}])";
+  const usdSuffix = "(?:usd|us\\s*dollars?|\\$)(?![\\p{L}\\p{M}\\p{N}])";
+  // Require a currency marker either as prefix ("USD 10 million", "$5 million") or as suffix ("10 triệu USD", "10 million USD")
+  const scaledUsdRe = new RegExp(
+    `(?:(?:(?<![\\p{L}\\p{M}\\p{N}])usd\\s*|\\$\\s*)${usdNum}\\s*${usdScale}(?:\\s*${usdSuffix})?|(?<![\\d.,])${usdNum}\\s*${usdScale}\\s*${usdSuffix})`,
+    "giu"
+  );
   for (const m of safeText.matchAll(scaledUsdRe)) {
-    const u = m[2].toLowerCase();
+    const raw = m[1] ?? m[3];
+    const u = (m[2] ?? m[4]).toLowerCase();
     const isBillion = (u.startsWith("t") && u !== "tr" && !u.startsWith("tri")) || u === "billion" || u === "bn";
-    const isDotGrouped = /^\d{1,3}(?:\.\d{3})+$/.test(m[1]);
-    const isCommaGrouped = /^\d{1,3}(?:,\d{3})+$/.test(m[1]);
+    const isDotGrouped = /^\d{1,3}(?:\.\d{3})+$/.test(raw);
+    const isCommaGrouped = /^\d{1,3}(?:,\d{3})+$/.test(raw);
     const rawNum =
       isDotGrouped || (!isBillion && isCommaGrouped)
-        ? m[1].replace(/[.,]/g, "")
-        : m[1].replace(",", ".");
+        ? raw.replace(/[.,]/g, "")
+        : raw.replace(",", ".");
     const num = Number(rawNum);
     if (Number.isFinite(num) && num > 0) {
       out.push({ amountUsd: Math.round(num * (isBillion ? 1_000_000_000 : 1_000_000)), matchedText: m[0].trim() });
     }
   }
   const plainUsdRe =
-    /(?:(?:(?<![\p{L}\p{M}\p{N}])usd\s*|\$\s*)(\d{1,3}(?:[.,]\d{3})+|\d{4,12})(?:[.,]\d{1,2})?(?!(?:\d|[.,]\d))|(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{4,12})(?:[.,]\d{1,2})?\s*(?:usd|us\s*dollars?)(?![\p{L}\p{M}\p{N}]))/giu;
+    /(?:(?:(?<![\p{L}\p{M}\p{N}])usd\s*|\$\s*)(\d{1,3}(?:[.,]\d{3})+|\d{4,12})(?:[.,]\d{1,2})?(?!(?:\d|[.,]\d|\s*(?:t[ỷỉ]|billion|bn|million|mn|tri[eệ]u|tr|m)(?![\p{L}\p{M}\p{N}])))|(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{4,12})(?:[.,]\d{1,2})?\s*(?:usd|us\s*dollars?)(?![\p{L}\p{M}\p{N}]))/giu;
   for (const m of safeText.matchAll(plainUsdRe)) {
     const digits = (m[1] ?? m[2]).replace(/[.,]/g, "");
     const num = Number(digits);
@@ -692,7 +699,7 @@ function isNegatedCashPhrase(text, matchIndex, matchLength = 0) {
   const before = text.slice(Math.max(0, matchIndex - 64), matchIndex).toLowerCase();
   const filler = "(?:(?:vi[eệ]c|ph[eé]p|h[iì]nh\\s+th[uứ]c|ph[uư][oơ]ng\\s+th[uứ]c)\\s+)?";
   const prefixNegated = new RegExp(
-    `(?:non-\\s*|non\\s+|cashless\\s+|kh[oô]ng\\s+d[uù]ng\\s+|kh[oô]ng\\s+[đd][uư][oợ]c\\s+(?:ph[eé]p\\s+)?|kh[oô]ng\\s+(?:nh[aậ]n|ch[aấ]p\\s+nh[aậ]n)\\s+|kh[oô]ng\\s+thanh\\s+to[aá]n\\s+(?:b[aằ]ng\\s+)?|kh[oô]ng\\s+|phi\\s+|tr[aá]nh\\s+|(?:nghi[eê]m\\s+)?c[aấ]m\\s+|must\\s+not\\s+(?:be\\s+)?|may\\s+not\\s+(?:be\\s+)?|shall\\s+not\\s+(?:be\\s+)?|not\\s+(?:be\\s+)?|no\\s+)${filler}$`,
+    `(?:non-\\s*|non\\s+|cashless\\s+|thay\\s+v[iì]\\s+|kh[oô]ng\\s+d[uù]ng\\s+|kh[oô]ng\\s+[đd][uư][oợ]c\\s+(?:ph[eé]p\\s+)?|kh[oô]ng\\s+(?:nh[aậ]n|ch[aấ]p\\s+nh[aậ]n)\\s+|kh[oô]ng\\s+thanh\\s+to[aá]n\\s+(?:b[aằ]ng\\s+)?|kh[oô]ng\\s+|phi\\s+|tr[aá]nh\\s+|(?:nghi[eê]m\\s+)?c[aấ]m\\s+|must\\s+not\\s+(?:be\\s+)?|may\\s+not\\s+(?:be\\s+)?|shall\\s+not\\s+(?:be\\s+)?|not\\s+(?:be\\s+)?|no\\s+)${filler}$`,
     "iu"
   ).test(before);
   if (prefixNegated) return true;
@@ -701,7 +708,7 @@ function isNegatedCashPhrase(text, matchIndex, matchLength = 0) {
     const matchedSpan = text.slice(matchIndex, matchIndex + matchLength).toLowerCase();
     // Only treat an internal negation as exempt when it directly governs the final "bằng tiền mặt" / "tiền mặt"
     if (
-      /(?:kh[oô]ng\s+(?:d[uù]ng|[đd][uư][oợ]c(?:\s+ph[eé]p)?|nh[aậ]n|ch[aấ]p\s+nh[aậ]n)|(?:nghi[eê]m\s+)?c[aấ]m)\s+(?:(?:vi[eệ]c|ph[eé]p)\s+)?(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t$/iu.test(
+      /(?:kh[oô]ng(?:\s+(?:ph[aả]i|d[uù]ng|[đd][uư][oợ]c(?:\s+ph[eé]p)?|nh[aậ]n|ch[aấ]p\s+nh[aậ]n))?|thay\s+v[iì]|(?:nghi[eê]m\s+)?c[aấ]m)\s+(?:(?:vi[eệ]c|ph[eé]p)\s+)?(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t$/iu.test(
         matchedSpan
       )
     ) {
@@ -712,7 +719,7 @@ function isNegatedCashPhrase(text, matchIndex, matchLength = 0) {
     const afterStart = Math.max(0, matchIndex + matchLength - (clauseStart >= 0 ? clauseStart : matchIndex));
     const after = clause.slice(afterStart, afterStart + 64).toLowerCase();
     if (
-      /^\s*(?:(?:is|are|be|shall\s+be|will\s+be)\s+(?:strictly\s+)?)?(?:prohibited|forbidden|banned|disallowed|not\s+(?:accepted|allowed|permitted|valid)|b[iị]\s+(?:nghi[eê]m\s+)?c[aấ]m|kh[oô]ng\s+[đd][uư][oợ]c\s+(?:ch[aấ]p\s+nh[aậ]n|cho\s+ph[eé]p|[aá]p\s+d[uụ]ng|th[uự]c\s+hi[eệ]n))/iu.test(
+      /^\s*(?:(?:is|are|be|shall\s+be|will\s+be)\s+(?:strictly\s+)?)?(?:prohibited|forbidden|banned|disallowed|not\s+(?:accepted|allowed|permitted|valid)|b[iị]\s+(?:nghi[eê]m\s+)?c[aấ]m|kh[oô]ng\s+[đd][uư][oợ]c\s+(?:ch[aấ]p\s+nh[aậ]n|(?:cho\s+)?ph[eé]p|[aá]p\s+d[uụ]ng|th[uự]c\s+hi[eệ]n))/iu.test(
         after
       )
     ) {
@@ -728,7 +735,7 @@ function isNegatedCashPhrase(text, matchIndex, matchLength = 0) {
 // ---------------------------------------------------------------------------
 
 const NEGATED_SUPPLEMENT_DISCLAIMER_RE =
-  /(?:th[uự]c\s+ph[aẩ]m\s+(?:n[aà]y|b[aả]o\s+v[eệ]\s+s[uứ]c\s+kh(?:[oỏ]e|o[eẻ])\s+n[aà]y)\s+)?(?:kh[oô]ng\s+ph[aả]i\s+(?:l[aà]\s+)?thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?(?:(?:\s*,\s*(?:v[aà]\s+)?|\s+v[aà]\s+)kh[oô]ng\s+(?:c[oó]\s+t[aá]c\s+d[uụ]ng|d[uù]ng(?:\s+[đd][eể])?|[đd][uư][oợ]c)\s+thay\s+th[eế]\s+thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?)?|kh[oô]ng\s+(?:c[oó]\s+t[aá]c\s+d[uụ]ng|d[uù]ng(?:\s+[đd][eể])?|[đd][uư][oợ]c)\s+thay\s+th[eế]\s+thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?)/giu;
+  /(?:th[uự]c\s+ph[aẩ]m\s+(?:n[aà]y|b[aả]o\s+v[eệ]\s+s[uứ]c\s+kh(?:[oỏ]e|o[eẻ])\s+n[aà]y)\s+)?(?:kh[oô]ng\s+ph[aả]i\s+(?:l[aà]\s+)?thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?(?:(?:\s*,\s*(?:v[aà]\s+)?|\s+v[aà]\s+)kh[oô]ng\s+(?:(?:c[oó]\s+t[aá]c\s+d[uụ]ng|d[uù]ng(?:\s+[đd][eể])?|[đd][uư][oợ]c)\s+)?thay\s+th[eế]\s+thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?)?|kh[oô]ng\s+(?:(?:c[oó]\s+t[aá]c\s+d[uụ]ng|d[uù]ng(?:\s+[đd][eể])?|[đd][uư][oợ]c)\s+)?thay\s+th[eế]\s+thu[oố]c(?:\s+ch[uữ]a\s+b[eệ]nh)?)/giu;
 
 const MANDATORY_DISCLAIMER_PRESENT_RE =
   /th[uự]c\s+ph[aẩ]m\s+(?:n[aà]y|b[aả]o\s+v[eệ]\s+s[uứ]c\s+kh(?:[oỏ]e|o[eẻ])\s+n[aà]y)\s+kh[oô]ng\s+ph[aả]i\s+(?:l[aà]\s+)?thu[oố]c(?:\s*,\s*(?:v[aà]\s+)?|\s+v[aà]\s+)kh[oô]ng\s+c[oó]\s+t[aá]c\s+d[uụ]ng\s+thay\s+th[eế]\s+thu[oố]c\s+ch[uữ]a\s+b[eệ]nh/iu;
@@ -956,15 +963,26 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
           /(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^,;.()%\n]{0,20}?(?:off[- ]?plan\s+deposit|reservation\s+deposit|deposit|[đd][aặ]t\s+c[oọ]c|ti[eề]n\s+c[oọ]c)/giu;
         const depositIncludedBeforeRe =
           /(?:bao\s+g[oồ]m(?:\s+c[aả])?|g[oồ]m(?:\s+c[aả])?|including(?:\s+the)?)\s+(?:ti[eề]n\s+)?$/iu;
-        for (const m of [
-          ...text.matchAll(depositForwardRe),
-          ...text.matchAll(depositBackwardRe),
-        ]) {
+        const depositBackwardRejectGapRe =
+          /(?<![\p{L}\p{M}\p{N}])(?:bao\s+g[oồ]m|g[oồ]m|including|sau\s+khi|after|v[aà]|and)(?![\p{L}\p{M}\p{N}])|[-–—]/iu;
+        const initialPaymentCueRe =
+          /(?:thanh\s+to[aá]n\s+(?:l[aầ]n|[đd][oợ]t)|[đd][oợ]t\s+\d|initial\s+payment|first\s+(?:installment|payment))/iu;
+        const depositMatches = [
+          ...Array.from(text.matchAll(depositForwardRe), (m) => ({ m, backward: false })),
+          ...Array.from(text.matchAll(depositBackwardRe), (m) => ({ m, backward: true })),
+        ];
+        for (const { m, backward } of depositMatches) {
           const matchIdx = m.index ?? 0;
           const beforeDeposit = text.slice(Math.max(0, matchIdx - 32), matchIdx);
           if (depositIncludedBeforeRe.test(beforeDeposit)) continue;
-          if (/(?:thanh\s+to[aá]n\s+(?:l[aầ]n|[đd][oợ]t)|[đd][oợ]t\s+1|initial\s+payment|first\s+installment)/iu.test(m[0])) {
-            continue;
+          if (initialPaymentCueRe.test(m[0])) continue;
+          if (backward) {
+            if (depositBackwardRejectGapRe.test(m[0])) continue;
+            const beforeClause = extractClauseAt(text, matchIdx);
+            const clauseOffset = text.lastIndexOf(beforeClause, matchIdx);
+            const precedingInClause = text.slice(clauseOffset >= 0 ? clauseOffset : Math.max(0, matchIdx - 48), matchIdx);
+            const subClauseBefore = precedingInClause.split(",").pop() ?? "";
+            if (initialPaymentCueRe.test(subClauseBefore)) continue;
           }
           const pct = parsePercentage(m[1]);
           if (pct > REAL_ESTATE_CAPS.OFFPLAN_DEPOSIT_PCT && pct <= 100) {
@@ -985,9 +1003,9 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
           }
         }
 
-        // Off-plan initial payment > 30% (Art. 25(1) Law 29/2023/QH15) — exclude "Đợt 10..19" via (?!\d)
+        // Off-plan initial payment > 30% (Art. 25(1) Law 29/2023/QH15) — allow grouped numbers, forbid sentence breaks & crossing another Đợt N
         const initialPayRe =
-          /(?:thanh\s+to[aá]n\s+(?:l[aầ]n|[đd][oợ]t)\s+[đd][aầ]u|[đd][oợ]t\s+1(?!\d)|[đd][oợ]t\s+[đd][aầ]u|initial\s+payment|first\s+(?:installment|payment))[^,;%\n]{0,45}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
+          /(?:thanh\s+to[aá]n\s+(?:l[aầ]n|[đd][oợ]t)\s+[đd][aầ]u|[đd][oợ]t\s+1(?!\d)|[đd][oợ]t\s+[đd][aầ]u|initial\s+payment|first\s+(?:installment|payment))(?:(?![đd][oợ]t\s+\d|installment\s+\d|payment\s+\d)(?:[^,;.%\n]|[.,](?=\d))){0,55}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
         for (const m of text.matchAll(initialPayRe)) {
           const pct = parsePercentage(m[1]);
           if (pct > REAL_ESTATE_CAPS.OFFPLAN_INITIAL_PCT && pct <= 100) {
@@ -1009,19 +1027,38 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         }
 
         // Pre-handover cumulative payment > 70% domestic or > 50% FDI (Art. 25(1)-(2) Law 29/2023/QH15)
-        // Evaluate FDI per clause; if clause names neither type while doc mentions FDI, emit WARN for >50%..<=70%
+        // Allow commas in adverbial clauses ("Trước khi bàn giao nhà, bên mua thanh toán 80%"), stop at ;, newline, sentence period, or another milestone
+        const milestoneBreak =
+          "(?:[đd][oợ]t\\s+\\d|sau\\s+khi|khi\\s+(?:nh[aậ]n|b[aà]n\\s+giao|c[aấ]p)|upon\\s+(?:handover|certificate|lurc)|after\\s+(?:handover|pink[- ]?book|lurc|certificate)|at\\s+handover)";
+        const milestoneGapForward = `(?:(?!${milestoneBreak})(?:[^;.%\\n]|\\.(?=\\d))){0,65}?`;
+        const milestoneGapBackward = `(?:(?!${milestoneBreak})(?:[^;.%\\n]|\\.(?=\\d))){0,45}?`;
+        const postMilestoneBeforeRe = new RegExp(
+          `(?:sau\\s+khi|khi\\s+(?:nh[aậ]n|b[aà]n\\s+giao|c[aấ]p)|upon\\s+(?:handover|certificate|lurc)|after\\s+(?:handover|pink[- ]?book|lurc|certificate)|at\\s+handover)`,
+          "iu"
+        );
         const docHasFdi = REAL_ESTATE_FDI_CONTEXT_RE.test(text);
-        const preHandoverForwardRe =
-          /(?:tr[uư][oớ]c\s+(?:khi\s+)?b[aà]n\s+giao|pre[- ]?handover|before\s+handover|prior\s+to\s+handover)[^,;%\n]{0,50}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
-        const preHandoverBackwardRe =
-          /(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^,;%\n]{0,35}?(?:tr[uư][oớ]c\s+(?:khi\s+)?b[aà]n\s+giao|pre[- ]?handover|before\s+handover|prior\s+to\s+handover)/giu;
-        for (const m of [
-          ...text.matchAll(preHandoverForwardRe),
-          ...text.matchAll(preHandoverBackwardRe),
-        ]) {
+        const preHandoverForwardRe = new RegExp(
+          `(?:tr[uư][oớ]c\\s+(?:khi\\s+)?b[aà]n\\s+giao|pre[- ]?handover|before\\s+handover|prior\\s+to\\s+handover)${milestoneGapForward}(\\d{1,3}(?:[.,]\\d{1,2})?)\\s*%`,
+          "giu"
+        );
+        const preHandoverBackwardRe = new RegExp(
+          `(\\d{1,3}(?:[.,]\\d{1,2})?)\\s*%${milestoneGapBackward}(?:tr[uư][oớ]c\\s+(?:khi\\s+)?b[aà]n\\s+giao|pre[- ]?handover|before\\s+handover|prior\\s+to\\s+handover)`,
+          "giu"
+        );
+        const preHandoverMatches = [
+          ...Array.from(text.matchAll(preHandoverForwardRe), (m) => ({ m, backward: false })),
+          ...Array.from(text.matchAll(preHandoverBackwardRe), (m) => ({ m, backward: true })),
+        ];
+        for (const { m, backward } of preHandoverMatches) {
           const pct = parsePercentage(m[1]);
           if (!Number.isFinite(pct) || pct > 100) continue;
-          const clause = extractClauseAt(text, m.index ?? 0);
+          const matchIdx = m.index ?? 0;
+          const clause = extractClauseAt(text, matchIdx);
+          if (backward) {
+            const clauseOffset = text.lastIndexOf(clause, matchIdx);
+            const subBefore = text.slice(clauseOffset >= 0 ? clauseOffset : Math.max(0, matchIdx - 48), matchIdx).split(",").pop() ?? "";
+            if (postMilestoneBeforeRe.test(subBefore)) continue;
+          }
           const clauseIsFdi = REAL_ESTATE_FDI_CONTEXT_RE.test(clause);
           const clauseIsDomestic = /(?:trong\s+n[uư][oớ]c|n[oộ]i\s+[đd][iị]a|domestic)/iu.test(clause);
           if (clauseIsFdi && !clauseIsDomestic && pct > REAL_ESTATE_CAPS.PRE_HANDOVER_FDI_PCT) {
@@ -1074,20 +1111,36 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       }
 
       // Pre-pink-book / pre-LURC > 95% (Art. 25(3) Law 29/2023/QH15)
+      const pinkBookMilestoneBreak =
+        "(?:[đd][oợ]t\\s+\\d|sau\\s+khi|khi\\s+(?:nh[aậ]n|b[aà]n\\s+giao|c[aấ]p)|upon\\s+(?:handover|certificate|lurc)|after\\s+(?:handover|pink[- ]?book|lurc|certificate))";
+      const pinkBookGapForward = `(?:(?!${pinkBookMilestoneBreak})(?:[^;.%\\n]|\\.(?=\\d))){0,65}?`;
+      const pinkBookGapBackward = `(?:(?!${pinkBookMilestoneBreak})(?:[^;.%\\n]|\\.(?=\\d))){0,45}?`;
+      const pinkBookPostBeforeRe = new RegExp(
+        `(?:sau\\s+khi|khi\\s+(?:nh[aậ]n|c[aấ]p)|upon\\s+(?:certificate|lurc)|after\\s+(?:pink[- ]?book|lurc|certificate))`,
+        "iu"
+      );
       const prePinkBookPhrase =
         "(?:(?:tr[uư][oớ]c\\s+(?:khi\\s+)?|ch[uư]a\\s+)(?:[đd][uư][oợ]c\\s+)?(?:c[aấ]p\\s+)?(?:s[oổ]\\s+h[oồ]ng|s[oổ]\\s+[đd][oỏ]|gi[aấ]y\\s+ch[uứ]ng\\s+nh[aậ]n|gcnqsd[đd])|pre[- ]?pink[- ]?book|before\\s+(?:pink[- ]?book|lurc|certificate))";
       const prePinkBookForwardRe = new RegExp(
-        `${prePinkBookPhrase}[^,;%\\n]{0,50}?(\\d{1,3}(?:[.,]\\d{1,2})?)\\s*%`,
+        `${prePinkBookPhrase}${pinkBookGapForward}(\\d{1,3}(?:[.,]\\d{1,2})?)\\s*%`,
         "giu"
       );
       const prePinkBookBackwardRe = new RegExp(
-        `(\\d{1,3}(?:[.,]\\d{1,2})?)\\s*%[^,;%\\n]{0,40}?${prePinkBookPhrase}`,
+        `(\\d{1,3}(?:[.,]\\d{1,2})?)\\s*%${pinkBookGapBackward}${prePinkBookPhrase}`,
         "giu"
       );
-      for (const m of [
-        ...text.matchAll(prePinkBookForwardRe),
-        ...text.matchAll(prePinkBookBackwardRe),
-      ]) {
+      const prePinkBookMatches = [
+        ...Array.from(text.matchAll(prePinkBookForwardRe), (m) => ({ m, backward: false })),
+        ...Array.from(text.matchAll(prePinkBookBackwardRe), (m) => ({ m, backward: true })),
+      ];
+      for (const { m, backward } of prePinkBookMatches) {
+        if (backward) {
+          const matchIdx = m.index ?? 0;
+          const clause = extractClauseAt(text, matchIdx);
+          const clauseOffset = text.lastIndexOf(clause, matchIdx);
+          const subBefore = text.slice(clauseOffset >= 0 ? clauseOffset : Math.max(0, matchIdx - 48), matchIdx).split(",").pop() ?? "";
+          if (pinkBookPostBeforeRe.test(subBefore)) continue;
+        }
         const pct = parsePercentage(m[1]);
         if (pct > REAL_ESTATE_CAPS.PRE_PINK_BOOK_PCT && pct <= 100) {
           addFinding({
@@ -1254,19 +1307,31 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         null
       );
       if (maxUsd && maxUsd.amountUsd >= 1_000) {
+        const hasCrossBorderCue =
+          /(?:qu[oố]c\s+t[eế]|xuy[eê]n\s+bi[eê]n\s+gi[oớ]i|n[uư][oớ]c\s+ngo[aà]i|cross[- ]?border|overseas|international\s+(?:wire|transfer|remittance|payment)|foreign\s+(?:account|bank|beneficiary|remittance)|swift|iban|wire\s+transfer|remittance|offshore|singapore|hong\s*kong|united\s+states|usa|u\.s\.|japan|korea|europe|australia)/iu.test(
+            text
+          );
         addFinding({
           id: "fintech-aml-cross-border-usd-eft",
           vertical: "fintech_aml",
-          severity: "high",
-          decision: "HOLD",
-          code: "FINTECH_AML_CROSS_BORDER_EFT_TRIGGERED",
+          severity: hasCrossBorderCue ? "high" : "medium",
+          decision: hasCrossBorderCue ? "HOLD" : "WARN",
+          code: hasCrossBorderCue
+            ? "FINTECH_AML_CROSS_BORDER_EFT_TRIGGERED"
+            : "FINTECH_AML_CROSS_BORDER_EFT_VERIFY",
           statute: "14/2022/QH15; 27/2025/TT-NHNN (eff. 2025-11-01)",
-          title_vi: `Kích hoạt ngưỡng báo cáo chuyển tiền điện tử quốc tế ≥ 1.000 USD (${maxUsd.matchedText})`,
-          title_en: `Cross-Border EFT Reporting Triggered >= USD 1,000 (${maxUsd.matchedText})`,
-          detail_vi:
-            "Chuyển tiền điện tử xuyên biên giới từ 1.000 USD trở lên mỗi giao dịch bắt buộc báo cáo Cục Phòng, chống rửa tiền (NHNN) theo Thông tư 27/2025/TT-NHNN (hiệu lực 01/11/2025).",
-          detail_en:
-            "Cross-border electronic transfers >= USD 1,000 per transaction trigger mandatory EFT reporting to the SBV AML Department under Circular 27/2025/TT-NHNN (effective 2025-11-01).",
+          title_vi: hasCrossBorderCue
+            ? `Kích hoạt ngưỡng báo cáo chuyển tiền điện tử quốc tế ≥ 1.000 USD (${maxUsd.matchedText})`
+            : `Phát hiện giao dịch ≥ 1.000 USD (${maxUsd.matchedText}) — xác minh yếu tố xuyên biên giới`,
+          title_en: hasCrossBorderCue
+            ? `Cross-Border EFT Reporting Triggered >= USD 1,000 (${maxUsd.matchedText})`
+            : `USD Transaction >= USD 1,000 (${maxUsd.matchedText}) — Verify Cross-Border EFT Status`,
+          detail_vi: hasCrossBorderCue
+            ? "Chuyển tiền điện tử xuyên biên giới từ 1.000 USD trở lên mỗi giao dịch bắt buộc báo cáo Cục Phòng, chống rửa tiền (NHNN) theo Thông tư 27/2025/TT-NHNN (hiệu lực 01/11/2025)."
+            : "Nếu khoản thanh toán bằng USD này là chuyển tiền điện tử xuyên biên giới từ 1.000 USD trở lên, tổ chức cung ứng dịch vụ thanh toán phải báo cáo EFT theo Thông tư 27/2025/TT-NHNN.",
+          detail_en: hasCrossBorderCue
+            ? "Cross-border electronic transfers >= USD 1,000 per transaction trigger mandatory EFT reporting to the SBV AML Department under Circular 27/2025/TT-NHNN (effective 2025-11-01)."
+            : "If this USD payment involves a cross-border electronic transfer >= USD 1,000, EFT reporting to the SBV AML Department applies under Circular 27/2025/TT-NHNN.",
           matched_text: maxUsd.matchedText,
           recommended_endpoint: "POST /v1/law/risk/lookup",
         });
@@ -1473,7 +1538,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
 
     if (hasCosmeticsOrSupplementContext) {
       const curativeNegationBeforeRe =
-        /(?:kh[oô]ng\s+(?:c[oó]\s+(?:t[aá]c\s+d[uụ]ng|kh[aả]\s+n[aă]ng)|d[uù]ng\s+(?:[đd][eể]\s+)?|nh[aằ]m(?:\s+m[uụ]c\s+[đd][ií]ch)?|ph[aả]i(?:\s+l[aà])?)|does\s+not|doesn't|not\s+(?:intended\s+to|for|a))\s+$/iu;
+        /(?:kh[oô]ng(?:\s+(?:c[oó]\s+(?:t[aá]c\s+d[uụ]ng|kh[aả]\s+n[aă]ng)|d[uù]ng(?:\s+[đd][eể])?|nh[aằ]m(?:\s+m[uụ]c\s+[đd][ií]ch)?|ph[aả]i(?:\s+l[aà])?|[đd][uư][oợ]c))?|does\s+not|doesn't|do\s+not|don't|cannot|can't|not\s+(?:intended\s+to|meant\s+to|for|a))\s+$/iu;
       for (const pattern of PROHIBITED_CURATIVE_PATTERNS) {
         for (const m of maskedForCurative.matchAll(pattern.regex)) {
           const matchIdx = m.index ?? 0;
