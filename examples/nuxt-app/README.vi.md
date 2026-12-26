@@ -63,4 +63,4 @@ Sao chép các file mẫu `.example` vào dự án Nuxt của bạn:
 1. `adapters/nuxt.config.ts.example` -> `nuxt.config.ts` (giữ `dosApiKey` và `dosLawWebhookSecret` ở cấp gốc `runtimeConfig`, tuyệt đối không đặt trong `runtimeConfig.public`).
 2. `adapters/server/api/law/[...path].ts.example` -> `server/api/law/[...path].ts` (sử dụng `readRawBody(event, false)` để giữ nguyên byte gốc phục vụ xác thực chữ ký HMAC-SHA256).
 3. `adapters/pages/index.vue.example` -> `pages/index.vue` (dùng `useFetch` / `$fetch` gọi `/api/law/*`, hiển thị nhãn VBHN và cảnh báo chế độ suy giảm).
-4. Sao chép `src/*.ts` vào dự án và cài đặt `@dos.ai/law` (`^0.52.0`).
+4. Sao chép `src/*.ts` vào dự án và cài đặt `@dos.ai/law` (`^0.53.0`).

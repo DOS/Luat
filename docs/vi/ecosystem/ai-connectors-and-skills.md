@@ -1,6 +1,6 @@
-# AI Connectors & 16 Agent Skills
+# AI Connectors & 20 Agent Skills
 
-Hệ sinh thái `DOS/Luat` cung cấp **17+ AI Connectors** dựng sẵn để kết nối máy chủ MCP `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, 22 công cụ) vào hầu hết nền tảng AI Web/Mobile, IDE, CLI hiện đại, kết hợp cùng **16 Agent Skills pháp lý Việt Nam** chuẩn hóa quy trình tư duy chống bịa đặt cho AI Agent.
+Hệ sinh thái `DOS/Luat` cung cấp **17+ AI Connectors** dựng sẵn để kết nối máy chủ MCP `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, 22 công cụ) vào hầu hết nền tảng AI Web/Mobile, IDE, CLI hiện đại, kết hợp cùng **20 Agent Skills pháp lý Việt Nam** chuẩn hóa quy trình tư duy chống bịa đặt cho AI Agent.
 
 ---
 
@@ -39,16 +39,16 @@ Các mẫu cấu hình chuẩn có sẵn trong [`mcp/configs/`](https://github.c
 17. **Amazon Q Developer**
 
 ### C. Claude Code Plugin & Bộ quy tắc AI Coding Rules
-- **Claude Code Plugin (`dos-law`):** Cài đặt từ [`connectors/claude-code-plugin/`](https://github.com/DOS/Luat/tree/main/connectors/claude-code-plugin), cung cấp các lệnh slash trực tiếp: `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit` cùng 4 lệnh slash song ngữ `/dos-law:luat-check`, `/dos-law:luat-hs`, `/dos-law:luat-thutuc`, `/dos-law:luat-contract`.
-- **AI Coding Rule Packs (22 Công cụ MCP):** Bộ quy tắc chống bịa đặt điều luật kèm rào chắn HS/FTA, TTHC & VBHN cho Cursor (`.mdc`), Windsurf, GitHub Copilot và `CLAUDE.md` / `AGENTS.md` tại [`connectors/ai-rules/`](https://github.com/DOS/Luat/tree/main/connectors/ai-rules).
+- **Claude Code Plugin (`dos-law`):** Cài đặt từ [`connectors/claude-code-plugin/`](https://github.com/DOS/Luat/tree/main/connectors/claude-code-plugin), cung cấp **11 lệnh slash fail-closed** trực tiếp: `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`, `/dos-law:luat-check`, `/dos-law:luat-hs`, `/dos-law:luat-thutuc`, `/dos-law:luat-contract`, cùng 4 lệnh chuyên ngành doanh nghiệp Việt Nam `/dos-law:luat-bds`, `/dos-law:luat-fintech`, `/dos-law:luat-yte`, `/dos-law:luat-tmdt`.
+- **AI Coding Rule Packs (22 Công cụ MCP + 4 Chuyên ngành VN):** Bộ quy tắc chống bịa đặt điều luật kèm rào chắn HS/FTA, TTHC, VBHN và 4 chuyên ngành doanh nghiệp Việt Nam cho Cursor (`.mdc`), Windsurf, GitHub Copilot và `CLAUDE.md` / `AGENTS.md` tại [`connectors/ai-rules/`](https://github.com/DOS/Luat/tree/main/connectors/ai-rules).
 - **Bộ cấu hình MCP cho AI Agent Frameworks:** 4 manifest 22 công cụ Streamable HTTP cho **LangGraph**, **Microsoft AutoGen v0.4+**, **deepset Haystack 2.x** và **Vercel AI SDK v6+** tại [`connectors/agent-frameworks/`](https://github.com/DOS/Luat/tree/main/connectors/agent-frameworks).
 - **Danh bạ MCP công khai:** Đã đăng ký chuẩn tại **Official MCP Registry (`ai.dos/law`)** ([hướng dẫn](../mcp-registry.md)), cùng manifest cho **Glama**, **Smithery** và **PulseMCP** ([`connectors/directories/`](https://github.com/DOS/Luat/tree/main/connectors/directories)).
 
 ---
 
-## 2. 16 Agent Skills Pháp lý Việt Nam
+## 2. 20 Agent Skills Pháp lý Việt Nam
 
-Cài đặt trọn bộ **16 kỹ năng mở (`Apache-2.0`)** vào trợ lý AI chỉ bằng một lệnh:
+Cài đặt trọn bộ **20 kỹ năng mở (`Apache-2.0`)** vào trợ lý AI chỉ bằng một lệnh:
 
 ```bash
 npx skills add DOS/Luat
@@ -74,6 +74,10 @@ Mã nguồn đầy đủ nằm tại [`skills/`](https://github.com/DOS/Luat/tre
 | 14 | **`vn-hr-bhxh-41-2024`** | `search_laws`, `check_effectiveness`, `assess_regulatory_impact`, `check_obligations`, `verify_citation` | Kiểm toán hợp đồng lao động & nhóm đối tượng BHXH bắt buộc theo Bộ luật Lao động `45/2019/QH14` và Luật BHXH `41/2024/QH15` (`2025-07-01`), tách bạch VBHN & `#545` |
 | 15 | **`vn-statutory-calendar`** | `check_obligations`, `search_laws`, `check_effectiveness`, `verify_citation` | Sinh lịch nghĩa vụ thuế/BCTC kiểm toán 90 ngày/BHXH Điều 34(4) Luật `41/2024/QH15` giai đoạn 2025–2027, chuyển ngày nghỉ Điều 86 TT `80/2021/TT-BTC`, mốc Luật `108/2025/QH15` & `.ics` RFC 5545 |
 | 16 | **`vn-cloud-drive-legal-audit`** | `verify_citation`, `check_effectiveness`, `get_procedure`, `search_hs_codes` | Kiểm toán theo lô thư mục tài liệu `.docx`/`.md`/`.txt` trên Google Drive, SharePoint & Local với rào chắn mã TTHC `#545`, tách bạch VBHN, cô lập token đám mây & báo cáo SARIF 2.1.0 |
+| 17 | **`vn-real-estate-land-31-2024`** | `search_laws`, `check_effectiveness`, `verify_citation`, `assess_regulatory_impact`, `get_procedure` | Tuân thủ BĐS, Luật Đất đai (`31/2024/QH15`), Nhà ở (`27/2023/QH15`) & Kinh doanh BĐS (`29/2023/QH15`) mốc `2024-08-01`, trần thanh toán nhà ở hình thành trong tương lai (`<=5%`/`<=30%`/`<=70%` trong nước/`<=50%` FDI/`<=95%`), Điều 48 không tiền mặt & ngưỡng `5 triệu VNĐ` |
+| 18 | **`vn-fintech-aml-52-2024`** | `search_laws`, `check_effectiveness`, `verify_citation`, `assess_regulatory_impact`, `check_business_risk` | Tuân thủ FinTech, Thanh toán không dùng tiền mặt (`52/2024/NĐ-CP`), AML (`14/2022/QH15`, QĐ `11/2023/QĐ-TTg` `400 triệu VNĐ` LVR/STR), sinh trắc học NHNN (`>10M/GD`, `>20M/ngày`), ngưỡng GTGT `5 triệu VNĐ` & PDPA (`91/2025/QH15`) |
+| 19 | **`vn-healthcare-cosmetics-dvcqg`** | `search_laws`, `verify_citation`, `get_procedure`, `get_hs_tariff`, `check_effectiveness` | Tuân thủ Y tế, Mỹ phẩm (`06/2011/TT-BYT`), TPBVSK (`15/2018/NĐ-CP` câu khuyến cáo bắt buộc & XNQC), Thiết bị Y tế (`98/2021/NĐ-CP`), Luật Quảng cáo `16/2012/QH13`, Luật Dược `44/2024/QH15` & tra cứu TTHC DVCQG / HS |
+| 20 | **`vn-ecommerce-tax-117-2025`** | `search_laws`, `check_effectiveness`, `verify_citation`, `check_invoice_vendor_risk`, `check_obligations` | Tuân thủ Thuế Sàn TMĐT & Hộ Kinh doanh (`117/2025/NĐ-CP` hiệu lực `2025-07-01` khấu trừ GTGT + TNCN theo hàng hóa/dịch vụ/vận tải, cổng MST doanh nghiệp & ngưỡng `5 triệu VNĐ` Luật `48/2024/QH15`, NĐ `52/2013`/`85/2021`, Luật `108/2025/QH15` Điều 52) |
 
 ---
 

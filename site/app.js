@@ -23,7 +23,7 @@
     localConfigsTotal: DATA.meta?.counts?.localConfigsTotal ?? (DATA.localConfigs?.length || 13),
     customGptOpsTotal: DATA.meta?.counts?.customGptOpsTotal ?? (DATA.customGpt?.operations?.length || 10),
     errorCodesTotal: DATA.meta?.counts?.errorCodesTotal ?? (DATA.errorCodes?.length || 13),
-    skillsTotal: DATA.meta?.counts?.skillsTotal ?? 16,
+    skillsTotal: DATA.meta?.counts?.skillsTotal ?? 20,
   };
   const MCP_VER = DATA.meta?.mcpProtocolVersion ?? "2025-03-26";
 
@@ -7602,7 +7602,7 @@
         params: {
           protocolVersion: "2025-03-26",
           capabilities: {},
-          clientInfo: { name: "dos-luat-usage-plan", version: "0.52.0" },
+          clientInfo: { name: "dos-luat-usage-plan", version: "0.53.0" },
         },
       });
       const initializedPayload = JSON.stringify({
@@ -17348,7 +17348,7 @@
     const logicalLines = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//DOS Legal Core//VN Statutory Deadline Calendar 0.52.0//EN",
+      "PRODID:-//DOS Legal Core//VN Statutory Deadline Calendar 0.53.0//EN",
       "CALSCALE:GREGORIAN",
       "METHOD:PUBLISH",
       `X-WR-CALNAME:${escapeStatutoryIcsText(calName)}`,

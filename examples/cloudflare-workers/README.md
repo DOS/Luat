@@ -16,7 +16,7 @@ Browser SPAs, React Native, Flutter, iOS, and Android apps should never embed `D
 
 | Method & Path | Description |
 | --- | --- |
-| `GET /health` | Worker health check, active version (`0.52.0`), and binding readiness (`kv` vs `memory` replay store). |
+| `GET /health` | Worker health check, active version (`0.53.0`), and binding readiness (`kv` vs `memory` replay store). |
 | `GET /api/law/search?q=&domain=&as_of=` | Vietnamese legal search returning `EvidencePack` citations annotated with **VBHN** (`isConsolidatedLegalDocRef`) editorial badges. |
 | `GET /api/law/catalog?q=&domain=&limit=&offset=` | Legal catalog browser with pre-HTTP `q.trim().length <= 160` validation (`400`) and `degraded: true` detection (`Cache-Control: no-store` + warning). |
 | `GET /api/law/effectiveness?uri=&as_of=` | Canonical ELI/AKN URI validation and point-in-time effectiveness check with **VBHN** consolidation badge. |

@@ -1,6 +1,6 @@
 {
   "name": "dos-law-playwright-demos",
-  "version": "0.52.0",
+  "version": "0.53.0",
   "private": true,
   "description": "Zero-dependency local demo server, deterministic walkthrough runner, and drop-in Playwright E2E/video recording scripts for DOS/Luat (https://api.dos.ai/v1/law).",
   "license": "Apache-2.0",

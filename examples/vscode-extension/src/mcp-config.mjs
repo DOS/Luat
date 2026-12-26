@@ -19,7 +19,7 @@ import {
 
 export const DEFAULT_MCP_URL = "https://api.dos.ai/mcp/law";
 export const MCP_PROTOCOL_VERSION = "2025-03-26";
-export const EXTENSION_VERSION = "0.52.0";
+export const EXTENSION_VERSION = "0.53.0";
 
 const HARDCODED_SECRET_RE = /\bdos_sk_(?!REPLACE_ME\b)[A-Za-z0-9_-]{16,}\b/;
 const RETIRED_HOST_LITERAL = ["law", "dos", "ai"].join(".");

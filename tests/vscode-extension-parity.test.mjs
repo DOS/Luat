@@ -6,7 +6,7 @@
  * test suite into `.github/workflows/ci.yml`, catalog docs, and the `0.52.0` -> `0.53.0` bump.
  *
  * Verifies:
- * - Zero-dependency manifest pinned at `0.52.0` (Apache-2.0, 6 manifested commands, SecretStorage-only auth)
+ * - Zero-dependency manifest pinned at `0.53.0` (Apache-2.0, 6 manifested commands, SecretStorage-only auth)
  * - 1:1 parity with `mcp/tools.json` (all 22 MCP 2025-03-26 tools) & `docs/openapi-v1.yaml` (all 37 REST v1 ops)
  * - 1:1 parity of bundled VS Code & Cursor MCP configs with `mcp/configs/vscode.json` & `mcp/configs/cursor.json`
  * - `#545` Decree `01/2021/NĐ-CP` -> `168/2025/NĐ-CP`, canonical DVCQG TTHC (`2.002043`, `1.001193`, `1.004602`),
@@ -91,14 +91,14 @@ function collectFiles(dir) {
 }
 
 describe("examples/vscode-extension repo-level parity & compliance contract (Issue #675)", () => {
-  it("ships all required files and valid zero-dependency package.json pinned at 0.52.0", () => {
+  it("ships all required files and valid zero-dependency package.json pinned at 0.53.0", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(existsSync(join(EXT_DIR, rel)), `Missing required file: examples/vscode-extension/${rel}`);
     }
 
     const pkg = JSON.parse(readFileSync(join(EXT_DIR, "package.json"), "utf8"));
     assert.equal(pkg.name, "dos-law-vscode");
-    assert.equal(pkg.version, "0.52.0");
+    assert.equal(pkg.version, "0.53.0");
     assert.equal(pkg.license, "Apache-2.0");
     assert.equal(pkg.type, "module");
     assert.equal(pkg.dependencies, undefined, "Extension must have zero runtime dependencies");

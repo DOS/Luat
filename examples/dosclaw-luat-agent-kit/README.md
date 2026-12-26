@@ -31,10 +31,10 @@ node src/cli.mjs validate
 node src/cli.mjs harness
 
 # 3. Preview multi-channel release announcements (Telegram, Discord, Zalo, Facebook)
-node src/cli.mjs render-broadcast --tag v0.52.0 --mode draft
+node src/cli.mjs render-broadcast --tag v0.53.0 --mode draft
 
 # 4. Inspect a fully redacted dry-run Direct Agent Chat API request payload (zero HTTP calls)
-node src/cli.mjs send --tag v0.52.0 --mode draft --dry-run
+node src/cli.mjs send --tag v0.53.0 --mode draft --dry-run
 
 # 5. Run the unit & loopback test suite
 node --test test/*.test.mjs
