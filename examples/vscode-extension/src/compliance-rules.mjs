@@ -344,7 +344,7 @@ function overlapsAny(start, end, occupiedRanges) {
 }
 
 const NEGATION_PREFIX_RE =
-  /(?:không(?:\s+(?:được|cho\s+phép|có\s+tác\s+dụng|phải\s+là|dùng\s+để|chấp\s+nhận))?|nghiêm\s+cấm|cấm|\b(?:do|does|did|must|should|shall|may|will|can|cannot)\s+not\b|\b(?:don't|doesn't|mustn't|can't|won't|never|prohibit(?:s|ed)?|ban(?:s|ned)?|not\s+(?:intended\s+to|for|permitted\s+to|allowed\s+to))\b)[^.\n;:]{0,18}$/iu;
+  /(?:(?<![\p{L}\d])(?:không(?:\s+(?:được|cho\s+phép|có\s+tác\s+dụng|phải\s+là|dùng\s+để|chấp\s+nhận))?|nghiêm\s+cấm|cấm)|(?<![A-Za-z0-9])(?:(?:do|does|did|must|should|shall|may|will|can|cannot)\s+not|don't|doesn't|mustn't|can't|won't|never|prohibit(?:s|ed)?|ban(?:s|ned)?|not(?:\s+(?:intended\s+to|used\s+to|permitted\s+to|allowed\s+to|for))?))\s*$/iu;
 
 function isPrecededByNegation(text, start) {
   const windowStart = Math.max(0, start - 60);
@@ -353,25 +353,43 @@ function isPrecededByNegation(text, start) {
     snippet.lastIndexOf("\n"),
     snippet.lastIndexOf("."),
     snippet.lastIndexOf(";"),
-    snippet.lastIndexOf(":")
+    snippet.lastIndexOf(":"),
+    snippet.lastIndexOf(",")
   );
   const clause = lastBreak >= 0 ? snippet.slice(lastBreak + 1) : snippet;
   return NEGATION_PREFIX_RE.test(clause);
 }
 
-const ARTICLE_CLAUSE_REF_RE = /(?<![\p{L}\d])(?:điều|khoản|điểm|article|clause)\s+\d+[a-z]?(?![\p{L}\d])/iu;
+const ARTICLE_CLAUSE_REF_RE =
+  /(?<![\p{L}\d])(?:điều|khoản|điểm|articles?|arts?\.?|clauses?|sections?)\s+\d+(?:[.,]\d+)?[a-z]?(?:\(\d+\))?(?![\p{L}\d])/iu;
+
+function sliceAfterLastSentenceBreak(snippet) {
+  const breakRe = /[\n;]|(?<!\b(?:art|arts|sec|cl|no))(?<!\d)\.(?!\d)(?=\s|$)/gi;
+  let lastIdx = -1;
+  let m;
+  while ((m = breakRe.exec(snippet)) !== null) {
+    lastIdx = m.index;
+  }
+  return lastIdx >= 0 ? snippet.slice(lastIdx + 1) : snippet;
+}
+
+function sliceBeforeNextSentenceBreak(snippet) {
+  const breakRe = /[\n;]|(?<!\b(?:art|arts|sec|cl|no))(?<!\d)\.(?!\d)(?=\s|$)/gi;
+  const m = breakRe.exec(snippet);
+  return m ? snippet.slice(0, m.index) : snippet;
+}
 
 function hasAttachedArticleOrClauseRef(text, start, end) {
   const prefix = text.slice(Math.max(0, start - 65), start);
-  const lastBreak = Math.max(prefix.lastIndexOf("\n"), prefix.lastIndexOf("."), prefix.lastIndexOf(";"));
-  const beforeClause = lastBreak >= 0 ? prefix.slice(lastBreak + 1) : prefix;
+  const beforeClause = sliceAfterLastSentenceBreak(prefix);
   if (ARTICLE_CLAUSE_REF_RE.test(beforeClause)) {
     return true;
   }
   const suffix = text.slice(end, Math.min(text.length, end + 35));
-  const nextBreak = suffix.search(/[\n.;]/);
-  const afterClause = nextBreak >= 0 ? suffix.slice(0, nextBreak) : suffix;
-  return /^\s*(?:[,(]\s*)?(?:điều|khoản|điểm|article|clause)\s+\d+[a-z]?(?![\p{L}\d])/iu.test(afterClause);
+  const afterClause = sliceBeforeNextSentenceBreak(suffix);
+  return /^\s*(?:[,(]\s*)?(?:điều|khoản|điểm|articles?|arts?\.?|clauses?|sections?)\s+\d+(?:[.,]\d+)?[a-z]?(?:\(\d+\))?(?![\p{L}\d])/iu.test(
+    afterClause
+  );
 }
 
 /**
@@ -536,6 +554,7 @@ export function analyzeComplianceDocument(
     if (overlapsAny(start, end, canonicalUriRanges)) {
       continue;
     }
+    const alreadyAnnotated = /^\s*\(\s*non-operative\s+VBHN\b/i.test(text.slice(end, end + 60));
     pushFinding({
       code: "CONSOLIDATED_VBHN_NOTICE",
       severity: "information",
@@ -544,12 +563,14 @@ export function analyzeComplianceDocument(
       message: `Consolidated VBHN text (${vbhnMatch[0]}): ${VBHN_WARNING.en}`,
       start,
       end,
-      quickFix: {
-        title: `Annotate ${vbhnMatch[0]} as non-operative VBHN reference`,
-        replacement: `${vbhnMatch[0]} (non-operative VBHN; verify operative primary statute)`,
-        start,
-        end,
-      },
+      quickFix: alreadyAnnotated
+        ? null
+        : {
+            title: `Annotate ${vbhnMatch[0]} as non-operative VBHN reference`,
+            replacement: `${vbhnMatch[0]} (non-operative VBHN; verify operative primary statute)`,
+            start,
+            end,
+          },
     });
   }
 
@@ -667,13 +688,28 @@ export function analyzeComplianceDocument(
     // 4a. Legacy 300M VND AML LVR threshold or missing 400M VND LVR/STR check
     if (effectiveDate >= "2023-12-01") {
       const legacy300Re =
-        /\b300(?:[.,_]?000){2}(?:\s*(?:VND|VNĐ|đồng))?\b|\b300\s*(?:triệu(?:\s+đồng)?|M\s*VND)\b/gi;
+        /(?<!\d)(?<!\d[.,_])300(?:(?:[.,_]?000){2}(?![.,_]?\d)(?:\s*(?:VND|VNĐ|đồng))?|(?![.,_]?\d)\s*(?:triệu(?:\s+đồng)?|M\s*VND))/gi;
       let foundLegacy300 = false;
       let m;
       while ((m = legacy300Re.exec(text)) !== null) {
-        foundLegacy300 = true;
         const start = m.index;
         const end = start + m[0].length;
+        const localWindow = text.slice(
+          Math.max(0, start - 120),
+          Math.min(text.length, end + 80)
+        );
+        const hasThresholdOrReportContext =
+          /(?:threshold|ngưỡng|mức\s+(?:giá\s+trị|giao\s+dịch)|report(?:ing|ed|s)?|báo\s+cáo|large[-_\s]?value|giá\s+trị\s+lớn|\b(?:AML|LVR)\b|rửa\s+tiền|11\/2023|20\/2013|14\/2022|07\/2012)/i.test(
+            localWindow
+          );
+        const isNonThresholdMoney =
+          /(?:vốn\s+điều\s+lệ|charter\s+capital|mức\s+phạt|phạt\s+tiền|administrative\s+fine|penalty)/i.test(
+            localWindow
+          ) && !/(?:threshold|ngưỡng|large[-_\s]?value|giá\s+trị\s+lớn|lvr|báo\s+cáo\s+giao\s+dịch)/i.test(localWindow);
+        if (!hasThresholdOrReportContext || isNonThresholdMoney) {
+          continue;
+        }
+        foundLegacy300 = true;
         const replacement = m[0].replace(/^300/, "400");
         pushFinding({
           code: "FINTECH_AML_LEGACY_THRESHOLD",
@@ -728,12 +764,14 @@ export function analyzeComplianceDocument(
       const bioBypassPatterns = [
         {
           re: /SMS\s+OTP\s+only(?:\s+without\s+(?:mandatory\s+)?biometric(?:\s+verification)?)?/gi,
+          proseLowValueCheck: true,
           replacement:
             "mandatory biometric authentication for transfers > 10,000,000 VND/tx or > 20,000,000 VND/day (SBV Decision 2345/QĐ-NHNN, Circular 17/2024/TT-NHNN & Circular 50/2024/TT-NHNN)",
           title: "Require 10M/20M VND SBV biometric authentication instead of SMS OTP only",
         },
         {
           re: /không\s+(?:cần|yêu\s+cầu)\s+(?:xác\s+thực\s+)?sinh\s+trắc\s+học/gi,
+          proseLowValueCheck: true,
           replacement:
             "bắt buộc xác thực sinh trắc học cho giao dịch > 10.000.000 đồng/lần hoặc > 20.000.000 đồng/ngày (QĐ 2345/QĐ-NHNN, TT 17/2024 & TT 50/2024/TT-NHNN)",
           title: "Enforce 10M/20M VND SBV biometric authentication",
@@ -748,9 +786,21 @@ export function analyzeComplianceDocument(
       for (const item of bioBypassPatterns) {
         let m;
         while ((m = item.re.exec(text)) !== null) {
-          foundBioBypass = true;
           const start = m.index;
           const end = start + m[0].length;
+          if (item.proseLowValueCheck) {
+            const localClause = sliceAfterLastSentenceBreak(
+              text.slice(Math.max(0, start - 90), start)
+            ) + sliceBeforeNextSentenceBreak(text.slice(end, Math.min(text.length, end + 90)));
+            const isCompliantLowValueExemption =
+              /(?:dưới|<=|nhỏ\s+hơn|không\s+quá|tối\s+đa|under|below|up\s+to|at\s+or\s+below|<=)\s*(?:10(?:[.,_]?000){2}|10\s*(?:triệu|M\b)|20(?:[.,_]?000){2}|20\s*(?:triệu|M\b))/i.test(
+                localClause
+              );
+            if (isCompliantLowValueExemption) {
+              continue;
+            }
+          }
+          foundBioBypass = true;
           const replacement = item.replacement ?? `${m[1]}true`;
           pushFinding({
             code: "FINTECH_BIOMETRIC_AUTH_MISSING",
@@ -824,7 +874,7 @@ export function analyzeComplianceDocument(
     }
     const exemptCurativeRanges = [...disclaimerRanges];
     const statutoryHealthcareTitleRe =
-      /khám\s+(?:bệnh(?:\s*,\s*|\s+)(?:và\s+)?)?chữa\s+bệnh/giu;
+      /khám(?:\s+bệnh)?\s*(?:,\s*|\s+)(?:và\s+)?chữa\s+bệnh/giu;
     let titleMatch;
     while ((titleMatch = statutoryHealthcareTitleRe.exec(text)) !== null) {
       exemptCurativeRanges.push({
@@ -962,7 +1012,7 @@ export function analyzeComplianceDocument(
       );
     if (hasVatCashlessContext) {
       const legacy20mRe =
-        /(?:(["']?(?:(?:vat)?cashless(?:Vat)?Threshold(?:Vnd)?|vat_cashless_threshold_vnd|cashless_threshold_vnd)["']?\s*[:=]\s*)|\b(?:invoices?\s+of|under|from|>=|từ|dưới)\s+)(20[.,_]?000[.,_]?000(?:\s*(?:VND|VNĐ|đồng))?|20\s*triệu(?:\s+đồng)?)/gi;
+        /(?:(["']?(?:(?:vat)?cashless(?:Vat)?Threshold(?:Vnd)?|vat_cashless_threshold_vnd|cashless_threshold_vnd)["']?\s*[:=]\s*)|(?:>=\s*|\b(?:invoices?\s+of|under|from|từ|dưới)\s+))(?<!\d)(?<!\d[.,_])(20(?:[.,_]?000){2}(?![.,_]?\d)(?:\s*(?:VND|VNĐ|đồng))?|20(?![.,_]?\d)\s*triệu(?:\s+đồng)?)/gi;
       let m;
       while ((m = legacy20mRe.exec(text)) !== null) {
         const fullMatch = m[0];

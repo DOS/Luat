@@ -1611,7 +1611,26 @@ export async function activate(context, vscodeApi = null, options = {}) {
           );
           return null;
         }
-        const diagnostics = await auditDocument(doc, { asOfDate });
+        const outcome = await auditDocument(doc, {
+          asOfDate,
+          forceVerticalDiagnostics: true,
+          returnStatus: true,
+        });
+        if (outcome.stale) {
+          logSafe(`[auditVerticalCompliance] uri=${String(doc.uri)} as_of=${asOfDate} status=stale`);
+          api.window.showWarningMessage(
+            "DOS Law Compliance Audit was superseded by a newer document edit (incomplete)."
+          );
+          return {
+            uri: doc.uri,
+            asOfDate,
+            stale: true,
+            diagnostics: [],
+            byCode: {},
+            disclaimers: BILINGUAL_DISCLAIMER,
+          };
+        }
+        const diagnostics = outcome.diagnostics;
         const byCode = {};
         for (const d of diagnostics) {
           byCode[d.code] = (byCode[d.code] ?? 0) + 1;
@@ -1627,6 +1646,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
         return {
           uri: doc.uri,
           asOfDate,
+          stale: false,
           diagnostics,
           byCode,
           disclaimers: BILINGUAL_DISCLAIMER,
@@ -1865,9 +1885,12 @@ export async function activate(context, vscodeApi = null, options = {}) {
     context.subscriptions.push(codeActionDisposable);
   }
 
-  async function auditDocument(document, { asOfDate = formatVietnamIsoDate() } = {}) {
+  async function auditDocument(
+    document,
+    { asOfDate = formatVietnamIsoDate(), forceVerticalDiagnostics = false, returnStatus = false } = {}
+  ) {
     if (!document || !SUPPORTED_LANGUAGES.includes(document.languageId)) {
-      return [];
+      return returnStatus ? { stale: false, diagnostics: [] } : [];
     }
     const uriKey = String(document.uri);
     const gen = (auditGenerations.get(uriKey) ?? 0) + 1;
@@ -1884,18 +1907,23 @@ export async function activate(context, vscodeApi = null, options = {}) {
         client = null;
       }
     }
-    return auditDocumentCitations(document, diagnosticCollection, {
+    const diagnostics = await auditDocumentCitations(document, diagnosticCollection, {
       client,
       vscodeApi: api,
       asOfDate,
       apiKeyForRedaction: apiKey,
       isStale,
-      enableVerticalDiagnostics: getVerticalDiagnosticsEnabled(api, document.uri),
+      enableVerticalDiagnostics:
+        forceVerticalDiagnostics || getVerticalDiagnosticsEnabled(api, document.uri),
       onUnauthorized: async () => {
         hoverCache.clear();
         await clearStoredApiKey(context);
       },
     });
+    if (returnStatus) {
+      return { stale: isStale(), diagnostics: isStale() ? [] : diagnostics };
+    }
+    return diagnostics;
   }
 
   function triggerBackgroundAudit(doc) {

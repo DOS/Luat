@@ -1874,13 +1874,99 @@ describe("End-to-end offline extension integration against loopback mock server"
     const negatedDiags = await ext.auditDocument(negatedDoc, { asOfDate: "2026-07-01" });
     assert.equal(negatedDiags.length, 0, "Compliant negated prohibitions must have zero false positives");
 
-    // Text superseded citation with attached Điều/Article withholds automatic replacement Quick Fix
-    const articleTextFindings = analyzeComplianceDocument(
+    // Text superseded citation with attached Điều / Điều 5.2 / Art. 23(5) withholds automatic replacement Quick Fix
+    for (const attachedSample of [
       "Theo Điều 10 Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp.",
+      "Theo Điều 5.2 Nghị định 01/2021/NĐ-CP.",
+      "Per Art. 23(5) Law 66/2014/QH13 on real estate business.",
+    ]) {
+      const attachedFindings = analyzeComplianceDocument(attachedSample, {
+        asOfDate: "2026-07-01",
+      }).filter((f) => f.code === "SUPERSEDED_STATUTE");
+      assert.equal(attachedFindings.length, 1, `Expected 1 superseded finding for: ${attachedSample}`);
+      assert.equal(
+        attachedFindings[0].quickFix,
+        null,
+        `Citation with article/clause ref must withhold auto-replacement quick fix: ${attachedSample}`
+      );
+    }
+
+    // Large amounts must NEVER partially match 300M / 20M money regexes
+    const largeMoneyText = [
+      "AML reporting threshold test: 1,300,000,000 VND and 300,000,000,000 VND (LVR >= 400,000,000 VND).",
+      "Input VAT invoices of 20,000,000,000 VND.",
+      'const cfg = { vatCashlessThresholdVnd: 200000000 };',
+    ].join("\n");
+    const largeMoneyFindings = analyzeComplianceDocument(largeMoneyText, { asOfDate: "2026-07-01" });
+    assert.equal(
+      largeMoneyFindings.filter(
+        (f) =>
+          f.code === "FINTECH_AML_LEGACY_THRESHOLD" ||
+          f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY"
+      ).length,
+      0,
+      "1.3B / 300B / 20B / 200M must NOT partially match 300M/20M rules"
+    );
+
+    // `>= 20,000,000 VND` VAT threshold MUST match
+    const gteVatFindings = analyzeComplianceDocument(
+      "Input VAT deduction requires bank transfer for invoices >= 20,000,000 VND.",
       { asOfDate: "2026-07-01" }
-    ).filter((f) => f.code === "SUPERSEDED_STATUTE");
-    assert.equal(articleTextFindings.length, 1);
-    assert.equal(articleTextFindings[0].quickFix, null, "Text citation with Điều must withhold auto-replacement quick fix");
+    ).filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY");
+    assert.equal(gteVatFindings.length, 1);
+    assert.equal(gteVatFindings[0].quickFix.replacement, "5,000,000 VND");
+
+    // Non-threshold 300M (charter capital / fine) in e-wallet doc must NOT trigger AML threshold rule
+    const charterCapFindings = analyzeComplianceDocument(
+      "Công ty trung gian thanh toán có vốn điều lệ 300 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "FINTECH_AML_LEGACY_THRESHOLD");
+    assert.equal(charterCapFindings.length, 0);
+
+    // Low-value biometric exemption (under 10M VND) must NOT trigger FINTECH_BIOMETRIC_AUTH_MISSING
+    const lowValueBioFindings = analyzeComplianceDocument(
+      "Chính sách ví điện tử: Giao dịch dưới 10 triệu đồng không yêu cầu sinh trắc học.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING");
+    assert.equal(lowValueBioFindings.length, 0);
+
+    // Negation guard must NOT hide real prohibited curative claims ("không tác dụng phụ, chữa bệnh..." & "không chỉ chữa bệnh...")
+    for (const deceptiveClaim of [
+      "Thực phẩm bảo vệ sức khỏe: Không tác dụng phụ, chữa bệnh dạ dày hiệu quả.",
+      "Thực phẩm bảo vệ sức khỏe không chỉ chữa bệnh mà còn bồi bổ sức khỏe.",
+    ]) {
+      const claimFindings = analyzeComplianceDocument(deceptiveClaim, { asOfDate: "2026-07-01" }).filter(
+        (f) => f.code === "HEALTH_PROHIBITED_CURATIVE_CLAIM"
+      );
+      assert.equal(claimFindings.length, 1, `Must flag deceptive curative claim: ${deceptiveClaim}`);
+    }
+
+    // Shorthand "cơ sở khám, chữa bệnh" must be exempted
+    assert.equal(
+      analyzeComplianceDocument(
+        "Trang thiết bị y tế sử dụng tại cơ sở khám, chữa bệnh theo 98/2021/NĐ-CP.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "HEALTH_PROHIBITED_CURATIVE_CLAIM").length,
+      0
+    );
+
+    // VBHN quick-fix is idempotent once annotated
+    const annotatedVbhn = analyzeComplianceDocument(
+      "Xem 04/VBHN-VPQH (non-operative VBHN; verify operative primary statute).",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "CONSOLIDATED_VBHN_NOTICE");
+    assert.equal(annotatedVbhn.length, 1);
+    assert.equal(annotatedVbhn[0].quickFix, null);
+
+    // Explicit dosLaw.auditVerticalCompliance runs vertical rules even when enableVerticalDiagnostics is false
+    const disabledHost = createMockVscodeHost({ baseUrl, enableVerticalDiagnostics: false });
+    await activate(disabledHost.context, disabledHost.vscodeApi);
+    const forcedAudit = await disabledHost.vscodeApi.commands.executeCommand(
+      "dosLaw.auditVerticalCompliance",
+      { document: reDoc, asOfDate: "2026-07-01" }
+    );
+    assert.equal(forcedAudit.stale, false);
+    assert.ok(forcedAudit.byCode.RE_OFFPLAN_DEPOSIT_CAP_EXCEEDED >= 1);
 
     // Quoted JSON deposit key & Vietnamese comma decimal (7,5%)
     const jsonDepositFindings = analyzeComplianceDocument(

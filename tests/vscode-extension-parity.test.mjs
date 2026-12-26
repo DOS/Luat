@@ -324,5 +324,23 @@ describe("examples/vscode-extension repo-level parity & compliance contract (Iss
       ).filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY").length,
       0
     );
+    assert.equal(
+      analyzeComplianceDocument(
+        "AML LVR >= 400,000,000 VND; 1,300,000,000 VND and 300,000,000,000 VND; input VAT invoices of 20,000,000,000 VND.",
+        { asOfDate: "2026-07-01" }
+      ).filter(
+        (f) =>
+          f.code === "FINTECH_AML_LEGACY_THRESHOLD" ||
+          f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY"
+      ).length,
+      0
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "Thực phẩm bảo vệ sức khỏe: Không tác dụng phụ, chữa bệnh dạ dày.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "HEALTH_PROHIBITED_CURATIVE_CLAIM").length,
+      1
+    );
   });
 });
