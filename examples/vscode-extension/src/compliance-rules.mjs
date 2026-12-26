@@ -668,16 +668,19 @@ const ART53_TRANSITION_RE =
   /(?:điều\s+53|\bart(?:icle)?\.?\s*53\b|chuyển\s+tiếp|\btransition(?:al)?\b|đã\s+(?:được\s+)?(?:xác\s+nhận|đăng\s+ký)[^.;\n]{0,40}trước\s+(?:ngày\s+)?(?:01\/07\/2026|1\/7\/2026|2026-07-01)|(?:confirmed|registered)[^.;\n]{0,40}before\s+2026-07-01|2027-06-30|30\/06\/2027|30\/6\/2027)/iu;
 
 const NON_PAYMENT_PLATFORM_RE =
-  /(?:không\s+có\s+chức\s+năng\s+(?:đặt\s+hàng\s+(?:trực\s+tuyến\s+)?và\s+)?thanh\s+toán|không\s+tích\s+hợp\s+(?:chức\s+năng\s+)?thanh\s+toán|không\s+hỗ\s+trợ\s+thanh\s+toán|không\s+có\s+(?:tính\s+năng|cổng)\s+thanh\s+toán|sàn\s+(?:tmđt\s+)?chỉ\s+niêm\s+yết|rao\s+vặt|(?:without|no|does\s+not\s+(?:have|provide|support|offer)|lacks?)\s+(?:online\s+)?(?:payment|payment[- ]intermediation|payment[- ]processing)\s*(?:functionality|function|feature|capability|gateway|intermediation)?|non[- ]?payment(?:\s+(?:e[- ]?commerce\s+)?platform)?|listing[- ]only\s+(?:e[- ]?commerce\s+)?platform)/iu;
+  /(?:không\s+có\s+chức\s+năng\s+(?:đặt\s+hàng\s+(?:trực\s+tuyến\s+)?và\s+)?thanh\s+toán|không\s+tích\s+hợp\s+(?:chức\s+năng\s+)?thanh\s+toán|không\s+hỗ\s+trợ\s+thanh\s+toán(?!\s+(?:tiền\s+mặt|cod|bằng|qua|thẻ|trả\s+góp|quốc\s+tế))|không\s+có\s+(?:tính\s+năng|cổng)\s+thanh\s+toán|sàn\s+(?:tmđt\s+)?chỉ\s+niêm\s+yết|rao\s+vặt|(?:without|no|does\s+not\s+(?:have|provide|support|offer)|lacks?)\s+(?:online\s+)?(?:payment\s+(?:functionality|function|feature|capability|gateway|intermediation|processing)|payment[- ](?:intermediation|processing)(?!\s+fees?)(?:\s+(?:functionality|function|feature|capability|gateway))?)|non[- ]?payment(?:\s+(?:e[- ]?commerce\s+)?platform)?|listing[- ]only\s+(?:e[- ]?commerce\s+)?platform)/iu;
 
 const PAYMENT_ENABLED_PLATFORM_CUE_RE =
   /(?:(?<!không\s+)có\s+chức\s+năng\s+(?:đặt\s+hàng\s+(?:trực\s+tuyến\s+)?và\s+)?thanh\s+toán|(?<![\p{L}\p{M}\p{N}])(?<!non[- ]?)payment[- ]enabled(?![\p{L}\p{M}\p{N}])|(?<![\p{L}\p{M}\p{N}])with\s+(?:online\s+)?payment\s+(?:functionality|function|intermediation)(?![\p{L}\p{M}\p{N}]))/iu;
+
+const CONTRAST_SPLIT_RE =
+  /(?<![\p{L}\p{M}\p{N}])(?:while|whereas|but|however|còn|nhưng|trong\s+khi)(?![\p{L}\p{M}\p{N}])/giu;
 
 const RETIRED_20M_AFTER_RE =
   /(?:no\s+longer\s+(?:applies?|valid|in\s+effect|used|enforced|applicable)|(?:is|was|has\s+been)\s+(?:replaced|superseded|retired|abolished|reduced|lowered|repealed|eliminated)|(?:reduced|lowered|cut|changed|updated)\s+to\s+5|không\s+còn\s+(?:áp\s+dụng|hiệu\s+lực)|đã\s+(?:hết\s+hiệu\s+lực|bị\s+bãi\s+bỏ|thay\s+thế|giảm|hạ))/iu;
 
 const RETIRED_20M_BEFORE_RE =
-  /(?:no\s+longer\s+(?:uses?|applies?|enforces?)|replaced\s+(?:the\s+)?(?:old|former|legacy|previous)?|supersedes?\s+(?:the\s+)?(?:old|former|legacy|previous)?|retired|abolished|không\s+còn\s+áp\s+dụng|bãi\s+bỏ|thay\s+thế|giảm\s+từ|hạ\s+từ)/iu;
+  /(?:no\s+longer\s+(?:uses?|applies?|enforces?)|replaced\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|supersedes?\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|retired\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|abolished\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|không\s+còn\s+áp\s+dụng|bãi\s+bỏ\s+(?:ngưỡng|mức)|thay\s+thế\s+(?:ngưỡng|mức)|giảm\s+từ|hạ\s+từ)/iu;
 
 const RETIRED_20M_ADJECTIVE_RE =
   /(?:\b(?:former|old|legacy|previous|obsolete|retired|superseded|outdated)\b|(?<![\p{L}\p{N}])(?:cũ|trước\s+đây)(?![\p{L}\p{N}]))/iu;
@@ -804,17 +807,22 @@ export function analyzeComplianceDocument(
         match[0] +
         sliceBeforeNextSentenceBreak(text.slice(end, Math.min(text.length, end + 120)));
       const lowerSentenceContext = sentenceContext.toLowerCase();
-      const isReplacementHistoryNote =
-        lowerSentenceContext.includes(rule.replacementDocNumber.toLowerCase()) ||
-        (Boolean(rule.parentLawDocNumber) &&
-          lowerSentenceContext.includes(rule.parentLawDocNumber.toLowerCase())) ||
+      const hasExplicitRepealVerb =
         /(?:thay\s+thế|thay\s+bằng|bãi\s+bỏ|hết\s+hiệu\s+lực|\breplaces?\b|\breplaced\s+by\b|\bsupersedes?\b|\bsuperseded\s+by\b|\brepeals?\b|\brepealed\s+by\b)/i.test(
           sentenceContext
         );
+      const hasArt53TransitionCue =
+        Boolean(rule.transitionUntil) && ART53_TRANSITION_RE.test(sentenceContext);
       const isArt53TransitionNote =
-        Boolean(rule.transitionUntil) &&
-        effectiveDate <= rule.transitionUntil &&
-        ART53_TRANSITION_RE.test(sentenceContext);
+        hasArt53TransitionCue && effectiveDate <= rule.transitionUntil;
+      const isExpiredArt53Transition =
+        hasArt53TransitionCue && effectiveDate > rule.transitionUntil && !hasExplicitRepealVerb;
+      const isReplacementHistoryNote =
+        !isExpiredArt53Transition &&
+        (lowerSentenceContext.includes(rule.replacementDocNumber.toLowerCase()) ||
+          (Boolean(rule.parentLawDocNumber) &&
+            lowerSentenceContext.includes(rule.parentLawDocNumber.toLowerCase())) ||
+          hasExplicitRepealVerb);
 
       const oldDocType = rule.oldUris[0]?.split("/")[1] ?? "";
       const newDocType = rule.replacementUri.split("/")[1] ?? "";
@@ -1477,14 +1485,29 @@ export function analyzeComplianceDocument(
             if (!/(?:sàn|nền\s+tảng|marketplace|platform|117\/2025|252\/2026|shopee|tiktok\s+shop|lazada)/i.test(localWindow)) {
               continue;
             }
-            // Exclude explicit non-payment platforms (no ordering + payment intermediation) scoped to the local sentence
-            const localClause =
-              sliceAfterLastSentenceBreak(text.slice(Math.max(0, start - 160), start)) +
-              m[0] +
-              sliceBeforeNextSentenceBreak(text.slice(end, Math.min(text.length, end + 120)));
+            // Exclude explicit non-payment platforms (no ordering + payment intermediation)
+            // scoped to the contrast sub-clause containing this omission match.
+            const beforeSeg = sliceAfterLastSentenceBreak(text.slice(Math.max(0, start - 160), start));
+            const afterSeg = sliceBeforeNextSentenceBreak(text.slice(end, Math.min(text.length, end + 120)));
+            const localClause = beforeSeg + m[0] + afterSeg;
+            const relMatchStart = beforeSeg.length;
+            const relMatchEnd = relMatchStart + m[0].length;
+            let cStart = 0;
+            let cEnd = localClause.length;
+            CONTRAST_SPLIT_RE.lastIndex = 0;
+            let cm;
+            while ((cm = CONTRAST_SPLIT_RE.exec(localClause)) !== null) {
+              if (cm.index + cm[0].length <= relMatchStart) {
+                cStart = cm.index + cm[0].length;
+              } else if (cm.index >= relMatchEnd) {
+                cEnd = cm.index;
+                break;
+              }
+            }
+            const scopedClause = localClause.slice(cStart, cEnd);
             if (
-              !PAYMENT_ENABLED_PLATFORM_CUE_RE.test(localClause) &&
-              NON_PAYMENT_PLATFORM_RE.test(localClause)
+              !PAYMENT_ENABLED_PLATFORM_CUE_RE.test(scopedClause) &&
+              NON_PAYMENT_PLATFORM_RE.test(scopedClause)
             ) {
               continue;
             }
@@ -1552,14 +1575,30 @@ export function analyzeComplianceDocument(
           if (isBiometricDailyContext || isPenaltyOrCapital || !hasLocalCashlessOrDeduction) {
             continue;
           }
-          const after20m = text.slice(amountEnd, Math.min(text.length, amountEnd + 90));
-          const before20m = text.slice(Math.max(0, m.index - 90), m.index);
-          const sentence20m = before20m + fullMatch + after20m;
+          const before20m = sliceAfterLastSentenceBreak(
+            text.slice(Math.max(0, m.index - 120), m.index)
+          );
+          const after20m = sliceBeforeNextSentenceBreak(
+            text.slice(amountEnd, Math.min(text.length, amountEnd + 120))
+          );
+          const clause20m = before20m + fullMatch + after20m;
+          // Allow semicolon continuation for "former 20M threshold; current is 5M" while keeping period boundaries strict
+          const rawSentBefore = text.slice(Math.max(0, m.index - 120), m.index);
+          const rawSentAfter = text.slice(amountEnd, Math.min(text.length, amountEnd + 120));
+          const periodBreakRe = /[\n]|(?<!\b(?:art|arts|sec|cl|no))\.(?!\d)(?=\s|$)/gi;
+          let lastPeriod = -1;
+          let pm;
+          while ((pm = periodBreakRe.exec(rawSentBefore)) !== null) lastPeriod = pm.index;
+          const sentBefore = lastPeriod >= 0 ? rawSentBefore.slice(lastPeriod + 1) : rawSentBefore;
+          periodBreakRe.lastIndex = 0;
+          const nextPeriod = periodBreakRe.exec(rawSentAfter);
+          const sentAfter = nextPeriod ? rawSentAfter.slice(0, nextPeriod.index) : rawSentAfter;
+          const sentence20m = sentBefore + fullMatch + sentAfter;
           if (
             TRANSITION_TO_5M_RE.test(after20m) ||
             RETIRED_20M_AFTER_RE.test(after20m) ||
             RETIRED_20M_BEFORE_RE.test(before20m) ||
-            (RETIRED_20M_ADJECTIVE_RE.test(sentence20m) && AMOUNT_5M_RE.test(sentence20m))
+            (RETIRED_20M_ADJECTIVE_RE.test(clause20m) && AMOUNT_5M_RE.test(sentence20m))
           ) {
             continue;
           }

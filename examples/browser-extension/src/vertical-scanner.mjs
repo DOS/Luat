@@ -270,7 +270,7 @@ const ECOMMERCE_CONTEXT_RE = buildTestBoundaryRegex(
 );
 
 const NON_TX_BALANCE_RE = buildTestBoundaryRegex(
-  "v[oố]n\\s+[đd]i[eề]u\\s+l[eệ]|v[oố]n\\s+ph[aá]p\\s+[đd][iị]nh|v[oố]n\\s+ch[uủ]\\s+s[oở]\\s+h[uữ]u|t[oổ]ng\\s+t[aà]i\\s+s[aả]n|doanh\\s+thu\\s+n[aă]m|m[uứ]c\\s+ph[aạ]t|ph[aạ]t\\s+ti[eề]n|charter\\s+capital|registered\\s+capital|equity\\s+capital|total\\s+assets|annual\\s+revenue|market\\s+cap|administrative\\s+fine|penalty"
+  "v[oố]n\\s+[đd]i[eề]u\\s+l[eệ]|v[oố]n\\s+ph[aá]p\\s+[đd][iị]nh|v[oố]n\\s+ch[uủ]\\s+s[oở]\\s+h[uữ]u|t[oổ]ng\\s+t[aà]i\\s+s[aả]n|doanh\\s+thu\\s+n[aă]m|m[uứ]c\\s+ph[aạ]t|ph[aạ]t\\s+ti[eề]n|s[oố]\\s+d[uư](?:\\s+t[aà]i\\s+kho[aả]n)?|h[aạ]n\\s+m[uứ]c\\s+t[ií]n\\s+d[uụ]ng|charter\\s+capital|registered\\s+capital|equity\\s+capital|total\\s+assets|annual\\s+revenue|market\\s+cap|administrative\\s+fine|penalty|account\\s+balance|ending\\s+balance|opening\\s+balance|credit\\s+limit"
 );
 
 const NON_CASH_PAYMENT_METHOD_RE = buildTestBoundaryRegex(
@@ -278,7 +278,13 @@ const NON_CASH_PAYMENT_METHOD_RE = buildTestBoundaryRegex(
 );
 
 const NON_PAYMENT_PLATFORM_RE =
-  /(?:kh[oô]ng\s+c[oó]\s+ch[uứ]c\s+n[aă]ng\s+(?:[đd][aặ]t\s+h[aà]ng\s+(?:tr[uự]c\s+tuy[eế]n\s+)?v[aà]\s+)?thanh\s+to[aá]n|kh[oô]ng\s+t[ií]ch\s+h[oợ]p\s+(?:ch[uứ]c\s+n[aă]ng\s+)?thanh\s+to[aá]n|kh[oô]ng\s+h[oỗ]\s+tr[oợ]\s+thanh\s+to[aá]n|kh[oô]ng\s+c[oó]\s+(?:t[ií]nh\s+n[aă]ng|c[oổ]ng)\s+thanh\s+to[aá]n|s[aà]n\s+(?:tm[đd]t\s+)?ch[iỉ]\s+ni[eê]m\s+y[eế]t|rao\s+v[aặ]t|(?:without|no|does\s+not\s+(?:have|provide|support|offer)|lacks?)\s+(?:online\s+)?(?:payment|payment[- ]intermediation|payment[- ]processing)\s*(?:functionality|function|feature|capability|gateway|intermediation)?|non[- ]?payment(?:\s+(?:e[- ]?commerce\s+)?platform)?|listing[- ]only\s+(?:e[- ]?commerce\s+)?platform)/iu;
+  /(?:kh[oô]ng\s+c[oó]\s+ch[uứ]c\s+n[aă]ng\s+(?:[đd][aặ]t\s+h[aà]ng\s+(?:tr[uự]c\s+tuy[eế]n\s+)?v[aà]\s+)?thanh\s+to[aá]n|kh[oô]ng\s+t[ií]ch\s+h[oợ]p\s+(?:ch[uứ]c\s+n[aă]ng\s+)?thanh\s+to[aá]n|kh[oô]ng\s+h[oỗ]\s+tr[oợ]\s+thanh\s+to[aá]n(?!\s+(?:ti[eề]n\s+m[aặ]t|cod|b[aằ]ng|qua|th[eẻ]|tr[aả]\s+g[oó]p|qu[oố]c\s+t[eế]))|kh[oô]ng\s+c[oó]\s+(?:t[ií]nh\s+n[aă]ng|c[oổ]ng)\s+thanh\s+to[aá]n|s[aà]n\s+(?:tm[đd]t\s+)?ch[iỉ]\s+ni[eê]m\s+y[eế]t|rao\s+v[aặ]t|(?:without|no|does\s+not\s+(?:have|provide|support|offer)|lacks?)\s+(?:online\s+)?(?:payment\s+(?:functionality|function|feature|capability|gateway|intermediation|processing)|payment[- ](?:intermediation|processing)(?!\s+fees?)(?:\s+(?:functionality|function|feature|capability|gateway))?)|non[- ]?payment(?:\s+(?:e[- ]?commerce\s+)?platform)?|listing[- ]only\s+(?:e[- ]?commerce\s+)?platform)/iu;
+
+const NAMED_MARKETPLACE_BRAND_RE =
+  /(?<![\p{L}\p{M}\p{N}])(?:shopee|tiktok\s+shop|lazada|tiki|sendo)(?![\p{L}\p{M}\p{N}])/iu;
+
+const NAMED_PLATFORM_LABEL_RE =
+  /(?<![\p{L}\p{M}\p{N}])(?:[Ss][aà]n|[Nn][eề]n\s+t[aả]ng|[Pp]latform)\s+[A-Z0-9](?![\p{L}\p{M}\p{N}])/u;
 
 const PAYMENT_ENABLED_PLATFORM_CUE_RE =
   /(?:(?<!kh[oô]ng\s+)c[oó]\s+ch[uứ]c\s+n[aă]ng\s+(?:[đd][aặ]t\s+h[aà]ng\s+(?:tr[uự]c\s+tuy[eế]n\s+)?v[aà]\s+)?thanh\s+to[aá]n|(?<![\p{L}\p{M}\p{N}])(?<!non[- ]?)payment[- ]enabled(?![\p{L}\p{M}\p{N}])|(?<![\p{L}\p{M}\p{N}])with\s+(?:online\s+)?payment\s+(?:functionality|function|intermediation)(?![\p{L}\p{M}\p{N}]))/iu;
@@ -441,10 +447,8 @@ export function calculateDecree117Withholding({
       : rateRow.pit_resident_pct;
   const vatVnd = Math.round((grossAmountVnd * vatPct) / 100);
   const pitVnd = Math.round((grossAmountVnd * pitPct) / 100);
-  const post2026Cutover =
-    typeof asOfDate === "string" &&
-    isValidIsoDateLocal(asOfDate.trim()) &&
-    asOfDate.trim() >= CUTOVER_DATES.DECREE_252_2026;
+  const effectiveAsOfDate = resolveAsOfDate(asOfDate);
+  const post2026Cutover = effectiveAsOfDate >= CUTOVER_DATES.DECREE_252_2026;
   return {
     category,
     residency: normalizedResidency,
@@ -460,6 +464,7 @@ export function calculateDecree117Withholding({
     effective_date: post2026Cutover
       ? CUTOVER_DATES.DECREE_252_2026
       : CUTOVER_DATES.DECREE_117_2025,
+    as_of_date: effectiveAsOfDate,
     ...(post2026Cutover
       ? {
           unclassified_fallback_note:
@@ -834,16 +839,23 @@ function isAmountInTransactionContext(
   if (segIdx < 0) segIdx = segments.length - 1;
   const subText = segments[segIdx].text;
 
-  // Reject non-transaction balances (charter capital, total assets, fines) unless the same sub-clause carries an explicit transaction verb/cue
+  // Reject non-transaction balances (charter capital, account balance, total assets, fines)
+  // unless the same sub-clause carries an explicit transaction verb/cue.
   if (NON_TX_BALANCE_RE.test(subText) && !contextRe.test(subText)) {
     return false;
   }
   if (contextRe.test(subText)) {
     return true;
   }
-  // Allow an earlier segment's transaction header to govern this amount (e.g. "Chuyển khoản ngân hàng, số tiền 500 triệu đồng")
+  // Allow an earlier amountless transaction header in the same clause (e.g. "Chuyển khoản ngân hàng, số tiền 500 triệu đồng")
+  // without letting a separate earlier transaction with its own amount ("Bank transfer 5M, account balance 500M") govern this segment.
   for (let i = segIdx - 1; i >= 0; i -= 1) {
-    if (contextRe.test(segments[i].text)) {
+    const prevSegText = segments[i].text;
+    if (
+      contextRe.test(prevSegText) &&
+      extractVndAmounts(prevSegText).length === 0 &&
+      extractUsdAmounts(prevSegText).length === 0
+    ) {
       return true;
     }
   }
@@ -859,6 +871,26 @@ function isAmountInTransactionContext(
       return true;
     }
   }
+  // Multi-line / structured form support (e.g. "Phương thức: chuyển khoản\nSố tiền: 500.000.000 VND"):
+  // when this clause is NOT a non-transaction balance, allow an immediately preceding amountless line/clause
+  // to supply the transaction context.
+  if (!NON_TX_BALANCE_RE.test(clause) && clauseStart > 0) {
+    let prevEnd = clauseStart - 1;
+    while (prevEnd >= 0 && /[\s;.\r\n]/.test(text[prevEnd])) {
+      prevEnd -= 1;
+    }
+    if (prevEnd >= 0) {
+      const { clause: prevClause } = extractClauseBoundsAt(text, prevEnd);
+      if (
+        contextRe.test(prevClause) &&
+        !NON_TX_BALANCE_RE.test(prevClause) &&
+        extractVndAmounts(prevClause).length === 0 &&
+        extractUsdAmounts(prevClause).length === 0
+      ) {
+        return true;
+      }
+    }
+  }
   // When explicit sector selector is used and the whole document has no transaction keyword anywhere,
   // allow bare-amount snippets that are not non-transaction balances.
   if (allowSectorFallback && !docHasContext && !NON_TX_BALANCE_RE.test(clause)) {
@@ -868,10 +900,10 @@ function isAmountInTransactionContext(
 }
 
 const EXPLICIT_REPEAL_OR_REPLACE_RE =
-  /(?:thay\s+th[eế]|thay\s+b[aằ]ng|b[aã]i\s+b[oỏ]|h[eế]t\s+hi[eệ]u\s+l[uự]c|tr[uư][oớ]c\s+(?:ng[aà]y\s+)?(?:01\/07\/2026|1\/7\/2026|2026-07-01)|\breplaces?\b|\breplaced\s+by\b|\bsupersedes?\b|\bsuperseded\s+by\b|\brepeals?\b|\brepealed\s+by\b|\bexpired\b|\bno\s+longer\s+(?:in\s+effect|effective|applicable)\b|\bprior\s+to\s+2026-07-01\b|\bbefore\s+2026-07-01\b)/iu;
+  /(?:thay\s+th[eế]|thay\s+b[aằ]ng|b[aã]i\s+b[oỏ]|h[eế]t\s+hi[eệ]u\s+l[uự]c|\breplaces?\b|\breplaced\s+by\b|\bsupersedes?\b|\bsuperseded\s+by\b|\brepeals?\b|\brepealed\s+by\b|\bexpired\b|\bno\s+longer\s+(?:in\s+effect|effective|applicable)\b)/iu;
 
 const HISTORICAL_STATUTE_CUE_RE =
-  /(?:tr[uư][oớ]c\s+[đd][aâ]y|c[uũ]|\bformerly\b|\bpreviously\b)/iu;
+  /(?:(?<![\p{L}\p{M}\p{N}])(?:tr[uư][oớ]c\s+[đd][aâ]y|c[uũ])(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously)\b)/iu;
 
 const ART53_TRANSITION_CUE_RE =
   /(?:[đd]i[eề]u\s+53|\bart(?:icle)?\.?\s*53\b|chuy[eể]n\s+ti[eế]p|\btransition(?:al)?\b|[đd][aã]\s+(?:[đd][uư][oợ]c\s+)?(?:x[aá]c\s+nh[aậ]n|[đd][aă]ng\s+k[yý])[^.;\n]{0,40}tr[uư][oớ]c\s+(?:ng[aà]y\s+)?(?:01\/07\/2026|1\/7\/2026|2026-07-01)|(?:confirmed|registered)[^.;\n]{0,40}before\s+2026-07-01|2027-06-30|30\/06\/2027|30\/6\/2027)/iu;
@@ -1314,11 +1346,13 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
             const beforePhrase = text.slice(Math.max(0, matchIdx - 32), matchIdx);
             if (precedingPercentBoundRe.test(beforePhrase)) continue;
             const afterMatch = text.slice(matchIdx + m[0].length, matchIdx + m[0].length + 48);
-            // Only suppress when m[0] crossed a non-numeric clause comma into a separate milestone
-            // (e.g. "Đợt 1: 500 triệu, 70% trước khi bàn giao"). Preserve explicit initial-payment
-            // percentages qualified directly by "before handover" (e.g. "Initial payment: 40% before handover").
-            const crossedClauseComma = /,(?!\d)/.test(m[0]);
-            if (crossedClauseComma && nextMilestoneAfterPctRe.test(afterMatch)) continue;
+            // Only suppress when m[0] crossed a non-numeric clause comma or conjunction into a separate milestone
+            // (e.g. "Đợt 1: 500 triệu, 70% trước khi bàn giao" / "Đợt 1 thanh toán 500 triệu và 70% trước khi bàn giao").
+            // Preserve explicit initial-payment percentages qualified directly by "before handover"
+            // (e.g. "Initial payment: 40% before handover").
+            const crossedSeparateMilestone =
+              /,(?!\d)/.test(m[0]) || new RegExp(milestoneConjBreak, "iu").test(m[0]);
+            if (crossedSeparateMilestone && nextMilestoneAfterPctRe.test(afterMatch)) continue;
           }
           const pct = parsePercentage(m[1]);
           if (pct > REAL_ESTATE_CAPS.OFFPLAN_INITIAL_PCT && pct <= 100) {
@@ -1377,11 +1411,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
             const beforePhrase = text.slice(Math.max(0, matchIdx - 32), matchIdx);
             if (precedingPercentBoundRe.test(beforePhrase)) continue;
             const afterMatch = text.slice(matchIdx + m[0].length, matchIdx + m[0].length + 48);
-            // Only suppress when m[0] crossed a non-numeric clause comma into a separate milestone
-            // (e.g. "Đợt 1: 500 triệu, 70% trước khi bàn giao"). Preserve explicit initial-payment
-            // percentages qualified directly by "before handover" (e.g. "Initial payment: 40% before handover").
-            const crossedClauseComma = /,(?!\d)/.test(m[0]);
-            if (crossedClauseComma && nextMilestoneAfterPctRe.test(afterMatch)) continue;
+            if (nextMilestoneAfterPctRe.test(afterMatch)) continue;
           }
           // Scope FDI/domestic classification to the comma/conjunction sub-clause containing this match
           const relStart = Math.max(0, matchIdx - clauseOffset);
@@ -1945,7 +1975,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
     const retired20mDirectAfterRe =
       /(?:no\s+longer\s+(?:applies?|valid|in\s+effect|used|enforced|applicable)|(?:is|was|has\s+been)\s+(?:replaced|superseded|retired|abolished|reduced|lowered|repealed|eliminated)|(?:reduced|lowered|cut|changed|updated)\s+to\s+(?:5\s*(?:million|m\b|tri[eệ]u)|5[.,]000[.,]000)|(?:->|→)\s*(?:5\s*(?:million|m\b|tri[eệ]u)|5[.,]000[.,]000)|kh[oô]ng\s+c[oò]n\s+(?:[aá]p\s+d[uụ]ng|hi[eệ]u\s+l[uự]c)|[đd][aã]\s+(?:h[eế]t\s+hi[eệ]u\s+l[uự]c|b[iị]\s+b[aã]i\s+b[oỏ]|thay\s+th[eế]|gi[aả]m|h[aạ])|(?:gi[aả]m|h[aạ]|xu[oố]ng|th[aà]nh)\s+(?:c[oò]n\s+)?(?:m[uứ]c\s+)?(?:5\s*(?:tri[eệ]u|tr|million|m\b)|5[.,]000[.,]000))/iu;
     const retired20mDirectBeforeRe =
-      /(?:no\s+longer\s+(?:uses?|applies?|enforces?)|replaced\s+(?:the\s+)?(?:old|former|legacy|previous)?|supersedes?\s+(?:the\s+)?(?:old|former|legacy|previous)?|retired|abolished|kh[oô]ng\s+c[oò]n\s+[aá]p\s+d[uụ]ng|b[aã]i\s+b[oỏ]|thay\s+th[eế]|gi[aả]m\s+t[uừ]|h[aạ]\s+t[uừ])/iu;
+      /(?:no\s+longer\s+(?:uses?|applies?|enforces?)|replaced\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|supersedes?\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|retired\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|abolished\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|kh[oô]ng\s+c[oò]n\s+[aá]p\s+d[uụ]ng|b[aã]i\s+b[oỏ]\s+(?:ng[uư][oỡ]ng|m[uứ]c)|thay\s+th[eế]\s+(?:ng[uư][oỡ]ng|m[uứ]c)|gi[aả]m\s+t[uừ]|h[aạ]\s+t[uừ])/iu;
     const retired20mAdjectiveRe =
       /(?:\b(?:former|old|legacy|previous|obsolete|retired|superseded|outdated)\b|(?<![\p{L}\p{M}\p{N}])(?:c[uũ]|tr[uư][oớ]c\s+[đd][aâ]y)(?![\p{L}\p{M}\p{N}]))/iu;
     const current5mAdoptedRe =
@@ -1954,15 +1984,16 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
     for (const legacy20mVat of text.matchAll(legacy20mVatRe)) {
       const matchStart = legacy20mVat.index ?? 0;
       const matchEnd = matchStart + legacy20mVat[0].length;
-      const { sentence, start: sentStart } = extractSentenceBoundsAt(text, matchStart);
-      const relStart = Math.max(0, matchStart - sentStart);
-      const relEnd = Math.min(sentence.length, matchEnd - sentStart);
-      const beforeInSent = sentence.slice(0, relEnd);
-      const afterInSent = sentence.slice(relStart);
+      const { clause: clause20m, start: clauseStart } = extractClauseBoundsAt(text, matchStart);
+      const { sentence } = extractSentenceBoundsAt(text, matchStart);
+      const relStart = Math.max(0, matchStart - clauseStart);
+      const relEnd = Math.min(clause20m.length, matchEnd - clauseStart);
+      const beforeInClause = clause20m.slice(0, relEnd);
+      const afterInClause = clause20m.slice(relStart);
       const isRetired20m =
-        retired20mDirectAfterRe.test(afterInSent) ||
-        retired20mDirectBeforeRe.test(beforeInSent) ||
-        (retired20mAdjectiveRe.test(sentence) && current5mAdoptedRe.test(sentence));
+        retired20mDirectAfterRe.test(afterInClause) ||
+        retired20mDirectBeforeRe.test(beforeInClause) ||
+        (retired20mAdjectiveRe.test(clause20m) && current5mAdoptedRe.test(sentence));
       if (isRetired20m) {
         continue;
       }
@@ -1997,7 +2028,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       "giu"
     );
     const paymentSubSplitRe =
-      /(?:,(?!\d)|(?<![\p{L}\p{M}\p{N}])(?:c[oò]n|nh[uư]ng|trong\s+khi|but|while|whereas)(?![\p{L}\p{M}\p{N}])|(?<![\p{L}\p{M}\p{N}])(?:v[aà]|and)(?![\p{L}\p{M}\p{N}])(?=\s*(?:chuy[eể]n\s+kho[aả]n|thanh\s+to[aá]n|tr[aả]|pay|paid|bank\s+transfer|wire\s+transfer|v[ií]\s+[đd]i[eệ]n\s+t[uử]|e[- ]?wallet|\d)))/giu;
+      /(?:,(?!\d)|(?<![\p{L}\p{M}\p{N}])(?:c[oò]n|nh[uư]ng|trong\s+khi|but|while|whereas)(?![\p{L}\p{M}\p{N}])|(?<![\p{L}\p{M}\p{N}])(?:v[aà]|and)(?![\p{L}\p{M}\p{N}])(?=\s*(?:chuy[eể]n\s+kho[aả]n|thanh\s+to[aá]n|tr[aả]|n[oộ]p|[đd][oó]ng|thu|nh[aậ]n|[đd][aặ]t\s+c[oọ]c|ph[aầ]n|pay|paid|settl(?:e|ed|ing)|collect(?:ed|ing)?|remaining|bank\s+transfer|wire\s+transfer|v[ií]\s+[đd]i[eệ]n\s+t[uử]|e[- ]?wallet|vnd|vn[đd]|₫|\d)))/giu;
     for (const cashPaymentMatch of text.matchAll(cashPaymentRe)) {
       const cashIdx = cashPaymentMatch.index ?? 0;
       if (isNegatedCashPhrase(text, cashIdx, cashPaymentMatch[0].length)) continue;
@@ -2309,13 +2340,18 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         const nwIdx = noWithholdMatch.index ?? 0;
         const { clause: immediateClause } = extractClauseBoundsAt(text, nwIdx);
         const { sentence: fullSentence } = extractSentenceBoundsAt(text, nwIdx);
-        // Check payment-enabled override in the immediate clause first (prevents a non-payment platform
-        // in an earlier semicolon clause from masking a payment-enabled platform violation in the next clause).
+        // Check payment-enabled override and named-marketplace boundary in the immediate clause first
+        // so an earlier semicolon clause ("Sàn A không có chức năng thanh toán; Shopee không khấu trừ thuế")
+        // never masks a separate payment-enabled or named platform's withholding violation.
         const hasImmediatePaymentEnabled = PAYMENT_ENABLED_PLATFORM_CUE_RE.test(immediateClause);
+        const hasImmediateNonPayment = NON_PAYMENT_PLATFORM_RE.test(immediateClause);
+        const introducesNamedPlatform =
+          NAMED_MARKETPLACE_BRAND_RE.test(immediateClause) ||
+          NAMED_PLATFORM_LABEL_RE.test(immediateClause);
         if (
           !hasImmediatePaymentEnabled &&
-          (NON_PAYMENT_PLATFORM_RE.test(immediateClause) ||
-            NON_PAYMENT_PLATFORM_RE.test(fullSentence))
+          (hasImmediateNonPayment ||
+            (!introducesNamedPlatform && NON_PAYMENT_PLATFORM_RE.test(fullSentence)))
         ) {
           continue;
         }

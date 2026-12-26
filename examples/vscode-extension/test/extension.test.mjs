@@ -2604,12 +2604,11 @@ describe("End-to-end offline extension integration against loopback mock server"
     assert.equal(art53During[0].quickFix, null);
     assert.ok(art53During[0].message.includes("2027-06-30"));
 
-    const art53Expired = analyzeComplianceDocument(
-      "Sàn TMĐT tiếp tục áp dụng Nghị định 52/2013/NĐ-CP theo Điều 53.",
-      { asOfDate: "2027-07-01" }
-    ).filter((f) => f.code === "SUPERSEDED_STATUTE");
+    const art53Expired = analyzeComplianceDocument(art53Text, { asOfDate: "2027-07-01" }).filter(
+      (f) => f.code === "SUPERSEDED_STATUTE"
+    );
     assert.equal(art53Expired.length, 1);
-    assert.equal(art53Expired[0].severity, "error");
+    assert.equal(art53Expired[0].severity, "error", "Art. 53 transition must escalate to error after 2027-06-30 even when 248/2026/NĐ-CP is cited");
 
     // Current operative 2026-07-01 statutes produce ZERO diagnostics on/after 2026-07-01
     const operative2026Text =
@@ -2619,7 +2618,7 @@ describe("End-to-end offline extension integration against loopback mock server"
       0
     );
 
-    // Non-payment platform exclusion & retired 20M VAT threshold parity
+    // Non-payment platform exclusion & negative guards (partial method ban, no payment receipt, contrast clause)
     assert.equal(
       analyzeComplianceDocument(
         "Sàn TMĐT không có chức năng thanh toán, sàn không khấu trừ thuế; người bán tự kê khai và nộp thuế.",
@@ -2627,6 +2626,26 @@ describe("End-to-end offline extension integration against loopback mock server"
       ).filter((f) => f.code === "ECOM_DECREE_117_WITHHOLDING_RISK").length,
       0
     );
+    for (const mustFlagWithholding of [
+      "Sàn TMĐT không hỗ trợ thanh toán tiền mặt và không khấu trừ thuế thay hộ kinh doanh.",
+      "Shopee e-commerce platform does not withhold VAT/PIT when there is no payment receipt.",
+      "Shopee platform does not withhold VAT/PIT without payment receipt.",
+    ]) {
+      assert.equal(
+        analyzeComplianceDocument(mustFlagWithholding, { asOfDate: "2026-07-01" }).filter(
+          (f) => f.code === "ECOM_DECREE_117_WITHHOLDING_RISK"
+        ).length,
+        1,
+        `Expected withholding error for: ${mustFlagWithholding}`
+      );
+    }
+    const contrastPlatforms = analyzeComplianceDocument(
+      "A non-payment listing e-commerce platform does not withhold tax, while a payment-enabled e-commerce platform does not withhold tax.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "ECOM_DECREE_117_WITHHOLDING_RISK");
+    assert.equal(contrastPlatforms.length, 1, "Only the payment-enabled half of a contrast sentence should be flagged");
+
+    // Retired 20M VAT threshold parity + strict cross-sentence boundary guards
     assert.equal(
       analyzeComplianceDocument(
         "The former VAT cashless threshold of 20 million VND no longer applies; the current threshold is 5 million VND.",
@@ -2634,6 +2653,19 @@ describe("End-to-end offline extension integration against loopback mock server"
       ).filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY").length,
       0
     );
+    for (const crossSentence20m of [
+      "Thông tư này thay thế Thông tư 219/2013/TT-BTC. Hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",
+      "Old Decree 13/2008/QH12 is retired. Invoices from 20 million VND require cashless payment for input VAT credit.",
+      "Invoices from 20 million VND require cashless payment for input VAT credit. The old paper form was replaced.",
+    ]) {
+      assert.equal(
+        analyzeComplianceDocument(crossSentence20m, { asOfDate: "2026-07-01" }).filter(
+          (f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY"
+        ).length,
+        1,
+        `Neighboring sentence retirement wording must NOT suppress active 20M VAT error: ${crossSentence20m}`
+      );
+    }
 
     // Post-2026-07-01 withholding omission finding cites Decree 252/2026/NĐ-CP Art. 44(1)-(2) & Art. 44(2)(b)
     const postWithhold = analyzeComplianceDocument(
