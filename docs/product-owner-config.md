@@ -35,11 +35,15 @@ instructions rather than routine documentation.
 
 | Line | Label | Product Line option id | PO session |
 | --- | --- | --- | --- |
-| Law Ecosystem (`DOS/Luat`: public SDKs, MCP connectors, OpenAPI/specs, benchmarks) | `line:law` | `none` | `Luat Ecosystem Product Owner` |
+| Law Ecosystem (`DOS/Luat`: public SDKs, MCP connectors, OpenAPI/specs, benchmarks) | `line:law` | `none` | `Law Product Owner` |
 
-Note: `DOS/Luat` shares GitHub Project #6 (`DOS.AI Backlog`) with `DOS/DOS.AI`'s
-`Law Product Owner` under `line:law`. Fill in the `Product Line` option id once
-`DOS/DOS.AI#9831` adds the `Law` option to Project #6.
+Note: JOY approved unifying `Law Product Owner` (`DOS/DOS.AI` `line:law`) and
+`DOS/Luat` (`line:law`) into a single PO session (`heartbeatIdleMinutes: 720`
+on `dos-luat-acc2-agy-gatekeeper.json`), sharing GitHub Project #6
+(`DOS.AI Backlog`) under `line:law` while strictly preserving the public
+`Apache-2.0` vs private closed-core repository boundary (worktrees and
+subagents remain strictly scoped per repository). Fill in the `Product Line`
+option id once `DOS/DOS.AI#9831` adds the `Law` option to Project #6.
 
 ## Issue fields
 
