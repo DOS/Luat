@@ -1814,6 +1814,10 @@ if (existsSync(skillsDir)) {
     "vn-hr-bhxh-41-2024",
     "vn-statutory-calendar",
     "vn-cloud-drive-legal-audit",
+    "vn-real-estate-land-31-2024",
+    "vn-fintech-aml-52-2024",
+    "vn-healthcare-cosmetics-dvcqg",
+    "vn-ecommerce-tax-117-2025",
   ]) {
     assert(
       skillDirs.includes(expectedSkill),
@@ -2017,5 +2021,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All canonical specs, benchmark schema, 22-tool MCP manifest, 17 MCP client configs, 37-route OpenAPI v1, 16 Agent Skills, and Closed-Core boundary checks PASSED."
+  "All canonical specs, benchmark schema, 22-tool MCP manifest, 17 MCP client configs, 37-route OpenAPI v1, 20 Agent Skills, and Closed-Core boundary checks PASSED."
 );
