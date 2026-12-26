@@ -2362,5 +2362,56 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       enNegatedByCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
       false
     );
+
+    // 56. Comma before SBV bypass phrase: 50M MUST stay critical HOLD, <=10M MUST stay ALLOW
+    const sbvComma50mBypass = scanVietnamVerticalCompliance(
+      "Chuyển khoản 50 triệu đồng, không cần xác thực sinh trắc học.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      sbvComma50mBypass.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION")
+    );
+    const sbvCommaUnder10mOk = scanVietnamVerticalCompliance(
+      "Chuyển khoản dưới 10 triệu đồng, không cần sinh trắc học.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(sbvCommaUnder10mOk.decision, "ALLOW");
+
+    // 57. Over-cap deposit mentioning signing MUST be caught; forward-order deposit refund/penalty MUST ALLOW
+    const depositOnSigningOver5 = scanVietnamVerticalCompliance(
+      "Bên mua căn hộ đặt cọc khi ký hợp đồng 10% giá bán.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      depositOnSigningOver5.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT")
+    );
+    for (const forwardRefund of [
+      "Chủ đầu tư căn hộ vi phạm thì tiền đặt cọc được hoàn trả 100%.",
+      "Off-plan apartment: the deposit shall be refunded 100% if delayed.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(forwardRefund, { asOfDate: "2026-07-01" });
+      assert.equal(
+        res.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"),
+        false,
+        `Forward refund clause must ALLOW: ${forwardRefund}`
+      );
+    }
+
+    // 58. Additional compliant cash prohibitions ("shall not be made in cash", "không được thực hiện bằng tiền mặt", "do not accept cash payments", "Nghiêm cấm mọi hình thức")
+    for (const compliantProhibition of [
+      "Real estate developer: Payments of 50,000,000 VND shall not be made in cash.",
+      "Chủ đầu tư căn hộ: Thanh toán 50 triệu đồng không được thực hiện bằng tiền mặt.",
+      "Real estate developer: We do not accept cash payments for 50,000,000 VND invoices.",
+      "Chủ đầu tư căn hộ: Nghiêm cấm mọi hình thức thanh toán bằng tiền mặt 50 triệu đồng.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(compliantProhibition, { asOfDate: "2026-07-01" });
+      assert.equal(
+        res.findings.some(
+          (f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED" || f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"
+        ),
+        false,
+        `Compliant prohibition must not trigger cash violation: ${compliantProhibition}`
+      );
+    }
   });
 });
