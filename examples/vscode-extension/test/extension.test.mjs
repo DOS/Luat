@@ -2143,13 +2143,51 @@ describe("End-to-end offline extension integration against loopback mock server"
       0
     );
 
-    // Sub-10M biometric exemption ("dưới 5 triệu đồng") must be recognized as compliant
+    // Sub-10M biometric exemption ("dưới 5 triệu đồng") must be recognized as compliant,
+    // while daily <= 20M alone (without <= 10M per-tx bound) MUST still be flagged!
     assert.equal(
       analyzeComplianceDocument(
         "Chính sách ví điện tử: Giao dịch dưới 5 triệu đồng không cần xác thực sinh trắc học.",
         { asOfDate: "2026-07-01" }
       ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
       0
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "E-wallet policy: SMS OTP only for transfers up to 20 million VND per day.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      1,
+      "Daily <= 20M cap alone without <= 10M per-transaction cap must NOT exempt SMS OTP only"
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "E-wallet policy: SMS OTP only for transfers up to 10 million VND per tx and up to 20 million VND per day.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      0,
+      "Combined <= 10M/tx AND <= 20M/day bounds should be exempt"
+    );
+
+    // Document-level superseded Canonical URI with surrounding Article/Điều ref must withhold quick fix
+    const uriWithSurroundingArt = createMockDocument(
+      "file:///uri-art-ref.md",
+      "Per Article 10 of vn/luat/2013/45-2013-qh13 and Điều 12 của vn/luat/2014/66-2014-qh13."
+    );
+    const uriArtDiags = await ext.auditDocument(uriWithSurroundingArt, { asOfDate: "2026-07-01" });
+    const uriArtSuperseded = uriArtDiags.filter((d) => d.code === "SUPERSEDED_STATUTE");
+    assert.equal(uriArtSuperseded.length, 2);
+    assert.equal(uriArtSuperseded[0]._quickFix, undefined);
+    assert.equal(uriArtSuperseded[1]._quickFix, undefined);
+
+    // Numeric deposit config literals with underscore separators, exponents, or arithmetic operators must NOT truncate
+    assert.equal(
+      analyzeComplianceDocument(
+        "const offPlan = { offPlanDepositPct: 10_0, depositPct: 10 / 2, other: 10e1 };",
+        { asOfDate: "2026-07-01", languageId: "typescript" }
+      ).filter((f) => f.code === "RE_OFFPLAN_DEPOSIT_CAP_EXCEEDED").length,
+      0,
+      "10_0 and 10 / 2 must NOT be partially matched or truncated"
     );
 
     // Change -> immediate save -> wait >150ms must NOT let offline debounce overwrite live diagnostics

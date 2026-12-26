@@ -401,8 +401,13 @@ function parseVndAmount(rawDigits, rawUnit) {
 }
 
 function isClauseWithinBiometricThreshold(localClause) {
-  const hasDailyQualifier =
-    /(?:\/\s*ngày|\/\s*day\b|per\s+day\b|trong\s+ngày|\bdaily\b|cumulative)/i.test(localClause);
+  let hasPerTxBound = false;
+  let perTxBoundOk = false;
+  let perTxBoundExceeded = false;
+  let hasDailyBound = false;
+  let dailyBoundOk = false;
+  let dailyBoundExceeded = false;
+
   for (const re of [LOW_VALUE_PREFIX_AMOUNT_RE, LOW_VALUE_SUFFIX_AMOUNT_RE]) {
     re.lastIndex = 0;
     let match;
@@ -412,8 +417,11 @@ function isClauseWithinBiometricThreshold(localClause) {
       if (!Number.isFinite(vnd) || vnd <= 0) {
         continue;
       }
+      const afterMatch = localClause.slice(
+        match.index + match[0].length,
+        match.index + match[0].length + 32
+      );
       if (!hasExplicitUnit) {
-        const afterMatch = localClause.slice(match.index + match[0].length, match.index + match[0].length + 24);
         if (
           vnd < 1_000 ||
           /^\s*(?:retries|retry|times?|attempts?|seconds?|minutes?|hours?|days?|lần|giây|phút|giờ|ngày)(?![\p{L}\p{N}_])/iu.test(
@@ -423,11 +431,35 @@ function isClauseWithinBiometricThreshold(localClause) {
           continue;
         }
       }
-      if (vnd <= 10_000_000) return true;
-      if (hasDailyQualifier && vnd <= 20_000_000) return true;
+      const beforeMatch = localClause.slice(Math.max(0, match.index - 32), match.index);
+      const isDailyForThisMatch =
+        /^\s*(?:\/\s*ngày|\/\s*day\b|per\s+day\b|trong\s+ngày|\bdaily\b|cumulative\b)/i.test(
+          afterMatch
+        ) ||
+        /(?:\bdaily\b|cumulative|tổng(?:\s+giao\s+dịch)?\s+trong\s+ngày)[^.,;\n]{0,20}$/i.test(
+          beforeMatch
+        );
+
+      if (isDailyForThisMatch) {
+        hasDailyBound = true;
+        if (vnd <= 20_000_000) dailyBoundOk = true;
+        else dailyBoundExceeded = true;
+      } else {
+        hasPerTxBound = true;
+        if (vnd <= 10_000_000) perTxBoundOk = true;
+        else perTxBoundExceeded = true;
+      }
     }
   }
-  return false;
+
+  if (perTxBoundExceeded || dailyBoundExceeded) {
+    return false;
+  }
+  // A daily <= 20M cap alone is insufficient without an explicit <= 10M per-transaction cap.
+  if (!hasPerTxBound || !perTxBoundOk) {
+    return false;
+  }
+  return !hasDailyBound || dailyBoundOk;
 }
 const LEGACY_300M_SRC = `(?<!\\d)(?<!\\d[.,_])${vndAmountSrc(300)}`;
 const LEGACY_20M_SRC = `(?:(["']?(?:(?:vat)?cashless(?:Vat)?Threshold(?:Vnd)?|(?:vat_)?cashless_threshold(?:_vnd)?)["']?\\s*[:=]\\s*)|(?:>=\\s*|(?<![\\p{L}\\p{N}_])(?:invoices?\\s+of|under|from|từ|dưới)\\s+))(?<!\\d)(?<!\\d[.,_])(${vndAmountSrc(20)})`;
@@ -671,17 +703,23 @@ export function analyzeComplianceDocument(
       if (matchedOldUri) {
         const suffix = lowerUri.slice(matchedOldUri.length);
         const isDocumentLevel = suffix.length === 0;
+        const hasSurroundingProvisionRef = hasAttachedArticleOrClauseRef(
+          text,
+          uriRange.start,
+          uriRange.end
+        );
+        const canAutoFix = isDocumentLevel && !hasSurroundingProvisionRef;
         pushFinding({
           code: "SUPERSEDED_STATUTE",
           severity: "error",
           vertical: rule.vertical,
           statute: rule.replacementDocNumber,
-          message: isDocumentLevel
+          message: canAutoFix
             ? `${rule.reason} Replace Canonical URI "${uriRange.uri}" with "${rule.replacementUri}".`
             : `${rule.reason} Review corresponding provision in "${rule.replacementUri}" (article/clause numbering does not carry over automatically).`,
           start: uriRange.start,
           end: uriRange.end,
-          quickFix: isDocumentLevel
+          quickFix: canAutoFix
             ? {
                 title: `Replace superseded URI with ${rule.replacementUri}`,
                 replacement: rule.replacementUri,
@@ -738,7 +776,7 @@ export function analyzeComplianceDocument(
       // 3a. >5% off-plan deposit cap (Art. 23(5) Law 29/2023/QH15)
       const depositPatterns = [
         {
-          re: /["']?(?:offPlanDepositPct|off_plan_deposit_pct)["']?\s*[:=]\s*(\d+(?:[.,]\d+)?)/g,
+          re: /(?<![\p{L}\p{N}_$])["']?(?:offPlanDepositPct|off_plan_deposit_pct)["']?\s*[:=]\s*(\d+(?:[.,]\d+)?)(?![\d_.,eE]|\s*[/*+-])/gu,
           requiresNearbyOffPlan: false,
         },
         {
@@ -747,7 +785,7 @@ export function analyzeComplianceDocument(
           proseProhibitionCheck: true,
         },
         {
-          re: /["']?(?:depositPercent|deposit_percent|depositPct)["']?\s*[:=]\s*(\d+(?:[.,]\d+)?)/g,
+          re: /(?<![\p{L}\p{N}_$])["']?(?:depositPercent|deposit_percent|depositPct)["']?\s*[:=]\s*(\d+(?:[.,]\d+)?)(?![\d_.,eE]|\s*[/*+-])/gu,
           requiresNearbyOffPlan: true,
         },
       ];
