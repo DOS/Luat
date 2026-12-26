@@ -692,7 +692,8 @@ function lookupOfflineFixture(citation) {
 }
 
 const LOGICAL_BLOCK_BREAK_RE =
-  /^\s*(?:#{1,6}\s|[-*+•]\s|\d+[.)]\s|>\s|\||```|---+|===+)/;
+  /^\s*(?:#{1,6}\s|[-*+•]\s|\d+(?:\.\d+)*[.)]\s|\d+\.\d+\s|[a-zđ][.)]\s|>\s|\||```|---+|===+)/i;
+const STANDALONE_BLOCK_LINE_RE = /^\s*(?:#{1,6}\s|\||```|---+|===+)/;
 
 function buildLogicalBlocks(lines, normalizeLine = (s) => String(s ?? "")) {
   const blocks = [];
@@ -722,6 +723,9 @@ function buildLogicalBlocks(lines, normalizeLine = (s) => String(s ?? "")) {
     }
     currentOffsets.push({ start: currentText.length, lineNum });
     currentText += raw;
+    if (STANDALONE_BLOCK_LINE_RE.test(raw)) {
+      flush();
+    }
   }
   flush();
   return blocks;
@@ -2227,7 +2231,8 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
     /(?<![\d.,])20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))/iu;
   const vatContextRe = /(?:GTGT|\bVAT\b|khấu trừ|input\s*tax|hóa đơn|invoice|deductible)/i;
   const vatHistoricalRe =
-    /(?:previously|formerly|trước đây|trước\s*01\/07\/2025|giảm từ|(?:lowered|reduced|decreased|changed|dropped|down)\s+from|từ\s*20(?:[\s.,]?000[\s.,]?000|\s*(?:triệu|trieu|million|mn|m|tr))(?![\p{L}\p{N}])(?:\s*(?:vnd|đồng|dong))?\s*xuống\s*5|sinh trắc học|biometric|2345\/QĐ-NHNN)/iu;
+    /(?:previously|formerly|trước đây|trước\s*01\/07\/2025|giảm từ|(?:lowered|reduced|decreased|changed|dropped|down)\s+from|từ\s*20(?:[\s.,]?000[\s.,]?000|\s*(?:triệu|trieu|million|mn|m|tr))(?![\p{L}\p{N}])(?:\s*(?:vnd|đồng|dong))?\s*xuống\s*5)/iu;
+  const vatBioDailyOnlyRe = /(?:sinh\s+trắc\s+học|biometric|2345\/QĐ-NHNN|50\/2024\/TT-NHNN)/iu;
 
   let flaggedStaleAml = false;
   let flaggedWaivedBio = false;
@@ -2440,10 +2445,19 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
         }
       }
 
-      // 3. Stale 20,000,000 VND VAT cashless threshold after 2025-07-01 (per clause)
+      // 3. Stale 20,000,000 VND VAT cashless threshold after 2025-07-01 (per clause/subclause)
       if (!flaggedStaleVat && asOfDate >= VAT_LAW_48_2024_EFFECTIVE_DATE) {
         for (const clause of clauses) {
-          if (vat20mRe.test(clause) && vatContextRe.test(clause) && !vatHistoricalRe.test(clause)) {
+          if (!vat20mRe.test(clause) || !vatContextRe.test(clause) || vatHistoricalRe.test(clause)) {
+            continue;
+          }
+          const vatSubclauses = splitWaiverSubclauses(clause);
+          const hasStaleVatSubclause = vatSubclauses.some(
+            (sc) =>
+              vat20mRe.test(sc.text) &&
+              !(vatBioDailyOnlyRe.test(sc.text) && !vatContextRe.test(sc.text))
+          );
+          if (hasStaleVatSubclause) {
             flaggedStaleVat = true;
             findings.push({
               source: "policy_clause",

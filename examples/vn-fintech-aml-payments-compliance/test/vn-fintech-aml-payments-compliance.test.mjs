@@ -838,13 +838,19 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       assert.ok(clauseScopedAml.allFindings.some((f) => f.ruleId === "policy-stale-aml-threshold"));
     }
 
-    const staleVatShort = await auditComplianceDocument({
-      content: "Cash invoices under 20M VND remain VAT deductible.",
-      asOfDate: "2026-07-01",
-      offline: true,
-    });
-    assert.equal(staleVatShort.decision, "HOLD");
-    assert.ok(staleVatShort.allFindings.some((f) => f.ruleId === "policy-stale-vat-cashless-threshold"));
+    for (const staleVatText of [
+      "Cash invoices under 20M VND remain VAT deductible.",
+      "## VAT and biometric controls\nCash payments up to 20,000,000 VND remain eligible for input VAT credit.",
+      "VAT cash limit: 20,000,000 VND\nBiometric required above 10,000,000 VND",
+    ]) {
+      const staleVatShort = await auditComplianceDocument({
+        content: staleVatText,
+        asOfDate: "2026-07-01",
+        offline: true,
+      });
+      assert.equal(staleVatShort.decision, "HOLD", `Expected HOLD for stale VAT: ${staleVatText}`);
+      assert.ok(staleVatShort.allFindings.some((f) => f.ruleId === "policy-stale-vat-cashless-threshold"));
+    }
 
     for (const compliantWording of [
       "Transfers must not bypass biometric verification.",
