@@ -46,6 +46,7 @@ export const CANONICAL_22_MCP_TOOLS = Object.freeze([
   "screen_decree_141",
   "screen_decree_441",
   "check_vat_2027",
+  "check_pit_bhxh_2026",
 ]);
 
 const CANONICAL_22_TOOL_SET = new Set(CANONICAL_22_MCP_TOOLS);
@@ -459,6 +460,92 @@ export function validateMcpToolCall(toolName, args = {}, options = {}) {
           args.net_amount_vnd > 1_000_000_000_000)
       ) {
         throw new KitValidationError("check_vat_2027 net_amount_vnd must be a finite number in 0..1_000_000_000_000");
+      }
+      break;
+    }
+    case "check_pit_bhxh_2026": {
+      const validWorkerTypes = new Set([
+        "vn_employee_contract_3m_plus",
+        "vn_employee_contract_1m_to_3m",
+        "vn_part_time_3m_plus",
+        "vn_part_time_1m_to_3m",
+        "foreign_employee_contract_12m_plus",
+        "short_term_service_under_1m",
+      ]);
+      const validTaxResidencies = new Set(["resident", "non_resident"]);
+      const validRegions = new Set(["I", "II", "III", "IV"]);
+      validateIsoDate(args.as_of_date, "as_of_date");
+      if (
+        args.worker_type !== undefined &&
+        (typeof args.worker_type !== "string" || !validWorkerTypes.has(args.worker_type))
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 worker_type must be a canonical worker_type enum");
+      }
+      if (
+        args.tax_residency !== undefined &&
+        (typeof args.tax_residency !== "string" || !validTaxResidencies.has(args.tax_residency))
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 tax_residency must be 'resident' or 'non_resident'");
+      }
+      if (
+        args.region !== undefined &&
+        (typeof args.region !== "string" || !validRegions.has(args.region))
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 region must be 'I', 'II', 'III', or 'IV'");
+      }
+      if (
+        args.locale !== undefined &&
+        args.locale !== "vi" &&
+        args.locale !== "en"
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 locale must be 'vi' or 'en'");
+      }
+      if (
+        typeof args.gross_salary_vnd !== "number" ||
+        !Number.isFinite(args.gross_salary_vnd) ||
+        args.gross_salary_vnd < 0 ||
+        args.gross_salary_vnd > 10_000_000_000
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 gross_salary_vnd must be a finite number in 0..10_000_000_000");
+      }
+      if (
+        args.insurance_salary_vnd !== undefined &&
+        (typeof args.insurance_salary_vnd !== "number" ||
+          !Number.isFinite(args.insurance_salary_vnd) ||
+          args.insurance_salary_vnd < 0 ||
+          args.insurance_salary_vnd > 10_000_000_000)
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 insurance_salary_vnd must be a finite number in 0..10_000_000_000");
+      }
+      if (
+        args.dependents_count !== undefined &&
+        (typeof args.dependents_count !== "number" ||
+          !Number.isInteger(args.dependents_count) ||
+          args.dependents_count < 0 ||
+          args.dependents_count > 20)
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 dependents_count must be an integer in 0..20");
+      }
+      if (
+        args.payments_per_month !== undefined &&
+        (typeof args.payments_per_month !== "number" ||
+          !Number.isInteger(args.payments_per_month) ||
+          args.payments_per_month < 1 ||
+          args.payments_per_month > 31)
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 payments_per_month must be an integer in 1..31");
+      }
+      if (
+        args.has_valid_pit_commitment !== undefined &&
+        typeof args.has_valid_pit_commitment !== "boolean"
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 has_valid_pit_commitment must be a boolean");
+      }
+      if (
+        args.individual_withholding_request !== undefined &&
+        typeof args.individual_withholding_request !== "boolean"
+      ) {
+        throw new KitValidationError("check_pit_bhxh_2026 individual_withholding_request must be a boolean");
       }
       break;
     }

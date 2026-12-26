@@ -140,13 +140,14 @@ describe("smoke-live-contract spec loaders & guards", () => {
     assert.ok(operations.includes("POST /risk/corrections"));
   });
 
-  it("loads expected 25 canonical MCP tools from mcp/tools.json", () => {
+  it("loads expected 26 canonical MCP tools from mcp/tools.json", () => {
     const { tools, protocolVersion } = loadExpectedMcpTools(REPO_ROOT);
     assert.equal(protocolVersion, "2025-03-26");
-    assert.equal(tools.length, 25);
+    assert.equal(tools.length, 26);
     assert.ok(tools.includes("screen_decree_141"));
     assert.ok(tools.includes("screen_decree_441"));
     assert.ok(tools.includes("check_vat_2027"));
+    assert.ok(tools.includes("check_pit_bhxh_2026"));
     assert.ok(tools.includes("search_procedures"));
     assert.ok(tools.includes("get_procedure"));
     assert.ok(tools.includes("search_laws"));
@@ -321,8 +322,8 @@ describe("smoke-live-contract loopback integration", () => {
         assert.deepEqual(report.rest.missing, []);
         assert.deepEqual(report.rest.extra, []);
         assert.equal(report.mcp.ok, true);
-        assert.equal(report.mcp.expectedCount, 25);
-        assert.equal(report.mcp.liveCount, 25);
+        assert.equal(report.mcp.expectedCount, 26);
+        assert.equal(report.mcp.liveCount, 26);
         assert.equal(report.mcp.sessionIdReceived, true);
         assert.deepEqual(report.mcp.missing, []);
         assert.deepEqual(report.mcp.extra, []);
@@ -435,7 +436,7 @@ describe("smoke-live-contract loopback integration", () => {
       assert.equal(report.mode, "loopback");
       assert.equal(report.rest.ok, true);
       assert.equal(report.mcp.ok, true);
-      assert.equal(report.mcp.liveCount, 25);
+      assert.equal(report.mcp.liveCount, 26);
       assert.ok(report.mcp.responseContentType.includes("text/event-stream"));
     });
   });
@@ -713,7 +714,7 @@ describe("smoke-live-contract loopback integration", () => {
     assert.equal(offlineReport.ok, true);
     assert.equal(offlineReport.mode, "offline-specs");
     assert.equal(offlineReport.rest.expectedCount, 37);
-    assert.equal(offlineReport.mcp.expectedCount, 25);
+    assert.equal(offlineReport.mcp.expectedCount, 26);
 
     const badUrlRes = await runCli([
       "--base-url",
@@ -1553,7 +1554,7 @@ describe("smoke-live-contract multi-environment matrix & deep read-only probes",
                 assert.equal(env.rest.ok, true);
                 assert.equal(env.rest.liveCount, 37);
                 assert.equal(env.mcp.ok, true);
-                assert.equal(env.mcp.liveCount, 25);
+                assert.equal(env.mcp.liveCount, 26);
                 assert.equal(env.mcp.deepProbes.ok, true);
                 assert.equal(env.mcp.deepProbes.totalCount, SAFE_READ_ONLY_MCP_PROBES.length);
                 assert.equal(env.mcp.deepProbes.totalCount, 8);

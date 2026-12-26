@@ -101,6 +101,7 @@ RESEARCHER_TOOLS: tuple[LawToolName, ...] = (
     "screen_decree_141",
     "screen_decree_441",
     "check_vat_2027",
+    "check_pit_bhxh_2026",
 )
 CITATION_VERIFIER_TOOLS: tuple[LawToolName, ...] = (
     "verify_citation",

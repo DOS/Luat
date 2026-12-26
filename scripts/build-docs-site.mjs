@@ -107,6 +107,7 @@ const FREE_MCP_TOOLS = new Set([
   "screen_decree_141",
   "screen_decree_441",
   "check_vat_2027",
+  "check_pit_bhxh_2026",
 ]);
 
 const CONFIG_ORDER = [
@@ -620,6 +621,24 @@ const TOOL_I18N = {
       locale: "vi",
     },
     cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-test --tool check_vat_2027',
+  },
+  check_pit_bhxh_2026: {
+    viTitle: "Kiểm tra Thuế TNCN 2026 (Luật 109/2025 & NĐ 253/2026) & BHXH/BHYT/BHTN bắt buộc",
+    enTitle: "Check Vietnam PIT 2026 (Law 109/2025 & Decree 253/2026) & Compulsory BHXH/BHYT/BHTN",
+    viDescription:
+      "Tính thuế TNCN biểu 5 bậc mới từ 2026 (Luật 109/2025/QH15, giảm trừ 15,5tr/6,2tr) so với 2025 (7 bậc 11tr/4,4tr), ngưỡng khấu trừ 10% hợp đồng ngắn hạn 5 triệu theo Điều 50(2) Nghị định 253/2026/NĐ-CP từ 01/07/2026 (kèm cam kết/đề nghị khấu trừ) và mức đóng BHXH/BHYT/BHTN bắt buộc (Luật 41/2024/QH15, Luật 74/2025/QH15).",
+    tsMethod: "checkPitBhxh2026",
+    pyMethod: "check_pit_bhxh_2026",
+    sampleArgs: {
+      as_of_date: "2026-07-15",
+      worker_type: "vn_employee_contract_3m_plus",
+      tax_residency: "resident",
+      region: "I",
+      gross_salary_vnd: 30000000,
+      dependents_count: 1,
+      locale: "vi",
+    },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-test --tool check_pit_bhxh_2026 --args \'{"as_of_date":"2026-07-15","gross_salary_vnd":30000000}\'',
   },
 };
 
@@ -2623,12 +2642,12 @@ export function verifyBuiltDocsSite({
     readFileSync(join(repoRoot, "mcp/tools.json"), "utf8")
   ).tools;
   assert(
-    Array.isArray(data.tools) && data.tools.length === 25,
-    `Expected 25 MCP tools, got ${data.tools?.length}`
+    Array.isArray(data.tools) && data.tools.length === 26,
+    `Expected 26 MCP tools, got ${data.tools?.length}`
   );
   assert(
-    data.meta?.counts?.mcpToolsFree === 20 && data.meta?.counts?.mcpToolsPaid === 5,
-    `Expected 20 Free / 5 Paid MCP tools, got ${data.meta?.counts?.mcpToolsFree}/${data.meta?.counts?.mcpToolsPaid}`
+    data.meta?.counts?.mcpToolsFree === 21 && data.meta?.counts?.mcpToolsPaid === 5,
+    `Expected 21 Free / 5 Paid MCP tools, got ${data.meta?.counts?.mcpToolsFree}/${data.meta?.counts?.mcpToolsPaid}`
   );
   const builtToolNames = (data.tools ?? []).map((t) => t.name);
   const sourceToolNames = sourceTools.map((t) => t.name);

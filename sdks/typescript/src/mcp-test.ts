@@ -677,6 +677,40 @@ function buildMockToolFixture(
         requires_accountant_verification: true,
         disclaimer: "Not tax advice.",
       };
+    case "check_pit_bhxh_2026":
+      return {
+        status: "calculated",
+        as_of_date:
+          typeof args["as_of_date"] === "string" ? args["as_of_date"] : "2026-07-15",
+        regime_badge: "2026 H2 · Base 2.53M & PIT 109/2025",
+        headline: "Mock PIT & BHXH 2026 payroll result",
+        summary:
+          "Deterministic offline mock result for Vietnam PIT (Law 109/2025/QH15 & Decree 253/2026/NĐ-CP) and compulsory BHXH/BHYT/BHTN.",
+        matched_rule_codes: ["PIT2026-5BRACKET", "BHXH2026-H2-BASE-2530K"],
+        reasons: ["Mock PIT & BHXH 2026 reason."],
+        warnings: [],
+        compliance_checklist: [
+          "Verify monthly BHXH/BHYT/BHTN filing deadline under Law 41/2024/QH15.",
+        ],
+        citations: [
+          {
+            node_uri: "vn/luat/2025/109-qh15",
+            doc_number: "109/2025/QH15",
+            article_label: "Luật Thuế TNCN 109/2025/QH15",
+            summary: "Law on Personal Income Tax 109/2025/QH15",
+            reader_path: "/van-ban/vn/luat/2025/109-qh15",
+          },
+          {
+            node_uri: "vn/nd/2026/253-nd-cp",
+            doc_number: "253/2026/NĐ-CP",
+            article_label: "Điều 50(2) Nghị định 253/2026/NĐ-CP",
+            summary: "Decree 253/2026/NĐ-CP Art. 50(2) short-term 5M VND threshold",
+            reader_path: "/van-ban/vn/nd/2026/253-nd-cp",
+          },
+        ],
+        requires_accountant_verification: true,
+        disclaimer: "Not tax advice.",
+      };
   }
 }
 

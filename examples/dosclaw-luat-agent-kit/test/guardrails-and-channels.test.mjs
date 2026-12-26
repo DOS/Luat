@@ -244,7 +244,7 @@ describe("Security allowlists, validators & secret redaction", () => {
 
 describe("22-MCP tool guardrails & fail-closed legal gates (#545 parity)", () => {
   it("exposes exact 22 canonical MCP tools and validates pre-call rules", () => {
-    assert.equal(CANONICAL_22_MCP_TOOLS.length, 25);
+    assert.equal(CANONICAL_22_MCP_TOOLS.length, 26);
     assert.equal(CANONICAL_21_HS_REGIMES.length, 21);
     assert.deepEqual(CANONICAL_PROCEDURE_LEVELS, ["ministry", "province", "ward"]);
 

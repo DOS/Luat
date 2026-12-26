@@ -1163,3 +1163,134 @@ type CheckVat2027Result struct {
 	RequiresAccountantVerification bool                         `json:"requires_accountant_verification"`
 	Disclaimer                     string                       `json:"disclaimer"`
 }
+
+// PitBhxhWorkerType classifies worker contract type for the check_pit_bhxh_2026 MCP tool.
+type PitBhxhWorkerType string
+
+const (
+	PitWorkerVnContract3mPlus      PitBhxhWorkerType = "vn_employee_contract_3m_plus"
+	PitWorkerVnContract1mTo3m      PitBhxhWorkerType = "vn_employee_contract_1m_to_3m"
+	PitWorkerVnPartTime3mPlus      PitBhxhWorkerType = "vn_part_time_3m_plus"
+	PitWorkerVnPartTime1mTo3m      PitBhxhWorkerType = "vn_part_time_1m_to_3m"
+	PitWorkerForeignContract12m    PitBhxhWorkerType = "foreign_employee_contract_12m_plus"
+	PitWorkerShortTermServiceUnder1m PitBhxhWorkerType = "short_term_service_under_1m"
+)
+
+// PitTaxResidency classifies PIT tax residency status for the check_pit_bhxh_2026 MCP tool.
+type PitTaxResidency string
+
+const (
+	PitTaxResidencyResident    PitTaxResidency = "resident"
+	PitTaxResidencyNonResident PitTaxResidency = "non_resident"
+)
+
+// PitBhxhRegion classifies Vietnam regional minimum wage region (I-IV).
+type PitBhxhRegion string
+
+const (
+	PitBhxhRegionI   PitBhxhRegion = "I"
+	PitBhxhRegionII  PitBhxhRegion = "II"
+	PitBhxhRegionIII PitBhxhRegion = "III"
+	PitBhxhRegionIV  PitBhxhRegion = "IV"
+)
+
+// CheckPitBhxh2026Input specifies arguments for the `check_pit_bhxh_2026` MCP tool.
+type CheckPitBhxh2026Input struct {
+	AsOfDate                     string            `json:"as_of_date"`
+	WorkerType                   PitBhxhWorkerType `json:"worker_type,omitempty"`
+	TaxResidency                 PitTaxResidency   `json:"tax_residency,omitempty"`
+	Region                       PitBhxhRegion     `json:"region,omitempty"`
+	GrossSalaryVND               float64           `json:"gross_salary_vnd"`
+	InsuranceSalaryVND           *float64          `json:"insurance_salary_vnd,omitempty"`
+	DependentsCount              *int              `json:"dependents_count,omitempty"`
+	PaymentsPerMonth             *int              `json:"payments_per_month,omitempty"`
+	HasValidPitCommitment        *bool             `json:"has_valid_pit_commitment,omitempty"`
+	IndividualWithholdingRequest *bool             `json:"individual_withholding_request,omitempty"`
+	Locale                       LegalLocale       `json:"locale,omitempty"`
+}
+
+// PitBracketLine represents a single progressive PIT bracket calculation line.
+type PitBracketLine struct {
+	Bracket           int      `json:"bracket"`
+	FromVND           float64  `json:"from_vnd"`
+	ToVND             *float64 `json:"to_vnd"`
+	RatePercent       float64  `json:"rate_percent"`
+	TaxablePortionVND float64  `json:"taxable_portion_vnd"`
+	TaxAmountVND      float64  `json:"tax_amount_vnd"`
+}
+
+// InsuranceContributionBreakdown holds monthly employee and employer compulsory BHXH/BHYT/BHTN breakdown.
+type InsuranceContributionBreakdown struct {
+	CompulsoryBHXH             bool    `json:"compulsory_bhxh"`
+	CompulsoryBHYT             bool    `json:"compulsory_bhyt"`
+	CompulsoryBHTN             bool    `json:"compulsory_bhtn"`
+	DeclaredInsuranceSalaryVND float64 `json:"declared_insurance_salary_vnd"`
+	ReferenceLevelVND          float64 `json:"reference_level_vnd"`
+	RegionalMinimumWageVND     float64 `json:"regional_minimum_wage_vnd"`
+	BhxhBhytCapVND             float64 `json:"bhxh_bhyt_cap_vnd"`
+	BhtnCapVND                 float64 `json:"bhtn_cap_vnd"`
+	BhxhBhytBaseVND            float64 `json:"bhxh_bhyt_base_vnd"`
+	BhtnBaseVND                float64 `json:"bhtn_base_vnd"`
+	EmployeeBhxhRatePercent    float64 `json:"employee_bhxh_rate_percent"`
+	EmployeeBhytRatePercent    float64 `json:"employee_bhyt_rate_percent"`
+	EmployeeBhtnRatePercent    float64 `json:"employee_bhtn_rate_percent"`
+	EmployeeTotalRatePercent   float64 `json:"employee_total_rate_percent"`
+	EmployeeBhxhVND            float64 `json:"employee_bhxh_vnd"`
+	EmployeeBhytVND            float64 `json:"employee_bhyt_vnd"`
+	EmployeeBhtnVND            float64 `json:"employee_bhtn_vnd"`
+	EmployeeTotalVND           float64 `json:"employee_total_vnd"`
+	EmployerBhxhRatePercent    float64 `json:"employer_bhxh_rate_percent"`
+	EmployerBhytRatePercent    float64 `json:"employer_bhyt_rate_percent"`
+	EmployerBhtnRatePercent    float64 `json:"employer_bhtn_rate_percent"`
+	EmployerTotalRatePercent   float64 `json:"employer_total_rate_percent"`
+	EmployerBhxhVND            float64 `json:"employer_bhxh_vnd"`
+	EmployerBhytVND            float64 `json:"employer_bhyt_vnd"`
+	EmployerBhtnVND            float64 `json:"employer_bhtn_vnd"`
+	EmployerTotalVND           float64 `json:"employer_total_vnd"`
+}
+
+// PitCalculationBreakdown holds monthly PIT calculation details returned by check_pit_bhxh_2026.
+type PitCalculationBreakdown struct {
+	PitRegime                      string           `json:"pit_regime"`
+	GrossSalaryVND                 float64          `json:"gross_salary_vnd"`
+	EmployeeInsuranceDeductionVND  float64          `json:"employee_insurance_deduction_vnd"`
+	PersonalDeductionVND           float64          `json:"personal_deduction_vnd"`
+	DependentDeductionPerPersonVND float64          `json:"dependent_deduction_per_person_vnd"`
+	DependentsCount                int              `json:"dependents_count"`
+	DependentDeductionTotalVND     float64          `json:"dependent_deduction_total_vnd"`
+	TotalDeductionsVND             float64          `json:"total_deductions_vnd"`
+	TaxableIncomeVND               float64          `json:"taxable_income_vnd"`
+	PitAmountVND                   float64          `json:"pit_amount_vnd"`
+	EffectivePitRatePercent        float64          `json:"effective_pit_rate_percent"`
+	MarginalPitRatePercent         float64          `json:"marginal_pit_rate_percent"`
+	Brackets                       []PitBracketLine `json:"brackets"`
+}
+
+// PayrollSummary holds end-to-end monthly payroll summary returned by check_pit_bhxh_2026.
+type PayrollSummary struct {
+	GrossSalaryVND       float64 `json:"gross_salary_vnd"`
+	EmployeeInsuranceVND float64 `json:"employee_insurance_vnd"`
+	PitVND               float64 `json:"pit_vnd"`
+	NetTakeHomeVND       float64 `json:"net_take_home_vnd"`
+	EmployerInsuranceVND float64 `json:"employer_insurance_vnd"`
+	TotalEmployerCostVND float64 `json:"total_employer_cost_vnd"`
+}
+
+// CheckPitBhxh2026Result is the structuredContent payload returned by the `check_pit_bhxh_2026` MCP tool.
+type CheckPitBhxh2026Result struct {
+	Status                         string                          `json:"status"`
+	AsOfDate                       string                          `json:"as_of_date"`
+	RegimeBadge                    string                          `json:"regime_badge"`
+	Headline                       string                          `json:"headline"`
+	Summary                        string                          `json:"summary"`
+	MatchedRuleCodes               []string                        `json:"matched_rule_codes"`
+	Insurance                      *InsuranceContributionBreakdown `json:"insurance,omitempty"`
+	Pit                            *PitCalculationBreakdown        `json:"pit,omitempty"`
+	Payroll                        *PayrollSummary                 `json:"payroll,omitempty"`
+	Reasons                        []string                        `json:"reasons"`
+	Warnings                       []string                        `json:"warnings"`
+	ComplianceChecklist            []string                        `json:"compliance_checklist"`
+	Citations                      []ComplianceScreenerCitation    `json:"citations"`
+	RequiresAccountantVerification bool                            `json:"requires_accountant_verification"`
+	Disclaimer                     string                          `json:"disclaimer"`
+}

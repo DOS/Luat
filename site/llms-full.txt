@@ -211,7 +211,7 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
 - `AI_DISABLED`: AI assistant or AI generation is disabled for this tenant or environment (HTTP 503).
 - `INTERNAL_ERROR`: Transient internal error; include X-Request-Id when reporting.
 
-## 6. MCP Tools Reference (25 Tools — `MCP 2025-03-26`)
+## 6. MCP Tools Reference (26 Tools — `MCP 2025-03-26`)
 
 ### 1. `search_laws` (FREE)
 
@@ -1870,6 +1870,79 @@ Deterministic Vietnam VAT 2027 cutover (8% -> 10% on 2027-01-01) & Law 48/2024/Q
       "invoice_date": "2027-01-03",
       "tax_method": "credit",
       "net_amount_vnd": 100000000,
+      "locale": "vi"
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.CallTool(ctx, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 26. `check_pit_bhxh_2026` (FREE)
+
+Deterministic Vietnam PIT (Law 109/2025/QH15: 5-bracket progressive schedule + 15.5M/6.2M deductions from 2026-01-01 vs. legacy 2025 7-bracket 11M/4.4M; vn/luat/2025/109-qh15; Decree 253/2026/NĐ-CP Art. 50(2) vn/nd/2026/253-nd-cp raising short-term 10% withholding threshold from 2M to 5M VND/payment from 2026-07-01 with has_valid_pit_commitment & individual_withholding_request) and compulsory BHXH/BHYT/BHTN checker (Social Insurance Law 41/2024/QH15 vn/luat/2024/41-qh15, Employment Law 74/2025/QH15 vn/luat/2025/74-qh15, Decrees 161/2026, 293/2025 & 399/2026): computes exact monthly employee/employer insurance caps, PIT brackets, net take-home, total employer cost, statutory citations, and mandatory requires_accountant_verification: true.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `as_of_date` | `json` | `string (date)` | required | — |
+| `worker_type` | `json` | `enum(vn_employee_contract_3m_plus \| vn_employee_contract_1m_to_3m \| vn_part_time_3m_plus \| vn_part_time_1m_to_3m \| foreign_employee_contract_12m_plus \| short_term_service_under_1m)` | optional | default: "vn_employee_contract_3m_plus" |
+| `tax_residency` | `json` | `enum(resident \| non_resident)` | optional | default: "resident" |
+| `region` | `json` | `enum(I \| II \| III \| IV)` | optional | default: "I" |
+| `gross_salary_vnd` | `json` | `number` | required | range: 0..10000000000 |
+| `insurance_salary_vnd` | `json` | `number` | optional | range: 0..10000000000 |
+| `dependents_count` | `json` | `integer` | optional | range: 0..20 · default: 0 |
+| `payments_per_month` | `json` | `integer` | optional | range: 1..31 · default: 1 |
+| `has_valid_pit_commitment` | `json` | `boolean` | optional | Optional Decree 253/2026/NĐ-CP Art. 50(2) / Circular 111/2013 Form 08/CK-TNCN commitment flag for short-term resident service income. · default: false |
+| `individual_withholding_request` | `json` | `boolean` | optional | Optional Decree 253/2026/NĐ-CP Art. 50(2) individual request to withhold 10% PIT even when single payment is below the 5,000,000 VND threshold (from 2026-07-01). · default: false |
+| `locale` | `json` | `enum(vi \| en)` | optional | default: "vi" |
+- Key output fields: `status`, `as_of_date`, `regime_badge`, `headline`, `summary`, `matched_rule_codes`, `reasons`, `warnings`, `compliance_checklist`, `citations`, `requires_accountant_verification`, `disclaimer`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "check_pit_bhxh_2026",
+    "arguments": {
+      "as_of_date": "2026-07-15",
+      "worker_type": "vn_employee_contract_3m_plus",
+      "tax_residency": "resident",
+      "region": "I",
+      "gross_salary_vnd": 30000000,
+      "dependents_count": 1,
       "locale": "vi"
     }
   }

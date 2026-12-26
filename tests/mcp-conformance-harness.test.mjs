@@ -126,14 +126,14 @@ describe("examples/mcp-conformance-harness repo-level contract (Issue #602)", ()
     const canonicalJson = JSON.parse(readFileSync(join(REPO_ROOT, "mcp", "tools.json"), "utf8"));
     assert.equal(canonicalJson.protocolVersion, MCP_PROTOCOL_VERSION);
     assert.equal(canonicalJson.endpoint, DEFAULT_MCP_ENDPOINT);
-    assert.equal(canonicalJson.tools.length, 25);
+    assert.equal(canonicalJson.tools.length, 26);
 
     const loaded = loadCanonicalToolManifest();
     assert.equal(loaded.source, "mcp/tools.json");
-    assert.equal(loaded.tools.length, 25);
-    assert.equal(FREE_TOOL_NAMES.length, 20);
+    assert.equal(loaded.tools.length, 26);
+    assert.equal(FREE_TOOL_NAMES.length, 21);
     assert.equal(PAID_TOOL_NAMES.length, 5);
-    assert.equal(CANONICAL_22_TOOLS_FALLBACK.length, 25);
+    assert.equal(CANONICAL_22_TOOLS_FALLBACK.length, 26);
 
     assert.deepEqual(
       canonicalJson.tools.map((t) => t.name),
@@ -142,7 +142,7 @@ describe("examples/mcp-conformance-harness repo-level contract (Issue #602)", ()
 
     const loadedFallback = loadCanonicalToolManifest({ forceFallback: true });
     assert.equal(loadedFallback.source, "built-in-fallback");
-    assert.equal(loadedFallback.tools.length, 25);
+    assert.equal(loadedFallback.tools.length, 26);
 
     for (const tool of canonicalJson.tools) {
       const fb = CANONICAL_22_TOOLS_FALLBACK.find((t) => t.name === tool.name);
@@ -188,8 +188,8 @@ describe("examples/mcp-conformance-harness repo-level contract (Issue #602)", ()
         transportMode: "sse",
       });
       assert.equal(report.passed, true);
-      assert.equal(report.parity.discoveredCount, 25);
-      assert.equal(report.parity.freeCount, 20);
+      assert.equal(report.parity.discoveredCount, 26);
+      assert.equal(report.parity.freeCount, 21);
       assert.equal(report.parity.paidCount, 5);
       assert.equal(report.disclaimer.en, BILINGUAL_DISCLAIMER.en);
       assert.equal(report.disclaimer.vi, BILINGUAL_DISCLAIMER.vi);
@@ -264,7 +264,7 @@ describe("examples/mcp-conformance-harness repo-level contract (Issue #602)", ()
         asOfDate: "2026-07-01",
       });
       assert.equal(sseReport.passed, true);
-      assert.equal(sseReport.parity.discoveredCount, 25);
+      assert.equal(sseReport.parity.discoveredCount, 26);
     } finally {
       await sseColliding.close();
     }

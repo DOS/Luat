@@ -113,6 +113,7 @@ tools = to_anthropic_tools(include_paid=True)  # Đủ 22 công cụ chuẩn (17
 | 23 | `screen_decree_141` | Miễn phí | Chỉ đọc | Sàng lọc tuân thủ Nghị định 141/2026/NĐ-CP (hóa đơn điện tử HKD 1 tỷ & miễn thuế TNDN DNNVV) |
 | 24 | `screen_decree_441` | Miễn phí | Chỉ đọc | Sàng lọc tuân thủ Nghị định 441/2026/NĐ-CP (ưu đãi TNDN công nghệ cao & ngoại lệ tiền mặt 5 triệu) |
 | 25 | `check_vat_2027` | Miễn phí | Chỉ đọc | Kiểm tra chuyển tiếp Thuế GTGT 2027 (`8% -> 10%` từ `01/01/2027`) & Luật 48/2024/QH15 |
+| 26 | `check_pit_bhxh_2026` | Miễn phí | Chỉ đọc | Kiểm tra Thuế TNCN 2026 (Luật 109/2025/QH15 & Nghị định 253/2026/NĐ-CP Điều 50(2)) & BHXH/BHYT/BHTN bắt buộc |
 
 ---
 

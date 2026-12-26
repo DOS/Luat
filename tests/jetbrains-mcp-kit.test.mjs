@@ -95,7 +95,7 @@ describe("examples/jetbrains-mcp-kit repo-level contract (Issue #568)", () => {
       readFileSync(join(REPO_ROOT, "mcp", "tools.json"), "utf8")
     );
     const expectedToolNames = canonicalMcpTools.tools.map((t) => t.name);
-    assert.equal(expectedToolNames.length, 25);
+    assert.equal(expectedToolNames.length, 26);
     assert.deepEqual(CANONICAL_MCP_TOOLS, expectedToolNames);
 
     const canonicalJetBrainsConfig = JSON.parse(
@@ -108,7 +108,7 @@ describe("examples/jetbrains-mcp-kit repo-level contract (Issue #568)", () => {
 
     const assetsCheck = validateBundledJetBrainsAssets(STARTER_DIR);
     assert.equal(assetsCheck.valid, true, assetsCheck.errors.join("; "));
-    assert.equal(assetsCheck.mcpToolCount, 25);
+    assert.equal(assetsCheck.mcpToolCount, 26);
 
     const readmeEn = readFileSync(join(STARTER_DIR, "README.md"), "utf8");
     const readmeVi = readFileSync(join(STARTER_DIR, "README.vi.md"), "utf8");

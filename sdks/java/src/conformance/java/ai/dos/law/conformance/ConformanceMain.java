@@ -1341,7 +1341,7 @@ public final class ConformanceMain {
             Map<String, Object> toolsRes = mcp.listTools();
             List<Object> toolsList = Json.asArray(toolsRes.get("tools"));
             int count = toolsList != null ? toolsList.size() : 0;
-            rep.check(count == 11 || count == 13 || count == 14 || count == 16 || count == 18 || count == 20 || count == 22 || count == 25, "MCP listTools count = " + count);
+            rep.check(count == 11 || count == 13 || count == 14 || count == 16 || count == 18 || count == 20 || count == 22 || count == 25 || count == 26, "MCP listTools count = " + count);
 
             List<String> gotNames = new ArrayList<>();
             if (toolsList != null) {

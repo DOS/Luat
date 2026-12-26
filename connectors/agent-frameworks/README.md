@@ -238,6 +238,7 @@ Aligned 1:1 with [`mcp/tools.json`](../../mcp/tools.json) (`15` Free read-only +
 | 23 | `screen_decree_141` | Free | Read-only | Auto (`never`) |
 | 24 | `screen_decree_441` | Free | Read-only | Auto (`never`) |
 | 25 | `check_vat_2027` | Free | Read-only | Auto (`never`) |
+| 26 | `check_pit_bhxh_2026` | Free | Read-only | Auto (`never`) |
 
 ---
 

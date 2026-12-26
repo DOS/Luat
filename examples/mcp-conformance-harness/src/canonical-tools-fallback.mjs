@@ -1746,5 +1746,112 @@ export const CANONICAL_22_TOOLS_FALLBACK = deepFreeze([
         }
       }
     }
+  },
+  {
+    "name": "check_pit_bhxh_2026",
+    "description": "Deterministic Vietnam PIT (Law 109/2025/QH15: 5-bracket progressive schedule + 15.5M/6.2M deductions from 2026-01-01 vs. legacy 2025 7-bracket 11M/4.4M; vn/luat/2025/109-qh15; Decree 253/2026/NĐ-CP Art. 50(2) vn/nd/2026/253-nd-cp raising short-term 10% withholding threshold from 2M to 5M VND/payment from 2026-07-01 with has_valid_pit_commitment & individual_withholding_request) and compulsory BHXH/BHYT/BHTN checker (Social Insurance Law 41/2024/QH15 vn/luat/2024/41-qh15, Employment Law 74/2025/QH15 vn/luat/2025/74-qh15, Decrees 161/2026, 293/2025 & 399/2026): computes exact monthly employee/employer insurance caps, PIT brackets, net take-home, total employer cost, statutory citations, and mandatory requires_accountant_verification: true.",
+    "tier": "free",
+    "readOnly": true,
+    "required": [
+      "as_of_date",
+      "gross_salary_vnd"
+    ],
+    "properties": [
+      "as_of_date",
+      "worker_type",
+      "tax_residency",
+      "region",
+      "gross_salary_vnd",
+      "insurance_salary_vnd",
+      "dependents_count",
+      "payments_per_month",
+      "has_valid_pit_commitment",
+      "individual_withholding_request",
+      "locale"
+    ],
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "as_of_date",
+        "gross_salary_vnd"
+      ],
+      "properties": {
+        "as_of_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "worker_type": {
+          "type": "string",
+          "enum": [
+            "vn_employee_contract_3m_plus",
+            "vn_employee_contract_1m_to_3m",
+            "vn_part_time_3m_plus",
+            "vn_part_time_1m_to_3m",
+            "foreign_employee_contract_12m_plus",
+            "short_term_service_under_1m"
+          ],
+          "default": "vn_employee_contract_3m_plus"
+        },
+        "tax_residency": {
+          "type": "string",
+          "enum": [
+            "resident",
+            "non_resident"
+          ],
+          "default": "resident"
+        },
+        "region": {
+          "type": "string",
+          "enum": [
+            "I",
+            "II",
+            "III",
+            "IV"
+          ],
+          "default": "I"
+        },
+        "gross_salary_vnd": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10000000000
+        },
+        "insurance_salary_vnd": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10000000000
+        },
+        "dependents_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20,
+          "default": 0
+        },
+        "payments_per_month": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 31,
+          "default": 1
+        },
+        "has_valid_pit_commitment": {
+          "type": "boolean",
+          "default": false,
+          "description": "Optional Decree 253/2026/NĐ-CP Art. 50(2) / Circular 111/2013 Form 08/CK-TNCN commitment flag for short-term resident service income."
+        },
+        "individual_withholding_request": {
+          "type": "boolean",
+          "default": false,
+          "description": "Optional Decree 253/2026/NĐ-CP Art. 50(2) individual request to withhold 10% PIT even when single payment is below the 5,000,000 VND threshold (from 2026-07-01)."
+        },
+        "locale": {
+          "type": "string",
+          "enum": [
+            "vi",
+            "en"
+          ],
+          "default": "vi"
+        }
+      }
+    }
   }
 ]);

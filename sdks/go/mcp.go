@@ -806,3 +806,74 @@ func (m *MCPClient) CheckVat2027(ctx context.Context, input *CheckVat2027Input) 
 	}
 	return m.CallTool(ctx, "check_vat_2027", payload)
 }
+
+var validPitWorkerTypes = map[PitBhxhWorkerType]bool{
+	PitWorkerVnContract3mPlus:        true,
+	PitWorkerVnContract1mTo3m:        true,
+	PitWorkerVnPartTime3mPlus:        true,
+	PitWorkerVnPartTime1mTo3m:        true,
+	PitWorkerForeignContract12m:      true,
+	PitWorkerShortTermServiceUnder1m: true,
+}
+
+var validPitTaxResidencies = map[PitTaxResidency]bool{
+	PitTaxResidencyResident:    true,
+	PitTaxResidencyNonResident: true,
+}
+
+var validPitBhxhRegions = map[PitBhxhRegion]bool{
+	PitBhxhRegionI:   true,
+	PitBhxhRegionII:  true,
+	PitBhxhRegionIII: true,
+	PitBhxhRegionIV:  true,
+}
+
+// CheckPitBhxh2026 calls the `check_pit_bhxh_2026` MCP tool for deterministic Vietnam PIT
+// (Law 109/2025/QH15 & Decree 253/2026/NĐ-CP Art. 50(2)) and compulsory BHXH/BHYT/BHTN screening.
+func (m *MCPClient) CheckPitBhxh2026(ctx context.Context, input *CheckPitBhxh2026Input) (*MCPToolCallResult, error) {
+	if input == nil {
+		return nil, errors.New("doslaw: MCP CheckPitBhxh2026 requires a non-nil input")
+	}
+	cleanAsOf, err := validateISODate(input.AsOfDate, "CheckPitBhxh2026Input.AsOfDate")
+	if err != nil {
+		return nil, err
+	}
+	if math.IsNaN(input.GrossSalaryVND) || math.IsInf(input.GrossSalaryVND, 0) || input.GrossSalaryVND < 0 || input.GrossSalaryVND > 10_000_000_000 {
+		return nil, errors.New("doslaw: MCP CheckPitBhxh2026 GrossSalaryVND must be a finite number between 0 and 10,000,000,000")
+	}
+	if input.InsuranceSalaryVND != nil && (math.IsNaN(*input.InsuranceSalaryVND) || math.IsInf(*input.InsuranceSalaryVND, 0) || *input.InsuranceSalaryVND < 0 || *input.InsuranceSalaryVND > 10_000_000_000) {
+		return nil, errors.New("doslaw: MCP CheckPitBhxh2026 InsuranceSalaryVND must be a finite number between 0 and 10,000,000,000")
+	}
+	if input.WorkerType != "" && !validPitWorkerTypes[input.WorkerType] {
+		return nil, fmt.Errorf("doslaw: MCP CheckPitBhxh2026 invalid worker_type %q", input.WorkerType)
+	}
+	if input.TaxResidency != "" && !validPitTaxResidencies[input.TaxResidency] {
+		return nil, fmt.Errorf("doslaw: MCP CheckPitBhxh2026 invalid tax_residency %q", input.TaxResidency)
+	}
+	if input.Region != "" && !validPitBhxhRegions[input.Region] {
+		return nil, fmt.Errorf("doslaw: MCP CheckPitBhxh2026 invalid region %q", input.Region)
+	}
+	if input.DependentsCount != nil && (*input.DependentsCount < 0 || *input.DependentsCount > 20) {
+		return nil, errors.New("doslaw: MCP CheckPitBhxh2026 DependentsCount must be between 0 and 20")
+	}
+	if input.PaymentsPerMonth != nil && (*input.PaymentsPerMonth < 1 || *input.PaymentsPerMonth > 31) {
+		return nil, errors.New("doslaw: MCP CheckPitBhxh2026 PaymentsPerMonth must be between 1 and 31")
+	}
+	if input.Locale != "" && input.Locale != LegalLocaleVI && input.Locale != LegalLocaleEN {
+		return nil, fmt.Errorf("doslaw: MCP CheckPitBhxh2026 invalid locale %q", input.Locale)
+	}
+	payload := &CheckPitBhxh2026Input{
+		AsOfDate:                     cleanAsOf,
+		WorkerType:                   input.WorkerType,
+		TaxResidency:                 input.TaxResidency,
+		Region:                       input.Region,
+		GrossSalaryVND:               input.GrossSalaryVND,
+		InsuranceSalaryVND:           input.InsuranceSalaryVND,
+		DependentsCount:              input.DependentsCount,
+		PaymentsPerMonth:             input.PaymentsPerMonth,
+		HasValidPitCommitment:        input.HasValidPitCommitment,
+		IndividualWithholdingRequest: input.IndividualWithholdingRequest,
+		Locale:                       input.Locale,
+	}
+	return m.CallTool(ctx, "check_pit_bhxh_2026", payload)
+}

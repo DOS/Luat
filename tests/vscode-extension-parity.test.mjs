@@ -118,7 +118,7 @@ describe("examples/vscode-extension repo-level parity & compliance contract (Iss
     assert.equal(mcpManifest.endpoint, DEFAULT_MCP_URL);
 
     const expectedTools = mcpManifest.tools.map((t) => t.name);
-    assert.equal(expectedTools.length, 25);
+    assert.equal(expectedTools.length, 26);
     assert.deepEqual(CANONICAL_MCP_TOOLS, expectedTools);
 
     // Verify exact 37 REST v1 (operationId, method, path) tuples from docs/openapi-v1.yaml

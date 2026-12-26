@@ -15,11 +15,11 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 
 1. Gửi JSON-RPC `initialize` kèm header `Authorization: Bearer ${DOS_API_KEY}`, `Accept: application/json, text/event-stream`, và `MCP-Protocol-Version: 2025-03-26`.
 2. Gửi tiếp thông báo `notifications/initialized` (không có `id`, chấp nhận phản hồi HTTP `202` rỗng; chuyển tiếp `Mcp-Session-Id` nếu server trả về).
-3. Gọi `tools/list` để khám phá đủ 25 công cụ và `tools/call` để thực thi từng công cụ.
+3. Gọi `tools/list` để khám phá đủ 26 công cụ và `tools/call` để thực thi từng công cụ.
 
 ---
 
-## Tóm tắt 25 công cụ MCP
+## Tóm tắt 26 công cụ MCP
 
 | # | Công cụ | Chữ ký | Gói | Mục đích chính |
 |---|---|---|---|---|
@@ -48,8 +48,9 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 | 23 | `screen_decree_141` | `screen_decree_141(mode, annual_revenue_vnd, ...)` | Free | Sàng lọc tuân thủ Nghị định 141/2026/NĐ-CP (hóa đơn điện tử HKD ngưỡng 1 tỷ đồng & miễn thuế TNDN cho DNNVV, luôn `requires_accountant_verification: true`) |
 | 24 | `screen_decree_441` | `screen_decree_441(mode, ...)` | Free | Sàng lọc tuân thủ Nghị định 441/2026/NĐ-CP (ưu đãi thuế TNDN công nghệ cao/chiến lược & ngoại lệ chi tiền mặt 5 triệu đồng, luôn `requires_accountant_verification: true`) |
 | 25 | `check_vat_2027` | `check_vat_2027(category, supply_date, invoice_date, transaction_type?, tax_method?, net_amount_vnd?, locale?)` | Free | Kiểm tra chuyển tiếp thuế GTGT 2027 (`8% -> 10%` từ `01/01/2027`) & Luật Thuế GTGT 48/2024/QH15 với quy tắc hóa đơn điện tử lưỡng thời và trích dẫn điều khoản chính xác |
+| 26 | `check_pit_bhxh_2026` | `check_pit_bhxh_2026(as_of_date, gross_salary_vnd, worker_type?, tax_residency?, region?, insurance_salary_vnd?, dependents_count?, payments_per_month?, has_valid_pit_commitment?, individual_withholding_request?, locale?)` | Free | Kiểm tra Thuế TNCN 2026 (Luật 109/2025/QH15 biểu 5 bậc & Nghị định 253/2026/NĐ-CP Điều 50(2) ngưỡng 5 triệu từ 01/07/2026) & BHXH/BHYT/BHTN bắt buộc (Luật 41/2024/QH15, Luật 74/2025/QH15) kèm `requires_accountant_verification: true` |
 
-> **Phân biệt gọi đơn và gọi batch:** Gói `free` được phép gọi đơn lẻ 20 công cụ chỉ đọc (1–9, 13–16, 19–25); gọi JSON-RPC batch nhiều công cụ hoặc gọi `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk` yêu cầu gói trả phí (`usage_based_cloud`, `enterprise`, `private_deployment`), nếu không server trả về `402 Payment Required` (chi tiết tại [`./authentication.md`](./authentication.md)).
+> **Phân biệt gọi đơn và gọi batch:** Gói `free` được phép gọi đơn lẻ 21 công cụ chỉ đọc (1–9, 13–16, 19–26); gọi JSON-RPC batch nhiều công cụ hoặc gọi `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk` yêu cầu gói trả phí (`usage_based_cloud`, `enterprise`, `private_deployment`), nếu không server trả về `402 Payment Required` (chi tiết tại [`./authentication.md`](./authentication.md)).
 >
 > **Công cụ kiểm tra tuân thủ 2027 công khai trên Luat.app:**
 > - **Kiểm tra chuyển tiếp VAT 2027 (`8% -> 10%`):** [https://luat.app/kiem-tra-vat-2027](https://luat.app/kiem-tra-vat-2027)
@@ -58,7 +59,7 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 
 ---
 
-## Chi tiết hợp đồng 25 công cụ (Đồng bộ với `packages/luat-contracts`)
+## Chi tiết hợp đồng 26 công cụ (Đồng bộ với `packages/luat-contracts`)
 
 ### 1. `search_laws`
 - **Tham số:** `query` (`1..1000` ký tự, bắt buộc), `domains?` (tối đa 20 chuỗi), `as_of_date?` (`YYYY-MM-DD`), `min_tier?` (`bronze | silver | gold`), `doc_type?` (28 giá trị `CatalogDocTypeInput`: 15 mã chuẩn + 13 bí danh `snake_case`), `status?` (`"effective" | "amended" | "expired" | "not_yet_effective"`), `issuer?` (`1..120` ký tự, tự động trim), `year?` (số nguyên `1945..2100`), `search_in?` (`"all" | "number" | "title" | "content"` — giới hạn phạm vi khớp trường số hiệu, tiêu đề hoặc nội dung), `scope?` (`"central" | "provincial" | "all"` — phạm vi trung ương, địa phương hoặc tất cả), `province?` (`1..120` ký tự — slug chuẩn trong 64 mã `VietnamProvinceCode` hoặc tên/bí danh tỉnh thành được phân giải phía server; không thể kết hợp với `scope="central"`), `limit?` (`1..50`, mặc định `10`).

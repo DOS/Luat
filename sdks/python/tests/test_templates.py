@@ -226,7 +226,7 @@ class TemplateConstantsAndValidatorsTests(unittest.TestCase):
         )
 
         self.assertEqual(dos_law.__version__, "0.55.0")
-        self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 25)
+        self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 26)
         self.assertEqual(EXPECTED_MCP_TOOL_NAMES[14], "search_templates")
         self.assertEqual(EXPECTED_MCP_TOOL_NAMES[15], "get_template")
 

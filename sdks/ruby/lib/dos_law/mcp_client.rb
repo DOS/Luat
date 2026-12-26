@@ -313,6 +313,10 @@ module DosLaw
       call_tool("check_vat_2027", arguments)
     end
 
+    def check_pit_bhxh_2026(arguments)
+      call_tool("check_pit_bhxh_2026", arguments)
+    end
+
     # Extract `structuredContent` from a `tools/call` response.
     def self.extract_structured_content(tool_call_result)
       sc = tool_call_result.is_a?(Hash) ? tool_call_result["structuredContent"] : nil

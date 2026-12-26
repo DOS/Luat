@@ -195,7 +195,7 @@ describe("Claude Code plugin bundle (connectors/claude-code-plugin/)", () => {
   it("validates slash commands (frontmatter, as_of_date, Canonical URIs, fail-closed checks, and 22 MCP tools)", () => {
     const mcpManifest = readMcpManifest();
     const canonicalToolNames = mcpManifest.tools.map((t) => t.name);
-    assert.equal(canonicalToolNames.length, 25);
+    assert.equal(canonicalToolNames.length, 26);
 
     const commandFiles = [
       "connectors/claude-code-plugin/commands/luat-search.md",
@@ -577,7 +577,7 @@ describe("AI coding rule packs (connectors/ai-rules/)", () => {
 
   it("aligns all 4 AI rule packs with the exact 22 tools in mcp/tools.json, HS/TTHC/VBHN guardrails, and bilingual disclaimers", () => {
     const canonicalToolNames = readMcpManifest().tools.map((t) => t.name);
-    assert.equal(canonicalToolNames.length, 25);
+    assert.equal(canonicalToolNames.length, 26);
     const ruleFiles = [
       "connectors/ai-rules/cursor/dos-law.mdc",
       "connectors/ai-rules/windsurf/dos-law.md",

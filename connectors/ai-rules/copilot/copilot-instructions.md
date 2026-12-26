@@ -43,6 +43,7 @@ Follow these repository rules whenever generating, reviewing, or explaining Viet
   - `screen_decree_141` — Free-read deterministic Decree 141/2026/NĐ-CP screener (HKD 1B VND e-invoice mandate & SME CIT exemption).
   - `screen_decree_441` — Free-read deterministic Decree 441/2026/NĐ-CP screener (high-tech CIT incentives & 5M VND cash-payment exceptions).
   - `check_vat_2027` — Free-read deterministic Vietnam VAT 2027 cutover (`8% -> 10%` on `2027-01-01`) & Law 48/2024/QH15 rate checker.
+  - `check_pit_bhxh_2026` — Free-read deterministic Vietnam PIT (Law 109/2025/QH15 & Decree 253/2026/NĐ-CP Art. 50(2) 5M VND short-term threshold) & compulsory BHXH/BHYT/BHTN checker.
 - **Execution, Watch, Regulatory Impact & Business Risk (`5 Paid` tools — `4 Read-Only`, `1 Write`):**
   - `check_obligations` *(Read-Only)* — deterministic `human_approved` Compliance Rules backed by Gold `source_version_ids`.
   - `subscribe_changes` *(Write — sole write tool)* — Legal Watch in-app or HTTPS webhook subscription (`subscription_scope`, `delivery_mode`, public `https://` SSRF-safe `webhook_url`, one-time `signing_secret_once`, verify incoming `HMAC-SHA256` signatures over raw unparsed request body bytes).

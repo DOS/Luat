@@ -142,8 +142,8 @@ describe("Official Legal Templates constants, ID validation, and URL sanitizatio
       true
     );
 
-    assert.equal(CANONICAL_MCP_TOOL_NAMES.length, 25);
-    assert.equal(EXPECTED_MCP_TOOL_COUNT, 25);
+    assert.equal(CANONICAL_MCP_TOOL_NAMES.length, 26);
+    assert.equal(EXPECTED_MCP_TOOL_COUNT, 26);
     assert.equal(CANONICAL_MCP_TOOL_NAMES[14], "search_templates");
     assert.equal(CANONICAL_MCP_TOOL_NAMES[15], "get_template");
   });

@@ -25,7 +25,7 @@ English guide: [README.md](./README.md)
   - Rủi ro doanh nghiệp & hóa đơn nhà cung cấp: `check_business_risk`, `check_invoice_vendor_risk`
   - Mã HS & 21 biểu thuế FTA Việt Nam: `search_hs_codes`, `get_hs_tariff`
   - Thủ tục hành chính DVCQG (TTHC): `search_procedures`, `get_procedure`
-  - Sàng lọc thuế 2026–2027 (NĐ 141, NĐ 441 & VAT 2027): `screen_decree_141`, `screen_decree_441`, `check_vat_2027`
+  - Sàng lọc thuế 2026–2027 (NĐ 141, NĐ 441 & VAT 2027): `screen_decree_141`, `screen_decree_441`, `check_vat_2027`, `check_pit_bhxh_2026`
 
 ### 2. Lệnh trong Command Palette & Lệnh Runtime
 

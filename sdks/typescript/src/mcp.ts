@@ -22,6 +22,8 @@ import type {
   CheckEffectivenessParams,
   CheckInvoiceVendorRiskRequest,
   CheckObligationsParams,
+  CheckPitBhxh2026Input,
+  CheckPitBhxh2026McpOutput,
   CheckVat2027Input,
   CheckVat2027McpOutput,
   CompareVersionsParams,
@@ -51,6 +53,9 @@ import type {
   VerifyCitationParams,
 } from "./types.js";
 import {
+  PIT_BHXH_REGIONS,
+  PIT_BHXH_WORKER_TYPES,
+  PIT_TAX_RESIDENCIES,
   VAT_CUTOVER_CATEGORIES,
   VAT_TAX_METHODS,
   VAT_TRANSACTION_TYPES,
@@ -84,6 +89,7 @@ export const COMPLIANCE_SCREENER_MCP_TOOL_NAMES = [
   "screen_decree_141",
   "screen_decree_441",
   "check_vat_2027",
+  "check_pit_bhxh_2026",
 ] as const;
 export type ComplianceScreenerMcpToolName =
   (typeof COMPLIANCE_SCREENER_MCP_TOOL_NAMES)[number];
@@ -92,10 +98,25 @@ const ISO_DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const VAT_CATEGORY_SET = new Set<string>(VAT_CUTOVER_CATEGORIES);
 const VAT_TX_TYPE_SET = new Set<string>(VAT_TRANSACTION_TYPES);
 const VAT_TAX_METHOD_SET = new Set<string>(VAT_TAX_METHODS);
+const PIT_WORKER_TYPE_SET = new Set<string>(PIT_BHXH_WORKER_TYPES);
+const PIT_TAX_RESIDENCY_SET = new Set<string>(PIT_TAX_RESIDENCIES);
+const PIT_REGION_SET = new Set<string>(PIT_BHXH_REGIONS);
 
 function assertIsoDate(value: string, fieldName: string): void {
   if (typeof value !== "string" || !ISO_DATE_RE.test(value)) {
     throw new Error(`${fieldName} must be a valid ISO date (YYYY-MM-DD)`);
+  }
+  const [yRaw, mRaw, dRaw] = value.split("-");
+  const year = Number(yRaw);
+  const month = Number(mRaw);
+  const day = Number(dRaw);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (
+    dt.getUTCFullYear() !== year ||
+    dt.getUTCMonth() !== month - 1 ||
+    dt.getUTCDate() !== day
+  ) {
+    throw new Error(`${fieldName} must be a valid calendar ISO date (YYYY-MM-DD)`);
   }
 }
 
@@ -578,6 +599,105 @@ export class DosLawMcpClient {
       );
     }
     return this.callTool<CheckVat2027McpOutput>("check_vat_2027", {
+      ...params,
+    });
+  }
+
+  async checkPitBhxh2026(
+    params: CheckPitBhxh2026Input
+  ): Promise<CheckPitBhxh2026McpOutput> {
+    if (!params || typeof params !== "object") {
+      throw new Error("checkPitBhxh2026 requires an input object");
+    }
+    assertIsoDate(params.as_of_date, "checkPitBhxh2026.as_of_date");
+    if (
+      typeof params.gross_salary_vnd !== "number" ||
+      !Number.isFinite(params.gross_salary_vnd) ||
+      params.gross_salary_vnd < 0 ||
+      params.gross_salary_vnd > 10_000_000_000
+    ) {
+      throw new Error(
+        "checkPitBhxh2026 gross_salary_vnd must be a finite number between 0 and 10,000,000,000"
+      );
+    }
+    if (
+      params.insurance_salary_vnd !== undefined &&
+      (typeof params.insurance_salary_vnd !== "number" ||
+        !Number.isFinite(params.insurance_salary_vnd) ||
+        params.insurance_salary_vnd < 0 ||
+        params.insurance_salary_vnd > 10_000_000_000)
+    ) {
+      throw new Error(
+        "checkPitBhxh2026 insurance_salary_vnd must be a finite number between 0 and 10,000,000,000"
+      );
+    }
+    if (
+      params.worker_type !== undefined &&
+      !PIT_WORKER_TYPE_SET.has(params.worker_type)
+    ) {
+      throw new Error(
+        `checkPitBhxh2026 worker_type must be one of: ${PIT_BHXH_WORKER_TYPES.join(", ")}`
+      );
+    }
+    if (
+      params.tax_residency !== undefined &&
+      !PIT_TAX_RESIDENCY_SET.has(params.tax_residency)
+    ) {
+      throw new Error(
+        `checkPitBhxh2026 tax_residency must be one of: ${PIT_TAX_RESIDENCIES.join(", ")}`
+      );
+    }
+    if (params.region !== undefined && !PIT_REGION_SET.has(params.region)) {
+      throw new Error(
+        `checkPitBhxh2026 region must be one of: ${PIT_BHXH_REGIONS.join(", ")}`
+      );
+    }
+    if (
+      params.dependents_count !== undefined &&
+      (typeof params.dependents_count !== "number" ||
+        !Number.isInteger(params.dependents_count) ||
+        params.dependents_count < 0 ||
+        params.dependents_count > 20)
+    ) {
+      throw new Error(
+        "checkPitBhxh2026 dependents_count must be an integer between 0 and 20"
+      );
+    }
+    if (
+      params.payments_per_month !== undefined &&
+      (typeof params.payments_per_month !== "number" ||
+        !Number.isInteger(params.payments_per_month) ||
+        params.payments_per_month < 1 ||
+        params.payments_per_month > 31)
+    ) {
+      throw new Error(
+        "checkPitBhxh2026 payments_per_month must be an integer between 1 and 31"
+      );
+    }
+    if (
+      params.has_valid_pit_commitment !== undefined &&
+      typeof params.has_valid_pit_commitment !== "boolean"
+    ) {
+      throw new Error(
+        "checkPitBhxh2026 has_valid_pit_commitment must be a boolean"
+      );
+    }
+    if (
+      params.individual_withholding_request !== undefined &&
+      typeof params.individual_withholding_request !== "boolean"
+    ) {
+      throw new Error(
+        "checkPitBhxh2026 individual_withholding_request must be a boolean"
+      );
+    }
+    if (
+      params.locale !== undefined &&
+      params.locale !== "vi" &&
+      params.locale !== "en"
+    ) {
+      throw new Error("checkPitBhxh2026 locale must be 'vi' or 'en'");
+    }
+    return this.callTool<CheckPitBhxh2026McpOutput>("check_pit_bhxh_2026", {
       ...params,
     });
   }

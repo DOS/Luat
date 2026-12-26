@@ -1806,3 +1806,130 @@ Decree141Verdict = Literal[
 ]
 Decree441AdvisorMode = Literal["cit_incentive", "cash_exception"]
 Decree441Verdict = Literal["eligible", "conditional", "not_eligible"]
+
+PitBhxhWorkerType = Literal[
+    "vn_employee_contract_3m_plus",
+    "vn_employee_contract_1m_to_3m",
+    "vn_part_time_3m_plus",
+    "vn_part_time_1m_to_3m",
+    "foreign_employee_contract_12m_plus",
+    "short_term_service_under_1m",
+]
+PIT_BHXH_WORKER_TYPES: tuple[PitBhxhWorkerType, ...] = (
+    "vn_employee_contract_3m_plus",
+    "vn_employee_contract_1m_to_3m",
+    "vn_part_time_3m_plus",
+    "vn_part_time_1m_to_3m",
+    "foreign_employee_contract_12m_plus",
+    "short_term_service_under_1m",
+)
+
+PitTaxResidency = Literal["resident", "non_resident"]
+PIT_TAX_RESIDENCIES: tuple[PitTaxResidency, ...] = ("resident", "non_resident")
+
+PitBhxhRegion = Literal["I", "II", "III", "IV"]
+PIT_BHXH_REGIONS: tuple[PitBhxhRegion, ...] = ("I", "II", "III", "IV")
+
+PitBhxhStatus = Literal["calculated", "caution", "verify_with_accountant"]
+
+PitRegime = Literal[
+    "law_109_2025_5_bracket",
+    "legacy_2025_7_bracket",
+    "flat_20_non_resident",
+    "withholding_10_short_term",
+]
+
+
+class CheckPitBhxh2026Input(TypedDict):
+    as_of_date: str
+    gross_salary_vnd: int | float
+    worker_type: NotRequired[PitBhxhWorkerType]
+    tax_residency: NotRequired[PitTaxResidency]
+    region: NotRequired[PitBhxhRegion]
+    insurance_salary_vnd: NotRequired[int | float]
+    dependents_count: NotRequired[int]
+    payments_per_month: NotRequired[int]
+    has_valid_pit_commitment: NotRequired[bool]
+    individual_withholding_request: NotRequired[bool]
+    locale: NotRequired[LegalLocale]
+
+
+class PitBracketLine(TypedDict):
+    bracket: int
+    from_vnd: float
+    to_vnd: float | None
+    rate_percent: float
+    taxable_portion_vnd: float
+    tax_amount_vnd: float
+
+
+class InsuranceContributionBreakdown(TypedDict):
+    compulsory_bhxh: bool
+    compulsory_bhyt: bool
+    compulsory_bhtn: bool
+    declared_insurance_salary_vnd: float
+    reference_level_vnd: float
+    regional_minimum_wage_vnd: float
+    bhxh_bhyt_cap_vnd: float
+    bhtn_cap_vnd: float
+    bhxh_bhyt_base_vnd: float
+    bhtn_base_vnd: float
+    employee_bhxh_rate_percent: float
+    employee_bhyt_rate_percent: float
+    employee_bhtn_rate_percent: float
+    employee_total_rate_percent: float
+    employee_bhxh_vnd: float
+    employee_bhyt_vnd: float
+    employee_bhtn_vnd: float
+    employee_total_vnd: float
+    employer_bhxh_rate_percent: float
+    employer_bhyt_rate_percent: float
+    employer_bhtn_rate_percent: float
+    employer_total_rate_percent: float
+    employer_bhxh_vnd: float
+    employer_bhyt_vnd: float
+    employer_bhtn_vnd: float
+    employer_total_vnd: float
+
+
+class PitCalculationBreakdown(TypedDict):
+    pit_regime: PitRegime
+    gross_salary_vnd: float
+    employee_insurance_deduction_vnd: float
+    personal_deduction_vnd: float
+    dependent_deduction_per_person_vnd: float
+    dependents_count: int
+    dependent_deduction_total_vnd: float
+    total_deductions_vnd: float
+    taxable_income_vnd: float
+    pit_amount_vnd: float
+    effective_pit_rate_percent: float
+    marginal_pit_rate_percent: float
+    brackets: list[PitBracketLine]
+
+
+class PayrollSummary(TypedDict):
+    gross_salary_vnd: float
+    employee_insurance_vnd: float
+    pit_vnd: float
+    net_take_home_vnd: float
+    employer_insurance_vnd: float
+    total_employer_cost_vnd: float
+
+
+class CheckPitBhxh2026Result(TypedDict):
+    status: PitBhxhStatus
+    as_of_date: str
+    regime_badge: str
+    headline: str
+    summary: str
+    matched_rule_codes: list[str]
+    insurance: NotRequired[InsuranceContributionBreakdown]
+    pit: NotRequired[PitCalculationBreakdown]
+    payroll: NotRequired[PayrollSummary]
+    reasons: list[str]
+    warnings: list[str]
+    compliance_checklist: list[str]
+    citations: list[ComplianceScreenerCitation]
+    requires_accountant_verification: Literal[True]
+    disclaimer: str

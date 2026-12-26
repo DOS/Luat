@@ -238,6 +238,7 @@ try {
 | 23 | `screen_decree_141` | Miễn phí | Chỉ đọc | Tự động (`never`) |
 | 24 | `screen_decree_441` | Miễn phí | Chỉ đọc | Tự động (`never`) |
 | 25 | `check_vat_2027` | Miễn phí | Chỉ đọc | Tự động (`never`) |
+| 26 | `check_pit_bhxh_2026` | Miễn phí | Chỉ đọc | Tự động (`never`) |
 
 ---
 

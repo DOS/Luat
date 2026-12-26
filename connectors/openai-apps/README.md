@@ -199,6 +199,7 @@ Aligned 1:1 with [`mcp/tools.json`](../../mcp/tools.json) and [`apps-sdk-manifes
 | 23 | `screen_decree_141` | Free | `never` | `true` | `true` | `false` | `false` |
 | 24 | `screen_decree_441` | Free | `never` | `true` | `true` | `false` | `false` |
 | 25 | `check_vat_2027` | Free | `never` | `true` | `true` | `false` | `false` |
+| 26 | `check_pit_bhxh_2026` | Free | `never` | `true` | `true` | `false` | `false` |
 
 ---
 

@@ -141,8 +141,8 @@ describe("22-MCP Connector Parity: Gemini CLI Extension, OpenAI Apps SDK & Claud
   const canonicalTools = mcpManifest.tools.map((t) => t.name);
   const mcpToolMap = new Map(mcpManifest.tools.map((t) => [t.name, t]));
 
-  it("confirms canonical mcp/tools.json defines 25 tools (20 Free / 5 Paid, 24 Read-Only / 1 Write)", () => {
-    assert.equal(canonicalTools.length, 25);
+  it("confirms canonical mcp/tools.json defines 25 tools (21 Free / 5 Paid, 25 Read-Only / 1 Write)", () => {
+    assert.equal(canonicalTools.length, 26);
     for (const toolName of [
       "search_hs_codes",
       "get_hs_tariff",
@@ -158,9 +158,9 @@ describe("22-MCP Connector Parity: Gemini CLI Extension, OpenAI Apps SDK & Claud
     assert.equal(geminiExt.name, "dos-law");
     assert.equal(geminiExt.contextFileName, "GEMINI.md");
     assert.equal(geminiExt.mcpServers?.["dos-law"]?.httpUrl, CANONICAL_MCP_ENDPOINT);
-    assert.ok(geminiExt.description.includes("25 structured tools"));
-    assert.ok(geminiExt.description.includes("20 Free / 5 Paid"));
-    assert.ok(geminiExt.description.includes("24 Read-Only / 1 Write"));
+    assert.ok(geminiExt.description.includes("26 structured tools"));
+    assert.ok(geminiExt.description.includes("21 Free / 5 Paid"));
+    assert.ok(geminiExt.description.includes("25 Read-Only / 1 Write"));
     assert.ok(geminiExt.description.includes(DVCQG_ORIGIN));
     assert.ok(geminiExt.description.includes(EN_DISCLAIMER));
 
@@ -186,10 +186,10 @@ describe("22-MCP Connector Parity: Gemini CLI Extension, OpenAI Apps SDK & Claud
     assert.equal(vertex.guardrails?.vbhnPrimarySourceCheckRequired, true);
     assert.equal(vertex.guardrails?.nonProfessionalAdviceDisclaimerRequired, true);
     assert.deepEqual(vertex.guardrails?.toolSummary, {
-      total: 25,
-      free: 20,
+      total: 26,
+      free: 21,
       paid: 5,
-      readOnly: 24,
+      readOnly: 25,
       write: 1,
     });
     assertGuardrails(vertex.systemInstruction ?? "", "vertex-ai-tool.json systemInstruction");
@@ -261,10 +261,10 @@ describe("22-MCP Connector Parity: Gemini CLI Extension, OpenAI Apps SDK & Claud
     assert.equal(appsSdk.guardrails?.vbhn_primary_source_check_required, true);
     assert.equal(appsSdk.guardrails?.non_professional_advice_disclaimer_required, true);
     assert.deepEqual(appsSdk.guardrails?.tool_summary, {
-      total: 25,
-      free: 20,
+      total: 26,
+      free: 21,
       paid: 5,
-      read_only: 24,
+      read_only: 25,
       write: 1,
     });
     assert.deepEqual(
@@ -280,18 +280,18 @@ describe("22-MCP Connector Parity: Gemini CLI Extension, OpenAI Apps SDK & Claud
       .filter((t) => t.annotations?.readOnlyHint === false)
       .map((t) => t.name);
 
-    assert.equal(freeTools.length, 20);
+    assert.equal(freeTools.length, 21);
     assert.deepEqual(paidTools, EXPECTED_PAID_TOOLS);
-    assert.equal(readOnlyTools.length, 24);
+    assert.equal(readOnlyTools.length, 25);
     assert.deepEqual(writeTools, EXPECTED_WRITE_TOOLS);
 
     const chatgpt = readJson("connectors/openai-apps/chatgpt-connector.json");
     assert.equal(chatgpt.mcp?.server_url, CANONICAL_MCP_ENDPOINT);
-    assert.equal(chatgpt.tools?.count, 25);
-    assert.equal(chatgpt.tools?.free_count, 20);
+    assert.equal(chatgpt.tools?.count, 26);
+    assert.equal(chatgpt.tools?.free_count, 21);
     assert.equal(chatgpt.tools?.paid_count, 5);
     assert.deepEqual(chatgpt.tools?.all, canonicalTools);
-    assert.equal(chatgpt.tools?.read_only?.length, 24);
+    assert.equal(chatgpt.tools?.read_only?.length, 25);
     assert.deepEqual(chatgpt.tools?.write_requires_confirmation, EXPECTED_WRITE_TOOLS);
     assert.ok(chatgpt.description.includes(DVCQG_ORIGIN));
     assert.ok(chatgpt.description.includes(EN_DISCLAIMER));
@@ -301,7 +301,7 @@ describe("22-MCP Connector Parity: Gemini CLI Extension, OpenAI Apps SDK & Claud
     const responsesMcp = readJson("connectors/openai-apps/responses-mcp.json");
     assert.equal(responsesMcp.server_url, CANONICAL_MCP_ENDPOINT);
     assert.deepEqual(responsesMcp.allowed_tools, canonicalTools);
-    assert.equal(responsesMcp.require_approval?.never?.tool_names?.length, 24);
+    assert.equal(responsesMcp.require_approval?.never?.tool_names?.length, 25);
     assert.deepEqual(responsesMcp.require_approval?.always?.tool_names, EXPECTED_WRITE_TOOLS);
   });
 

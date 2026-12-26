@@ -4,17 +4,17 @@
   "displayName": "DOS Law — Vietnamese Bitemporal Legal Intelligence & Business Risk",
   "version": "0.55.0",
   "license": "Apache-2.0",
-  "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 25 canonical Vietnamese legal, Vietnam HS Code & FTA Tariff (21 regimes), Administrative Procedures (TTHC, https://dichvucong.gov.vn/), Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), regulatory impact, deterministic tax compliance screeners, and business risk tools (20 Free / 5 Paid, 24 Read-Only / 1 Write). Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
+  "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 26 canonical Vietnamese legal, Vietnam HS Code & FTA Tariff (21 regimes), Administrative Procedures (TTHC, https://dichvucong.gov.vn/), Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), regulatory impact, deterministic tax compliance screeners, and business risk tools (21 Free / 5 Paid, 25 Read-Only / 1 Write). Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
   "guardrails": {
     "dvcqgSourceUrlPrefix": "https://dichvucong.gov.vn/",
     "failClosedOnLegalBasisDrift": true,
     "vbhnPrimarySourceCheckRequired": true,
     "nonProfessionalAdviceDisclaimerRequired": true,
     "toolSummary": {
-      "total": 25,
-      "free": 20,
+      "total": 26,
+      "free": 21,
       "paid": 5,
-      "readOnly": 24,
+      "readOnly": 25,
       "write": 1
     }
   },
@@ -142,6 +142,10 @@
     "check_vat_2027": {
       "method": "MCP",
       "path": "/mcp/law#check_vat_2027"
+    },
+    "check_pit_bhxh_2026": {
+      "method": "MCP",
+      "path": "/mcp/law#check_pit_bhxh_2026"
     }
   },
   "tools": [
@@ -1073,22 +1077,66 @@
             "properties": {
               "mode": {
                 "type": "string",
-                "enum": ["hkd_einvoice", "sme_cit_exemption"]
+                "enum": [
+                  "hkd_einvoice",
+                  "sme_cit_exemption"
+                ]
               },
-              "locale": { "type": "string", "enum": ["vi", "en"] },
-              "entity_type": { "type": "string", "enum": ["hkd", "individual"] },
-              "enterprise_type": { "type": "string", "enum": ["micro_sme", "newly_established_sme", "converted_from_hkd"] },
-              "tax_period_year": { "type": "integer" },
-              "annual_revenue_vnd": { "type": "integer" },
-              "currently_using_einvoice": { "type": "boolean" },
-              "uses_pos_cash_register": { "type": "boolean" },
-              "first_crossed_in_tax_period": { "type": "boolean" },
-              "operating_months_in_reference_period": { "type": "integer" },
-              "has_accounting_books_and_invoices": { "type": "boolean" },
-              "is_subsidiary_or_related_to_ineligible_enterprise": { "type": "boolean" },
-              "has_excluded_income": { "type": "boolean" },
-              "established_in_tax_period": { "type": "boolean" },
-              "first_period_revenue_is_actual": { "type": "boolean" }
+              "locale": {
+                "type": "string",
+                "enum": [
+                  "vi",
+                  "en"
+                ]
+              },
+              "entity_type": {
+                "type": "string",
+                "enum": [
+                  "hkd",
+                  "individual"
+                ]
+              },
+              "enterprise_type": {
+                "type": "string",
+                "enum": [
+                  "micro_sme",
+                  "newly_established_sme",
+                  "converted_from_hkd"
+                ]
+              },
+              "tax_period_year": {
+                "type": "integer"
+              },
+              "annual_revenue_vnd": {
+                "type": "integer"
+              },
+              "currently_using_einvoice": {
+                "type": "boolean"
+              },
+              "uses_pos_cash_register": {
+                "type": "boolean"
+              },
+              "first_crossed_in_tax_period": {
+                "type": "boolean"
+              },
+              "operating_months_in_reference_period": {
+                "type": "integer"
+              },
+              "has_accounting_books_and_invoices": {
+                "type": "boolean"
+              },
+              "is_subsidiary_or_related_to_ineligible_enterprise": {
+                "type": "boolean"
+              },
+              "has_excluded_income": {
+                "type": "boolean"
+              },
+              "established_in_tax_period": {
+                "type": "boolean"
+              },
+              "first_period_revenue_is_actual": {
+                "type": "boolean"
+              }
             }
           }
         },
@@ -1101,29 +1149,74 @@
               "mode"
             ],
             "properties": {
-              "mode": { "type": "string", "enum": ["cit_incentive", "cash_exception"] },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "cit_incentive",
+                  "cash_exception"
+                ]
+              },
               "entity_category": {
                 "type": "string",
-                "enum": ["strategic_tech", "high_tech_group_1", "rd_center", "high_tech_manufacturing", "ordinary_software_ai"]
+                "enum": [
+                  "strategic_tech",
+                  "high_tech_group_1",
+                  "rd_center",
+                  "high_tech_manufacturing",
+                  "ordinary_software_ai"
+                ]
               },
-              "has_valid_certificate": { "type": "boolean" },
-              "certificate_granted_date": { "type": "string" },
-              "first_revenue_date": { "type": "string" },
-              "first_taxable_income_date": { "type": "string" },
-              "assessment_date": { "type": "string" },
-              "prior_incentive_applied": { "type": "boolean" },
-              "separate_accounting_maintained": { "type": "boolean" },
+              "has_valid_certificate": {
+                "type": "boolean"
+              },
+              "certificate_granted_date": {
+                "type": "string"
+              },
+              "first_revenue_date": {
+                "type": "string"
+              },
+              "first_taxable_income_date": {
+                "type": "string"
+              },
+              "assessment_date": {
+                "type": "string"
+              },
+              "prior_incentive_applied": {
+                "type": "boolean"
+              },
+              "separate_accounting_maintained": {
+                "type": "boolean"
+              },
               "expense_category": {
                 "type": "string",
-                "enum": ["agri_direct_producer", "individual_hkd_bang_ke", "remote_payroll_bonus", "general_business_expense"]
+                "enum": [
+                  "agri_direct_producer",
+                  "individual_hkd_bang_ke",
+                  "remote_payroll_bonus",
+                  "general_business_expense"
+                ]
               },
-              "tax_period_year": { "type": "integer" },
-              "same_day_same_seller_amount_vnd": { "type": "number" },
-              "seller_resides_in_difficult_area": { "type": "boolean" },
-              "meets_bang_ke_threshold": { "type": "boolean" },
-              "employee_resides_in_difficult_area": { "type": "boolean" },
-              "employee_works_in_difficult_area": { "type": "boolean" },
-              "has_supporting_vouchers": { "type": "boolean" }
+              "tax_period_year": {
+                "type": "integer"
+              },
+              "same_day_same_seller_amount_vnd": {
+                "type": "number"
+              },
+              "seller_resides_in_difficult_area": {
+                "type": "boolean"
+              },
+              "meets_bang_ke_threshold": {
+                "type": "boolean"
+              },
+              "employee_resides_in_difficult_area": {
+                "type": "boolean"
+              },
+              "employee_works_in_difficult_area": {
+                "type": "boolean"
+              },
+              "has_supporting_vouchers": {
+                "type": "boolean"
+              }
             }
           }
         },
@@ -1155,13 +1248,116 @@
               },
               "transaction_type": {
                 "type": "string",
-                "enum": ["goods_sale", "service_completion", "construction_handover", "periodic_reconciliation", "advance_payment"]
+                "enum": [
+                  "goods_sale",
+                  "service_completion",
+                  "construction_handover",
+                  "periodic_reconciliation",
+                  "advance_payment"
+                ]
               },
-              "supply_date": { "type": "string" },
-              "invoice_date": { "type": "string" },
-              "tax_method": { "type": "string", "enum": ["credit", "direct_revenue"] },
-              "net_amount_vnd": { "type": "number" },
-              "locale": { "type": "string", "enum": ["vi", "en"] }
+              "supply_date": {
+                "type": "string"
+              },
+              "invoice_date": {
+                "type": "string"
+              },
+              "tax_method": {
+                "type": "string",
+                "enum": [
+                  "credit",
+                  "direct_revenue"
+                ]
+              },
+              "net_amount_vnd": {
+                "type": "number"
+              },
+              "locale": {
+                "type": "string",
+                "enum": [
+                  "vi",
+                  "en"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "check_pit_bhxh_2026",
+          "description": "Deterministic Vietnam PIT (Law 109/2025/QH15: 5-bracket progressive schedule + 15.5M/6.2M deductions from 2026-01-01 vs. legacy 2025 7-bracket; Decree 253/2026/NĐ-CP Art. 50(2) raising short-term 10% withholding threshold from 2M to 5M VND/payment from 2026-07-01) and compulsory BHXH/BHYT/BHTN checker (Law 41/2024/QH15, Law 74/2025/QH15) with exact statutory citations and mandatory requires_accountant_verification: true.",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "as_of_date",
+              "gross_salary_vnd"
+            ],
+            "properties": {
+              "as_of_date": {
+                "type": "string",
+                "description": "Evaluation date in YYYY-MM-DD format."
+              },
+              "worker_type": {
+                "type": "string",
+                "enum": [
+                  "vn_employee_contract_3m_plus",
+                  "vn_employee_contract_1m_to_3m",
+                  "vn_part_time_3m_plus",
+                  "vn_part_time_1m_to_3m",
+                  "foreign_employee_contract_12m_plus",
+                  "short_term_service_under_1m"
+                ],
+                "description": "Worker contract classification."
+              },
+              "tax_residency": {
+                "type": "string",
+                "enum": [
+                  "resident",
+                  "non_resident"
+                ],
+                "description": "PIT tax residency status."
+              },
+              "region": {
+                "type": "string",
+                "enum": [
+                  "I",
+                  "II",
+                  "III",
+                  "IV"
+                ],
+                "description": "Vietnam regional minimum wage region (I-IV)."
+              },
+              "gross_salary_vnd": {
+                "type": "number",
+                "description": "Monthly gross salary or short-term payment amount in VND (0..10,000,000,000)."
+              },
+              "insurance_salary_vnd": {
+                "type": "number",
+                "description": "Optional declared monthly insurance contribution salary in VND."
+              },
+              "dependents_count": {
+                "type": "integer",
+                "description": "Number of registered dependents (0..20)."
+              },
+              "payments_per_month": {
+                "type": "integer",
+                "description": "Number of payments per month for short-term contracts (1..31)."
+              },
+              "has_valid_pit_commitment": {
+                "type": "boolean",
+                "description": "Decree 253/2026 Art. 50(2) / Circular 111/2013 Form 08/CK-TNCN commitment flag."
+              },
+              "individual_withholding_request": {
+                "type": "boolean",
+                "description": "Decree 253/2026 Art. 50(2) individual request to withhold 10% PIT below 5M VND."
+              },
+              "locale": {
+                "type": "string",
+                "enum": [
+                  "vi",
+                  "en"
+                ],
+                "description": "Response language locale."
+              }
             }
           }
         }

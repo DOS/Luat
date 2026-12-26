@@ -584,6 +584,17 @@ final class DosLawMcpClient
     }
 
     /**
+     * Call `check_pit_bhxh_2026` MCP tool for Vietnam PIT (Law 109/2025/QH15 & Decree 253/2026/NĐ-CP) and compulsory BHXH/BHYT/BHTN screening.
+     *
+     * @param array<string, mixed> $arguments
+     * @return array<string, mixed>
+     */
+    public function checkPitBhxh2026(array $arguments): array
+    {
+        return $this->callTool('check_pit_bhxh_2026', $arguments);
+    }
+
+    /**
      * Extract structuredContent from a `tools/call` response.
      *
      * @param array<string, mixed> $toolCallResult
