@@ -96,6 +96,16 @@ const ALLOWED_HTTPS_HOSTS = Object.freeze(["api.dos.ai", "beta-api.dos.ai"]);
 const ALLOWED_LOOPBACK_HOSTS = Object.freeze(["localhost", "127.0.0.1", "[::1]"]);
 const VALID_MENU_IDS = Object.freeze(CONTEXT_MENU_ITEMS.map((item) => item.id));
 const SENSITIVE_KEY_PATTERN = /^(x[-_])?api[-_]?key$|^authorization$|^access[-_]?token$|^secret$/i;
+const QUERYLESS_LOOKUP_ACTIONS = new Set([
+  "entitlements",
+  "obligations",
+  "recent_changes",
+  "compare",
+  "article",
+  "as_of",
+  "related",
+  "impact",
+]);
 
 /**
  * Validates that an API base URL is pinned strictly to api.dos.ai, beta-api.dos.ai,
@@ -842,7 +852,9 @@ export function registerServiceWorker(chromeApi, deps = {}) {
             : typeof message.selectionText === "string"
               ? message.selectionText.trim()
               : "";
-        if (!query) {
+        const lookupAction =
+          typeof message.action === "string" ? message.action.trim().toLowerCase() : "";
+        if (!query && !QUERYLESS_LOOKUP_ACTIONS.has(lookupAction)) {
           return { ok: false, error: "Lookup query must be a non-empty string." };
         }
 

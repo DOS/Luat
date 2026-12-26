@@ -1553,6 +1553,10 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Chủ đầu tư căn hộ quy định không được thanh toán bằng tiền mặt 50 triệu đồng.",
       "Công ty không chấp nhận thanh toán tiền mặt cho hóa đơn 20 triệu đồng.",
       "Off-plan apartment installments of 200,000,000 VND must not be paid in cash.",
+      "Real estate developer notice: Cash payments are prohibited under Art. 48.",
+      "Real estate sales office: Cash payment is not accepted.",
+      "Chủ đầu tư căn hộ: Nghiêm cấm việc thanh toán bằng tiền mặt.",
+      "Chủ đầu tư căn hộ: Không được phép thanh toán bằng tiền mặt.",
     ]) {
       const res = scanVietnamVerticalCompliance(safeCashText, { asOfDate: "2026-07-01" });
       assert.equal(
@@ -1702,5 +1706,66 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       { asOfDate: "2019-06-01" }
     );
     assert.equal(pre2019.decision, "ALLOW");
+
+    // 17. Real HS codes in chapters 19-21 (19011020, 2101.11.11) must NOT be dropped as calendar dates
+    const hsCh19_21 = detect545TthcAndHsInText(
+      "Khai báo Mã HS: 19011020 và sản phẩm 2101.11.11 áp dụng EVFTA.",
+      "2026-07-01"
+    );
+    assert.deepEqual(
+      hsCh19_21.hs.map((h) => h.code),
+      ["21011111", "19011020"]
+    );
+
+    // 18. Foreign currencies (USD) and non-monetary "500 million users" must NOT misparse as VND
+    assert.deepEqual(extractVndAmounts("Our payment app has 500 million users."), []);
+    assert.equal(
+      scanVietnamVerticalCompliance("Our payment app has 500 million users.", { asOfDate: "2026-07-01" }).decision,
+      "ALLOW"
+    );
+    assert.deepEqual(extractVndAmounts("Chuyển khoản 10 triệu USD"), []);
+    const usdTransfer = scanVietnamVerticalCompliance("Chuyển khoản 10 triệu USD.", {
+      asOfDate: "2026-07-01",
+    });
+    assert.ok(usdTransfer.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_TRIGGERED"));
+
+    // 19. Ordinary land-use-right transfer (not off-plan) must NOT trigger off-plan 30% initial cap
+    const landTransfer = scanVietnamVerticalCompliance(
+      "Chuyển nhượng quyền sử dụng đất, thanh toán đợt 1 50%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      landTransfer.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"),
+      false
+    );
+
+    // 20. Per-clause FDI context: domestic 70% clause + separate FDI 50% clause must ALLOW
+    const mixedFdiDoc = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ trong nước thu trước bàn giao 70%. Chủ đầu tư FDI thu trước bàn giao 50%.",
+      { vertical: "real_estate", asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      mixedFdiDoc.findings.some((f) => f.code === "RE_PRE_HANDOVER_FDI_EXCEEDS_50_PCT"),
+      false
+    );
+
+    // 21. Mixed <=10M + 50M OTP-only clause must still trigger critical biometric bypass HOLD
+    const mixedOtpBypass = scanVietnamVerticalCompliance(
+      "Chuyển khoản OTP-only cho giao dịch đến 10 triệu đồng và cả giao dịch 50 triệu đồng.",
+      { vertical: "fintech_aml", asOfDate: "2026-07-01" }
+    );
+    assert.ok(mixedOtpBypass.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION"));
+
+    // 22. Negated cosmetic curative statement must NOT false-positive, while later real claim IS caught
+    const negatedCosmetic = scanVietnamVerticalCompliance(
+      "Mỹ phẩm này không có tác dụng chữa bệnh.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(negatedCosmetic.decision, "ALLOW");
+    const negatedThenReal = scanVietnamVerticalCompliance(
+      "Mỹ phẩm này không có tác dụng chữa bệnh, nhưng chữa khỏi nám tận gốc trong 3 ngày.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(negatedThenReal.findings.some((f) => f.code === "HC_PROHIBITED_CURATIVE_CLAIM"));
   });
 });

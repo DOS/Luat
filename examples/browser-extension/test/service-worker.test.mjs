@@ -898,14 +898,21 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     assert.match(fetchCalls[0].url, /\/v1\/law\/procedures\/2\.002043/);
     assert.match(fetchCalls[1].url, /\/v1\/law\/hs-codes\/84713020/);
 
-    // 3. 22-tool parity lookup action (entitlements)
+    // 3. 22-tool parity lookup actions work WITHOUT dummy query (entitlements & obligations)
     const entRes = await sendMockMessage(onMessage, {
       type: MESSAGE_TYPES.LOOKUP,
       action: "entitlements",
-      query: "entitlements",
     });
     assert.equal(entRes.response.ok, true);
     assert.equal(entRes.response.data.tier, "usage_based_cloud");
+
+    const obligRes = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      action: "obligations",
+      periodYm: "2026-07",
+      entityProfile: { entity_type: "sme" },
+    });
+    assert.equal(obligRes.response.ok, true);
 
     // 4. Live scan with zero detected TTHC/HS codes must set live_verified: false
     const noCodesLive = await sendMockMessage(onMessage, {
