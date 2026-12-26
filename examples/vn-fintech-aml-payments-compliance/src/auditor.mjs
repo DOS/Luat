@@ -1997,14 +1997,14 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
   const findings = [];
 
   const aml300Re =
-    /(?<![\d.,])300(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million)(?![\p{L}\p{N}]))/iu;
+    /(?<![\d.,])300(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))/iu;
   const amlContextRe =
     /(?:báo cáo|giao dịch(?:\s+có)?\s+giá trị lớn|giao dịch lớn|rửa tiền|\bAML\b|large[- ]value|reporting)/i;
   const amlHistoricalRe =
-    /(?:thay thế|replaced|formerly|previously|trước đây|tăng từ|raised from|old threshold)/i;
+    /(?:(?:formerly|previously|raised\s+from|increased\s+from|up\s+from|replaced(?:\s+the)?\s+(?:(?:old|prior|previous|former)\s+)?(?:(?:threshold|limit)\s+)?(?:of\s+)?|old\s+threshold(?:\s+of)?|trước\s+đây(?:\s+là)?|tăng\s+từ(?:\s+mức)?|thay\s+thế\s+(?:mức|ngưỡng))\s*(?:vnd\s*)?300(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))|(?<![\d.,])300(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))(?:\s*(?:vnd|đồng|dong))?\s*(?:to|->|→|lên|thành)\s*400(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}])))/iu;
 
   const waivedBioGlobalRe =
-    /(?:(?:sms\s*)?otp[- ]?only|chỉ\s*(?:cần|dùng)\s*(?:mã\s+|sms\s+)?otp|(?:không\s*(?:yêu cầu|bắt buộc|cần)|miễn)\s*(?:xác thực\s*)?sinh trắc học|sinh trắc học\s+(?:là\s+)?không\s+(?:bắt buộc|cần thiết|yêu cầu)|(?:(?<![\p{L}\p{N}])(?:not|never)|n['’]t)\s+(?:require|need|mandate)\s+(?:any\s+|mandatory\s+)?biometric|(?<![\p{L}\p{N}])no\s+biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:required|needed|necessary|mandatory)|biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:optional|not\s*(?:required|mandatory|compulsory|necessary|needed)|waived)|without\s*(?:mandatory\s*)?biometric)/giu;
+    /(?:(?:sms\s*)?otp[- ]?only|chỉ\s*(?:cần|dùng)\s*(?:mã\s+|sms\s+)?otp|(?:không\s*(?:yêu cầu|bắt buộc|cần|phải)|miễn|bỏ\s*qua)\s*(?:thực\s+hiện\s+)?(?:xác thực\s*)?sinh trắc học|sinh trắc học\s+(?:là\s+)?không\s+(?:bắt buộc|cần thiết|yêu cầu)|(?:bypass(?:ed|ing)?|skip(?:ped|ping)?|exempt(?:ed)?\s+from)\s+(?:mandatory\s+|strong\s+)?biometric|(?:(?<![\p{L}\p{N}])(?:not|never)|n['’]t)\s+(?:require|need|mandate)\s+(?:any\s+|mandatory\s+)?biometric|(?<![\p{L}\p{N}])no\s+biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:required|needed|necessary|mandatory)|biometric(?:\s+(?:authentication|verification|auth|check))?\s+(?:(?:is|are)\s+)?(?:optional|not\s*(?:required|mandatory|compulsory|necessary|needed)|waived|bypassed|skipped)|without\s*(?:mandatory\s*)?biometric)/giu;
   const bioProhibitionAfterWaiverRe =
     /(?:(?:is|are|(?:will|must|shall|should)\s+be|bị|sẽ\s+bị)\s+(?:prohibited|forbidden|disallowed|rejected|blocked|declined|denied|từ\s+chối|chặn|(?:nghiêm\s+)?cấm)|(?:is|are|will|shall|should)\s+(?:not|never)\s+(?:be\s+)?(?:permitted|allowed|accepted|used|processed|executed|approved)|(?:must\s+not|may\s+not|cannot|can['’]t|can\s+not)\s+(?:be\s+)?(?:used|accepted|permitted|allowed|processed|executed)|không\s+(?:được(?:\s+(?:phép|chấp\s+nhận|thực\s+hiện))?|chấp\s+nhận))/iu;
   const bioProhibitionBeforeWaiverRe =
@@ -2108,15 +2108,15 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
     return parts;
   };
   const below10mCapRe =
-    /(?:dưới|under|below|up\s*to|tối\s*đa|<=|≤|không\s*quá)\s*10(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million)(?![\p{L}\p{N}]))/iu;
+    /(?:dưới|under|below|less\s+than|up\s*to|at\s+most|not\s+exceeding|no\s+more\s+than|tối\s*đa|<=|≤|<|nhỏ\s+hơn|không\s+(?:vượt\s+)?quá)\s*10(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))/iu;
   const daily20mCapRe =
-    /(?<![\d.,])20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million)(?![\p{L}\p{N}]))/iu;
+    /(?<![\d.,])20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))/iu;
 
   const vat20mRe =
-    /(?<![\d.,])20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million)(?![\p{L}\p{N}]))/iu;
+    /(?<![\d.,])20(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million|mn|m|tr)(?![\p{L}\p{N}]))/iu;
   const vatContextRe = /(?:GTGT|\bVAT\b|khấu trừ|input\s*tax|hóa đơn|invoice|deductible)/i;
   const vatHistoricalRe =
-    /(?:previously|trước đây|trước\s*01\/07\/2025|giảm từ|lowered from|sinh trắc học|biometric|2345\/QĐ-NHNN)/i;
+    /(?:previously|formerly|trước đây|trước\s*01\/07\/2025|giảm từ|(?:lowered|reduced|decreased|changed|dropped|down)\s+from|từ\s*20(?:[\s.,]?000[\s.,]?000|\s*(?:triệu|trieu|million|mn|m|tr))(?![\p{L}\p{N}])(?:\s*(?:vnd|đồng|dong))?\s*xuống\s*5|sinh trắc học|biometric|2345\/QĐ-NHNN)/iu;
 
   let flaggedStaleAml = false;
   let flaggedWaivedBio = false;

@@ -759,6 +759,9 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       "Biometric verification is not mandatory for any transfer.",
       "Transfers of any amount do not require biometric verification.",
       "No biometric verification is required for transfers.",
+      "Transfers above 10,000,000 VND may bypass biometric verification.",
+      "Giao dịch trên 10.000.000 VND được bỏ qua xác thực sinh trắc học.",
+      "Giao dịch không phải thực hiện xác thực sinh trắc học.",
       "Xác thực sinh trắc học không bắt buộc đối với mọi giao dịch.",
       "Không chấp nhận giao dịch tiền mặt và miễn sinh trắc học cho giao dịch chuyển khoản.",
       `${"Compliant preamble. ".repeat(140)}Biometric authentication is waived for all wires.`,
@@ -794,14 +797,43 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       assert.ok(r.allFindings.some((f) => f.ruleId === "citation-expired-superseded"));
     }
 
-    // Per-clause threshold check: historical note in clause 1 must not hide stale 300M AML threshold in clause 2
-    const clauseScopedAml = await auditComplianceDocument({
-      content: "Decision 11/2023/QĐ-TTg replaced Decision 20/2013/QĐ-TTg; AML large-value reporting applies from 300,000,000 VND.",
+    // Per-clause threshold check: historical note in clause 1 (semicolon OR comma) must not hide stale 300M AML threshold
+    for (const staleAmlText of [
+      "Decision 11/2023/QĐ-TTg replaced Decision 20/2013/QĐ-TTg; AML large-value reporting applies from 300,000,000 VND.",
+      "Under Decision 11/2023/QĐ-TTg, which replaced Decision 20/2013/QĐ-TTg, AML large-value reporting applies from 300,000,000 VND.",
+      "AML large-value reporting applies from 300M VND.",
+    ]) {
+      const clauseScopedAml = await auditComplianceDocument({
+        content: staleAmlText,
+        asOfDate: "2026-07-01",
+        offline: true,
+      });
+      assert.equal(clauseScopedAml.decision, "HOLD", `Expected HOLD for: ${staleAmlText}`);
+      assert.ok(clauseScopedAml.allFindings.some((f) => f.ruleId === "policy-stale-aml-threshold"));
+    }
+
+    const staleVatShort = await auditComplianceDocument({
+      content: "Cash invoices under 20M VND remain VAT deductible.",
       asOfDate: "2026-07-01",
       offline: true,
     });
-    assert.equal(clauseScopedAml.decision, "HOLD");
-    assert.ok(clauseScopedAml.allFindings.some((f) => f.ruleId === "policy-stale-aml-threshold"));
+    assert.equal(staleVatShort.decision, "HOLD");
+    assert.ok(staleVatShort.allFindings.some((f) => f.ruleId === "policy-stale-vat-cashless-threshold"));
+
+    for (const compliantWording of [
+      "Transfers must not bypass biometric verification.",
+      "Giao dịch không được bỏ qua xác thực sinh trắc học.",
+      "OTP-only is permitted up to 10M VND while the daily total stays under 20M VND.",
+      "Giao dịch không vượt quá 10.000.000 VND không yêu cầu sinh trắc học khi tổng trong ngày không vượt quá 20.000.000 VND.",
+      "The VAT cashless threshold was reduced from 20,000,000 VND to 5,000,000 VND.",
+    ]) {
+      const okDoc = await auditComplianceDocument({
+        content: compliantWording,
+        asOfDate: "2026-07-01",
+        offline: true,
+      });
+      assert.equal(okDoc.decision, "ALLOW", `Expected ALLOW for compliant wording: ${compliantWording}`);
+    }
 
     for (const goodReplacement of [
       "Nghị định 101/2012/NĐ-CP được thay thế bằng Nghị định 52/2024/NĐ-CP.",
