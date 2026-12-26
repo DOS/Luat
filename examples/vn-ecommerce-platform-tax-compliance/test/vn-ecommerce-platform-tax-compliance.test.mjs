@@ -2306,6 +2306,9 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       `MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nDecree 252/2026/NĐ-CP replaces Decree 117/2025/NĐ-CP. ${"Additional settlement documentation details. ".repeat(18)}The platform withholds under Decree 117/2025/NĐ-CP.`,
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nAlthough Decree 252/2026/NĐ-CP replaced Decree 117/2025/NĐ-CP, the platform still applies Decree 117/2025/NĐ-CP rates.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nNghị định 252/2026/NĐ-CP thay thế Nghị định 117/2025/NĐ-CP nhưng sàn vẫn áp dụng Nghị định 117/2025/NĐ-CP.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nNghị định 252/2026/NĐ-CP không thay thế Nghị định 117/2025/NĐ-CP.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nDecree 252/2026/NĐ-CP has not replaced Decree 117/2025/NĐ-CP.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nNghị định 117/2025/NĐ-CP chưa bị bãi bỏ bởi Nghị định 252/2026/NĐ-CP.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nThe platform continues to withhold under Decree 117/2025/NĐ-CP, not Decree 252/2026/NĐ-CP, as before 2026-07-01.",
     ]) {
       const res = await auditPolicyDocument({
@@ -2345,6 +2348,12 @@ describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & 
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions under Decree 252/2026/NĐ-CP Art. 44(2)(b) are withheld at the lowest rate.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nTheo điểm b khoản 2 Điều 44 Nghị định 252/2026/NĐ-CP, giao dịch không xác định được hàng hóa hay dịch vụ áp dụng mức thuế suất thấp nhất (1% GTGT).",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions are withheld at the goods rate, not the highest rate.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions are withheld at the goods rate and do not use the highest rate.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions are withheld at the goods rate and does not apply the highest rate.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions are withheld at the goods rate, not withheld at the highest rate.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nGiao dịch không xác định được áp dụng mức hàng hóa, không khấu trừ theo mức cao nhất.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nGoods 1% VAT + 0.5% PIT, services 5% VAT + 2% PIT, and unclassified transactions 1% VAT + 0.5% PIT.",
+      "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nHàng hóa 1% GTGT + 0,5% TNCN, dịch vụ 5% GTGT + 2% TNCN, giao dịch chưa phân loại 1% GTGT + 0,5% TNCN.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions are withheld at 1% VAT + 0.5% PIT, not 5% VAT + 2% PIT.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & refund policy (Law 19/2023/QH15).\nUndetermined transactions are withheld at 1% VAT + 0.5% PIT instead of 5% VAT + 2% PIT.",
       "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) & đổi trả hoàn tiền (Law 19/2023/QH15).\nGiao dịch không xác định được hàng hóa hay dịch vụ khấu trừ theo mức hàng hóa, không áp dụng mức cao nhất.",

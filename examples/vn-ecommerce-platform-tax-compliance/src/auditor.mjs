@@ -848,6 +848,8 @@ function isHistoricalReplacementContext(
     /(?:replac(?:es|ed|ing)|supersed(?:es|ed|ing)|repeal(?:s|ed|ing)|thay\s+thế|bãi\s+bỏ)/giu;
   const passiveVerbRe =
     /(?:(?:(?:was|is|has\s+been)\s+)?(?:replaced|superseded|repealed)\s+by|được\s+thay\s+thế\s+bởi|bị\s+bãi\s+bỏ\s+(?:bởi|theo)|thay\s+thế\s+bởi)/giu;
+  const negatedReplaceVerbPrefixRe =
+    /(?:\b(?:not|never|cannot|can['’]t|won['’]t|doesn['’]t|don['’]t|didn['’]t|hasn['’]t|haven['’]t)\b|(?<!\p{L})(?:không|chưa)(?!\p{L}))(?:\s+(?:yet|been|được|bị|còn|hề))*\s*$/iu;
 
   const clauses = splitLegalClauses(normalizedClaim);
   const matchingClauses = clauses.filter((c) => expiredNumRe.test(c));
@@ -908,8 +910,9 @@ function isHistoricalReplacementContext(
           forwardVerbRe.lastIndex = 0;
           let m;
           while ((m = forwardVerbRe.exec(span)) !== null) {
+            const beforeVerb = span.slice(Math.max(0, m.index - 40), m.index);
             const afterVerb = span.slice(m.index + m[0].length);
-            if (!betweenOperativeVerbRe.test(afterVerb)) {
+            if (!negatedReplaceVerbPrefixRe.test(beforeVerb) && !betweenOperativeVerbRe.test(afterVerb)) {
               return true;
             }
           }
@@ -924,8 +927,13 @@ function isHistoricalReplacementContext(
           let m;
           while ((m = passiveVerbRe.exec(span)) !== null) {
             const beforeVerb = span.slice(0, m.index);
+            const beforeVerbTail = beforeVerb.slice(Math.max(0, beforeVerb.length - 40));
             const afterVerb = span.slice(m.index + m[0].length);
-            if (!betweenOperativeVerbRe.test(beforeVerb) && !betweenOperativeVerbRe.test(afterVerb)) {
+            if (
+              !negatedReplaceVerbPrefixRe.test(beforeVerbTail) &&
+              !betweenOperativeVerbRe.test(beforeVerb) &&
+              !betweenOperativeVerbRe.test(afterVerb)
+            ) {
               return true;
             }
           }
@@ -937,14 +945,38 @@ function isHistoricalReplacementContext(
   });
 }
 
+const LEGAL_CLAUSE_SPLIT_GLOBAL_RE = /(?:;|(?<!\b(?:Art|No|Sec|Cl|Pt))\.(?=\s|$))+/giu;
+
+function computeClauseStarts(text) {
+  const starts = [0];
+  LEGAL_CLAUSE_SPLIT_GLOBAL_RE.lastIndex = 0;
+  let m;
+  while ((m = LEGAL_CLAUSE_SPLIT_GLOBAL_RE.exec(text)) !== null) {
+    starts.push(m.index + m[0].length);
+  }
+  return starts;
+}
+
+function findClauseIndex(clauseStarts, pos) {
+  let lo = 0;
+  let hi = clauseStarts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (clauseStarts[mid] <= pos) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
 function buildLineParagraphContexts(lines) {
   const contexts = new Array(lines.length);
   let block = null;
   const flush = () => {
     if (!block) return;
     const joined = block.parts.join(" ");
+    const clauseStarts = computeClauseStarts(joined);
     for (const entry of block.entries) {
-      contexts[entry.lineIdx] = { text: joined, offset: entry.offset };
+      contexts[entry.lineIdx] = { text: joined, offset: entry.offset, clauseStarts };
     }
     block = null;
   };
@@ -953,14 +985,14 @@ function buildLineParagraphContexts(lines) {
     const trimmed = normalized.trim();
     if (!trimmed) {
       flush();
-      contexts[i] = { text: normalized, offset: 0 };
+      contexts[i] = { text: normalized, offset: 0, clauseStarts: [0] };
       continue;
     }
     const isHeading = /^#{1,6}\s/.test(trimmed);
     const isListItem = /^(?:[-*+]\s|\d+[.)]\s|>)/.test(trimmed);
     if (isHeading) {
       flush();
-      contexts[i] = { text: normalized, offset: 0 };
+      contexts[i] = { text: normalized, offset: 0, clauseStarts: computeClauseStarts(normalized) };
       continue;
     }
     if (!block || isListItem) {
@@ -993,7 +1025,7 @@ export function extractLegalCitations(lines) {
   for (let i = 0; i < lines.length; i += 1) {
     const rawLine = normalizeCitationText(lines[i] ?? "");
     const lineNum = i + 1;
-    const paraCtx = paragraphContexts[i] || { text: rawLine, offset: 0 };
+    const paraCtx = paragraphContexts[i] || { text: rawLine, offset: 0, clauseStarts: [0] };
     const leadingSpaces = rawLine.length - rawLine.trimStart().length;
     const lineOffsetInPara = Math.max(0, paraCtx.offset - leadingSpaces);
 
@@ -1002,7 +1034,7 @@ export function extractLegalCitations(lines) {
     while ((uriMatch = CANONICAL_URI_RE.exec(rawLine)) !== null) {
       const candidate = uriMatch[1].toLowerCase();
       const paraMatchPos = Math.max(0, lineOffsetInPara + uriMatch.index);
-      const clauseIndex = paraCtx.text.slice(0, paraMatchPos).split(LEGAL_CLAUSE_SPLIT_RE).length - 1;
+      const clauseIndex = findClauseIndex(paraCtx.clauseStarts, paraMatchPos);
       const dedupeKey = `uri:${lineNum}:${clauseIndex}:${candidate}`;
       if (seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
@@ -1049,7 +1081,7 @@ export function extractLegalCitations(lines) {
       }
 
       const paraMatchPos = Math.max(0, lineOffsetInPara + docMatch.index);
-      const clauseIndex = paraCtx.text.slice(0, paraMatchPos).split(LEGAL_CLAUSE_SPLIT_RE).length - 1;
+      const clauseIndex = findClauseIndex(paraCtx.clauseStarts, paraMatchPos);
       const dedupeKey = `doc:${lineNum}:${clauseIndex}:${docNumber}:${(citedArticle || "").toLowerCase()}`;
       if (seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
@@ -4397,7 +4429,7 @@ function auditPolicyClauses(text, asOfDate) {
     const highestRateMarkerRe =
       /(?:\bhighest\s+(?:applicable\s+)?(?:%|percent(?:age)?\s+)?(?:tax\s+|withholding\s+)?rate\b|tỷ\s+lệ\s*%?\s*cao\s+nhất|mức\s+(?:thuế\s+suất\s+)?cao\s+nhất)/giu;
     const negatedHighestPrefixRe =
-      /(?:\b(?:not|never|without|no)\b|\binstead\s+of\b|\brather\s+than\b|không\s+(?:áp\s+dụng|theo|dùng|phải)|thay\s+vì|chứ\s+không)\s*(?:(?:the|applying|using|at|theo)\s+)*$/iu;
+      /(?:\b(?:not|never|without|no|don['’]t|doesn['’]t|won['’]t|can['’]t|cannot|do\s+not|does\s+not|will\s+not|shall\s+not|must\s+not|has\s+not|have\s+not)\b|\binstead\s+of\b|\brather\s+than\b|(?<!\p{L})(?:không|chưa|thay\s+vì|chứ\s+không)(?!\p{L}))(?:\s+(?:the|a|an|be|being|to|at|by|for|on|in|of|apply|applies|applied|applying|use|uses|used|using|withhold|withholds|withheld|withholding|deduct|deducts|deducted|deducting|default|defaulting|charge|charging|áp\s+dụng|khấu\s+trừ|dùng|sử\s+dụng|theo|bằng|ở|tại|mức|phải|cần|được|thu)){0,6}\s*$/iu;
     const explicitHighestNumericRe =
       /(?:5%\s*(?:vat|gtgt)[^;,.]{0,30}(?:2%|5%)\s*(?:(?:resident|non[- ]resident)\s+)?(?:pit|tncn))/giu;
     const hasUnnegatedMatch = (str, globalRe, negPrefixRe) => {
@@ -4405,7 +4437,7 @@ function auditPolicyClauses(text, asOfDate) {
       globalRe.lastIndex = 0;
       let m;
       while ((m = globalRe.exec(normalized)) !== null) {
-        const prefix = normalized.slice(Math.max(0, m.index - 48), m.index);
+        const prefix = normalized.slice(Math.max(0, m.index - 64), m.index);
         if (!negPrefixRe.test(prefix)) {
           return true;
         }
@@ -4418,8 +4450,10 @@ function auditPolicyClauses(text, asOfDate) {
       hasUnnegatedMatch(str, explicitHighestNumericRe, negatedHighestPrefixRe);
     const hasPositiveLowOrGoodsRate = (str) =>
       hasUnnegatedMatch(str, lowOrGoodsRateRe, prohibitedLowPrefixRe);
+    const categorySplitRe =
+      /,\s*(?=(?:(?:and|or|while|whereas|for|và|hoặc|còn|đối\s+với|với)\s+)?(?:(?:any|all|các)\s+)?(?:(?:giao\s+dịch|đơn\s+hàng|transactions?|orders?)\s+)?(?:goods|services|transport|unclassified|undetermined|indeterminate|mixed|cannot\s+determine|unable\s+to\s+determine|hàng\s+hóa|dịch\s+vụ|vận\s+tải|chưa\s+phân\s+loại|không\s+xác\s+định|không\s+phân\s+(?:tách|loại))(?![\p{L}\p{N}]))/iu;
     const extractUndeterminedSegments = (clause) => {
-      const commaParts = clause.split(/,\s*(?=(?:goods|services|transport|unclassified|undetermined|indeterminate|mixed|hàng\s+hóa|dịch\s+vụ|vận\s+tải|chưa\s+phân\s+loại|không\s+xác\s+định)\b)/iu);
+      const commaParts = clause.split(categorySplitRe);
       const hits = commaParts.filter((part) => undeterminedRe.test(part));
       return hits.length > 0 ? hits : [clause];
     };
