@@ -2128,7 +2128,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     );
     assert.ok(initBackwardEn.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"));
 
-    // 45. Cash verb word boundaries: "thu" must NOT match inside "thuê mua" / "thuế"
+    // 45. Cash verb word boundaries: "thu" must NOT match inside "thuê mua" / "thuế", and "đặt cọc"/"nhận" cash MUST be caught
     const negatedLeasePurchaseCash = scanVietnamVerticalCompliance(
       "Chủ đầu tư căn hộ không thanh toán tiền thuê mua bằng tiền mặt.",
       { asOfDate: "2026-07-01" }
@@ -2136,6 +2136,90 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     assert.equal(
       negatedLeasePurchaseCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"),
       false
+    );
+    const depositCash = scanVietnamVerticalCompliance(
+      "Bên mua căn hộ đặt cọc 100 triệu đồng bằng tiền mặt.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(depositCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"));
+    assert.ok(depositCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+    const receiveCash = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ nhận tiền mặt 100 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(receiveCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"));
+    assert.ok(receiveCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+    const negatedReceiveCash = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ không nhận tiền mặt và không được đặt cọc bằng tiền mặt 100 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      negatedReceiveCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"),
+      false
+    );
+    assert.equal(
+      negatedReceiveCash.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+      false
+    );
+
+    // 46. Conjunction-separated ("và"/"and") multi-milestone cap breaches MUST be caught
+    const conjInitBreach = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Đặt cọc 5% và thanh toán lần đầu 40%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(conjInitBreach.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"));
+    const conjPreHandoverAfterInit = scanVietnamVerticalCompliance(
+      "Căn hộ: trả 30% khi ký và trước khi bàn giao trả đủ 80%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      conjPreHandoverAfterInit.findings.some((f) => f.code === "RE_PRE_HANDOVER_DOMESTIC_EXCEEDS_70_PCT")
+    );
+    const conjPreHandoverBeforePinkBook = scanVietnamVerticalCompliance(
+      "Căn hộ: thu trước khi bàn giao 80% và trước khi cấp Sổ hồng 95%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      conjPreHandoverBeforePinkBook.findings.some((f) => f.code === "RE_PRE_HANDOVER_DOMESTIC_EXCEEDS_70_PCT")
+    );
+    const conjInitBeforePreHandover = scanVietnamVerticalCompliance(
+      "Căn hộ hình thành trong tương lai: Thanh toán lần đầu 40% và trước khi bàn giao 70%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      conjInitBeforePreHandover.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT")
+    );
+    const conjPrePinkBookBreach = scanVietnamVerticalCompliance(
+      "Căn hộ: thu trước khi bàn giao 70% và trước khi cấp Sổ hồng 98%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      conjPrePinkBookBreach.findings.some((f) => f.code === "RE_PRE_PINK_BOOK_EXCEEDS_95_PCT")
+    );
+
+    // 47. Decree 123/2020 with only 70/2025 from 2026-07-01 onward must still warn about 254/2026
+    const eInvMissing254 = scanVietnamVerticalCompliance(
+      "Sàn TMĐT lập hóa đơn điện tử theo 123/2020/NĐ-CP và 70/2025/NĐ-CP.",
+      { vertical: "ecommerce_tax", asOfDate: "2026-07-01" }
+    );
+    assert.ok(eInvMissing254.findings.some((f) => f.code === "ECOM_EINVOICE_AMENDMENT_UPDATE"));
+    const eInvWith254 = scanVietnamVerticalCompliance(
+      "Sàn TMĐT lập hóa đơn điện tử theo 123/2020/NĐ-CP, 70/2025/NĐ-CP và 254/2026/NĐ-CP.",
+      { vertical: "ecommerce_tax", asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      eInvWith254.findings.some((f) => f.code === "ECOM_EINVOICE_AMENDMENT_UPDATE"),
+      false
+    );
+
+    // 48. Explicit real_estate-only scan before 2024-08-01 emits WARN notice rather than silent ALLOW
+    const pre2024ReOnly = scanVietnamVerticalCompliance(
+      "Hợp đồng mua bán căn hộ: trước khi bàn giao thu 90%.",
+      { vertical: "real_estate", asOfDate: "2023-06-01" }
+    );
+    assert.equal(pre2024ReOnly.decision, "WARN");
+    assert.ok(
+      pre2024ReOnly.findings.some((f) => f.code === "RE_PRE_2024_CUTOVER_NOT_EVALUATED")
     );
   });
 });

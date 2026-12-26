@@ -916,6 +916,29 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
   // 1. Real Estate Vertical (31/2024/QH15, 27/2023/QH15, 29/2023/QH15, eff. 2024-08-01)
   // -------------------------------------------------------------------------
   if (
+    vertical === "real_estate" &&
+    text.length > 0 &&
+    asOfDate < CUTOVER_DATES.REAL_ESTATE_TRIPLE_LAW
+  ) {
+    addFinding({
+      id: "re-pre-2024-cutover-notice",
+      vertical: "real_estate",
+      severity: "medium",
+      decision: "WARN",
+      code: "RE_PRE_2024_CUTOVER_NOT_EVALUATED",
+      statute: "31/2024/QH15; 27/2023/QH15; 29/2023/QH15 (eff. 2024-08-01)",
+      title_vi: `Bộ quy tắc BĐS 2024 chưa áp dụng tại ngày ${asOfDate} (hiệu lực từ 01/08/2024)`,
+      title_en: `2024 Real Estate rules not evaluated for ${asOfDate} (effective 2024-08-01)`,
+      detail_vi:
+        "Bộ quy tắc kiểm tra BĐS offline đối chiếu theo Luật 31/2024/QH15, 27/2023/QH15 và 29/2023/QH15 (hiệu lực từ 01/08/2024). Với ngày trước 01/08/2024, cần rà soát theo Luật 45/2013/QH13, 65/2014/QH13 và 66/2014/QH13.",
+      detail_en:
+        "Offline real estate compliance checks evaluate Laws 31/2024/QH15, 27/2023/QH15, and 29/2023/QH15 (effective 2024-08-01). For earlier dates, verify historical rules under Laws 45/2013/QH13, 65/2014/QH13, and 66/2014/QH13.",
+      matched_text: `as_of_date=${asOfDate}`,
+      recommended_endpoint: "POST /v1/law/effectiveness",
+    });
+  }
+
+  if (
     shouldScan("real_estate") &&
     text.length > 0 &&
     asOfDate >= CUTOVER_DATES.REAL_ESTATE_TRIPLE_LAW
@@ -972,6 +995,17 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       vertical === "real_estate" || REAL_ESTATE_OFFPLAN_CONTEXT_RE.test(text);
 
     if (hasRealEstateContext) {
+      const milestoneConjBreak =
+        "(?<![\\p{L}\\p{M}\\p{N}])(?:v[aà]|and|then|r[oồ]i|sau\\s+[đd][oó]|ti[eế]p\\s+theo|ho[aặ]c|or)(?![\\p{L}\\p{M}\\p{N}])";
+      const precedingPercentBoundRe = new RegExp(
+        `\\d\\s*%(?:(?!${milestoneConjBreak})[^,.;\\n]){0,24}$`,
+        "iu"
+      );
+      const nextMilestoneAfterPctRe = new RegExp(
+        `^(?:(?!${milestoneConjBreak})[^,.;%\\n]){0,25}?(?:tr[uư][oớ]c\\s+(?:khi\\s+)?(?:b[aà]n\\s+giao|(?:[đd][uư][oợ]c\\s+)?(?:c[aấ]p\\s+)?(?:s[oổ]\\s+h[oồ]ng|s[oổ]\\s+[đd][oỏ]|gi[aấ]y\\s+ch[uứ]ng\\s+nh[aậ]n|gcnqsd[đd]))|ch[uư]a\\s+(?:[đd][uư][oợ]c\\s+)?(?:c[aấ]p\\s+)?(?:s[oổ]\\s+h[oồ]ng|s[oổ]\\s+[đd][oỏ])|pre[- ]?handover|before\\s+(?:handover|pink[- ]?book|lurc|certificate)|prior\\s+to\\s+handover|pre[- ]?pink[- ]?book|sau\\s+khi\\s+(?:b[aà]n\\s+giao|c[aấ]p)|khi\\s+nh[aậ]n)`,
+        "iu"
+      );
+
       // Off-plan statutory caps (Art. 23(5) & Art. 25(1)-(2) Law 29/2023/QH15) apply ONLY to off-plan housing
       if (hasOffPlanContext) {
         // Off-plan deposit > 5% (Art. 23(5) Law 29/2023/QH15)
@@ -987,7 +1021,6 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
           /(?<![\p{L}\p{M}\p{N}])(?:bao\s+g[oồ]m|g[oồ]m|including|sau\s+khi|after|v[aà]|and)(?![\p{L}\p{M}\p{N}])|[-–—]/iu;
         const depositForwardRejectGapRe =
           /(?<![\p{L}\p{M}\p{N}])(?:v[aà]|and|then|sau\s+[đd][oó]|ti[eế]p\s+theo|khi\s+k[yý]|on\s+(?:contract\s+)?signing)(?![\p{L}\p{M}\p{N}])/iu;
-        const precedingPercentBoundRe = /\d\s*%[^,.;\n]{0,24}$/u;
         const initialPaymentCueRe =
           /(?:thanh\s+to[aá]n\s+(?:l[aầ]n|[đd][oợ]t)|[đd][oợ]t\s+\d|initial\s+payment|first\s+(?:installment|payment))/iu;
         const depositMatches = [
@@ -1038,8 +1071,6 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         );
         const initialPayBackwardRe =
           /(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^,;.()%\n]{0,20}?(?:initial\s+payment|first\s+(?:installment|payment)|thanh\s+to[aá]n\s+(?:l[aầ]n|[đd][oợ]t)\s+[đd][aầ]u|[đd][oợ]t\s+1(?!\d)|[đd][oợ]t\s+[đd][aầ]u)/giu;
-        const nextMilestoneAfterPctRe =
-          /^[^,.;%\n]{0,25}?(?:tr[uư][oớ]c\s+(?:khi\s+)?(?:b[aà]n\s+giao|(?:[đd][uư][oợ]c\s+)?(?:c[aấ]p\s+)?(?:s[oổ]\s+h[oồ]ng|s[oổ]\s+[đd][oỏ]|gi[aấ]y\s+ch[uứ]ng\s+nh[aậ]n|gcnqsd[đd]))|ch[uư]a\s+(?:[đd][uư][oợ]c\s+)?(?:c[aấ]p\s+)?(?:s[oổ]\s+h[oồ]ng|s[oổ]\s+[đd][oỏ])|pre[- ]?handover|before\s+(?:handover|pink[- ]?book|lurc|certificate)|prior\s+to\s+handover|pre[- ]?pink[- ]?book|sau\s+khi\s+(?:b[aà]n\s+giao|c[aấ]p)|khi\s+nh[aậ]n)/iu;
         const initialMatches = [
           ...Array.from(text.matchAll(initialPayForwardRe), (m) => ({ m, backward: false })),
           ...Array.from(text.matchAll(initialPayBackwardRe), (m) => ({ m, backward: true })),
@@ -1189,9 +1220,6 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         ...Array.from(text.matchAll(prePinkBookForwardRe), (m) => ({ m, backward: false })),
         ...Array.from(text.matchAll(prePinkBookBackwardRe), (m) => ({ m, backward: true })),
       ];
-      const pinkBookNextMilestoneRe =
-        /^[^,.;%\n]{0,25}?(?:tr[uư][oớ]c\s+(?:khi\s+)?(?:b[aà]n\s+giao|(?:[đd][uư][oợ]c\s+)?(?:c[aấ]p\s+)?(?:s[oổ]\s+h[oồ]ng|s[oổ]\s+[đd][oỏ]|gi[aấ]y\s+ch[uứ]ng\s+nh[aậ]n|gcnqsd[đd]))|pre[- ]?handover|before\s+(?:handover|pink[- ]?book|lurc|certificate)|sau\s+khi\s+(?:b[aà]n\s+giao|c[aấ]p)|khi\s+nh[aậ]n)/iu;
-      const pinkBookPrecedingPctRe = /\d\s*%[^,.;\n]{0,24}$/u;
       for (const { m, backward } of prePinkBookMatches) {
         const matchIdx = m.index ?? 0;
         if (backward) {
@@ -1201,9 +1229,9 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
           if (pinkBookPostBeforeRe.test(subBefore)) continue;
         } else {
           const beforePhrase = text.slice(Math.max(0, matchIdx - 32), matchIdx);
-          if (pinkBookPrecedingPctRe.test(beforePhrase)) continue;
+          if (precedingPercentBoundRe.test(beforePhrase)) continue;
           const afterMatch = text.slice(matchIdx + m[0].length, matchIdx + m[0].length + 48);
-          if (pinkBookNextMilestoneRe.test(afterMatch)) continue;
+          if (nextMilestoneAfterPctRe.test(afterMatch)) continue;
         }
         const pct = parsePercentage(m[1]);
         if (pct > REAL_ESTATE_CAPS.PRE_PINK_BOOK_PCT && pct <= 100) {
@@ -1225,8 +1253,8 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       }
 
       // Art. 48 Law 29/2023/QH15: Mandatory non-cash bank payment for real estate business enterprises
-      // Wrap verbs in Unicode word boundaries so "thu" never matches inside "thuê" or "thuế"
-      const cashVerbRePart = `${UNICODE_BOUNDARY_START}(?:thanh\\s+to[aá]n|n[oộ]p|thu|tr[aả])${UNICODE_BOUNDARY_END}`;
+      // Wrap verbs in Unicode word boundaries so "thu" never matches inside "thuê"/"thuế" and "bàn giao" is excluded
+      const cashVerbRePart = `${UNICODE_BOUNDARY_START}(?:thanh\\s+to[aá]n|[đd][aặ]t\\s+c[oọ]c|nh[aậ]n|[đd][oó]ng|(?<!b[aà]n\\s+)giao|n[oộ]p|thu|tr[aả])${UNICODE_BOUNDARY_END}`;
       const cashStopRePart = `(?:ti[eề]n\\s+m[aặ]t|${cashVerbRePart})`;
       const cashRe = new RegExp(
         `(?:${cashVerbRePart}(?:\\s+(?:b[aằ]ng\\s+)?ti[eề]n\\s+m[aặ]t|(?:(?!${cashStopRePart})[^.;\\n]){1,60}?b[aằ]ng\\s+ti[eề]n\\s+m[aặ]t)|${UNICODE_BOUNDARY_START}(?:paid\\s+in\\s+cash|cash\\s+payments?|pay\\s+in\\s+cash)${UNICODE_BOUNDARY_END})`,
@@ -1596,7 +1624,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       });
     }
 
-    const vatCashVerbPart = `${UNICODE_BOUNDARY_START}(?:thanh\\s+to[aá]n|tr[aả]|n[oộ]p|thu)${UNICODE_BOUNDARY_END}`;
+    const vatCashVerbPart = `${UNICODE_BOUNDARY_START}(?:thanh\\s+to[aá]n|[đd][aặ]t\\s+c[oọ]c|nh[aậ]n|[đd][oó]ng|(?<!b[aà]n\\s+)giao|tr[aả]|n[oộ]p|thu)${UNICODE_BOUNDARY_END}`;
     const vatCashStopPart = `(?:ti[eề]n\\s+m[aặ]t|${vatCashVerbPart})`;
     const cashPaymentRe = new RegExp(
       `(?:${vatCashVerbPart}(?:\\s+(?:b[aằ]ng\\s+)?ti[eề]n\\s+m[aặ]t|(?:(?!${vatCashStopPart})[^.;\\n]){1,60}?b[aằ]ng\\s+ti[eề]n\\s+m[aặ]t)|h[oó]a\\s+[đd][oơ]n\\s+ti[eề]n\\s+m[aặ]t|cod\\s+ti[eề]n\\s+m[aặ]t|${UNICODE_BOUNDARY_START}(?:cash\\s+invoice|paid\\s+in\\s+cash|cash\\s+payments?|cod\\s+cash)${UNICODE_BOUNDARY_END})`,
@@ -1786,10 +1814,15 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
     }
 
     const decree123Match = /\b123\/2020\/N[ĐD]-CP\b/i.exec(text);
-    const mentions70Or254 = /\b(?:70\/2025|254\/2026)(?:\/N[ĐD]-CP)?\b/i.test(text);
+    const mentions70 = /\b70\/2025(?:\/N[ĐD]-CP)?\b/i.test(text);
+    const mentions254 = /\b254\/2026(?:\/N[ĐD]-CP)?\b/i.test(text);
+    const hasRequiredAmendments =
+      asOfDate >= CUTOVER_DATES.DECREE_254_2026
+        ? mentions254
+        : mentions70 || mentions254;
     if (
       decree123Match &&
-      !mentions70Or254 &&
+      !hasRequiredAmendments &&
       asOfDate >= CUTOVER_DATES.DECREE_70_2025
     ) {
       const targetAmendment =
