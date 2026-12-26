@@ -110,6 +110,9 @@ describe("examples/vn-statutory-deadline-calendar repo-level contract & hygiene 
       assert.ok(doc.includes("168/2025/NĐ-CP"));
       assert.ok(doc.includes("01/2021/NĐ-CP"));
       assert.ok(doc.includes("76/2025/QH15"));
+      assert.ok(doc.includes("108/2025/QH15"));
+      assert.ok(doc.includes("252/2026/NĐ-CP"));
+      assert.ok(doc.includes("vn/nd/2026/252-nd-cp"));
       assert.ok(doc.includes("254/2026/NĐ-CP"));
       assert.ok(doc.includes("RFC 5545"));
       assert.ok(doc.includes("Asia/Ho_Chi_Minh"));
@@ -137,15 +140,60 @@ describe("examples/vn-statutory-deadline-calendar repo-level contract & hygiene 
       assert.throws(() => assertStrongSecret(line.slice(line.indexOf("=") + 1).trim()));
     }
 
-    // Core statutory rollover + RFC 5545 UTF-8 folding verification
+    // Core statutory rollover + Decree 252/2026/ND-CP 2026-07-01 cutover + RFC 5545 UTF-8 folding verification
     const schedule = generateStatutorySchedule({ year: 2026, filing_cadence: "quarterly" });
     const q1 = schedule.events.find((e) => e.id === "vn-tax-quarterly-vat-pit-2026-q1");
     assert.equal(q1.nominal_date, "2026-04-30");
     assert.equal(q1.effective_due_date, "2026-05-04");
+    assert.ok(q1.legal_basis.includes("vn/nd/2020/126-nd-cp"));
+
+    const q2Cit = schedule.events.find((e) => e.id === "vn-tax-provisional-cit-2026-q2");
+    assert.equal(q2Cit.nominal_date, "2026-07-31");
+    assert.equal(q2Cit.effective_due_date, "2026-07-31");
+    assert.deepEqual(q2Cit.legal_basis, ["vn/luat/2025/108-2025-qh15", "vn/nd/2026/252-nd-cp"]);
+
+    const q3Cit = schedule.events.find((e) => e.id === "vn-tax-provisional-cit-2026-q3");
+    assert.equal(q3Cit.nominal_date, "2026-10-31");
+    assert.equal(q3Cit.effective_due_date, "2026-11-02");
+
+    assert.ok(
+      schedule.events.some(
+        (e) =>
+          e.id === "transition-2026-07-01-decree-252-2026-tax-admin-guidance" &&
+          e.nominal_date === "2026-07-01" &&
+          e.legal_basis.includes("vn/nd/2026/252-nd-cp"),
+      ),
+    );
+
+    const schedule2027 = generateStatutorySchedule({ year: 2027, filing_cadence: "quarterly" });
+    const q4Cit2026 = schedule2027.events.find((e) => e.id === "vn-tax-provisional-cit-2026-q4");
+    assert.equal(q4Cit2026.nominal_date, "2027-01-31");
+    assert.equal(q4Cit2026.effective_due_date, "2027-02-01");
+
+    const replacedDecreeRe = /126\/2020|126-nd-cp|91\/2022|91-nd-cp/i;
+    for (const ev of [...schedule.events, ...schedule2027.events]) {
+      if (ev.nominal_date >= "2026-07-01") {
+        assert.ok(
+          ev.legal_basis.every((uri) => !replacedDecreeRe.test(uri)),
+          `${ev.id} must not cite replaced 126/2020 or 91/2022 URI on/after 2026-07-01`,
+        );
+        if (ev.category.startsWith("tax_")) {
+          assert.ok(
+            !replacedDecreeRe.test(`${ev.title_en} ${ev.title_vi} ${ev.description_en} ${ev.description_vi}`),
+            `${ev.id} must not cite replaced 126/2020 or 91/2022 in text on/after 2026-07-01`,
+          );
+        }
+      }
+    }
 
     const ics = serializeScheduleToIcs(schedule);
     assert.ok(!ics.replace(/\r\n/g, "").includes("\n"));
     for (const line of ics.split("\r\n")) {
+      assert.ok(Buffer.byteLength(line, "utf8") <= 75);
+    }
+    const ics2027 = serializeScheduleToIcs(schedule2027);
+    assert.ok(!ics2027.replace(/\r\n/g, "").includes("\n"));
+    for (const line of ics2027.split("\r\n")) {
       assert.ok(Buffer.byteLength(line, "utf8") <= 75);
     }
     const viLine = "DESCRIPTION:Nghị định 254/2026/NĐ-CP thay thế Nghị định 123/2020/NĐ-CP & 70/2025/NĐ-CP";
