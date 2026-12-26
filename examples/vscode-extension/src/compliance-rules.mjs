@@ -664,8 +664,76 @@ export function getCanonicalOfflineProcedure(rawCode) {
   return CANONICAL_TTHC_FIXTURES[trimmed] ?? CANONICAL_TTHC_FIXTURES[baseCode] ?? null;
 }
 
-const ART53_TRANSITION_RE =
-  /(?:điều\s+53|\bart(?:icle)?\.?\s*53\b|chuyển\s+tiếp|\btransition(?:al)?\b|đã\s+(?:được\s+)?(?:xác\s+nhận|đăng\s+ký)[^.;\n]{0,40}trước\s+(?:ngày\s+)?(?:01\/07\/2026|1\/7\/2026|2026-07-01)|(?:confirmed|registered)[^.;\n]{0,40}before\s+2026-07-01|2027-06-30|30\/06\/2027|30\/6\/2027)/iu;
+const NEGATED_ART53_TRANSITION_RE =
+  /(?:không\s+(?:thuộc\s+(?:diện|trường\s+hợp)|được\s+(?:hưởng|áp\s+dụng)|áp\s+dụng)\s+(?:quy\s+định\s+)?chuyển\s+tiếp|hết\s+thời\s+hạn\s+chuyển\s+tiếp|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*53\s+)?transition(?:al)?\b)/iu;
+
+const ART53_PRE_CUTOVER_REG_RE =
+  /(?:đã\s+(?:được\s+)?(?:xác\s+nhận|đăng\s+ký)[^.;\n]{0,50}trước\s+(?:ngày\s+)?(?:01\/07\/2026|1\/7\/2026|2026-07-01)|(?:confirmed|registered)[^.;\n]{0,50}before\s+(?:2026-07-01|01\/07\/2026|july\s+1,?\s*2026))/iu;
+
+const ART53_ATTACHED_TO_OLD_DECREE_RE =
+  /(?:điều\s+53|\bart(?:icle)?\.?\s*53\b)\s+(?:(?:của|of)\s+)?(?:(?:nghị\s+định|decree)(?:\s+số|\s+no\.?)?\s+)?(?:52\/2013|85\/2021)/iu;
+
+const ART53_END_DATE_RE = /(?:2027-06-30|30\/06\/2027|30\/6\/2027)/i;
+const ART53_DECREE_248_RE = /\b248\/2026(?:\/n[đd]-cp)?\b|vn\/nd\/2026\/248-nd-cp\b/i;
+const ART53_ARTICLE_RE = /(?:điều\s+53|\bart(?:icle)?\.?\s*53\b)/iu;
+const ART53_TRANSITION_WORD_RE = /(?:chuyển\s+tiếp|\btransition(?:al)?\b)/iu;
+
+const REPEAL_BEFORE_DIRECT_OBJ_RE =
+  /(?:thay\s+thế(?:\s+cho)?|bãi\s+bỏ|thay\s+bằng|\breplac(?:es?|ed|ing)\b|\bsupersed(?:es?|ed|ing)\b|\brepeal(?:s|ed|ing)\b)\s+(?:(?:toàn\s+bộ|các|the|former|old|prior|legacy)\s+)*(?:(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9/_-]+)(?:\s*,\s*(?:và|and)\s*|\s*[,/]\s*|\s+(?:và|and)\s+))*(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?$/iu;
+
+const REPEAL_AFTER_SUBJECT_RE =
+  /^(?:(?:\s*,\s*(?:và|and)\s*|\s*[,/]\s*|\s+(?:và|and)\s+)(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9/_-]+))*(?:\s*(?:về\s+[^,;()]{2,40}|của\s+chính\s+phủ|của\s+quốc\s+hội|\([^)]{1,30}\)))?\s*(?:(?:đã\s+|được\s+|bị\s+|sẽ\s+){0,2}(?:hết\s+hiệu\s+lực|bãi\s+bỏ|thay\s+thế(?:\s+bởi)?|thay\s+bằng)|(?:->|→)|(?:is|are|was|were|has\s+been|have\s+been|will\s+be)?\s*(?:replaced\s+by|superseded\s+by|repealed(?:\s+by)?|expired|no\s+longer\s+(?:in\s+effect|effective|applicable)))/iu;
+
+const HISTORICAL_STATUTE_CUE_RE =
+  /(?:(?<![\p{L}\p{M}\p{N}])(?:trước\s+đây|cũ)(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously|prior)\b)/iu;
+
+function isArt53TransitionClause(clause) {
+  if (NEGATED_ART53_TRANSITION_RE.test(clause)) {
+    return false;
+  }
+  if (ART53_PRE_CUTOVER_REG_RE.test(clause)) {
+    return true;
+  }
+  const mentions248 = ART53_DECREE_248_RE.test(clause);
+  const hasNonLegacyArt53 =
+    ART53_ARTICLE_RE.test(clause) && !ART53_ATTACHED_TO_OLD_DECREE_RE.test(clause);
+  if (mentions248 && (hasNonLegacyArt53 || ART53_TRANSITION_WORD_RE.test(clause))) {
+    return true;
+  }
+  if (
+    ART53_END_DATE_RE.test(clause) &&
+    (ART53_TRANSITION_WORD_RE.test(clause) || mentions248 || hasNonLegacyArt53)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function classifySupersededClauseContext(text, start, end, rule, effectiveDate) {
+  const beforePart = sliceAfterLastSentenceBreak(text.slice(Math.max(0, start - 160), start));
+  const afterPart = sliceBeforeNextSentenceBreak(text.slice(end, Math.min(text.length, end + 160)));
+  const matched = text.slice(start, end);
+  const clause = beforePart + matched + afterPart;
+  const lowerClause = clause.toLowerCase();
+
+  const hasExplicitRepeal =
+    REPEAL_BEFORE_DIRECT_OBJ_RE.test(beforePart) || REPEAL_AFTER_SUBJECT_RE.test(afterPart);
+  const mentionsReplacement =
+    lowerClause.includes(rule.replacementDocNumber.toLowerCase()) ||
+    lowerClause.includes(rule.replacementUri.toLowerCase()) ||
+    (Boolean(rule.parentLawDocNumber) &&
+      lowerClause.includes(rule.parentLawDocNumber.toLowerCase()));
+
+  const hasArt53Cue = Boolean(rule.transitionUntil) && isArt53TransitionClause(clause);
+  const isArt53TransitionNote = hasArt53Cue && effectiveDate <= rule.transitionUntil;
+  const isExpiredArt53Transition =
+    hasArt53Cue && effectiveDate > rule.transitionUntil && !hasExplicitRepeal;
+  const isReplacementHistoryNote =
+    !isExpiredArt53Transition &&
+    (hasExplicitRepeal || (mentionsReplacement && HISTORICAL_STATUTE_CUE_RE.test(clause)));
+
+  return { isArt53TransitionNote, isReplacementHistoryNote };
+}
 
 const NON_PAYMENT_PLATFORM_RE =
   /(?:không\s+có\s+chức\s+năng\s+(?:đặt\s+hàng\s+(?:trực\s+tuyến\s+)?và\s+)?thanh\s+toán|không\s+tích\s+hợp\s+(?:chức\s+năng\s+)?thanh\s+toán|không\s+hỗ\s+trợ\s+thanh\s+toán(?!\s+(?:tiền\s+mặt|cod|bằng|qua|thẻ|trả\s+góp|quốc\s+tế))|không\s+có\s+(?:tính\s+năng|cổng)\s+thanh\s+toán|sàn\s+(?:tmđt\s+)?chỉ\s+niêm\s+yết|rao\s+vặt|(?:without|no|does\s+not\s+(?:have|provide|support|offer)|lacks?)\s+(?:online\s+)?(?:payment\s+(?:functionality|function|feature|capability|gateway|intermediation|processing)|payment[- ](?:intermediation|processing)(?!\s+fees?)(?:\s+(?:functionality|function|feature|capability|gateway))?)|non[- ]?payment(?:\s+(?:e[- ]?commerce\s+)?platform)?|listing[- ]only\s+(?:e[- ]?commerce\s+)?platform)/iu;
@@ -802,27 +870,13 @@ export function analyzeComplianceDocument(
         /^\s*(?:(?:của\s+(?:Chính\s+phủ|Quốc\s+hội|Thủ\s+tướng(?:\s+Chính\s+phủ)?|Bộ\s+[\p{L}\s]{2,35}|Ngân\s+hàng\s+Nhà\s+nước(?:\s+Việt\s+Nam)?)\s+)?ngày\s+\d{1,2}(?:\/\d{1,2}\/|\s+tháng\s+\d{1,2}\s+năm\s+)\d{4}|dated\s+[A-Za-z0-9, /.-]{4,24}|\(\s*(?:\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d{2}-\d{2})\s*\))/iu.test(
           afterDocNum
         );
-      const sentenceContext =
-        sliceAfterLastSentenceBreak(text.slice(Math.max(0, start - 120), start)) +
-        match[0] +
-        sliceBeforeNextSentenceBreak(text.slice(end, Math.min(text.length, end + 120)));
-      const lowerSentenceContext = sentenceContext.toLowerCase();
-      const hasExplicitRepealVerb =
-        /(?:thay\s+thế|thay\s+bằng|bãi\s+bỏ|hết\s+hiệu\s+lực|\breplaces?\b|\breplaced\s+by\b|\bsupersedes?\b|\bsuperseded\s+by\b|\brepeals?\b|\brepealed\s+by\b)/i.test(
-          sentenceContext
-        );
-      const hasArt53TransitionCue =
-        Boolean(rule.transitionUntil) && ART53_TRANSITION_RE.test(sentenceContext);
-      const isArt53TransitionNote =
-        hasArt53TransitionCue && effectiveDate <= rule.transitionUntil;
-      const isExpiredArt53Transition =
-        hasArt53TransitionCue && effectiveDate > rule.transitionUntil && !hasExplicitRepealVerb;
-      const isReplacementHistoryNote =
-        !isExpiredArt53Transition &&
-        (lowerSentenceContext.includes(rule.replacementDocNumber.toLowerCase()) ||
-          (Boolean(rule.parentLawDocNumber) &&
-            lowerSentenceContext.includes(rule.parentLawDocNumber.toLowerCase())) ||
-          hasExplicitRepealVerb);
+      const { isArt53TransitionNote, isReplacementHistoryNote } = classifySupersededClauseContext(
+        text,
+        start,
+        end,
+        rule,
+        effectiveDate
+      );
 
       const oldDocType = rule.oldUris[0]?.split("/")[1] ?? "";
       const newDocType = rule.replacementUri.split("/")[1] ?? "";
@@ -895,23 +949,10 @@ export function analyzeComplianceDocument(
           uriRange.start,
           uriRange.end
         );
-        const uriSentenceContext =
-          sliceAfterLastSentenceBreak(text.slice(Math.max(0, uriRange.start - 120), uriRange.start)) +
-          uriRange.uri +
-          sliceBeforeNextSentenceBreak(text.slice(uriRange.end, Math.min(text.length, uriRange.end + 120)));
-        const lowerUriSentence = uriSentenceContext.toLowerCase();
-        const isUriHistoryNote =
-          lowerUriSentence.includes(rule.replacementDocNumber.toLowerCase()) ||
-          lowerUriSentence.includes(rule.replacementUri.toLowerCase()) ||
-          (Boolean(rule.parentLawDocNumber) &&
-            lowerUriSentence.includes(rule.parentLawDocNumber.toLowerCase())) ||
-          /(?:thay\s+thế|thay\s+bằng|bãi\s+bỏ|hết\s+hiệu\s+lực|\breplaces?\b|\breplaced\s+by\b|\bsupersedes?\b|\bsuperseded\s+by\b|\brepeals?\b|\brepealed\s+by\b)/i.test(
-            uriSentenceContext
-          );
-        const isUriArt53Transition =
-          Boolean(rule.transitionUntil) &&
-          effectiveDate <= rule.transitionUntil &&
-          ART53_TRANSITION_RE.test(uriSentenceContext);
+        const {
+          isArt53TransitionNote: isUriArt53Transition,
+          isReplacementHistoryNote: isUriHistoryNote,
+        } = classifySupersededClauseContext(text, uriRange.start, uriRange.end, rule, effectiveDate);
         const canAutoFix =
           isDocumentLevel &&
           !hasSurroundingProvisionRef &&

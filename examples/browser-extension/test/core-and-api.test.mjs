@@ -1538,7 +1538,29 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       asOfDate: "2026-07-01",
     });
     assert.equal(goodsPost2026.legal_basis, "252/2026/NĐ-CP");
+    assert.equal(goodsPost2026.platform_withholding_active, true);
     assert.match(goodsPost2026.unclassified_fallback_note, /44\(2\)\(b\)/);
+
+    // Pre-2025-07-01 (before Decree 117/2025/NĐ-CP took effect): no active platform withholding basis or rate schedule
+    const pre117Calc = calculateDecree117Withholding({
+      category: "goods",
+      grossAmountVnd: 100_000_000,
+      residency: "resident",
+      asOfDate: "2025-06-30",
+    });
+    assert.equal(pre117Calc.platform_withholding_active, false);
+    assert.equal(pre117Calc.legal_basis, null);
+    assert.equal(pre117Calc.total_withholding_vnd, 0);
+    assert.equal(pre117Calc.net_settlement_vnd, 100_000_000);
+
+    const pre117Scan = scanVietnamVerticalCompliance(
+      "Sàn TMĐT hoạt động theo Nghị định 52/2013/NĐ-CP và 85/2021/NĐ-CP.",
+      { vertical: "ecommerce_tax", asOfDate: "2025-06-30" }
+    );
+    assert.equal(pre117Scan.decision, "ALLOW");
+    assert.equal(pre117Scan.ecommerce_legal_basis.tax_withholding_decree, null);
+    assert.equal(pre117Scan.ecommerce_legal_basis.platform_withholding_active, false);
+    assert.equal(pre117Scan.ecommerce_rate_schedule, undefined);
   });
 
   test("2026-07-01 Tax & E-Commerce cutover (122/2025, 248/2026, 252/2026) & Art. 53 transition + 4 PR #684 P2 accuracy fixes", () => {
@@ -1601,6 +1623,18 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     );
     assert.equal(cungCap52.decision, "HOLD");
     assert.ok(cungCap52.findings.some((f) => f.code === "ECOM_DECREE_52_2013_SUPERSEDED"));
+
+    // Negative guards for Art. 53 of old decree 52/2013, negated transition, and unrelated contract "thay thế"/"hết hiệu lực"
+    for (const [sampleText, expectedCode] of [
+      ["Sàn thực hiện thông báo theo Điều 53 Nghị định 52/2013/NĐ-CP.", "ECOM_DECREE_52_2013_SUPERSEDED"],
+      ["Sàn không thuộc diện chuyển tiếp theo Điều 53 Nghị định 248/2026/NĐ-CP nhưng vẫn áp dụng Nghị định 52/2013/NĐ-CP.", "ECOM_DECREE_52_2013_SUPERSEDED"],
+      ["Hợp đồng này thay thế mọi thỏa thuận trước đó và áp dụng Nghị định 117/2025/NĐ-CP.", "ECOM_DECREE_117_2025_SUPERSEDED"],
+      ["Hợp đồng hết hiệu lực sau 12 tháng; áp dụng Nghị định 126/2020/NĐ-CP.", "TAX_DECREE_126_2020_SUPERSEDED"],
+    ]) {
+      const res = scanVietnamVerticalCompliance(sampleText, { asOfDate: "2026-07-01" });
+      assert.equal(res.decision, "HOLD", `Expected HOLD for: ${sampleText}`);
+      assert.ok(res.findings.some((f) => f.code === expectedCode), `Expected ${expectedCode} for: ${sampleText}`);
+    }
 
     // B. P2 Fix 1 — Initial-payment check preserved when immediately qualified by "before handover"
     const initBeforeHandoverEn = scanVietnamVerticalCompliance(
@@ -1671,13 +1705,16 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     );
     assert.equal(accountBalanceSameClause.decision, "ALLOW", "Account balance must not trigger AML or biometric findings");
 
-    const multiLineTransferForm = scanVietnamVerticalCompliance(
+    for (const multiLineForm of [
       "Phương thức: chuyển khoản\nSố tiền: 500.000.000 VND",
-      { asOfDate: "2026-07-01" }
-    );
-    assert.equal(multiLineTransferForm.decision, "HOLD", "Multi-line transfer form must preserve AML LVR/EFT detection");
-    assert.ok(multiLineTransferForm.findings.some((f) => f.code === "FINTECH_AML_LVR_AND_EFT_TRIGGERED"));
-    assert.ok(multiLineTransferForm.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_REQUIRED"));
+      "Số tiền: 500.000.000 VND\nPhương thức: chuyển khoản",
+      "Phương thức: chuyển khoản\nNgười nhận: A\nSố tiền: 500.000.000 VND",
+    ]) {
+      const formRes = scanVietnamVerticalCompliance(multiLineForm, { asOfDate: "2026-07-01" });
+      assert.equal(formRes.decision, "HOLD", `Multi-line transfer form must preserve AML LVR/EFT: ${multiLineForm}`);
+      assert.ok(formRes.findings.some((f) => f.code === "FINTECH_AML_LVR_AND_EFT_TRIGGERED"));
+      assert.ok(formRes.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_REQUIRED"));
+    }
 
     for (const separateCashCase of [
       "Thanh toán tiền mặt 1 triệu đồng, chuyển khoản 10 triệu đồng.",
@@ -1712,6 +1749,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     for (const mustStillFlagWithholding of [
       "Sàn A không có chức năng thanh toán nên không khấu trừ thuế. Sàn B có chức năng thanh toán nhưng không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn A không có chức năng thanh toán; Shopee không khấu trừ thuế thay hộ kinh doanh.",
+      "Sàn A không có chức năng thanh toán, còn Shopee không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn TMĐT không hỗ trợ thanh toán tiền mặt và không khấu trừ thuế thay hộ kinh doanh.",
       "Shopee e-commerce platform does not withhold VAT/PIT when there is no payment receipt.",
       "Our e-commerce platform charges no payment fees and platform does not withhold tax.",

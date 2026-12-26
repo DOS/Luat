@@ -286,6 +286,9 @@ const NAMED_MARKETPLACE_BRAND_RE =
 const NAMED_PLATFORM_LABEL_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:[Ss][aà]n|[Nn][eề]n\s+t[aả]ng|[Pp]latform)\s+[A-Z0-9](?![\p{L}\p{M}\p{N}])/u;
 
+const CONTRAST_SPLIT_RE =
+  /(?<![\p{L}\p{M}\p{N}])(?:while|whereas|but|however|c[oò]n|nh[uư]ng|trong\s+khi)(?![\p{L}\p{M}\p{N}])/giu;
+
 const PAYMENT_ENABLED_PLATFORM_CUE_RE =
   /(?:(?<!kh[oô]ng\s+)c[oó]\s+ch[uứ]c\s+n[aă]ng\s+(?:[đd][aặ]t\s+h[aà]ng\s+(?:tr[uự]c\s+tuy[eế]n\s+)?v[aà]\s+)?thanh\s+to[aá]n|(?<![\p{L}\p{M}\p{N}])(?<!non[- ]?)payment[- ]enabled(?![\p{L}\p{M}\p{N}])|(?<![\p{L}\p{M}\p{N}])with\s+(?:online\s+)?payment\s+(?:functionality|function|intermediation)(?![\p{L}\p{M}\p{N}]))/iu;
 
@@ -448,6 +451,24 @@ export function calculateDecree117Withholding({
   const vatVnd = Math.round((grossAmountVnd * vatPct) / 100);
   const pitVnd = Math.round((grossAmountVnd * pitPct) / 100);
   const effectiveAsOfDate = resolveAsOfDate(asOfDate);
+  if (effectiveAsOfDate < CUTOVER_DATES.DECREE_117_2025) {
+    return {
+      category,
+      residency: normalizedResidency,
+      gross_amount_vnd: grossAmountVnd,
+      vat_pct: 0,
+      pit_pct: 0,
+      total_withholding_pct: 0,
+      vat_vnd: 0,
+      pit_vnd: 0,
+      total_withholding_vnd: 0,
+      net_settlement_vnd: grossAmountVnd,
+      platform_withholding_active: false,
+      legal_basis: null,
+      effective_date: null,
+      as_of_date: effectiveAsOfDate,
+    };
+  }
   const post2026Cutover = effectiveAsOfDate >= CUTOVER_DATES.DECREE_252_2026;
   return {
     category,
@@ -460,6 +481,7 @@ export function calculateDecree117Withholding({
     pit_vnd: pitVnd,
     total_withholding_vnd: vatVnd + pitVnd,
     net_settlement_vnd: grossAmountVnd - vatVnd - pitVnd,
+    platform_withholding_active: true,
     legal_basis: post2026Cutover ? "252/2026/NĐ-CP" : "117/2025/NĐ-CP",
     effective_date: post2026Cutover
       ? CUTOVER_DATES.DECREE_252_2026
@@ -832,7 +854,7 @@ function isAmountInTransactionContext(
   contextRe,
   { allowSectorFallback = false, docHasContext = false } = {}
 ) {
-  const { clause, start: clauseStart } = extractClauseBoundsAt(text, amtIndex);
+  const { clause, start: clauseStart, end: clauseEnd } = extractClauseBoundsAt(text, amtIndex);
   const relIdx = Math.max(0, amtIndex - clauseStart);
   const segments = splitClausePreservingNumbers(clause);
   let segIdx = segments.findIndex((seg) => relIdx >= seg.start && relIdx <= seg.end);
@@ -871,23 +893,54 @@ function isAmountInTransactionContext(
       return true;
     }
   }
-  // Multi-line / structured form support (e.g. "Phương thức: chuyển khoản\nSố tiền: 500.000.000 VND"):
-  // when this clause is NOT a non-transaction balance, allow an immediately preceding amountless line/clause
-  // to supply the transaction context.
-  if (!NON_TX_BALANCE_RE.test(clause) && clauseStart > 0) {
-    let prevEnd = clauseStart - 1;
-    while (prevEnd >= 0 && /[\s;.\r\n]/.test(text[prevEnd])) {
-      prevEnd -= 1;
-    }
-    if (prevEnd >= 0) {
-      const { clause: prevClause } = extractClauseBoundsAt(text, prevEnd);
-      if (
-        contextRe.test(prevClause) &&
-        !NON_TX_BALANCE_RE.test(prevClause) &&
-        extractVndAmounts(prevClause).length === 0 &&
-        extractUsdAmounts(prevClause).length === 0
-      ) {
+  // Multi-line / structured form support (e.g. "Số tiền: 500.000.000 VND\nPhương thức: chuyển khoản"
+  // or "Phương thức: chuyển khoản\nNgười nhận: A\nSố tiền: 500.000.000 VND"):
+  // when this clause is NOT a non-transaction balance, inspect amountless nearby lines in the same
+  // paragraph block (up to 3 non-blank lines above and below, plus same-line semicolon neighbors),
+  // stopping at blank lines, balance lines, or lines carrying their own monetary amount.
+  if (!NON_TX_BALANCE_RE.test(clause)) {
+    const isAmountlessNonBalance = (s) =>
+      !NON_TX_BALANCE_RE.test(s) &&
+      extractVndAmounts(s).length === 0 &&
+      extractUsdAmounts(s).length === 0;
+
+    // Same-line semicolon neighbors (e.g. "Phương thức: chuyển khoản; Số tiền: 500.000.000 VND")
+    if (clauseStart > 0 && text[clauseStart - 1] === ";") {
+      const { clause: prevSemi } = extractClauseBoundsAt(text, clauseStart - 2);
+      if (isAmountlessNonBalance(prevSemi) && contextRe.test(prevSemi)) {
         return true;
+      }
+    }
+    if (clauseEnd < text.length && text[clauseEnd] === ";") {
+      const nextPos = Math.min(text.length - 1, clauseEnd + 1);
+      const { clause: nextSemi } = extractClauseBoundsAt(text, nextPos);
+      if (isAmountlessNonBalance(nextSemi) && contextRe.test(nextSemi)) {
+        return true;
+      }
+    }
+
+    // Same-block multi-line neighbors (up to 3 lines before & 3 lines after)
+    const lines = text.split(/\r?\n/);
+    let curLineIdx = 0;
+    let offset = 0;
+    for (let li = 0; li < lines.length; li += 1) {
+      const lineEnd = offset + lines[li].length;
+      if (amtIndex <= lineEnd) {
+        curLineIdx = li;
+        break;
+      }
+      offset = lineEnd + (text[lineEnd] === "\r" && text[lineEnd + 1] === "\n" ? 2 : 1);
+    }
+    for (const dir of [-1, 1]) {
+      for (let step = 1; step <= 3; step += 1) {
+        const li = curLineIdx + dir * step;
+        if (li < 0 || li >= lines.length) break;
+        const candidateLine = lines[li];
+        if (!candidateLine.trim()) break; // blank line ends paragraph block
+        if (!isAmountlessNonBalance(candidateLine)) break; // stop at balance or separate monetary line
+        if (contextRe.test(candidateLine)) {
+          return true;
+        }
       }
     }
   }
@@ -899,33 +952,73 @@ function isAmountInTransactionContext(
   return false;
 }
 
-const EXPLICIT_REPEAL_OR_REPLACE_RE =
-  /(?:thay\s+th[eế]|thay\s+b[aằ]ng|b[aã]i\s+b[oỏ]|h[eế]t\s+hi[eệ]u\s+l[uự]c|\breplaces?\b|\breplaced\s+by\b|\bsupersedes?\b|\bsuperseded\s+by\b|\brepeals?\b|\brepealed\s+by\b|\bexpired\b|\bno\s+longer\s+(?:in\s+effect|effective|applicable)\b)/iu;
+const REPEAL_BEFORE_DIRECT_OBJ_RE =
+  /(?:thay\s+th[eế](?:\s+cho)?|b[aã]i\s+b[oỏ]|thay\s+b[aằ]ng|\breplac(?:es?|ed|ing)\b|\bsupersed(?:es?|ed|ing)\b|\brepeal(?:s|ed|ing)\b)\s+(?:(?:to[aà]n\s+b[oộ]|c[aá]c|the|former|old|prior|legacy)\s+)*(?:(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9/_-]+)(?:\s*,\s*(?:v[aà]|and)\s*|\s*[,/]\s*|\s+(?:v[aà]|and)\s+))*(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?$/iu;
+
+const REPEAL_AFTER_SUBJECT_RE =
+  /^(?:(?:\s*,\s*(?:v[aà]|and)\s*|\s*[,/]\s*|\s+(?:v[aà]|and)\s+)(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9/_-]+))*(?:\s*(?:v[eề]\s+[^,;()]{2,40}|c[uủ]a\s+ch[ií]nh\s+ph[uủ]|c[uủ]a\s+qu[oố]c\s+h[oộ]i|\([^)]{1,30}\)))?\s*(?:(?:[đd][aã]\s+|[đd][uư][oợ]c\s+|b[iị]\s+|s[eẽ]\s+){0,2}(?:h[eế]t\s+hi[eệ]u\s+l[uự]c|b[aã]i\s+b[oỏ]|thay\s+th[eế](?:\s+b[oở]i)?|thay\s+b[aằ]ng)|(?:->|→)|(?:is|are|was|were|has\s+been|have\s+been|will\s+be)?\s*(?:replaced\s+by|superseded\s+by|repealed(?:\s+by)?|expired|no\s+longer\s+(?:in\s+effect|effective|applicable)))/iu;
 
 const HISTORICAL_STATUTE_CUE_RE =
-  /(?:(?<![\p{L}\p{M}\p{N}])(?:tr[uư][oớ]c\s+[đd][aâ]y|c[uũ])(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously)\b)/iu;
+  /(?:(?<![\p{L}\p{M}\p{N}])(?:tr[uư][oớ]c\s+[đd][aâ]y|c[uũ])(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously|prior)\b)/iu;
 
-const ART53_TRANSITION_CUE_RE =
-  /(?:[đd]i[eề]u\s+53|\bart(?:icle)?\.?\s*53\b|chuy[eể]n\s+ti[eế]p|\btransition(?:al)?\b|[đd][aã]\s+(?:[đd][uư][oợ]c\s+)?(?:x[aá]c\s+nh[aậ]n|[đd][aă]ng\s+k[yý])[^.;\n]{0,40}tr[uư][oớ]c\s+(?:ng[aà]y\s+)?(?:01\/07\/2026|1\/7\/2026|2026-07-01)|(?:confirmed|registered)[^.;\n]{0,40}before\s+2026-07-01|2027-06-30|30\/06\/2027|30\/6\/2027)/iu;
+const NEGATED_ART53_TRANSITION_RE =
+  /(?:kh[oô]ng\s+(?:thu[oộ]c\s+(?:di[eệ]n|tr[uư][oờ]ng\s+h[oợ]p)|[đd][uư][oợ]c\s+(?:h[uư][oở]ng|[aá]p\s+d[uụ]ng)|[aá]p\s+d[uụ]ng)\s+(?:quy\s+[đd][iị]nh\s+)?chuy[eể]n\s+ti[eế]p|h[eế]t\s+th[oờ]i\s+h[aạ]n\s+chuy[eể]n\s+ti[eế]p|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*53\s+)?transition(?:al)?\b)/iu;
 
-function isHistoricalStatuteReference(text, matchIndex, replacementTokens) {
-  const { sentence } = extractSentenceBoundsAt(text, matchIndex);
-  if (EXPLICIT_REPEAL_OR_REPLACE_RE.test(sentence)) {
+const ART53_PRE_CUTOVER_REG_RE =
+  /(?:[đd][aã]\s+(?:[đd][uư][oợ]c\s+)?(?:x[aá]c\s+nh[aậ]n|[đd][aă]ng\s+k[yý])[^.;\n]{0,50}tr[uư][oớ]c\s+(?:ng[aà]y\s+)?(?:01\/07\/2026|1\/7\/2026|2026-07-01)|(?:confirmed|registered)[^.;\n]{0,50}before\s+(?:2026-07-01|01\/07\/2026|july\s+1,?\s*2026))/iu;
+
+const ART53_ATTACHED_TO_OLD_DECREE_RE =
+  /(?:[đd]i[eề]u\s+53|\bart(?:icle)?\.?\s*53\b)\s+(?:(?:c[uủ]a|of)\s+)?(?:(?:ngh[iị]\s+[đd][iị]nh|decree)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:52\/2013|85\/2021)/iu;
+
+const ART53_END_DATE_RE = /(?:2027-06-30|30\/06\/2027|30\/6\/2027)/i;
+const ART53_DECREE_248_RE = /\b248\/2026(?:\/n[đd]-cp)?\b/i;
+const ART53_ARTICLE_RE = /(?:[đd]i[eề]u\s+53|\bart(?:icle)?\.?\s*53\b)/iu;
+const ART53_TRANSITION_WORD_RE = /(?:chuy[eể]n\s+ti[eế]p|\btransition(?:al)?\b)/iu;
+
+function isHistoricalStatuteReference(text, matchIndex, matchLength, replacementTokens) {
+  const { clause, start: clauseStart } = extractClauseBoundsAt(text, matchIndex);
+  const relStart = Math.max(0, matchIndex - clauseStart);
+  const relEnd = Math.min(clause.length, relStart + matchLength);
+  const before = clause.slice(0, relStart);
+  const after = clause.slice(relEnd);
+  if (REPEAL_BEFORE_DIRECT_OBJ_RE.test(before) || REPEAL_AFTER_SUBJECT_RE.test(after)) {
     return true;
   }
-  const lower = sentence.toLowerCase();
+  const lower = clause.toLowerCase();
   const mentionsReplacement = replacementTokens.some((tok) =>
     lower.includes(tok.toLowerCase())
   );
-  return mentionsReplacement && HISTORICAL_STATUTE_CUE_RE.test(sentence);
+  return mentionsReplacement && HISTORICAL_STATUTE_CUE_RE.test(clause);
+}
+
+function isArt53TransitionContext(clause) {
+  if (NEGATED_ART53_TRANSITION_RE.test(clause)) {
+    return false;
+  }
+  if (ART53_PRE_CUTOVER_REG_RE.test(clause)) {
+    return true;
+  }
+  const mentions248 = ART53_DECREE_248_RE.test(clause);
+  const hasNonLegacyArt53 =
+    ART53_ARTICLE_RE.test(clause) && !ART53_ATTACHED_TO_OLD_DECREE_RE.test(clause);
+  if (mentions248 && (hasNonLegacyArt53 || ART53_TRANSITION_WORD_RE.test(clause))) {
+    return true;
+  }
+  if (
+    ART53_END_DATE_RE.test(clause) &&
+    (ART53_TRANSITION_WORD_RE.test(clause) || mentions248 || hasNonLegacyArt53)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function isArt53TransitionReference(text, matchIndex, asOfDate) {
   if (asOfDate > CUTOVER_DATES.DECREE_248_2026_TRANSITION_END) {
     return false;
   }
-  const { sentence } = extractSentenceBoundsAt(text, matchIndex);
-  return ART53_TRANSITION_CUE_RE.test(sentence);
+  const { clause } = extractClauseBoundsAt(text, matchIndex);
+  return isArt53TransitionContext(clause);
 }
 
 const EXCLUSIVE_UPPER_BOUND_RE =
@@ -2301,7 +2394,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       for (const item of supersededTaxAndEcomStatutes) {
         for (const m of text.matchAll(item.re)) {
           const mIdx = m.index ?? 0;
-          if (isHistoricalStatuteReference(text, mIdx, item.replacements)) {
+          if (isHistoricalStatuteReference(text, mIdx, m[0].length, item.replacements)) {
             continue;
           }
           if (
@@ -2338,20 +2431,37 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         /(?:(?:s[aà]n(?:\s+(?:tm[đd]t|th[uư][oơ]ng\s+m[aạ]i\s+[đd]i[eệ]n\s+t[uử]))?(?:\s+(?:c[oó]\s+ch[uứ]c\s+n[aă]ng\s+thanh\s+to[aá]n|shopee|tiktok\s+shop|lazada|tiki|sendo))?|shopee|tiktok\s+shop|lazada|tiki|sendo)\s+(?:kh[oô]ng|ch[uư]a)\s+kh[aấ]u\s+tr[uừ]\s+thu[eế]|kh[oô]ng\s+kh[aấ]u\s+tr[uừ]\s+(?:thu[eế]\s+)?thay|ng[uư][oờ]i\s+b[aá]n\s+t[uự]\s+k[eê]\s+khai\s+to[aà]n\s+b[oộ]|platform\s+(?:does\s+not|will\s+not|won't)\s+withhold|no\s+platform\s+withholding|skip\s+withholding)/giu;
       for (const noWithholdMatch of text.matchAll(noWithholdRe)) {
         const nwIdx = noWithholdMatch.index ?? 0;
-        const { clause: immediateClause } = extractClauseBoundsAt(text, nwIdx);
+        const { clause: immediateClause, start: clauseStart } = extractClauseBoundsAt(text, nwIdx);
         const { sentence: fullSentence } = extractSentenceBoundsAt(text, nwIdx);
-        // Check payment-enabled override and named-marketplace boundary in the immediate clause first
-        // so an earlier semicolon clause ("Sàn A không có chức năng thanh toán; Shopee không khấu trừ thuế")
-        // never masks a separate payment-enabled or named platform's withholding violation.
-        const hasImmediatePaymentEnabled = PAYMENT_ENABLED_PLATFORM_CUE_RE.test(immediateClause);
-        const hasImmediateNonPayment = NON_PAYMENT_PLATFORM_RE.test(immediateClause);
+        // Split on contrast conjunctions ("còn", "nhưng", "while", "whereas", "but") around the match
+        // so one platform's non-payment exemption never masks a separate platform's withholding violation.
+        const relMatchStart = Math.max(0, nwIdx - clauseStart);
+        const relMatchEnd = Math.min(immediateClause.length, relMatchStart + noWithholdMatch[0].length);
+        let cStart = 0;
+        let cEnd = immediateClause.length;
+        CONTRAST_SPLIT_RE.lastIndex = 0;
+        let cm;
+        while ((cm = CONTRAST_SPLIT_RE.exec(immediateClause)) !== null) {
+          if (cm.index + cm[0].length <= relMatchStart) {
+            cStart = cm.index + cm[0].length;
+          } else if (cm.index >= relMatchEnd) {
+            cEnd = cm.index;
+            break;
+          }
+        }
+        const scopedClause = immediateClause.slice(cStart, cEnd);
+        const hasContrastSplit = cStart > 0 || cEnd < immediateClause.length;
+        const hasScopedPaymentEnabled = PAYMENT_ENABLED_PLATFORM_CUE_RE.test(scopedClause);
+        const hasScopedNonPayment = NON_PAYMENT_PLATFORM_RE.test(scopedClause);
         const introducesNamedPlatform =
-          NAMED_MARKETPLACE_BRAND_RE.test(immediateClause) ||
-          NAMED_PLATFORM_LABEL_RE.test(immediateClause);
+          NAMED_MARKETPLACE_BRAND_RE.test(scopedClause) ||
+          NAMED_PLATFORM_LABEL_RE.test(scopedClause);
         if (
-          !hasImmediatePaymentEnabled &&
-          (hasImmediateNonPayment ||
-            (!introducesNamedPlatform && NON_PAYMENT_PLATFORM_RE.test(fullSentence)))
+          !hasScopedPaymentEnabled &&
+          (hasScopedNonPayment ||
+            (!hasContrastSplit &&
+              !introducesNamedPlatform &&
+              NON_PAYMENT_PLATFORM_RE.test(fullSentence)))
         ) {
           continue;
         }
@@ -2478,6 +2588,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
   const decision =
     holdCount > 0 ? "HOLD" : warnCount > 0 || truncated ? "WARN" : "ALLOW";
 
+  const hasPlatformWithholdingSchedule = asOfDate >= CUTOVER_DATES.DECREE_117_2025;
   const ecommerceLegalBasis = ecommerceTriggered
     ? asOfDate >= CUTOVER_DATES.DECREE_252_2026
       ? {
@@ -2486,19 +2597,30 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
           ecommerce_law: "122/2025/QH15",
           ecommerce_decree: "248/2026/NĐ-CP",
           effective_date: CUTOVER_DATES.DECREE_252_2026,
+          platform_withholding_active: true,
           art44_2b_unclassified_fallback:
             ECOMMERCE_2026_CUTOVER_METADATA.art44_2b_unclassified_fallback,
           art24_2_provisional_cit_due:
             ECOMMERCE_2026_CUTOVER_METADATA.art24_2_provisional_cit_due,
           art53_transition_end: CUTOVER_DATES.DECREE_248_2026_TRANSITION_END,
         }
-      : {
-          tax_administration_law: "38/2019/QH14",
-          tax_withholding_decree: "117/2025/NĐ-CP",
-          ecommerce_decree: "52/2013/NĐ-CP",
-          ecommerce_amending_decree: "85/2021/NĐ-CP",
-          effective_date: CUTOVER_DATES.DECREE_117_2025,
-        }
+      : hasPlatformWithholdingSchedule
+        ? {
+            tax_administration_law: "38/2019/QH14",
+            tax_withholding_decree: "117/2025/NĐ-CP",
+            ecommerce_decree: "52/2013/NĐ-CP",
+            ecommerce_amending_decree: "85/2021/NĐ-CP",
+            effective_date: CUTOVER_DATES.DECREE_117_2025,
+            platform_withholding_active: true,
+          }
+        : {
+            tax_administration_law: "38/2019/QH14",
+            tax_withholding_decree: null,
+            ecommerce_decree: "52/2013/NĐ-CP",
+            ecommerce_amending_decree: "85/2021/NĐ-CP",
+            effective_date: null,
+            platform_withholding_active: false,
+          }
     : null;
 
   return {
@@ -2519,7 +2641,9 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
     vbhn_detected: vbhnDetected,
     ...(ecommerceTriggered
       ? {
-          ecommerce_rate_schedule: DECREE_117_RATES,
+          ...(hasPlatformWithholdingSchedule
+            ? { ecommerce_rate_schedule: DECREE_117_RATES }
+            : {}),
           ecommerce_legal_basis: ecommerceLegalBasis,
         }
       : {}),

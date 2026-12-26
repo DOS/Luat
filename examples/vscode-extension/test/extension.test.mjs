@@ -2610,6 +2610,39 @@ describe("End-to-end offline extension integration against loopback mock server"
     assert.equal(art53Expired.length, 1);
     assert.equal(art53Expired[0].severity, "error", "Art. 53 transition must escalate to error after 2027-06-30 even when 248/2026/NĐ-CP is cited");
 
+    // URI branch: post-2027-06-30 Art. 53 transition citing 248/2026 + vn/nd/2013/52-nd-cp must also escalate to error
+    const art53UriText =
+      "Theo Điều 53 Nghị định 248/2026/NĐ-CP, sàn đã đăng ký trước 01/07/2026 chuyển tiếp vn/nd/2013/52-nd-cp đến 30/06/2027.";
+    const uriStart = art53UriText.indexOf("vn/nd/2013/52-nd-cp");
+    const uriRanges = [{ uri: "vn/nd/2013/52-nd-cp", start: uriStart, end: uriStart + "vn/nd/2013/52-nd-cp".length }];
+    const art53UriDuring = analyzeComplianceDocument(art53UriText, {
+      asOfDate: "2026-12-26",
+      canonicalUriRanges: uriRanges,
+    }).filter((f) => f.code === "SUPERSEDED_STATUTE");
+    assert.equal(art53UriDuring.length, 1);
+    assert.equal(art53UriDuring[0].severity, "information");
+    const art53UriExpired = analyzeComplianceDocument(art53UriText, {
+      asOfDate: "2027-07-01",
+      canonicalUriRanges: uriRanges,
+    }).filter((f) => f.code === "SUPERSEDED_STATUTE");
+    assert.equal(art53UriExpired.length, 1);
+    assert.equal(art53UriExpired[0].severity, "error", "URI Art. 53 transition must escalate to error after 2027-06-30");
+
+    // Negative guards: Art. 53 of old 52/2013, negated transition, co-cited new law without repeal verb, and unrelated contract "thay thế"
+    for (const mustBeErrorText of [
+      "Sàn thực hiện thông báo theo Điều 53 Nghị định 52/2013/NĐ-CP.",
+      "Sàn không thuộc diện chuyển tiếp theo Điều 53 Nghị định 248/2026/NĐ-CP nhưng vẫn áp dụng Nghị định 52/2013/NĐ-CP.",
+      "Sàn cung cấp dịch vụ theo Nghị định 52/2013/NĐ-CP và Luật 122/2025/QH15.",
+      "Hợp đồng này thay thế mọi thỏa thuận trước đó và áp dụng Nghị định 117/2025/NĐ-CP.",
+      "Hợp đồng hết hiệu lực sau 12 tháng; áp dụng Nghị định 126/2020/NĐ-CP.",
+    ]) {
+      const f = analyzeComplianceDocument(mustBeErrorText, { asOfDate: "2026-07-01" }).filter(
+        (x) => x.code === "SUPERSEDED_STATUTE"
+      );
+      assert.equal(f.length, 1, `Expected 1 SUPERSEDED_STATUTE for: ${mustBeErrorText}`);
+      assert.equal(f[0].severity, "error", `Expected error severity for: ${mustBeErrorText}`);
+    }
+
     // Current operative 2026-07-01 statutes produce ZERO diagnostics on/after 2026-07-01
     const operative2026Text =
       "Sàn TMĐT tuân thủ Luật 122/2025/QH15, Nghị định 248/2026/NĐ-CP, Luật 108/2025/QH15 và Nghị định 252/2026/NĐ-CP.";
