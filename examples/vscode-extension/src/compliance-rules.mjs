@@ -665,7 +665,7 @@ export function getCanonicalOfflineProcedure(rawCode) {
 }
 
 const NEGATED_ART53_TRANSITION_RE =
-  /(?:không\s+(?:thuộc\s+(?:diện|trường\s+hợp)|được\s+(?:hưởng|áp\s+dụng)|áp\s+dụng)\s+(?:quy\s+định\s+)?chuyển\s+tiếp|hết\s+thời\s+hạn\s+chuyển\s+tiếp|(?:chưa|không)\s+(?:được\s+)?(?:xác\s+nhận|đăng\s+ký)|\b(?:not|never)\s+(?:been\s+)?(?:confirmed|registered)\b|\b(?:unregistered|unconfirmed)\b|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*53\s+)?transition(?:al)?\b)/iu;
+  /(?:không\s+(?:thuộc\s+(?:diện|trường\s+hợp)|được\s+(?:hưởng|áp\s+dụng)|áp\s+dụng)\s+(?:quy\s+định\s+)?chuyển\s+tiếp|hết\s+thời\s+hạn\s+chuyển\s+tiếp|(?:chưa|không)\s+(?:được\s+)?(?:xác\s+nhận|đăng\s+ký)|(?:(?:\b(?:not|never)|n't)\s+(?:yet\s+)?(?:been\s+)?(?:confirmed|registered)\b)|\b(?:unregistered|unconfirmed)\b|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*53\s+)?transition(?:al)?\b)/iu;
 
 const ART53_PRE_CUTOVER_REG_RE =
   /(?:đã\s+(?:được\s+)?(?:xác\s+nhận|đăng\s+ký)[^.;\n]{0,50}trước\s+(?:ngày\s+)?(?:01\/07\/2026|1\/7\/2026|2026-07-01)|(?:confirmed|registered)[^.;\n]{0,50}before\s+(?:2026-07-01|01\/07\/2026|july\s+1,?\s*2026))/iu;
@@ -679,10 +679,10 @@ const ART53_ARTICLE_RE = /(?:điều\s+53|\bart(?:icle)?\.?\s*53\b)/iu;
 const ART53_TRANSITION_WORD_RE = /(?:chuyển\s+tiếp|\btransition(?:al)?\b)/iu;
 
 const REPEAL_BEFORE_DIRECT_OBJ_RE =
-  /(?:thay\s+thế(?:\s+cho)?|bãi\s+bỏ|thay\s+bằng|\breplac(?:es?|ed|ing)\b|\bsupersed(?:es?|ed|ing)\b|\brepeal(?:s|ed|ing)\b)\s+(?:(?:toàn\s+bộ|các|the|former|old|prior|legacy)\s+)*(?:(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9/_-]+)(?:\s*,\s*(?:và|and)\s*|\s*[,/]\s*|\s+(?:và|and)\s+))*(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?$/iu;
+  /(?:thay\s+thế(?:\s+cho)?|bãi\s+bỏ|\breplac(?:es?|ed|ing)\b|\bsupersed(?:es?|ed|ing)\b|\brepeal(?:s|ed|ing)\b)\s+(?:(?:toàn\s+bộ|các|the|former|old|prior|legacy)\s+){0,3}(?:(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})(?:\s*,\s*(?:và|and)\s+|\s*,\s*|\s+(?:và|and)\s+)){0,6}(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?$/iu;
 
 const REPEAL_AFTER_SUBJECT_RE =
-  /^(?:(?:\s*,\s*(?:và|and)\s*|\s*[,/]\s*|\s+(?:và|and)\s+)(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9/_-]+))*(?:\s*(?:về\s+[^,;()]{2,40}|của\s+chính\s+phủ|của\s+quốc\s+hội|\([^)]{1,30}\)))?\s*(?:(?:đã\s+|sẽ\s+)?hết\s+hiệu\s+lực|(?:đã\s+|sẽ\s+)?(?:được|bị)\s+(?:bãi\s+bỏ|thay\s+thế|thay\s+bằng)|(?:thay\s+thế|bãi\s+bỏ)\s+bởi|(?:->|→)|(?:is|are|was|were|has\s+been|have\s+been|will\s+be)?\s*(?:replaced\s+by|superseded\s+by|repealed(?:\s+by)?|expired|no\s+longer\s+(?:in\s+effect|effective|applicable)))/iu;
+  /^(?:(?:\s*,\s*(?:và|and)\s+|\s*,\s*|\s+(?:và|and)\s+)(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})){0,6}(?:\s*(?:về\s+[^,;()]{2,40}|của\s+chính\s+phủ|của\s+quốc\s+hội|\([^)]{1,30}\)))?\s*(?:(?:đã\s+|sẽ\s+)?hết\s+hiệu\s+lực|(?:đã\s+|sẽ\s+)?(?:được|bị)\s+(?:bãi\s+bỏ|thay\s+thế|thay\s+bằng)|(?:thay\s+thế|bãi\s+bỏ)\s+bởi|(?:->|→)|(?:is|are|was|were|has\s+been|have\s+been|will\s+be)?\s*(?:replaced\s+by|superseded\s+by|repealed(?:\s+by)?|expired|no\s+longer\s+(?:in\s+effect|effective|applicable)))/iu;
 
 const HISTORICAL_STATUTE_CUE_RE =
   /(?:(?<![\p{L}\p{M}\p{N}])(?:trước\s+đây|cũ)(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously|prior)\b)/iu;
@@ -736,7 +736,7 @@ function classifySupersededClauseContext(text, start, end, rule, effectiveDate) 
 }
 
 const NON_PAYMENT_PLATFORM_RE =
-  /(?:không\s+có\s+chức\s+năng\s+(?:đặt\s+hàng\s+(?:trực\s+tuyến\s+)?và\s+)?thanh\s+toán|không\s+tích\s+hợp\s+(?:chức\s+năng\s+)?thanh\s+toán|không\s+hỗ\s+trợ\s+thanh\s+toán(?!\s+(?:tiền\s+mặt|cod|bằng|qua|thẻ|trả\s+góp|quốc\s+tế))|không\s+có\s+(?:tính\s+năng|cổng)\s+thanh\s+toán|sàn\s+(?:tmđt\s+)?chỉ\s+niêm\s+yết|rao\s+vặt|(?:without|no|does\s+not\s+(?:have|provide|support|offer)|lacks?)\s+(?:online\s+)?(?:payment\s+(?:functionality|function|feature|capability|gateway|intermediation|processing)|payment[- ](?:intermediation|processing)(?!\s+fees?)(?:\s+(?:functionality|function|feature|capability|gateway))?)|non[- ]?payment\s+(?:listing\s+)?(?:e[- ]?commerce\s+)?(?:platform|marketplace)|listing[- ]only\s+(?:e[- ]?commerce\s+)?(?:platform|marketplace))/iu;
+  /(?:không\s+có\s+chức\s+năng\s+(?:đặt\s+hàng\s+(?:trực\s+tuyến\s+)?và\s+)?thanh\s+toán|không\s+tích\s+hợp\s+(?:chức\s+năng\s+)?thanh\s+toán|không\s+hỗ\s+trợ\s+thanh\s+toán(?!\s+(?:tiền\s+mặt|cod|bằng|qua|thẻ|trả\s+góp|quốc\s+tế))|không\s+có\s+(?:tính\s+năng|cổng)\s+thanh\s+toán|sàn\s+(?:tmđt\s+)?chỉ\s+niêm\s+yết|rao\s+vặt|(?:without|no|does\s+not\s+(?:have|provide|support|offer)|lacks?)\s+(?:online\s+)?(?:payment\s+(?:functionality|function|feature|capability|gateway)(?![\p{L}\p{M}\p{N}])|payment[\s-]+(?:intermediation|processing)(?![\p{L}\p{M}\p{N}])(?!\s+(?:fees?|charges?|costs?|receipts?|proof|records?)\b)(?:\s+(?:functionality|function|feature|capability|gateway))?)|non[- ]?payment\s+(?:listing\s+)?(?:e[- ]?commerce\s+)?(?:platform|marketplace)|listing[- ]only\s+(?:e[- ]?commerce\s+)?(?:platform|marketplace))/iu;
 
 const PAYMENT_ENABLED_PLATFORM_CUE_RE =
   /(?:(?<!không\s+)có\s+chức\s+năng\s+(?:đặt\s+hàng\s+(?:trực\s+tuyến\s+)?và\s+)?thanh\s+toán|(?<![\p{L}\p{M}\p{N}])(?<!non[- ]?)payment[- ]enabled(?![\p{L}\p{M}\p{N}])|(?<![\p{L}\p{M}\p{N}])with\s+(?:online\s+)?payment\s+(?:functionality|function|intermediation)(?![\p{L}\p{M}\p{N}]))/iu;
@@ -745,10 +745,10 @@ const CONTRAST_SPLIT_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:while|whereas|but|however|còn|nhưng|trong\s+khi)(?![\p{L}\p{M}\p{N}])/giu;
 
 const RETIRED_20M_AFTER_RE =
-  /(?:no\s+longer\s+(?:applies?|valid|in\s+effect|used|enforced|applicable)|(?:is|was|has\s+been)\s+(?:replaced|superseded|retired|abolished|reduced|lowered|repealed|eliminated)|(?:reduced|lowered|cut|changed|updated)\s+to\s+5|không\s+còn\s+(?:áp\s+dụng|hiệu\s+lực)|đã\s+(?:hết\s+hiệu\s+lực|bị\s+bãi\s+bỏ|thay\s+thế|giảm|hạ))/iu;
+  /(?:no\s+longer\s+(?:applies?|valid|in\s+effect|used|enforced|applicable)\b|(?:is|was|has\s+been)\s+(?:replaced|superseded|retired|abolished|reduced|lowered|repealed|eliminated)\b|(?:reduced|lowered|cut|changed|updated)\s+to\s+(?:5\s*(?:million|m\b|triệu)|5[.,]000[.,]000)|không\s+còn\s+(?:áp\s+dụng|hiệu\s+lực)(?![\p{L}\p{M}\p{N}])|đã\s+(?:hết\s+hiệu\s+lực|(?:bị|được)\s+(?:bãi\s+bỏ|thay\s+thế|giảm|hạ))(?![\p{L}\p{M}\p{N}])|(?:đã\s+)?(?:giảm|hạ|xuống|thành)\s+(?:(?:xuống|còn)\s+)?(?:mức\s+)?(?:5\s*(?:triệu|tr|million|m\b)|5[.,]000[.,]000))/iu;
 
 const RETIRED_20M_BEFORE_RE =
-  /(?:no\s+longer\s+(?:uses?|applies?|enforces?)|replaced\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|supersedes?\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|retired\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|abolished\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|không\s+còn\s+áp\s+dụng|bãi\s+bỏ\s+(?:ngưỡng|mức)|thay\s+thế\s+(?:ngưỡng|mức)|giảm\s+từ|hạ\s+từ)/iu;
+  /(?:no\s+longer\s+(?:uses?|applies?|enforces?)\b|replaced\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|supersedes?\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|retired\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|abolished\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|không\s+còn\s+áp\s+dụng(?![\p{L}\p{M}\p{N}])|bãi\s+bỏ\s+(?:ngưỡng|mức)(?![\p{L}\p{M}\p{N}])|thay\s+thế\s+(?:ngưỡng|mức)(?![\p{L}\p{M}\p{N}])|(?:giảm|hạ)\s+(?:(?:ngưỡng|mức)[^.;,\n]{0,40}?)?từ\s+(?:mức\s+)?$)/iu;
 
 const RETIRED_20M_ADJECTIVE_RE =
   /(?:\b(?:former|old|legacy|previous|obsolete|retired|superseded|outdated)\b|(?<![\p{L}\p{N}])(?:cũ|trước\s+đây)(?![\p{L}\p{N}]))/iu;

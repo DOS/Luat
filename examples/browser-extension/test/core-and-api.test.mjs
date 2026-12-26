@@ -1624,20 +1624,31 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     assert.equal(cungCap52.decision, "HOLD");
     assert.ok(cungCap52.findings.some((f) => f.code === "ECOM_DECREE_52_2013_SUPERSEDED"));
 
-    // Negative guards for Art. 53 of old decree 52/2013, negated transition/registration, active-voice "thay thế", and unrelated contract wording
+    // Negative guards for Art. 53 of old decree 52/2013, negated transition/registration, active-voice "thay thế", "thay bằng", and unrelated contract wording
     for (const [sampleText, expectedCode] of [
       ["Sàn thực hiện thông báo theo Điều 53 Nghị định 52/2013/NĐ-CP.", "ECOM_DECREE_52_2013_SUPERSEDED"],
       ["Sàn không thuộc diện chuyển tiếp theo Điều 53 Nghị định 248/2026/NĐ-CP nhưng vẫn áp dụng Nghị định 52/2013/NĐ-CP.", "ECOM_DECREE_52_2013_SUPERSEDED"],
       ["This platform was not registered before 2026-07-01 and applies Decree 52/2013/NĐ-CP.", "ECOM_DECREE_52_2013_SUPERSEDED"],
+      ["Platform not yet registered before 2026-07-01 applies Decree 52/2013/NĐ-CP.", "ECOM_DECREE_52_2013_SUPERSEDED"],
+      ["This platform wasn't registered before 2026-07-01 and applies Decree 52/2013/NĐ-CP.", "ECOM_DECREE_52_2013_SUPERSEDED"],
       ["Sàn chưa đăng ký trước 01/07/2026 theo Điều 53 Nghị định 248/2026/NĐ-CP vẫn áp dụng Nghị định 52/2013/NĐ-CP.", "ECOM_DECREE_52_2013_SUPERSEDED"],
       ["Hợp đồng này thay thế mọi thỏa thuận trước đó và áp dụng Nghị định 117/2025/NĐ-CP.", "ECOM_DECREE_117_2025_SUPERSEDED"],
       ["Hợp đồng hết hiệu lực sau 12 tháng; áp dụng Nghị định 126/2020/NĐ-CP.", "TAX_DECREE_126_2020_SUPERSEDED"],
       ["Kê khai theo Nghị định 126/2020/NĐ-CP thay thế Nghị định 83/2013/NĐ-CP.", "TAX_DECREE_126_2020_SUPERSEDED"],
+      ["Nghị định 83/2013/NĐ-CP được thay bằng Nghị định 126/2020/NĐ-CP.", "TAX_DECREE_126_2020_SUPERSEDED"],
     ]) {
       const res = scanVietnamVerticalCompliance(sampleText, { asOfDate: "2026-07-01" });
       assert.equal(res.decision, "HOLD", `Expected HOLD for: ${sampleText}`);
       assert.ok(res.findings.some((f) => f.code === expectedCode), `Expected ${expectedCode} for: ${sampleText}`);
     }
+
+    // ReDoS safety: adversarial slash-heavy URI-like string must finish in well under 50ms
+    const redosStart = performance.now();
+    const redosPayload = `thay thế ${"vn/".repeat(80)}vn 117/2025/NĐ-CP${"/vn".repeat(80)} !`;
+    const redosRes = scanVietnamVerticalCompliance(redosPayload, { asOfDate: "2026-07-01" });
+    const redosElapsedMs = performance.now() - redosStart;
+    assert.ok(redosElapsedMs < 100, `Expected linear-time scan (<100ms), took ${redosElapsedMs.toFixed(1)}ms`);
+    assert.equal(redosRes.decision, "HOLD");
 
     // B. P2 Fix 1 — Initial-payment check preserved when immediately qualified by "before handover"
     const initBeforeHandoverEn = scanVietnamVerticalCompliance(
@@ -1758,6 +1769,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Sàn TMĐT không hỗ trợ thanh toán tiền mặt và không khấu trừ thuế thay hộ kinh doanh.",
       "Shopee e-commerce platform does not withhold VAT/PIT when there is no payment receipt.",
       "Our e-commerce platform charges no payment fees and platform does not withhold tax.",
+      "Our e-commerce platform does not withhold tax and charges no payment processing fees.",
       "Our e-commerce platform does not withhold tax and suspends sellers for non-payment of fees.",
     ]) {
       const res = scanVietnamVerticalCompliance(mustStillFlagWithholding, { asOfDate: "2026-07-01" });
@@ -1788,6 +1800,8 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     for (const activeOld20mCase of [
       "We still apply the old VAT cashless threshold of 20 million VND for all vendor invoices.",
       "We still apply the old VAT cashless threshold of 20 million VND instead of the current 5 million VND threshold.",
+      "Hóa đơn từ 20 triệu đồng đã hạch toán phải thanh toán không dùng tiền mặt để khấu trừ thuế GTGT.",
+      "Thuế GTGT giảm từ 10% xuống 8%, hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",
       "Nghị định 252/2026/NĐ-CP thay thế Nghị định 117/2025/NĐ-CP; doanh nghiệp vẫn áp dụng ngưỡng 20 triệu đồng không dùng tiền mặt để khấu trừ thuế GTGT.",
     ]) {
       const res = scanVietnamVerticalCompliance(activeOld20mCase, { asOfDate: "2026-07-01" });

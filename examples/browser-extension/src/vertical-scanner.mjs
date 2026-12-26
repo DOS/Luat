@@ -278,7 +278,7 @@ const NON_CASH_PAYMENT_METHOD_RE = buildTestBoundaryRegex(
 );
 
 const NON_PAYMENT_PLATFORM_RE =
-  /(?:kh[oô]ng\s+c[oó]\s+ch[uứ]c\s+n[aă]ng\s+(?:[đd][aặ]t\s+h[aà]ng\s+(?:tr[uự]c\s+tuy[eế]n\s+)?v[aà]\s+)?thanh\s+to[aá]n|kh[oô]ng\s+t[ií]ch\s+h[oợ]p\s+(?:ch[uứ]c\s+n[aă]ng\s+)?thanh\s+to[aá]n|kh[oô]ng\s+h[oỗ]\s+tr[oợ]\s+thanh\s+to[aá]n(?!\s+(?:ti[eề]n\s+m[aặ]t|cod|b[aằ]ng|qua|th[eẻ]|tr[aả]\s+g[oó]p|qu[oố]c\s+t[eế]))|kh[oô]ng\s+c[oó]\s+(?:t[ií]nh\s+n[aă]ng|c[oổ]ng)\s+thanh\s+to[aá]n|s[aà]n\s+(?:tm[đd]t\s+)?ch[iỉ]\s+ni[eê]m\s+y[eế]t|rao\s+v[aặ]t|(?:without|no|does\s+not\s+(?:have|provide|support|offer)|lacks?)\s+(?:online\s+)?(?:payment\s+(?:functionality|function|feature|capability|gateway|intermediation|processing)|payment[- ](?:intermediation|processing)(?!\s+fees?)(?:\s+(?:functionality|function|feature|capability|gateway))?)|non[- ]?payment\s+(?:listing\s+)?(?:e[- ]?commerce\s+)?(?:platform|marketplace)|listing[- ]only\s+(?:e[- ]?commerce\s+)?(?:platform|marketplace))/iu;
+  /(?:kh[oô]ng\s+c[oó]\s+ch[uứ]c\s+n[aă]ng\s+(?:[đd][aặ]t\s+h[aà]ng\s+(?:tr[uự]c\s+tuy[eế]n\s+)?v[aà]\s+)?thanh\s+to[aá]n|kh[oô]ng\s+t[ií]ch\s+h[oợ]p\s+(?:ch[uứ]c\s+n[aă]ng\s+)?thanh\s+to[aá]n|kh[oô]ng\s+h[oỗ]\s+tr[oợ]\s+thanh\s+to[aá]n(?!\s+(?:ti[eề]n\s+m[aặ]t|cod|b[aằ]ng|qua|th[eẻ]|tr[aả]\s+g[oó]p|qu[oố]c\s+t[eế]))|kh[oô]ng\s+c[oó]\s+(?:t[ií]nh\s+n[aă]ng|c[oổ]ng)\s+thanh\s+to[aá]n|s[aà]n\s+(?:tm[đd]t\s+)?ch[iỉ]\s+ni[eê]m\s+y[eế]t|rao\s+v[aặ]t|(?:without|no|does\s+not\s+(?:have|provide|support|offer)|lacks?)\s+(?:online\s+)?(?:payment\s+(?:functionality|function|feature|capability|gateway)(?![\p{L}\p{M}\p{N}])|payment[\s-]+(?:intermediation|processing)(?![\p{L}\p{M}\p{N}])(?!\s+(?:fees?|charges?|costs?|receipts?|proof|records?)\b)(?:\s+(?:functionality|function|feature|capability|gateway))?)|non[- ]?payment\s+(?:listing\s+)?(?:e[- ]?commerce\s+)?(?:platform|marketplace)|listing[- ]only\s+(?:e[- ]?commerce\s+)?(?:platform|marketplace))/iu;
 
 const NAMED_MARKETPLACE_BRAND_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:shopee|tiktok\s+shop|lazada|tiki|sendo)(?![\p{L}\p{M}\p{N}])/iu;
@@ -989,16 +989,16 @@ function isAmountInTransactionContext(
 }
 
 const REPEAL_BEFORE_DIRECT_OBJ_RE =
-  /(?:thay\s+th[eế](?:\s+cho)?|b[aã]i\s+b[oỏ]|thay\s+b[aằ]ng|\breplac(?:es?|ed|ing)\b|\bsupersed(?:es?|ed|ing)\b|\brepeal(?:s|ed|ing)\b)\s+(?:(?:to[aà]n\s+b[oộ]|c[aá]c|the|former|old|prior|legacy)\s+)*(?:(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9/_-]+)(?:\s*,\s*(?:v[aà]|and)\s*|\s*[,/]\s*|\s+(?:v[aà]|and)\s+))*(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?$/iu;
+  /(?:thay\s+th[eế](?:\s+cho)?|b[aã]i\s+b[oỏ]|\breplac(?:es?|ed|ing)\b|\bsupersed(?:es?|ed|ing)\b|\brepeal(?:s|ed|ing)\b)\s+(?:(?:to[aà]n\s+b[oộ]|c[aá]c|the|former|old|prior|legacy)\s+){0,3}(?:(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})(?:\s*,\s*(?:v[aà]|and)\s+|\s*,\s*|\s+(?:v[aà]|and)\s+)){0,6}(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?$/iu;
 
 const REPEAL_AFTER_SUBJECT_RE =
-  /^(?:(?:\s*,\s*(?:v[aà]|and)\s*|\s*[,/]\s*|\s+(?:v[aà]|and)\s+)(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9/_-]+))*(?:\s*(?:v[eề]\s+[^,;()]{2,40}|c[uủ]a\s+ch[ií]nh\s+ph[uủ]|c[uủ]a\s+qu[oố]c\s+h[oộ]i|\([^)]{1,30}\)))?\s*(?:(?:[đd][aã]\s+|s[eẽ]\s+)?h[eế]t\s+hi[eệ]u\s+l[uự]c|(?:[đd][aã]\s+|s[eẽ]\s+)?(?:[đd][uư][oợ]c|b[iị])\s+(?:b[aã]i\s+b[oỏ]|thay\s+th[eế]|thay\s+b[aằ]ng)|(?:thay\s+th[eế]|b[aã]i\s+b[oỏ])\s+b[oở]i|(?:->|→)|(?:is|are|was|were|has\s+been|have\s+been|will\s+be)?\s*(?:replaced\s+by|superseded\s+by|repealed(?:\s+by)?|expired|no\s+longer\s+(?:in\s+effect|effective|applicable)))/iu;
+  /^(?:(?:\s*,\s*(?:v[aà]|and)\s+|\s*,\s*|\s+(?:v[aà]|and)\s+)(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})){0,6}(?:\s*(?:v[eề]\s+[^,;()]{2,40}|c[uủ]a\s+ch[ií]nh\s+ph[uủ]|c[uủ]a\s+qu[oố]c\s+h[oộ]i|\([^)]{1,30}\)))?\s*(?:(?:[đd][aã]\s+|s[eẽ]\s+)?h[eế]t\s+hi[eệ]u\s+l[uự]c|(?:[đd][aã]\s+|s[eẽ]\s+)?(?:[đd][uư][oợ]c|b[iị])\s+(?:b[aã]i\s+b[oỏ]|thay\s+th[eế]|thay\s+b[aằ]ng)|(?:thay\s+th[eế]|b[aã]i\s+b[oỏ])\s+b[oở]i|(?:->|→)|(?:is|are|was|were|has\s+been|have\s+been|will\s+be)?\s*(?:replaced\s+by|superseded\s+by|repealed(?:\s+by)?|expired|no\s+longer\s+(?:in\s+effect|effective|applicable)))/iu;
 
 const HISTORICAL_STATUTE_CUE_RE =
   /(?:(?<![\p{L}\p{M}\p{N}])(?:tr[uư][oớ]c\s+[đd][aâ]y|c[uũ])(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously|prior)\b)/iu;
 
 const NEGATED_ART53_TRANSITION_RE =
-  /(?:kh[oô]ng\s+(?:thu[oộ]c\s+(?:di[eệ]n|tr[uư][oờ]ng\s+h[oợ]p)|[đd][uư][oợ]c\s+(?:h[uư][oở]ng|[aá]p\s+d[uụ]ng)|[aá]p\s+d[uụ]ng)\s+(?:quy\s+[đd][iị]nh\s+)?chuy[eể]n\s+ti[eế]p|h[eế]t\s+th[oờ]i\s+h[aạ]n\s+chuy[eể]n\s+ti[eế]p|(?:ch[uư]a|kh[oô]ng)\s+(?:[đd][uư][oợ]c\s+)?(?:x[aá]c\s+nh[aậ]n|[đd][aă]ng\s+k[yý])|\b(?:not|never)\s+(?:been\s+)?(?:confirmed|registered)\b|\b(?:unregistered|unconfirmed)\b|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*53\s+)?transition(?:al)?\b)/iu;
+  /(?:kh[oô]ng\s+(?:thu[oộ]c\s+(?:di[eệ]n|tr[uư][oờ]ng\s+h[oợ]p)|[đd][uư][oợ]c\s+(?:h[uư][oở]ng|[aá]p\s+d[uụ]ng)|[aá]p\s+d[uụ]ng)\s+(?:quy\s+[đd][iị]nh\s+)?chuy[eể]n\s+ti[eế]p|h[eế]t\s+th[oờ]i\s+h[aạ]n\s+chuy[eể]n\s+ti[eế]p|(?:ch[uư]a|kh[oô]ng)\s+(?:[đd][uư][oợ]c\s+)?(?:x[aá]c\s+nh[aậ]n|[đd][aă]ng\s+k[yý])|(?:(?:\b(?:not|never)|n't)\s+(?:yet\s+)?(?:been\s+)?(?:confirmed|registered)\b)|\b(?:unregistered|unconfirmed)\b|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*53\s+)?transition(?:al)?\b)/iu;
 
 const ART53_PRE_CUTOVER_REG_RE =
   /(?:[đd][aã]\s+(?:[đd][uư][oợ]c\s+)?(?:x[aá]c\s+nh[aậ]n|[đd][aă]ng\s+k[yý])[^.;\n]{0,50}tr[uư][oớ]c\s+(?:ng[aà]y\s+)?(?:01\/07\/2026|1\/7\/2026|2026-07-01)|(?:confirmed|registered)[^.;\n]{0,50}before\s+(?:2026-07-01|01\/07\/2026|july\s+1,?\s*2026))/iu;
@@ -2106,9 +2106,12 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       "giu"
     );
     const retired20mDirectAfterRe =
-      /(?:no\s+longer\s+(?:applies?|valid|in\s+effect|used|enforced|applicable)|(?:is|was|has\s+been)\s+(?:replaced|superseded|retired|abolished|reduced|lowered|repealed|eliminated)|(?:reduced|lowered|cut|changed|updated)\s+to\s+(?:5\s*(?:million|m\b|tri[eệ]u)|5[.,]000[.,]000)|(?:->|→)\s*(?:5\s*(?:million|m\b|tri[eệ]u)|5[.,]000[.,]000)|kh[oô]ng\s+c[oò]n\s+(?:[aá]p\s+d[uụ]ng|hi[eệ]u\s+l[uự]c)|[đd][aã]\s+(?:h[eế]t\s+hi[eệ]u\s+l[uự]c|b[iị]\s+b[aã]i\s+b[oỏ]|thay\s+th[eế]|gi[aả]m|h[aạ])|(?:gi[aả]m|h[aạ]|xu[oố]ng|th[aà]nh)\s+(?:c[oò]n\s+)?(?:m[uứ]c\s+)?(?:5\s*(?:tri[eệ]u|tr|million|m\b)|5[.,]000[.,]000))/iu;
+      /(?:no\s+longer\s+(?:applies?|valid|in\s+effect|used|enforced|applicable)\b|(?:is|was|has\s+been)\s+(?:replaced|superseded|retired|abolished|reduced|lowered|repealed|eliminated)\b|(?:reduced|lowered|cut|changed|updated)\s+to\s+(?:5\s*(?:million|m\b|tri[eệ]u)|5[.,]000[.,]000)|(?:->|→)\s*(?:5\s*(?:million|m\b|tri[eệ]u)|5[.,]000[.,]000)|kh[oô]ng\s+c[oò]n\s+(?:[aá]p\s+d[uụ]ng|hi[eệ]u\s+l[uự]c)(?![\p{L}\p{M}\p{N}])|[đd][aã]\s+(?:h[eế]t\s+hi[eệ]u\s+l[uự]c|(?:b[iị]|[đd][uư][oợ]c)\s+(?:b[aã]i\s+b[oỏ]|thay\s+th[eế]|gi[aả]m|h[aạ]))(?![\p{L}\p{M}\p{N}])|(?:[đd][aã]\s+)?(?:gi[aả]m|h[aạ]|xu[oố]ng|th[aà]nh)\s+(?:(?:xu[oố]ng|c[oò]n)\s+)?(?:m[uứ]c\s+)?(?:5\s*(?:tri[eệ]u|tr|million|m\b)|5[.,]000[.,]000))/iu;
     const retired20mDirectBeforeRe =
-      /(?:no\s+longer\s+(?:uses?|applies?|enforces?)|replaced\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|supersedes?\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|retired\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|abolished\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|kh[oô]ng\s+c[oò]n\s+[aá]p\s+d[uụ]ng|b[aã]i\s+b[oỏ]\s+(?:ng[uư][oỡ]ng|m[uứ]c)|thay\s+th[eế]\s+(?:ng[uư][oỡ]ng|m[uứ]c)|gi[aả]m\s+t[uừ]|h[aạ]\s+t[uừ])/iu;
+      /(?:no\s+longer\s+(?:uses?|applies?|enforces?)\b|replaced\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|supersedes?\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|retired\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|abolished\s+(?:the\s+)?(?:old|former|legacy|previous)?\s*(?:20|vat|cashless|threshold)|kh[oô]ng\s+c[oò]n\s+[aá]p\s+d[uụ]ng(?![\p{L}\p{M}\p{N}])|b[aã]i\s+b[oỏ]\s+(?:ng[uư][oỡ]ng|m[uứ]c)(?![\p{L}\p{M}\p{N}])|thay\s+th[eế]\s+(?:ng[uư][oỡ]ng|m[uứ]c)(?![\p{L}\p{M}\p{N}]))/iu;
+    const retired20mDirectBeforeAmountRe =
+      /(?:gi[aả]m|h[aạ])\s+(?:(?:ng[uư][oỡ]ng|m[uứ]c)[^.;,\n]{0,40}?)?t[uừ]\s+(?:m[uứ]c\s+)?$/iu;
+    const token20mRe = new RegExp(legacy20mToken, "iu");
     const retired20mAdjectiveRe =
       /(?:\b(?:former|old|legacy|previous|obsolete|retired|superseded|outdated)\b|(?<![\p{L}\p{M}\p{N}])(?:c[uũ]|tr[uư][oớ]c\s+[đd][aâ]y)(?![\p{L}\p{M}\p{N}]))/iu;
     const current5mAdoptedRe =
@@ -2125,13 +2128,17 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       const { sentence } = extractSentenceBoundsAt(text, matchStart);
       const relStart = Math.max(0, matchStart - clauseStart);
       const relEnd = Math.min(clause20m.length, matchEnd - clauseStart);
+      const inner20m = token20mRe.exec(legacy20mVat[0]);
+      const amountRelStart = inner20m ? relStart + inner20m.index : relStart;
       const beforeInClause = clause20m.slice(0, relEnd);
+      const beforeAmountInClause = clause20m.slice(0, amountRelStart);
       const afterInClause = clause20m.slice(relStart);
       const hasActiveOldUse =
         activeUseOld20mRe.test(clause20m) || reject5mCueRe.test(sentence);
       const isRetired20m =
         retired20mDirectAfterRe.test(afterInClause) ||
         retired20mDirectBeforeRe.test(beforeInClause) ||
+        retired20mDirectBeforeAmountRe.test(beforeAmountInClause) ||
         (!hasActiveOldUse &&
           retired20mAdjectiveRe.test(clause20m) &&
           current5mAdoptedRe.test(sentence));
