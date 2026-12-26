@@ -83,63 +83,99 @@ function formatMdCodeSpan(raw) {
   return `\`\` ${clean.replace(/`/g, "'")} \`\``;
 }
 
-const RULE_METADATA = Object.freeze({
-  "decree-117-under-withholding": {
-    short: "Platform VAT/PIT under-withholding under Decree 117/2025/NĐ-CP",
-    full: "Payment-enabled e-commerce platform withheld less VAT or PIT than mandated by Decree 117/2025/NĐ-CP Art. 5 (effective 2025-07-01).",
-    help: "Hold seller payout and withhold full statutory VAT & PIT rates (Goods 1%/0.5%-1%, Services 5%/2%-5%, Transport/Attached 3%/1.5%-2%).",
-  },
-  "decree-117-over-withholding": {
-    short: "Platform VAT/PIT over-withholding under Decree 117/2025/NĐ-CP",
-    full: "Platform deducted more VAT/PIT than required under Decree 117/2025/NĐ-CP Art. 5.",
-    help: "Reconcile and refund/offset excess tax withheld to the seller.",
-  },
-  "decree-117-non-payment-self-declaration": {
-    short: "Non-payment platform requires seller self-declaration notice under Decree 117/2025/NĐ-CP",
-    full: "Platforms without payment functionality do not withhold tax, but household/individual sellers must self-declare via thuongmaidientu.gdt.gov.vn.",
-    help: "Send automated self-declaration notice to the seller and report seller KYC data to GDT.",
-  },
-  "corporate-seller-improper-withholding": {
-    short: "Corporate enterprise seller improperly subjected to Decree 117/2025/NĐ-CP withholding",
-    full: "Corporate enterprises are excluded from Decree 117/2025/NĐ-CP individual/HKD withholding and self-declare VAT/CIT.",
-    help: "Reverse improper withholding and verify corporate e-invoice compliance instead.",
-  },
-  "corporate-mst-invalid": {
-    short: "Corporate seller missing or invalid Vietnam enterprise MST check digit",
-    full: "Enterprise sellers must provide a valid 10-digit or 13-digit (10-3) MST passing Vietnam's official weighted mod-11 check digit.",
-    help: "Verify enterprise MST on https://tracuunnt.gdt.gov.vn/ before granting corporate withholding exclusion.",
-  },
-  "corporate-seller-tax-risk-adverse": {
-    short: "Adverse GDT taxpayer risk bulletin recorded for corporate seller MST",
-    full: "Corporate seller MST has an active adverse taxpayer notice (e.g. abandoned address or suspended e-invoices).",
-    help: "HOLD settlement payout and verify MST status on https://tracuunnt.gdt.gov.vn/.",
-  },
-  "corporate-einvoice-missing": {
-    short: "Corporate seller missing compliant e-invoice",
-    full: "Corporate sellers must issue compliant e-invoices under Decree 123/2020/NĐ-CP -> 70/2025/NĐ-CP -> 254/2026/NĐ-CP.",
-    help: "Require verified e-invoice XML on https://hoadondientu.gdt.gov.vn/ before finalizing settlement.",
-  },
-  "law-48-2024-cashless-threshold-violation": {
-    short: "Corporate settlement breaches Law 48/2024/QH15 5,000,000 VND cashless VAT threshold",
-    full: "Effective 2025-07-01, Law 48/2024/QH15 requires cashless payment proof for transactions >= 5,000,000 VND to deduct input VAT.",
-    help: "Use verified cashless bank transfer / escrow channels and retain UNC proof.",
-  },
-  "seller-identity-missing-or-invalid": {
-    short: "Household/individual seller missing or invalid MST / 12-digit CCCD",
-    full: "Decree 117/2025/NĐ-CP Art. 11 and Circular 86/2024/TT-BTC require valid MST or 12-digit CCCD/personal ID.",
-    help: "Block payout until seller provides verified MST or 12-digit CCCD.",
-  },
-  "citation-expired-superseded": {
-    short: "Expired or superseded Vietnamese statute cited",
-    full: "Policy or settlement record cites a Vietnamese statute that is expired or superseded as of the audit date.",
-    help: "Replace expired statutes (e.g. 59/2010/QH12, 01/2021/NĐ-CP, 13/2008/QH12, 38/2019/QH14) with operative primary statutes.",
-  },
-  "citation-vbhn-non-operative": {
-    short: "Consolidated text (VBHN) cited instead of operative primary statute",
-    full: "Consolidated texts (Văn bản hợp nhất) are non-operative editorial references.",
-    help: "Cite the operative primary Law/Decree/Circular and amending statutes directly.",
-  },
-});
+function resolveRuleMetadata(ruleId, timeline) {
+  const is252 = Boolean(timeline?.decree_252_2026_active);
+  const wStatute = is252 ? "Decree 252/2026/NĐ-CP" : "Decree 117/2025/NĐ-CP";
+  const wClause = is252
+    ? "Decree 252/2026/NĐ-CP Ch. III (Arts. 43-46, guiding Law 108/2025/QH15, effective 2026-07-01)"
+    : "Decree 117/2025/NĐ-CP Art. 5 (effective 2025-07-01 through 2026-06-30)";
+
+  const table = {
+    "decree-117-under-withholding": {
+      short: `Platform VAT/PIT under-withholding under ${wStatute}`,
+      full: `Payment-enabled e-commerce platform withheld less VAT or PIT than mandated by ${wClause}.`,
+      help: is252
+        ? "Hold seller payout and withhold full statutory VAT & PIT rates (Goods 1%/0.5%-1%, Services 5%/2%-5%, Transport/Attached 3%/1.5%-2%; undetermined category defaults to highest rate 5% VAT + 2%/5% PIT per Art. 44(2)(b))."
+        : "Hold seller payout and withhold full statutory VAT & PIT rates (Goods 1%/0.5%-1%, Services 5%/2%-5%, Transport/Attached 3%/1.5%-2%).",
+    },
+    "decree-117-over-withholding": {
+      short: `Platform VAT/PIT over-withholding under ${wStatute}`,
+      full: `Platform deducted more VAT/PIT than required under ${wClause}.`,
+      help: "Reconcile and refund/offset excess tax withheld to the seller.",
+    },
+    "decree-117-non-payment-self-declaration": {
+      short: `Non-payment platform requires seller self-declaration notice under ${wStatute}`,
+      full: `Platforms without payment functionality do not withhold tax under ${wStatute}, but household/individual sellers must self-declare via thuongmaidientu.gdt.gov.vn.`,
+      help: "Send automated self-declaration notice to the seller and report seller KYC data to GDT.",
+    },
+    "decree-252-art44-2b-highest-rate-fallback": {
+      short: "Decree 252/2026/NĐ-CP Art. 44(2)(b) highest-rate fallback applied for undetermined category",
+      full: "When the platform cannot determine whether a transaction is goods vs. services (or specific service category), Decree 252/2026/NĐ-CP Art. 44(2)(b) requires withholding at the highest applicable tax rate (5% VAT + 2% resident / 5% non-resident PIT).",
+      help: "Retain highest-rate withholding or classify the SKU accurately into goods, services, or transport_or_attached_services.",
+    },
+    "policy-decree-252-art44-2b-unclassified-rate-violation": {
+      short: "Policy violates Decree 252/2026/NĐ-CP Art. 44(2)(b) highest-rate rule for undetermined transactions",
+      full: "Effective 2026-07-01, Decree 252/2026/NĐ-CP Art. 44(2)(b) prohibits applying the lowest/goods rate or zero withholding when a transaction's goods/service category cannot be determined.",
+      help: "Update policy to mandate the highest applicable VAT/PIT rate (5% VAT + 2% resident / 5% non-resident PIT) whenever goods vs. services cannot be determined.",
+    },
+    "policy-decree-252-art44-2b-fallback-omitted": {
+      short: "Policy withholding schedule omits Decree 252/2026/NĐ-CP Art. 44(2)(b) highest-rate fallback",
+      full: "Effective 2026-07-01, platform withholding schedules should explicitly document the Art. 44(2)(b) highest-rate fallback when goods vs. services cannot be determined.",
+      help: "Add an explicit Art. 44(2)(b) fallback clause requiring highest-rate withholding (5% VAT + 2%/5% PIT) for undetermined transactions.",
+    },
+    "policy-ecommerce-law-122-decree-248-disclosure": {
+      short: "Policy omits E-Commerce Law 122/2025/QH15 & Decree 248/2026/NĐ-CP registration & KYC disclosures",
+      full: "Effective 2026-07-01, E-Commerce Law 122/2025/QH15 and Decree 248/2026/NĐ-CP (repealing Decrees 52/2013/NĐ-CP and 85/2021/NĐ-CP) govern MOIT marketplace registration and seller KYC disclosures.",
+      help: "Add MOIT registration (https://online.gov.vn/) and seller KYC terms citing Law 122/2025/QH15 and Decree 248/2026/NĐ-CP.",
+    },
+    "policy-ecommerce-decree-52-85-disclosure": {
+      short: "Policy omits E-Commerce Decree 52/2013/NĐ-CP & 85/2021/NĐ-CP registration & KYC disclosures",
+      full: "Prior to 2026-07-01, Decrees 52/2013/NĐ-CP and 85/2021/NĐ-CP governed MOIT marketplace registration and seller KYC obligations.",
+      help: "Add MOIT registration (https://online.gov.vn/) and seller KYC terms citing Decrees 52/2013/NĐ-CP & 85/2021/NĐ-CP.",
+    },
+    "corporate-seller-improper-withholding": {
+      short: `Corporate enterprise seller improperly subjected to ${wStatute} withholding`,
+      full: `Corporate enterprises are excluded from ${wStatute} individual/HKD withholding and self-declare VAT/CIT.`,
+      help: "Reverse improper withholding and verify corporate e-invoice compliance instead.",
+    },
+    "corporate-mst-invalid": {
+      short: "Corporate seller missing or invalid Vietnam enterprise MST check digit",
+      full: "Enterprise sellers must provide a valid 10-digit or 13-digit (10-3) MST passing Vietnam's official weighted mod-11 check digit.",
+      help: "Verify enterprise MST on https://tracuunnt.gdt.gov.vn/ before granting corporate withholding exclusion.",
+    },
+    "corporate-seller-tax-risk-adverse": {
+      short: "Adverse GDT taxpayer risk bulletin recorded for corporate seller MST",
+      full: "Corporate seller MST has an active adverse taxpayer notice (e.g. abandoned address or suspended e-invoices).",
+      help: "HOLD settlement payout and verify MST status on https://tracuunnt.gdt.gov.vn/.",
+    },
+    "corporate-einvoice-missing": {
+      short: "Corporate seller missing compliant e-invoice",
+      full: "Corporate sellers must issue compliant e-invoices under Decree 123/2020/NĐ-CP -> 70/2025/NĐ-CP -> 254/2026/NĐ-CP.",
+      help: "Require verified e-invoice XML on https://hoadondientu.gdt.gov.vn/ before finalizing settlement.",
+    },
+    "law-48-2024-cashless-threshold-violation": {
+      short: "Corporate settlement breaches Law 48/2024/QH15 5,000,000 VND cashless VAT threshold",
+      full: "Effective 2025-07-01, Law 48/2024/QH15 requires cashless payment proof for transactions >= 5,000,000 VND to deduct input VAT.",
+      help: "Use verified cashless bank transfer / escrow channels and retain UNC proof.",
+    },
+    "seller-identity-missing-or-invalid": {
+      short: "Household/individual seller missing or invalid MST / 12-digit CCCD",
+      full: `${wStatute} and Circular 86/2024/TT-BTC require valid MST or 12-digit CCCD/personal ID.`,
+      help: "Block payout until seller provides verified MST or 12-digit CCCD.",
+    },
+    "citation-expired-superseded": {
+      short: "Expired or superseded Vietnamese statute cited",
+      full: "Policy or settlement record cites a Vietnamese statute that is expired or superseded as of the audit date.",
+      help: "Replace expired statutes (e.g. 59/2010/QH12, 01/2021/NĐ-CP, 13/2008/QH12, 38/2019/QH14, 117/2025/NĐ-CP, 91/2022/NĐ-CP, 52/2013/NĐ-CP, 85/2021/NĐ-CP) with operative primary statutes.",
+    },
+    "citation-vbhn-non-operative": {
+      short: "Consolidated text (VBHN) cited instead of operative primary statute",
+      full: "Consolidated texts (Văn bản hợp nhất) are non-operative editorial references.",
+      help: "Cite the operative primary Law/Decree/Circular and amending statutes directly.",
+    },
+  };
+  return table[ruleId] || null;
+}
 
 function encodeSarifArtifactUri(relPath) {
   return String(relPath || "ecommerce-tax-target")
@@ -169,7 +205,10 @@ export function buildSarifReport(report, { lang = "en", secretsToRedact = [] } =
     const remediationText = pickLocalizedText(finding.remediation, lang);
 
     if (!rulesById.has(ruleId)) {
-      const meta = RULE_METADATA[ruleId];
+      const meta = resolveRuleMetadata(ruleId, safeReport.timeline);
+      const primaryTaxTag = safeReport.timeline?.decree_252_2026_active
+        ? "decree-252-2026"
+        : "decree-117-2025";
       rulesById.set(ruleId, {
         id: ruleId,
         name: ruleId
@@ -197,7 +236,7 @@ export function buildSarifReport(report, { lang = "en", secretsToRedact = [] } =
           tags: [
             "vietnam-law",
             "ecommerce-tax",
-            "decree-117-2025",
+            primaryTaxTag,
             String(finding.category || "ecommerce_tax_compliance"),
           ],
         },
@@ -260,6 +299,10 @@ export function buildSarifReport(report, { lang = "en", secretsToRedact = [] } =
             mode: safeReport.mode,
             asOfDate: safeReport.asOfDate,
             decision: safeReport.decision,
+            operativeWithholdingStatute: safeReport.timeline?.platform_withholding_statute || null,
+            operativeEcommerceStatute: safeReport.timeline?.ecommerce_law
+              ? `${safeReport.timeline.ecommerce_law} + ${safeReport.timeline.ecommerce_decree}`
+              : safeReport.timeline?.ecommerce_decree || null,
             disclaimer: BILINGUAL_DISCLAIMER,
           },
           results,
@@ -288,7 +331,7 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
   const lines = [];
 
   lines.push(
-    "# DOS.AI Vietnam E-Commerce Platform & Household Seller Tax (Decree 117/2025/NĐ-CP) Compliance Report"
+    "# DOS.AI Vietnam E-Commerce Platform & Household Seller Tax (Decree 117/2025/NĐ-CP -> 252/2026/NĐ-CP) Compliance Report"
   );
   lines.push("");
   lines.push(`- **Decision (Fail-Closed Gate):** \`${safe.decision}\``);
@@ -297,8 +340,11 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
   lines.push(`- **As-Of Date (Asia/Ho_Chi_Minh):** \`${safe.asOfDate}\``);
 
   if (safe.timeline) {
+    const ecomLabel = safe.timeline.ecommerce_law
+      ? `${safe.timeline.ecommerce_law} + ${safe.timeline.ecommerce_decree}${safe.timeline.ecommerce_art_53_transition_active ? ` (Art. 53 transition through ${safe.timeline.ecommerce_art_53_transition_end_date})` : ""}`
+      : `${safe.timeline.ecommerce_decree}${safe.timeline.ecommerce_amending_decree ? ` + ${safe.timeline.ecommerce_amending_decree}` : ""}`;
     lines.push(
-      `- **Operative Statutes at As-Of Date:** Withholding \`${safe.timeline.platform_withholding_statute}\` | E-Invoice \`${safe.timeline.operative_einvoice_decree}${safe.timeline.amending_einvoice_decree ? ` + ${safe.timeline.amending_einvoice_decree}` : ""}\` | VAT \`${safe.timeline.vat_law}\` (Cashless: \`${formatVnd(safe.timeline.cashless_threshold_vnd)} VND\`) | Consumer \`${safe.timeline.consumer_protection_law}\` | Tax Admin \`${safe.timeline.tax_administration_law}\` | Enterprise Reg \`${safe.timeline.enterprise_registration_decree}\``
+      `- **Operative Statutes at As-Of Date:** Withholding \`${safe.timeline.platform_withholding_statute}\` | E-Commerce \`${ecomLabel}\` | E-Invoice \`${safe.timeline.operative_einvoice_decree}${safe.timeline.amending_einvoice_decree ? ` + ${safe.timeline.amending_einvoice_decree}` : ""}\` | VAT \`${safe.timeline.vat_law}\` (Cashless: \`${formatVnd(safe.timeline.cashless_threshold_vnd)} VND\`) | Consumer \`${safe.timeline.consumer_protection_law}\` | Tax Admin \`${safe.timeline.tax_administration_law}\` | Enterprise Reg \`${safe.timeline.enterprise_registration_decree}\``
     );
   }
 
@@ -354,7 +400,8 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
   lines.push("## 2. Detailed Compliance Findings");
   lines.push("");
   if (!safe.allFindings || safe.allFindings.length === 0) {
-    lines.push("_No Decree 117/2025/NĐ-CP withholding, e-invoice, consumer protection, or citation issues detected._");
+    const activeW = safe.timeline?.platform_withholding_statute || "252/2026/NĐ-CP";
+    lines.push(`_No ${activeW} withholding, e-commerce governance, e-invoice, consumer protection, or citation issues detected._`);
     lines.push("");
   } else {
     for (const f of safe.allFindings) {
@@ -422,7 +469,7 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
   }
 
   if (safe.complianceImpact) {
-    lines.push("## 5. Regulatory Impact Summary (Decree 117/2025/NĐ-CP & 2025–2026 Reforms)");
+    lines.push("## 5. Regulatory Impact Summary (2025–2026 E-Commerce & Tax Reforms: 117/2025 -> 252/2026 & 122/2025 / 248/2026)");
     lines.push("");
     lines.push(
       `- **Target URI:** \`${safe.complianceImpact.target_uri}\` (${safe.complianceImpact.date_a} -> ${safe.complianceImpact.date_b})`
@@ -468,6 +515,7 @@ export function formatCsvReport(report, { secretsToRedact = [] } = {}) {
       "settlement_date",
       "payment_method",
       "einvoice_issued",
+      "operative_withholding_statute",
       "operative_einvoice_decree",
       "gross_revenue_vnd",
       "vat_rate_pct",
@@ -495,6 +543,7 @@ export function formatCsvReport(report, { secretsToRedact = [] } = {}) {
       o.settlement_date ?? "",
       o.payment_method ?? "",
       o.einvoice_issued === true ? "true" : o.einvoice_issued === false ? "false" : "",
+      o.timeline?.platform_withholding_statute ?? "",
       o.timeline?.operative_einvoice_decree ?? "",
       o.gross_revenue_vnd ?? "",
       o.withholding?.vat_rate_pct ?? "",

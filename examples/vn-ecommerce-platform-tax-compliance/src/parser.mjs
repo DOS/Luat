@@ -407,6 +407,21 @@ function normalizeSupplyCategory(raw) {
   ) {
     return "transport_or_attached_services";
   }
+  if (
+    [
+      "unclassified",
+      "undetermined",
+      "unknown",
+      "mixed",
+      "cannot_determine",
+      "khong_xac_dinh",
+      "khong_xac_dinh_duoc",
+      "chua_phan_loai",
+      "hon_hop",
+    ].includes(key)
+  ) {
+    return "unclassified";
+  }
   return key;
 }
 

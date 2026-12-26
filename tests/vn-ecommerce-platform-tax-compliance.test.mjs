@@ -16,8 +16,10 @@ import {
   auditPolicyDocument,
   auditSettlementBatch,
   computeDecree117Withholding,
+  computePlatformWithholding,
   DECREE_117_RATES,
   OFFLINE_STATUTE_FIXTURES,
+  resolveEcommerceTaxTimeline,
 } from "../examples/vn-ecommerce-platform-tax-compliance/src/auditor.mjs";
 import {
   buildSarifReport,
@@ -115,8 +117,13 @@ describe("examples/vn-ecommerce-platform-tax-compliance repo-level contract & hy
       assert.ok(doc.includes("https://api.dos.ai/v1/law"));
       assert.ok(doc.includes("https://luat.app/"));
       assert.ok(doc.includes("117/2025/NĐ-CP"));
+      assert.ok(doc.includes("252/2026/NĐ-CP"));
+      assert.ok(doc.includes("122/2025/QH15"));
+      assert.ok(doc.includes("248/2026/NĐ-CP"));
       assert.ok(doc.includes("52/2013/NĐ-CP"));
       assert.ok(doc.includes("85/2021/NĐ-CP"));
+      assert.ok(doc.includes("2027-06-30"));
+      assert.ok(doc.includes("44(2)(b)"));
       assert.ok(doc.includes("19/2023/QH15"));
       assert.ok(doc.includes("48/2024/QH15"));
       assert.ok(doc.includes("70/2025/NĐ-CP"));
@@ -144,9 +151,43 @@ describe("examples/vn-ecommerce-platform-tax-compliance repo-level contract & hy
     assert.equal(DECREE_117_RATES.transport_or_attached_services.pit_non_resident_pct, 2);
 
     assert.equal(OFFLINE_STATUTE_FIXTURES["117/2025/NĐ-CP"].valid_from, "2025-07-01");
+    assert.equal(OFFLINE_STATUTE_FIXTURES["117/2025/NĐ-CP"].expired_on, "2026-07-01");
+    assert.equal(OFFLINE_STATUTE_FIXTURES["117/2025/NĐ-CP"].replaced_by_doc_number, "252/2026/NĐ-CP");
+    assert.equal(OFFLINE_STATUTE_FIXTURES["91/2022/NĐ-CP"].expired_on, "2026-07-01");
+    assert.equal(OFFLINE_STATUTE_FIXTURES["91/2022/NĐ-CP"].replaced_by_doc_number, "252/2026/NĐ-CP");
+    assert.equal(OFFLINE_STATUTE_FIXTURES["52/2013/NĐ-CP"].expired_on, "2026-07-01");
+    assert.equal(OFFLINE_STATUTE_FIXTURES["52/2013/NĐ-CP"].replaced_by_doc_number, "248/2026/NĐ-CP");
+    assert.equal(OFFLINE_STATUTE_FIXTURES["85/2021/NĐ-CP"].expired_on, "2026-07-01");
+    assert.equal(OFFLINE_STATUTE_FIXTURES["85/2021/NĐ-CP"].replaced_by_doc_number, "248/2026/NĐ-CP");
+    assert.equal(OFFLINE_STATUTE_FIXTURES["122/2025/QH15"].canonical_uri, "vn/luat/2025/122-2025-qh15");
+    assert.equal(OFFLINE_STATUTE_FIXTURES["248/2026/NĐ-CP"].canonical_uri, "vn/nd/2026/248-nd-cp");
+    assert.equal(OFFLINE_STATUTE_FIXTURES["252/2026/NĐ-CP"].canonical_uri, "vn/nd/2026/252-nd-cp");
     assert.equal(OFFLINE_STATUTE_FIXTURES["59/2010/QH12"].replaced_by_doc_number, "19/2023/QH15");
     assert.equal(OFFLINE_STATUTE_FIXTURES["01/2021/NĐ-CP"].replaced_by_doc_number, "168/2025/NĐ-CP");
     assert.equal(OFFLINE_STATUTE_FIXTURES["38/2019/QH14"].replaced_by_doc_number, "108/2025/QH15");
+
+    const preCutover = resolveEcommerceTaxTimeline("2026-06-30");
+    assert.equal(preCutover.platform_withholding_statute, "117/2025/NĐ-CP");
+    assert.equal(preCutover.ecommerce_decree, "52/2013/NĐ-CP");
+    assert.equal(preCutover.ecommerce_amending_decree, "85/2021/NĐ-CP");
+
+    const postCutover = resolveEcommerceTaxTimeline("2026-12-26");
+    assert.equal(postCutover.platform_withholding_statute, "252/2026/NĐ-CP");
+    assert.equal(postCutover.ecommerce_law, "122/2025/QH15");
+    assert.equal(postCutover.ecommerce_decree, "248/2026/NĐ-CP");
+    assert.equal(postCutover.ecommerce_art_53_transition_active, true);
+
+    const art44Calc = computePlatformWithholding({
+      sellerType: "household_business",
+      residencyStatus: "resident",
+      supplyCategory: "unclassified",
+      grossRevenueVnd: 10_000_000,
+      platformHasPayment: true,
+      settlementDate: "2026-12-26",
+    });
+    assert.equal(art44Calc.highest_rate_fallback_applied, true);
+    assert.equal(art44Calc.expected_vat_vnd, 500_000);
+    assert.equal(art44Calc.expected_pit_vnd, 200_000);
 
     const calc = computeDecree117Withholding({
       sellerType: "household_business",

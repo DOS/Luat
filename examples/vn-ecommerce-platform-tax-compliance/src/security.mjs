@@ -39,7 +39,9 @@ export const LOOPBACK_HOSTS = Object.freeze(new Set(["127.0.0.1", "localhost", "
 
 export const BILINGUAL_DISCLAIMER_EN =
   "Not legal advice, not tax advice, and not licensed tax-agent or accounting advice. " +
-  "Automated Vietnam e-commerce platform VAT/PIT withholding (Decree 117/2025/NĐ-CP), e-invoice, " +
+  "Automated Vietnam e-commerce platform VAT/PIT withholding (Decree 117/2025/NĐ-CP through 2026-06-30; " +
+  "Decree 252/2026/NĐ-CP & Law 108/2025/QH15 from 2026-07-01), e-commerce governance " +
+  "(Law 122/2025/QH15 & Decree 248/2026/NĐ-CP from 2026-07-01), e-invoice, " +
   "consumer protection (Law 19/2023/QH15), and statutory citation checks are informational references only. " +
   "Consolidated texts (VBHN / Văn bản hợp nhất) are non-operative editorial references and do not replace " +
   "official primary statutes. Always verify primary legal texts on https://luat.app/ and official tax/MOIT portals " +
@@ -48,7 +50,9 @@ export const BILINGUAL_DISCLAIMER_EN =
 
 export const BILINGUAL_DISCLAIMER_VI =
   "Không phải tư vấn pháp lý, không phải tư vấn thuế và không thay thế đại lý thuế hay dịch vụ kế toán có chứng chỉ hành nghề. " +
-  "Kết quả kiểm tra tự động về khấu trừ thuế GTGT/TNCN sàn thương mại điện tử (Nghị định 117/2025/NĐ-CP), hóa đơn điện tử, " +
+  "Kết quả kiểm tra tự động về khấu trừ thuế GTGT/TNCN sàn thương mại điện tử (Nghị định 117/2025/NĐ-CP đến 30/06/2026; " +
+  "Nghị định 252/2026/NĐ-CP & Luật 108/2025/QH15 từ 01/07/2026), quản lý thương mại điện tử " +
+  "(Luật 122/2025/QH15 & Nghị định 248/2026/NĐ-CP từ 01/07/2026), hóa đơn điện tử, " +
   "bảo vệ quyền lợi người tiêu dùng (Luật 19/2023/QH15) và xác minh trích dẫn pháp luật chỉ mang tính tham khảo. " +
   "Văn bản hợp nhất (VBHN) chỉ là tài liệu biên tập tham khảo, không thay thế văn bản quy phạm pháp luật gốc đang có hiệu lực. " +
   "Luôn đối chiếu văn bản gốc tại https://luat.app/ và cổng chính thức của cơ quan Thuế/Bộ Công Thương " +

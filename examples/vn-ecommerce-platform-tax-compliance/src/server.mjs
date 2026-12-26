@@ -19,6 +19,7 @@ import {
   auditSettlementBatch,
   buildOfflineBusinessRiskFixture,
   buildOfflineEcommerceTaxImpact,
+  DECREE_252_2026_EFFECTIVE_DATE,
   DosLawEcommerceClient,
   verifyCitationOffline,
 } from "./auditor.mjs";
@@ -757,7 +758,7 @@ export async function handleEcommerceTaxHttpRequest(config, req, res) {
     }
     const body = await parseJsonRequestBody(req, res, { maxBodyBytes, sendJson });
     if (!body) return;
-    let docUri = body.doc_uri || "vn/nd/2025/117-nd-cp";
+    let docUri;
     let dateA;
     let dateB;
     try {
@@ -768,7 +769,11 @@ export async function handleEcommerceTaxHttpRequest(config, req, res) {
       if (dateA > dateB) {
         throw new Error(`date_a (${dateA}) must be <= date_b (${dateB})`);
       }
-      docUri = validateCanonicalUri(docUri);
+      const defaultDocUri =
+        dateB >= DECREE_252_2026_EFFECTIVE_DATE
+          ? "vn/nd/2026/252-nd-cp"
+          : "vn/nd/2025/117-nd-cp";
+      docUri = validateCanonicalUri(body.doc_uri || defaultDocUri);
     } catch (err) {
       sendJson(400, {
         ok: false,

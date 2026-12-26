@@ -3,11 +3,13 @@
  * Zero-dependency CLI for `examples/vn-ecommerce-platform-tax-compliance`.
  *
  * Audits Vietnam e-commerce marketplace seller settlement batches (`.csv`, `.json`)
- * and platform/seller policies (`.md`, `.txt`) against Decree `117/2025/NĐ-CP`,
- * Decree `52/2013/NĐ-CP` (`85/2021/NĐ-CP`), Consumer Protection Law `19/2023/QH15`,
- * VAT Law `48/2024/QH15`, E-Invoice Decrees `123/2020/NĐ-CP` -> `70/2025/NĐ-CP` ->
- * `254/2026/NĐ-CP`, Law `108/2025/QH15` Art. 52, and Decree `168/2025/NĐ-CP`, or
- * runs a hardened loopback HTTP compliance server.
+ * and platform/seller policies (`.md`, `.txt`) against platform withholding decrees
+ * (`117/2025/NĐ-CP` through `2026-06-30` -> `252/2026/NĐ-CP` & Law `108/2025/QH15` from `2026-07-01`),
+ * e-commerce governance (`52/2013/NĐ-CP` + `85/2021/NĐ-CP` -> E-Commerce Law `122/2025/QH15` &
+ * Decree `248/2026/NĐ-CP` from `2026-07-01`, with Art. 53 legacy transition through `2027-06-30`),
+ * Consumer Protection Law `19/2023/QH15`, VAT Law `48/2024/QH15`, E-Invoice Decrees
+ * `123/2020/NĐ-CP` -> `70/2025/NĐ-CP` -> `254/2026/NĐ-CP`, Law `108/2025/QH15` Art. 52,
+ * and Decree `168/2025/NĐ-CP`, or runs a hardened loopback HTTP compliance server.
  *
  * Exit codes:
  * - 0: Audit completed without breaching `--fail-on-severity`
@@ -202,7 +204,7 @@ export function parseCliArgs(argv, env = process.env) {
 
 export function getHelpText() {
   return [
-    `${TOOL_NAME} v${PACKAGE_VERSION} — Zero-dependency Vietnam E-Commerce Platform & Household Seller Tax (Decree 117/2025/NĐ-CP) Compliance Starter`,
+    `${TOOL_NAME} v${PACKAGE_VERSION} — Zero-dependency Vietnam E-Commerce Platform & Household Seller Tax (Decree 117/2025/NĐ-CP -> 252/2026/NĐ-CP & Law 122/2025/QH15 / Decree 248/2026/NĐ-CP) Compliance Starter`,
     "",
     "Usage:",
     "  node src/cli.mjs <file.(csv|json|md|txt)> [options]  Audit a settlement batch or platform policy",
@@ -214,7 +216,7 @@ export function getHelpText() {
     "  --format markdown|json|sarif|csv   Report output format (default: markdown)",
     "  --lang bilingual|en|vi             Output language (default: bilingual)",
     "  --as-of YYYY-MM-DD                 Point-in-time date (default: today in Asia/Ho_Chi_Minh)",
-    "  --include-impact                   Include Decree 117/2025/NĐ-CP regulatory impact delta",
+    "  --include-impact                   Include 2025-2026 e-commerce tax regulatory impact delta (117/2025 -> 252/2026 & 248/2026)",
     "  --fail-on-severity <level>         Exit 2 if findings >= critical|high|medium|low (default: none)",
     "  --workspace <dir>                  Allowed workspace root for input/output paths (default: cwd)",
     "  --base-url <url>                   DOS Legal API base URL (default: https://api.dos.ai/v1/law)",
@@ -337,7 +339,7 @@ export async function runCli(argv = process.argv.slice(2), env = process.env) {
           `[offline_demo] ${TOOL_NAME} v${PACKAGE_VERSION} (as_of=${demoDate})`,
           `- Sample Settlement CSV (${settlementReport.batch.relPath}): decision=${settlementReport.decision} | orders=${settlementReport.batch.orderCount} (HOLD=${settlementReport.batch.decisionCounts.hold}, WARN=${settlementReport.batch.decisionCounts.warn}, ALLOW=${settlementReport.batch.decisionCounts.allow}) | shortfall=${settlementReport.totals.total_shortfall_vnd.toLocaleString("en-US")} VND`,
           `- Sample Legacy Policy (${policyReport.document.relPath}): decision=${policyReport.decision} | findings=${policyReport.summary.totalFindings} (critical=${policyReport.summary.critical}, high=${policyReport.summary.high}, medium=${policyReport.summary.medium})`,
-          `- Decree 117/2025/NĐ-CP Impact Delta: level=${settlementReport.complianceImpact?.impact_level} | human_review_required=${settlementReport.complianceImpact?.human_review_required}`,
+          `- E-Commerce Tax Impact Delta (${settlementReport.timeline.platform_withholding_statute}): level=${settlementReport.complianceImpact?.impact_level} | human_review_required=${settlementReport.complianceImpact?.human_review_required}`,
           `Disclaimer (EN): ${BILINGUAL_DISCLAIMER.en}`,
           `Miễn trừ (VI): ${BILINGUAL_DISCLAIMER.vi}`,
           "",

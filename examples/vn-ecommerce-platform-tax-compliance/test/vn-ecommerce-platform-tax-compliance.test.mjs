@@ -19,7 +19,9 @@ import {
   auditSettlementBatch,
   buildOfflineEcommerceTaxImpact,
   computeDecree117Withholding,
+  computePlatformWithholding,
   DECREE_117_RATES,
+  DECREE_252_ART44_2B_FALLBACK_RATE,
   DosLawEcommerceClient,
   extractLegalCitations,
   OFFLINE_STATUTE_FIXTURES,
@@ -672,10 +674,10 @@ describe("Parser, Settlement Batch Auditor & Policy Auditor (Offline Mode)", () 
     const scopedPolicy = await auditPolicyDocument({
       content: [
         "# Scoped Corporate Exclusion Policy",
-        "Registered with MOIT at https://moit.gov.vn/tin-tuc/2025/abc (Decree 52/2013/NĐ-CP & 85/2021/NĐ-CP).",
-        "The platform does not withhold VAT/PIT for corporate sellers but withholds for household sellers under Decree 117/2025/NĐ-CP.",
+        "Registered with MOIT at https://moit.gov.vn/tin-tuc/2025/abc (E-Commerce Law 122/2025/QH15 & Decree 248/2026/NĐ-CP).",
+        "The platform does not withhold VAT/PIT for corporate sellers but withholds for household sellers under Decree 252/2026/NĐ-CP.",
         "The platform withholds VAT/PIT for household sellers and does not withhold VAT/PIT for corporate sellers.",
-        "Corporate sellers issue their own e-invoices and are not withheld under Decree 117/2025/NĐ-CP.",
+        "Corporate sellers issue their own e-invoices and are not withheld under Decree 252/2026/NĐ-CP.",
         "Doanh nghiệp tự kê khai và không bị khấu trừ thuế.",
         "The platform does not withhold seller payouts for more than 7 days.",
         "Shipping fees are not deducted from seller payouts.",
@@ -1771,16 +1773,36 @@ describe("Hardened Loopback HTTP Server & CLI", () => {
       assert.equal(impactPayload.impact.target_uri, "vn/nd/2025/117-nd-cp");
       assert.equal(impactPayload.impact.impact_level, "high");
 
-      // #fragment on /effectiveness must also normalize to canonical URI
-      const effFragRes = await fetch(`${base}/v1/ecommerce-tax/effectiveness`, {
+      // #fragment on /effectiveness must also normalize to canonical URI and respect 2026-07-01 cutover
+      const effFragPreRes = await fetch(`${base}/v1/ecommerce-tax/effectiveness`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ doc_uri_or_node_uri: "vn/nd/2025/117-nd-cp#art5", as_of_date: "2026-06-30" }),
+      });
+      assert.equal(effFragPreRes.status, 200);
+      const effFragPrePayload = await effFragPreRes.json();
+      assert.equal(effFragPrePayload.result.status, "EFFECTIVE");
+      assert.equal(effFragPrePayload.result.canonicalUri, "vn/nd/2025/117-nd-cp");
+
+      const effFragPostExpiredRes = await fetch(`${base}/v1/ecommerce-tax/effectiveness`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ doc_uri_or_node_uri: "vn/nd/2025/117-nd-cp#art5", as_of_date: "2026-07-15" }),
       });
-      assert.equal(effFragRes.status, 200);
-      const effFragPayload = await effFragRes.json();
-      assert.equal(effFragPayload.result.status, "EFFECTIVE");
-      assert.equal(effFragPayload.result.canonicalUri, "vn/nd/2025/117-nd-cp");
+      assert.equal(effFragPostExpiredRes.status, 200);
+      const effFragPostExpiredPayload = await effFragPostExpiredRes.json();
+      assert.equal(effFragPostExpiredPayload.result.status, "EXPIRED");
+      assert.equal(effFragPostExpiredPayload.result.superseded, true);
+
+      const effFrag252Res = await fetch(`${base}/v1/ecommerce-tax/effectiveness`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ doc_uri_or_node_uri: "vn/nd/2026/252-nd-cp#art44", as_of_date: "2026-07-15" }),
+      });
+      assert.equal(effFrag252Res.status, 200);
+      const effFrag252Payload = await effFrag252Res.json();
+      assert.equal(effFrag252Payload.result.status, "EFFECTIVE");
+      assert.equal(effFrag252Payload.result.canonicalUri, "vn/nd/2026/252-nd-cp");
 
       // Pre-cutover impact request omitting date_a clamps default date_a to date_b instead of 400
       const preImpactRes = await fetch(`${base}/v1/ecommerce-tax/compliance/impact`, {
@@ -1862,5 +1884,416 @@ describe("Hardened Loopback HTTP Server & CLI", () => {
     assert.equal(dec254Pre.modified_obligations.length, 0);
     assert.equal(extractLegalCitations(["Decree 117/2025/NĐ-CP & 15/VBHN-BTC"]).consolidatedVbhn.length, 1);
     assert.ok(BILINGUAL_DISCLAIMER.en.includes("Not legal advice"));
+  });
+});
+
+describe("2026-07-01 Statutory Cutover (252/2026, 122/2025, 248/2026, Art. 53 & Art. 44(2)(b)) — Issue #672", () => {
+  it("switches timeline accurately across 2026-06-30, 2026-07-01, 2026-12-26, and 2027-07-01", () => {
+    const pre = resolveEcommerceTaxTimeline("2026-06-30");
+    assert.equal(pre.platform_withholding_active, true);
+    assert.equal(pre.decree_117_2025_active, true);
+    assert.equal(pre.decree_252_2026_active, false);
+    assert.equal(pre.platform_withholding_statute, "117/2025/NĐ-CP");
+    assert.equal(pre.tax_administration_law, "38/2019/QH14");
+    assert.equal(pre.tax_administration_decree, "91/2022/NĐ-CP");
+    assert.equal(pre.ecommerce_law, null);
+    assert.equal(pre.ecommerce_decree, "52/2013/NĐ-CP");
+    assert.equal(pre.ecommerce_amending_decree, "85/2021/NĐ-CP");
+    assert.equal(pre.decree_248_2026_active, false);
+    assert.equal(pre.ecommerce_art_53_transition_active, false);
+    assert.equal(pre.ecommerce_art_53_transition_end_date, null);
+
+    for (const postDate of ["2026-07-01", "2026-12-26"]) {
+      const post = resolveEcommerceTaxTimeline(postDate);
+      assert.equal(post.platform_withholding_active, true);
+      assert.equal(post.decree_117_2025_active, false);
+      assert.equal(post.decree_252_2026_active, true);
+      assert.equal(post.platform_withholding_statute, "252/2026/NĐ-CP");
+      assert.equal(post.tax_administration_law, "108/2025/QH15");
+      assert.equal(post.tax_administration_decree, "252/2026/NĐ-CP");
+      assert.equal(post.ecommerce_law, "122/2025/QH15");
+      assert.equal(post.ecommerce_decree, "248/2026/NĐ-CP");
+      assert.equal(post.ecommerce_amending_decree, null);
+      assert.equal(post.decree_248_2026_active, true);
+      assert.equal(post.ecommerce_art_53_transition_active, true);
+      assert.equal(post.ecommerce_art_53_transition_end_date, "2027-06-30");
+    }
+
+    const postArt53 = resolveEcommerceTaxTimeline("2027-07-01");
+    assert.equal(postArt53.decree_248_2026_active, true);
+    assert.equal(postArt53.ecommerce_art_53_transition_active, false);
+    assert.equal(postArt53.ecommerce_art_53_transition_end_date, "2027-06-30");
+  });
+
+  it("verifies expired old decrees and operative new statutes (doc numbers & canonical URIs) on both sides of 2026-07-01", () => {
+    const oldDecrees = [
+      ["117/2025/NĐ-CP", "EFFECTIVE", "252/2026/NĐ-CP"],
+      ["91/2022/NĐ-CP", "EFFECTIVE", "252/2026/NĐ-CP"],
+      ["126/2020/NĐ-CP", "AMENDED", "252/2026/NĐ-CP"],
+      ["52/2013/NĐ-CP", "AMENDED", "248/2026/NĐ-CP"],
+      ["85/2021/NĐ-CP", "EFFECTIVE", "248/2026/NĐ-CP"],
+    ];
+
+    for (const [docNum, preStatus, replacement] of oldDecrees) {
+      const preRes = verifyCitationOffline(
+        { kind: "doc_number", raw: docNum, citedDocNumber: docNum, claimText: `Pursuant to ${docNum}`, line: 1 },
+        "2026-06-30"
+      );
+      assert.equal(preRes.status, preStatus, `${docNum} must be ${preStatus} on 2026-06-30`);
+      assert.equal(preRes.superseded, false);
+      assert.equal(preRes.finding, null);
+
+      for (const postDate of ["2026-07-01", "2026-12-26"]) {
+        const postRes = verifyCitationOffline(
+          { kind: "doc_number", raw: docNum, citedDocNumber: docNum, claimText: `Pursuant to ${docNum}`, line: 1 },
+          postDate
+        );
+        assert.equal(postRes.status, "EXPIRED", `${docNum} must be EXPIRED on ${postDate}`);
+        assert.equal(postRes.superseded, true);
+        assert.equal(postRes.replacedBy, replacement);
+        assert.equal(postRes.finding?.ruleId, "citation-expired-superseded");
+        assert.equal(postRes.finding?.severity, "high");
+      }
+    }
+
+    const newStatutes = [
+      ["122/2025/QH15", "vn/luat/2025/122-2025-qh15"],
+      ["248/2026/NĐ-CP", "vn/nd/2026/248-nd-cp"],
+      ["252/2026/NĐ-CP", "vn/nd/2026/252-nd-cp"],
+    ];
+
+    for (const [docNum, uri] of newStatutes) {
+      const preDoc = verifyCitationOffline(
+        { kind: "doc_number", raw: docNum, citedDocNumber: docNum, line: 1 },
+        "2026-06-30"
+      );
+      assert.equal(preDoc.status, "NOT_YET_EFFECTIVE");
+
+      for (const postDate of ["2026-07-01", "2026-12-26"]) {
+        const postDoc = verifyCitationOffline(
+          { kind: "doc_number", raw: docNum, citedDocNumber: docNum, line: 1 },
+          postDate
+        );
+        assert.equal(postDoc.status, "EFFECTIVE", `${docNum} must be EFFECTIVE on ${postDate}`);
+        assert.equal(postDoc.canonicalUri, uri);
+        assert.equal(postDoc.verified, true);
+        assert.equal(postDoc.finding, null);
+
+        const postUri = verifyCitationOffline(
+          { kind: "canonical_uri", raw: uri, canonicalUri: uri, line: 1, invalidSyntax: false },
+          postDate
+        );
+        assert.equal(postUri.status, "EFFECTIVE", `${uri} must be EFFECTIVE on ${postDate}`);
+        assert.equal(postUri.docNumber, docNum);
+        assert.equal(postUri.finding, null);
+      }
+    }
+
+    // VBHN remediation on/after 2026-07-01 must point to new operative statutes, never expired decrees
+    const vbhnBctPost = verifyCitationOffline(
+      { kind: "doc_number", raw: "01/VBHN-BCT", citedDocNumber: "01/VBHN-BCT", isVbhn: true, line: 1 },
+      "2026-12-26"
+    );
+    assert.ok(vbhnBctPost.finding.remediation.en.includes("122/2025/QH15"));
+    assert.ok(vbhnBctPost.finding.remediation.en.includes("248/2026/NĐ-CP"));
+    assert.equal(vbhnBctPost.finding.remediation.en.includes("52/2013"), false);
+
+    const vbhnBtcPost = verifyCitationOffline(
+      { kind: "doc_number", raw: "15/VBHN-BTC", citedDocNumber: "15/VBHN-BTC", isVbhn: true, line: 1 },
+      "2026-12-26"
+    );
+    assert.ok(vbhnBtcPost.finding.remediation.en.includes("252/2026/NĐ-CP"));
+    assert.equal(vbhnBtcPost.finding.remediation.en.includes("117/2025"), false);
+  });
+
+  it("models Decree 248/2026 Art. 53 transition (through 2027-06-30), historical context, and post-2026-07-01 remediation", async () => {
+    // 1. Policy citing current 2026-07-01 statutes produces ALLOW with 0 findings and no UNVERIFIED_OFFLINE
+    const modernPolicy = await auditPolicyDocument({
+      content: [
+        "# Post-2026-07-01 Platform Policy",
+        "Registered with MOIT (https://online.gov.vn/) under E-Commerce Law 122/2025/QH15 and Decree 248/2026/NĐ-CP.",
+        "Platform withholds VAT & PIT under Law 108/2025/QH15 and Decree 252/2026/NĐ-CP (Arts. 43-46): goods 1% VAT / 0.5% PIT, services 5% VAT / 2% PIT; undetermined orders apply the highest rate per Art. 44(2)(b).",
+        "Consumer return, refund, and sponsored ad disclosures follow Law 19/2023/QH15.",
+      ].join("\n"),
+      asOfDate: "2026-12-26",
+      offline: true,
+    });
+    assert.equal(modernPolicy.decision, "ALLOW");
+    assert.equal(modernPolicy.summary.totalFindings, 0);
+    assert.equal(modernPolicy.citations.operative.some((c) => c.status === "UNVERIFIED_OFFLINE"), false);
+
+    // 2. Updated sample compliant policy passes at 2026-07-01 and 2026-12-26
+    for (const d of ["2026-07-01", "2026-12-26"]) {
+      const sampleRes = await auditPolicyDocument({
+        filePath: "samples/platform-seller-policy-compliant.md",
+        workspaceRoot: STARTER_ROOT,
+        asOfDate: d,
+        offline: true,
+      });
+      assert.equal(sampleRes.decision, "ALLOW", `Compliant sample must ALLOW on ${d}`);
+      assert.equal(sampleRes.summary.totalFindings, 0);
+    }
+
+    // 3. Policy citing old decrees as operative at 2026-12-26 MUST HOLD with superseded findings
+    const oldOperativePolicy = await auditPolicyDocument({
+      content: [
+        "# Outdated 2025 Policy",
+        "Registered with MOIT (https://online.gov.vn/) pursuant to Decree 52/2013/NĐ-CP and Decree 85/2021/NĐ-CP.",
+        "Platform withholds VAT & PIT under Decree 117/2025/NĐ-CP and reports seller data under Decree 91/2022/NĐ-CP.",
+        "Return & refund channel under Law 19/2023/QH15.",
+      ].join("\n"),
+      asOfDate: "2026-12-26",
+      offline: true,
+    });
+    assert.equal(oldOperativePolicy.decision, "HOLD");
+    assert.equal(oldOperativePolicy.citations.expiredOrSupersededCount, 4);
+    assert.equal(
+      oldOperativePolicy.allFindings.filter((f) => f.ruleId === "citation-expired-superseded").length,
+      4
+    );
+
+    // 4. Legitimate Art. 53 legacy confirmation transition is recognized through 2027-06-30, and EXPIRED on 2027-07-01
+    const art53PolicyContent = [
+      "# Legacy-Confirmed Marketplace Operating Under Art. 53 Transition",
+      "This platform was confirmed with MOIT (https://online.gov.vn/) prior to 2026-07-01 under Decree 52/2013/NĐ-CP (amended by Decree 85/2021/NĐ-CP) and continues operating under Decree 248/2026/NĐ-CP Art. 53 transition through 2027-06-30 while filing dossier amendments to comply with Law 122/2025/QH15 and Decree 248/2026/NĐ-CP.",
+      "Platform tax withholding complies with Law 108/2025/QH15 and Decree 252/2026/NĐ-CP (replacing Decree 117/2025/NĐ-CP effective 2026-07-01).",
+      "Return & refund channel follows Law 19/2023/QH15.",
+    ].join("\n");
+
+    const art53DuringWindow = await auditPolicyDocument({
+      content: art53PolicyContent,
+      asOfDate: "2026-12-26",
+      offline: true,
+    });
+    assert.equal(art53DuringWindow.decision, "ALLOW");
+    assert.equal(art53DuringWindow.summary.totalFindings, 0);
+    assert.equal(
+      art53DuringWindow.citations.operative.find((c) => c.docNumber === "52/2013/NĐ-CP")?.status,
+      "TRANSITIONAL"
+    );
+    assert.equal(
+      art53DuringWindow.citations.operative.find((c) => c.docNumber === "85/2021/NĐ-CP")?.status,
+      "TRANSITIONAL"
+    );
+    assert.equal(
+      art53DuringWindow.citations.operative.find((c) => c.docNumber === "117/2025/NĐ-CP")?.status,
+      "HISTORICAL_REFERENCE"
+    );
+
+    const art53AfterExpiry = await auditPolicyDocument({
+      content: art53PolicyContent,
+      asOfDate: "2027-07-01",
+      offline: true,
+    });
+    assert.equal(art53AfterExpiry.decision, "HOLD");
+    assert.equal(
+      art53AfterExpiry.citations.operative.find((c) => c.docNumber === "52/2013/NĐ-CP")?.status,
+      "EXPIRED"
+    );
+    assert.equal(
+      art53AfterExpiry.citations.operative.find((c) => c.docNumber === "85/2021/NĐ-CP")?.status,
+      "EXPIRED"
+    );
+    assert.ok(
+      art53AfterExpiry.allFindings.some(
+        (f) => f.ruleId === "citation-expired-superseded" && f.riskSummary.en.includes("2027-06-30")
+      )
+    );
+
+    // 5. Missing MOIT disclosure remediation: pre-2026-07-01 cites 52/2013 & 85/2021; post-2026-07-01 cites 122/2025 & 248/2026 ONLY
+    const missingPre = await auditPolicyDocument({
+      content: "Return & refund channel under Law 19/2023/QH15.",
+      asOfDate: "2026-06-30",
+      offline: true,
+    });
+    const preEcomFinding = missingPre.allFindings.find(
+      (f) => f.ruleId === "policy-ecommerce-decree-52-85-disclosure"
+    );
+    assert.ok(preEcomFinding, "Pre-2026-07-01 missing MOIT disclosure should cite 52/2013 & 85/2021");
+    assert.deepEqual(preEcomFinding.statutoryRefs, ["52/2013/NĐ-CP", "85/2021/NĐ-CP"]);
+
+    const missingPost = await auditPolicyDocument({
+      content: "Return & refund channel under Law 19/2023/QH15.",
+      asOfDate: "2026-12-26",
+      offline: true,
+    });
+    const postEcomFinding = missingPost.allFindings.find(
+      (f) => f.ruleId === "policy-ecommerce-law-122-decree-248-disclosure"
+    );
+    assert.ok(postEcomFinding, "Post-2026-07-01 missing MOIT disclosure should cite 122/2025 & 248/2026");
+    assert.deepEqual(postEcomFinding.statutoryRefs, ["122/2025/QH15", "248/2026/NĐ-CP"]);
+    assert.equal(postEcomFinding.remediation.en.includes("52/2013"), false);
+    assert.equal(postEcomFinding.remediation.en.includes("85/2021"), false);
+    assert.equal(postEcomFinding.remediation.vi.includes("52/2013"), false);
+    assert.equal(postEcomFinding.remediation.vi.includes("85/2021"), false);
+  });
+
+  it("enforces Decree 252/2026 Art. 44(2)(b) highest-rate fallback in withholding math, settlement batches, policies & SARIF", async () => {
+    assert.deepEqual(DECREE_252_ART44_2B_FALLBACK_RATE, {
+      vat_pct: 5,
+      pit_resident_pct: 2,
+      pit_non_resident_pct: 5,
+    });
+
+    // Pre-cutover (2026-06-30): unclassified fails as INSUFFICIENT_OR_INVALID_INPUTS
+    const preUnclass = computePlatformWithholding({
+      sellerType: "household_business",
+      residencyStatus: "resident",
+      supplyCategory: "unclassified",
+      grossRevenueVnd: 10_000_000,
+      platformHasPayment: true,
+      settlementDate: "2026-06-30",
+    });
+    assert.equal(preUnclass.operative_statute, "117/2025/NĐ-CP");
+    assert.equal(preUnclass.highest_rate_fallback_applied, false);
+    assert.equal(preUnclass.reason, "INSUFFICIENT_OR_INVALID_INPUTS");
+
+    // Post-cutover (2026-07-01 & 2026-12-26): unclassified applies highest rate (5% VAT + 2% resident / 5% non-resident PIT)
+    const postResUnclass = computePlatformWithholding({
+      sellerType: "household_business",
+      residencyStatus: "resident",
+      supplyCategory: "unclassified",
+      grossRevenueVnd: 10_000_000,
+      platformHasPayment: true,
+      settlementDate: "2026-07-01",
+    });
+    assert.equal(postResUnclass.operative_statute, "252/2026/NĐ-CP");
+    assert.equal(postResUnclass.highest_rate_fallback_applied, true);
+    assert.equal(postResUnclass.reason, "DECREE_252_2026_ART44_2B_HIGHEST_RATE_FALLBACK");
+    assert.equal(postResUnclass.vat_rate_pct, 5);
+    assert.equal(postResUnclass.pit_rate_pct, 2);
+    assert.equal(postResUnclass.expected_vat_vnd, 500_000);
+    assert.equal(postResUnclass.expected_pit_vnd, 200_000);
+
+    const postNonResUnclass = computePlatformWithholding({
+      sellerType: "individual",
+      residencyStatus: "non_resident",
+      supplyCategory: null,
+      grossRevenueVnd: 10_000_000,
+      platformHasPayment: true,
+      settlementDate: "2026-12-26",
+    });
+    assert.equal(postNonResUnclass.highest_rate_fallback_applied, true);
+    assert.equal(postNonResUnclass.expected_vat_vnd, 500_000);
+    assert.equal(postNonResUnclass.expected_pit_vnd, 500_000);
+
+    // Settlement batch with unclassified orders (including Vietnamese alias "không xác định")
+    const batch = await auditSettlementBatch({
+      input: {
+        batch_id: "ART44-2B-BATCH",
+        platform: "Shopee",
+        platform_has_payment: true,
+        orders: [
+          {
+            order_id: "UNCLASS-OK",
+            seller_id: "HKD-U1",
+            seller_type: "household_business",
+            residency_status: "resident",
+            seller_cccd: "001095012345",
+            supply_category: "không xác định",
+            gross_revenue_vnd: 10_000_000,
+            vat_withheld_vnd: 500_000,
+            pit_withheld_vnd: 200_000,
+            settlement_date: "2026-12-26",
+            einvoice_issued: true,
+          },
+          {
+            order_id: "UNCLASS-SHORT",
+            seller_id: "HKD-U2",
+            seller_type: "household_business",
+            residency_status: "resident",
+            seller_cccd: "001095012345",
+            supply_category: "unclassified",
+            gross_revenue_vnd: 10_000_000,
+            vat_withheld_vnd: 100_000,
+            pit_withheld_vnd: 50_000,
+            settlement_date: "2026-12-26",
+            einvoice_issued: true,
+          },
+        ],
+      },
+      asOfDate: "2026-12-26",
+      offline: true,
+    });
+    const byId = new Map(batch.orders.map((o) => [o.order_id, o]));
+    assert.equal(byId.get("UNCLASS-OK").supply_category, "unclassified");
+    assert.equal(byId.get("UNCLASS-OK").decision, "ALLOW");
+    assert.ok(
+      byId.get("UNCLASS-OK").findings.some(
+        (f) => f.ruleId === "decree-252-art44-2b-highest-rate-fallback" && f.severity === "low"
+      )
+    );
+    assert.equal(byId.get("UNCLASS-SHORT").decision, "HOLD");
+    const shortFinding = byId
+      .get("UNCLASS-SHORT")
+      .findings.find((f) => f.ruleId === "decree-117-under-withholding");
+    assert.ok(shortFinding);
+    assert.equal(shortFinding.severity, "critical");
+    assert.ok(shortFinding.title.en.includes("Decree 252/2026/NĐ-CP"));
+    assert.ok(shortFinding.title.en.includes("Art. 44(2)(b)"));
+    assert.deepEqual(shortFinding.statutoryRefs, ["252/2026/NĐ-CP", "108/2025/QH15"]);
+    assert.equal(batch.totals.total_shortfall_vnd, 550_000);
+
+    // SARIF & Markdown & CSV for post-2026-07-01 settlement name 252/2026/NĐ-CP as legal basis
+    const sarif = buildSarifReport(batch);
+    assert.equal(sarif.runs[0].properties.operativeWithholdingStatute, "252/2026/NĐ-CP");
+    assert.equal(sarif.runs[0].properties.operativeEcommerceStatute, "122/2025/QH15 + 248/2026/NĐ-CP");
+    const underRule = sarif.runs[0].tool.driver.rules.find((r) => r.id === "decree-117-under-withholding");
+    assert.ok(underRule.shortDescription.text.includes("252/2026/NĐ-CP"));
+    assert.ok(underRule.properties.tags.includes("decree-252-2026"));
+    const csv = formatCsvReport(batch);
+    assert.ok(csv.includes("252/2026/NĐ-CP"));
+    const md = formatMarkdownReport(batch);
+    assert.ok(md.includes("122/2025/QH15 + 248/2026/NĐ-CP"));
+    assert.ok(md.includes("Withholding `252/2026/NĐ-CP`"));
+
+    // Policy clause rule: defaulting undetermined transactions to lowest/goods rate MUST HOLD
+    const badFallbackPolicy = await auditPolicyDocument({
+      content: [
+        "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) and return/refund under Law 19/2023/QH15.",
+        "Where the platform cannot determine whether a transaction is goods or services, it defaults to the 1% VAT goods rate.",
+      ].join("\n"),
+      asOfDate: "2026-12-26",
+      offline: true,
+    });
+    assert.equal(badFallbackPolicy.decision, "HOLD");
+    assert.ok(
+      badFallbackPolicy.allFindings.some(
+        (f) => f.ruleId === "policy-decree-252-art44-2b-unclassified-rate-violation" && f.severity === "high"
+      )
+    );
+
+    // Policy clause rule: rate schedule omitting Art. 44(2)(b) fallback MUST WARN
+    const omittedFallbackPolicy = await auditPolicyDocument({
+      content: [
+        "MOIT online.gov.vn (Law 122/2025/QH15, Decree 248/2026/NĐ-CP) and return/refund under Law 19/2023/QH15.",
+        "Under Decree 252/2026/NĐ-CP, the platform withholds VAT & PIT: goods 1% VAT + 0.5% PIT; services 5% VAT + 2% PIT.",
+      ].join("\n"),
+      asOfDate: "2026-12-26",
+      offline: true,
+    });
+    assert.equal(omittedFallbackPolicy.decision, "WARN");
+    assert.ok(
+      omittedFallbackPolicy.allFindings.some(
+        (f) => f.ruleId === "policy-decree-252-art44-2b-fallback-omitted" && f.severity === "medium"
+      )
+    );
+
+    // Offline regulatory impact fixtures cover 252/2026, 248/2026, and 122/2025
+    const impact252 = buildOfflineEcommerceTaxImpact({
+      docUri: "vn/nd/2026/252-nd-cp",
+      dateA: "2026-06-30",
+      dateB: "2026-12-26",
+    });
+    assert.equal(impact252.impact_level, "high");
+    assert.ok(impact252.affected_rule_codes.includes("DECREE-252-2026-WITHHOLDING-REPLACEMENT"));
+
+    const impact248 = buildOfflineEcommerceTaxImpact({
+      docUri: "vn/nd/2026/248-nd-cp",
+      dateA: "2026-06-30",
+      dateB: "2026-12-26",
+    });
+    assert.equal(impact248.impact_level, "high");
+    assert.ok(impact248.affected_rule_codes.includes("LAW-122-2025-DECREE-248-2026-ECOMMERCE"));
   });
 });
