@@ -2689,6 +2689,7 @@ describe("End-to-end offline extension integration against loopback mock server"
       "Sàn TMĐT không có chức năng thanh toán, sàn không khấu trừ thuế; người bán tự kê khai và nộp thuế.",
       "Sàn TMĐT không có chức năng thanh toán; sàn không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn TMĐT chưa có chức năng thanh toán nên không khấu trừ thuế thay người bán.",
+      "Sàn rao vặt không còn thu phí nên không khấu trừ thuế thay người bán.",
     ]) {
       assert.equal(
         analyzeComplianceDocument(nonPaymentText, { asOfDate: "2026-07-01" }).filter(
@@ -2700,7 +2701,10 @@ describe("End-to-end offline extension integration against loopback mock server"
     }
     for (const mustFlagWithholding of [
       "Sàn A không có chức năng thanh toán, Shopee không khấu trừ thuế thay hộ kinh doanh.",
+      "Sàn ABC không có chức năng thanh toán, sàn XYZ không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn A không có chức năng thanh toán; Shopee không khấu trừ thuế thay hộ kinh doanh.",
+      "Tiki không khấu trừ thuế thay hộ kinh doanh.",
+      "Sendo không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn TMĐT không hỗ trợ thanh toán tiền mặt và không khấu trừ thuế thay hộ kinh doanh.",
       "Shopee e-commerce platform does not withhold VAT/PIT when there is no payment receipt.",
       "Shopee platform does not withhold VAT/PIT without payment receipt.",

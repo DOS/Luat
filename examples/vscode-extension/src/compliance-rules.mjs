@@ -761,13 +761,13 @@ const PAYMENT_ENABLED_PLATFORM_CUE_RE =
   /(?:(?<!(?:không|chưa)\s+)có\s+chức\s+năng\s+(?:đặt\s+hàng\s+(?:trực\s+tuyến\s+)?và\s+)?thanh\s+toán|(?<![\p{L}\p{M}\p{N}])(?<!non[- ]?)payment[- ]enabled(?![\p{L}\p{M}\p{N}])|(?<![\p{L}\p{M}\p{N}])with\s+(?:online\s+)?payment\s+(?:functionality|function|intermediation)(?![\p{L}\p{M}\p{N}]))/iu;
 
 const CONTRAST_SPLIT_RE =
-  /(?<![\p{L}\p{M}\p{N}])(?:while|whereas|but|however|còn|nhưng|trong\s+khi)(?![\p{L}\p{M}\p{N}])/giu;
+  /(?<![\p{L}\p{M}\p{N}])(?:while|whereas|but|however|(?<!(?:không|chưa)\s+)còn|nhưng|trong\s+khi)(?![\p{L}\p{M}\p{N}])/giu;
 
 const NAMED_MARKETPLACE_BRAND_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:shopee|tiktok\s+shop|lazada|tiki|sendo)(?![\p{L}\p{M}\p{N}])/iu;
 
 const NAMED_PLATFORM_LABEL_RE =
-  /(?<![\p{L}\p{M}\p{N}])(?:[Ss][aà]n|[Nn][eề]n\s+t[aả]ng|[Pp]latform)\s+[A-Z0-9](?![\p{L}\p{M}\p{N}])/u;
+  /(?<![\p{L}\p{M}\p{N}])(?:[Ss][aà]n|[Nn][eề]n\s+t[aả]ng|[Pp]latform)\s+(?!TM[ĐD]T(?![\p{L}\p{M}\p{N}]))[A-Z0-9][\p{L}\p{N}_-]*(?![\p{L}\p{M}\p{N}])/u;
 
 const RETIRED_20M_AFTER_RE =
   /(?:no\s+longer\s+(?:applies?|valid|in\s+effect|used|enforced|applicable)\b|(?:is|was|has\s+been)\s+(?:replaced|superseded|retired|abolished|reduced|lowered|repealed|eliminated)\b|(?:reduced|lowered|cut|changed|updated)\s+to\s+(?:5\s*(?:million|m\b|triệu)|5[.,]000[.,]000)|không\s+còn\s+(?:áp\s+dụng|hiệu\s+lực)(?![\p{L}\p{M}\p{N}])|đã\s+(?:hết\s+hiệu\s+lực|(?:bị|được)\s+(?:bãi\s+bỏ|thay\s+thế|giảm|hạ))(?![\p{L}\p{M}\p{N}])|(?:đã\s+)?(?:giảm|hạ|xuống|thành)\s+(?:(?:xuống|còn)\s+)?(?:mức\s+)?(?:5\s*(?:triệu|tr|million|m\b)|5[.,]000[.,]000))/iu;
@@ -1501,7 +1501,7 @@ export function analyzeComplianceDocument(
   if (effectiveDate >= "2025-07-01") {
     const isPost2026TaxCutover = effectiveDate >= "2026-07-01";
     const hasEcommerceContext =
-      /(?:e[-_\s]?commerce|thương\s+mại\s+điện\s+tử|marketplace|sàn\s+tmđt|(?<![\d/])(?:117\/2025|252\/2026|248\/2026|52\/2013|85\/2021|126\/2020|91\/2022)\/N[ĐD]-CP|(?<![\d/])(?:122\/2025|108\/2025)\/QH15|shopee|tiktok\s+shop|lazada|household\s+(?:business\s+)?seller|hộ\s+kinh\s+doanh)/i.test(
+      /(?:e[-_\s]?commerce|thương\s+mại\s+điện\s+tử|marketplace|sàn\s+tmđt|(?<![\d/])(?:117\/2025|252\/2026|248\/2026|52\/2013|85\/2021|126\/2020|91\/2022)\/N[ĐD]-CP|(?<![\d/])(?:122\/2025|108\/2025)\/QH15|\b(?:shopee|tiktok\s+shop|lazada|tiki|sendo)\b|household\s+(?:business\s+)?seller|hộ\s+kinh\s+doanh)/i.test(
         text
       );
 
@@ -1556,7 +1556,7 @@ export function analyzeComplianceDocument(
               Math.max(0, start - 140),
               Math.min(text.length, end + 100)
             );
-            if (!/(?:sàn|nền\s+tảng|marketplace|platform|117\/2025|252\/2026|shopee|tiktok\s+shop|lazada)/i.test(localWindow)) {
+            if (!/(?:sàn|nền\s+tảng|marketplace|platform|117\/2025|252\/2026|\b(?:shopee|tiktok\s+shop|lazada|tiki|sendo)\b)/i.test(localWindow)) {
               continue;
             }
             // Exclude explicit non-payment platforms (no ordering + payment intermediation)

@@ -1747,6 +1747,12 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     );
     assert.equal(accountBalanceSameClause.decision, "ALLOW", "Account balance must not trigger AML or biometric findings");
 
+    const revenueSameClause = scanVietnamVerticalCompliance(
+      "Chuyển khoản 5 triệu đồng, doanh thu 10 tỷ đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(revenueSameClause.decision, "ALLOW", "Unrelated revenue metric in same clause must not trigger AML LVR/EFT");
+
     for (const multiLineForm of [
       "Phương thức: chuyển khoản\nSố tiền: 500.000.000 VND",
       "Số tiền: 500.000.000 VND\nPhương thức: chuyển khoản",
@@ -1801,12 +1807,20 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
         `1M cash payment must not inherit 10M bank transfer: ${separateCashCase}`
       );
     }
+    // Neutral metadata comma segment (e.g. invoice date) between >=5M amount and cash method must STILL trigger HOLD
+    const cashWithDateSegment = scanVietnamVerticalCompliance(
+      "Hóa đơn 10.000.000 đồng, xuất ngày 05/08/2026, thanh toán bằng tiền mặt.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(cashWithDateSegment.decision, "HOLD");
+    assert.ok(cashWithDateSegment.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
 
     // D. P2 Fix 3 — Non-payment platforms excluded from withholding-omission critical violations (statement-scoped)
     for (const nonPaymentPolicy of [
       "Sàn TMĐT không có chức năng thanh toán, sàn không khấu trừ thuế; người bán tự kê khai và nộp thuế.",
       "Sàn TMĐT không có chức năng thanh toán, không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn TMĐT chưa có chức năng thanh toán nên không khấu trừ thuế thay người bán.",
+      "Sàn rao vặt không còn thu phí nên không khấu trừ thuế thay người bán.",
       "Our listing-only e-commerce platform has no payment functionality and does not withhold tax.",
     ]) {
       const res = scanVietnamVerticalCompliance(nonPaymentPolicy, { asOfDate: "2026-07-01" });
@@ -1822,6 +1836,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Sàn A không có chức năng thanh toán nên không khấu trừ thuế. Sàn B có chức năng thanh toán nhưng không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn A không có chức năng thanh toán; Shopee không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn A không có chức năng thanh toán, Shopee không khấu trừ thuế thay hộ kinh doanh.",
+      "Sàn ABC không có chức năng thanh toán, sàn XYZ không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn A không có chức năng thanh toán, còn Shopee không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn TMĐT không hỗ trợ thanh toán tiền mặt và không khấu trừ thuế thay hộ kinh doanh.",
       "Shopee e-commerce platform does not withhold VAT/PIT when there is no payment receipt.",
@@ -1842,6 +1857,8 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     // E. P2 Fix 4 — Retired 20M VAT threshold ignored when policy adopts current 5M VND threshold
     for (const retired20mPolicy of [
       "The former VAT cashless threshold of 20 million VND no longer applies; the current threshold is 5 million VND.",
+      "For VAT deduction, the threshold of 20 million VND no longer applies.",
+      "Khi khấu trừ thuế GTGT, ngưỡng 20 triệu đồng không còn áp dụng.",
       "Ngưỡng khấu trừ thuế GTGT không dùng tiền mặt 20 triệu đồng không còn áp dụng; ngưỡng hiện hành là 5 triệu đồng.",
       "Thuế GTGT đã giảm ngưỡng chứng từ không dùng tiền mặt từ 20 triệu đồng xuống 5 triệu đồng.",
     ]) {

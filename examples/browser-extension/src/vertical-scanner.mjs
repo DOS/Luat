@@ -270,7 +270,7 @@ const ECOMMERCE_CONTEXT_RE = buildTestBoundaryRegex(
 );
 
 const NON_TX_BALANCE_RE = buildTestBoundaryRegex(
-  "v[oố]n\\s+[đd]i[eề]u\\s+l[eệ]|v[oố]n\\s+ph[aá]p\\s+[đd][iị]nh|v[oố]n\\s+ch[uủ]\\s+s[oở]\\s+h[uữ]u|t[oổ]ng\\s+t[aà]i\\s+s[aả]n|doanh\\s+thu\\s+n[aă]m|m[uứ]c\\s+ph[aạ]t|ph[aạ]t\\s+ti[eề]n|s[oố]\\s+d[uư](?:\\s+t[aà]i\\s+kho[aả]n)?|h[aạ]n\\s+m[uứ]c\\s+t[ií]n\\s+d[uụ]ng|charter\\s+capital|registered\\s+capital|equity\\s+capital|total\\s+assets|annual\\s+revenue|market\\s+cap|administrative\\s+fine|penalty|account\\s+balance|ending\\s+balance|opening\\s+balance|credit\\s+limit"
+  "v[oố]n\\s+[đd]i[eề]u\\s+l[eệ]|v[oố]n\\s+ph[aá]p\\s+[đd][iị]nh|v[oố]n\\s+ch[uủ]\\s+s[oở]\\s+h[uữ]u|t[oổ]ng\\s+t[aà]i\\s+s[aả]n|doanh\\s+thu(?:\\s+n[aă]m)?|m[uứ]c\\s+ph[aạ]t|ph[aạ]t\\s+ti[eề]n|s[oố]\\s+d[uư](?:\\s+t[aà]i\\s+kho[aả]n)?|h[aạ]n\\s+m[uứ]c\\s+t[ií]n\\s+d[uụ]ng|charter\\s+capital|registered\\s+capital|equity\\s+capital|total\\s+assets|(?:annual\\s+)?revenue|market\\s+cap|administrative\\s+fine|penalty|account\\s+balance|ending\\s+balance|opening\\s+balance|credit\\s+limit"
 );
 
 const NON_CASH_PAYMENT_METHOD_RE = buildTestBoundaryRegex(
@@ -284,10 +284,10 @@ const NAMED_MARKETPLACE_BRAND_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:shopee|tiktok\s+shop|lazada|tiki|sendo)(?![\p{L}\p{M}\p{N}])/iu;
 
 const NAMED_PLATFORM_LABEL_RE =
-  /(?<![\p{L}\p{M}\p{N}])(?:[Ss][aà]n|[Nn][eề]n\s+t[aả]ng|[Pp]latform)\s+[A-Z0-9](?![\p{L}\p{M}\p{N}])/u;
+  /(?<![\p{L}\p{M}\p{N}])(?:[Ss][aà]n|[Nn][eề]n\s+t[aả]ng|[Pp]latform)\s+(?!TM[ĐD]T(?![\p{L}\p{M}\p{N}]))[A-Z0-9][\p{L}\p{N}_-]*(?![\p{L}\p{M}\p{N}])/u;
 
 const CONTRAST_SPLIT_RE =
-  /(?<![\p{L}\p{M}\p{N}])(?:while|whereas|but|however|c[oò]n|nh[uư]ng|trong\s+khi)(?![\p{L}\p{M}\p{N}])/giu;
+  /(?<![\p{L}\p{M}\p{N}])(?:while|whereas|but|however|(?<!(?:kh[oô]ng|ch[uư]a)\s+)c[oò]n|nh[uư]ng|trong\s+khi)(?![\p{L}\p{M}\p{N}])/giu;
 
 const PAYMENT_ENABLED_PLATFORM_CUE_RE =
   /(?:(?<!(?:kh[oô]ng|ch[uư]a)\s+)c[oó]\s+ch[uứ]c\s+n[aă]ng\s+(?:[đd][aặ]t\s+h[aà]ng\s+(?:tr[uự]c\s+tuy[eế]n\s+)?v[aà]\s+)?thanh\s+to[aá]n|(?<![\p{L}\p{M}\p{N}])(?<!non[- ]?)payment[- ]enabled(?![\p{L}\p{M}\p{N}])|(?<![\p{L}\p{M}\p{N}])with\s+(?:online\s+)?payment\s+(?:functionality|function|intermediation)(?![\p{L}\p{M}\p{N}]))/iu;
@@ -868,6 +868,12 @@ const FEE_OR_TAX_LINE_RE =
 const INSTALMENT_CONTINUATION_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:[đd][oợ]t|l[aầ]n|k[yỳ]|tranche|instal(?:l)?ment|phase|batch)\s*(?:#\s*)?\d+(?![\p{L}\p{M}\p{N}])/iu;
 
+const EQUIVALENCE_CONTINUATION_RE =
+  /(?:t[uư][oơ]ng\s+[đd][uư][oơ]ng|quy\s+[đd][oổ]i|\bequivalent\b|\bapprox(?:\.|imately)?\b)/iu;
+
+const BARE_AMOUNT_SEGMENT_RE =
+  /^\s*(?:v[aà]|and|ho[aặ]c|or)?\s*(?:s[oố]\s+ti[eề]n\s*[:=]?\s*)?(?:(?:vnd|vn[đd]|usd|\$|₫)\s*)?[\d.,]+(?:\s*(?:t[ỷỉ]|tri[eệ]u|tr|billion|bn|million|mn|m|vnd|vn[đd]|[đd][oồ]ng|[đd]|usd|\$|₫))*\s*$/iu;
+
 function buildScanLineIndex(text) {
   const lines = [];
   const lineStarts = [];
@@ -941,17 +947,26 @@ function isAmountInTransactionContext(
   if (contextRe.test(subText)) {
     return true;
   }
-  // Allow an earlier transaction segment in the same clause to govern later instalments
-  // (e.g. "Chuyển khoản đợt 1: 5 triệu đồng, đợt 2: 500 triệu đồng" or
-  // "Chuyển khoản 20.000 USD, tương đương 500 triệu đồng"), stopping if an intervening
-  // segment is a non-transaction balance (so "Bank transfer 5M, account balance 500M" stays excluded).
+  // Allow an earlier transaction segment in the same clause to govern later segments:
+  // - always when the earlier segment is an amountless header ("Chuyển khoản ngân hàng, số tiền 500 triệu"),
+  // - when the earlier segment carries its own amount, ONLY if the current segment is an instalment,
+  //   currency equivalence ("tương đương 500 triệu"), or bare continuation amount (never an unrelated metric).
+  const isContinuationSub =
+    INSTALMENT_CONTINUATION_RE.test(subText) ||
+    EQUIVALENCE_CONTINUATION_RE.test(subText) ||
+    BARE_AMOUNT_SEGMENT_RE.test(subText);
   for (let i = segIdx - 1; i >= 0; i -= 1) {
     const prevSegText = segments[i].text;
     if (NON_TX_BALANCE_RE.test(prevSegText)) {
       break;
     }
     if (contextRe.test(prevSegText)) {
-      return true;
+      const prevHasAmount =
+        extractVndAmounts(prevSegText).length > 0 ||
+        extractUsdAmounts(prevSegText).length > 0;
+      if (!prevHasAmount || isContinuationSub) {
+        return true;
+      }
     }
   }
   // Allow an immediately following amountless method modifier (e.g. "500 triệu đồng, chuyển khoản ngân hàng"),
@@ -2209,7 +2224,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       const beforeParts = clause20m.slice(0, amountRelStart).split(/,(?!\d)/);
       const beforeAmountInClause = beforeParts[beforeParts.length - 1] ?? "";
       const beforeInClause = beforeAmountInClause + clause20m.slice(amountRelStart, relEnd);
-      const afterInClause = clause20m.slice(relStart).split(/,(?!\d)/)[0];
+      const afterInClause = clause20m.slice(amountRelStart).split(/,(?!\d)/)[0];
       const hasActiveOldUse =
         activeUseOld20mRe.test(clause20m) || reject5mCueRe.test(sentence);
       const isRetired20m =
@@ -2297,22 +2312,31 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       const cashSegText = paySegments[cashSegIdx].text;
       const cashSegAmounts = extractVndAmounts(cashSegText);
       let clauseVatCashTx = pickVatCashTx(cashSegText);
-      // Only fall back to an adjacent sub-clause when the cash sub-clause carries no amount at all
-      // AND the adjacent sub-clause does NOT describe a separate non-cash payment method (bank transfer, e-wallet, card).
+      // Fall back outward in each direction past neutral amountless segments (e.g. invoice date
+      // "Hóa đơn 10.000.000 đồng, xuất ngày 05/08/2026, thanh toán bằng tiền mặt"), stopping in each
+      // direction at the first segment that carries an amount or describes a non-cash payment method.
       if (!clauseVatCashTx && cashSegAmounts.length === 0) {
-        const neighborOrder = [cashSegIdx - 1, cashSegIdx + 1].filter(
-          (i) => i >= 0 && i < paySegments.length
-        );
-        for (const nIdx of neighborOrder) {
-          const nText = paySegments[nIdx].text;
-          if (NON_CASH_PAYMENT_METHOD_RE.test(nText)) {
-            continue;
+        for (const dir of [-1, 1]) {
+          for (
+            let nIdx = cashSegIdx + dir;
+            nIdx >= 0 && nIdx < paySegments.length;
+            nIdx += dir
+          ) {
+            const nText = paySegments[nIdx].text;
+            if (NON_CASH_PAYMENT_METHOD_RE.test(nText)) {
+              break;
+            }
+            const nAmounts = extractVndAmounts(nText);
+            if (nAmounts.length === 0) {
+              continue; // step over neutral metadata segments (date, invoice no.)
+            }
+            const candidate = pickVatCashTx(nText);
+            if (candidate) {
+              clauseVatCashTx = candidate;
+            }
+            break; // stop at first amount-bearing segment in this direction
           }
-          const candidate = pickVatCashTx(nText);
-          if (candidate) {
-            clauseVatCashTx = candidate;
-            break;
-          }
+          if (clauseVatCashTx) break;
         }
       }
       if (!clauseVatCashTx) continue;
