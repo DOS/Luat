@@ -25,8 +25,15 @@ const EXPECTED_PAID_TOOLS = new Set([
   "check_invoice_vendor_risk",
 ]);
 
+const MCP_ONLY_TAX_SCREENER_TOOLS = new Set([
+  "screen_decree_141",
+  "screen_decree_441",
+  "check_vat_2027",
+]);
 const mcpManifest = JSON.parse(readFileSync(join(REPO_ROOT, "mcp/tools.json"), "utf8"));
-const CANONICAL_22_TOOLS = mcpManifest.tools.map((t) => t.name);
+const CANONICAL_22_TOOLS = mcpManifest.tools
+  .map((t) => t.name)
+  .filter((name) => !MCP_ONLY_TAX_SCREENER_TOOLS.has(name));
 
 const openApiSpec = parseSimpleYaml(readFileSync(join(REPO_ROOT, "docs/openapi-v1.yaml"), "utf8"));
 const CANONICAL_OPENAPI_PATHS = new Set(Object.keys(openApiSpec.paths ?? {}));

@@ -43,6 +43,9 @@ export const CANONICAL_22_MCP_TOOLS = Object.freeze([
   "get_hs_tariff",
   "search_procedures",
   "get_procedure",
+  "screen_decree_141",
+  "screen_decree_441",
+  "check_vat_2027",
 ]);
 
 const CANONICAL_22_TOOL_SET = new Set(CANONICAL_22_MCP_TOOLS);
@@ -408,6 +411,55 @@ export function validateMcpToolCall(toolName, args = {}, options = {}) {
         throw new KitValidationError("get_procedure requires valid DVCQG code_or_slug");
       }
       if (args.as_of_date !== undefined) validateIsoDate(args.as_of_date, "as_of_date");
+      break;
+    }
+    case "screen_decree_141": {
+      if (args.mode !== "hkd_einvoice" && args.mode !== "sme_cit_exemption") {
+        throw new KitValidationError("screen_decree_141 requires mode 'hkd_einvoice' or 'sme_cit_exemption'");
+      }
+      if (
+        typeof args.annual_revenue_vnd !== "number" ||
+        !Number.isInteger(args.annual_revenue_vnd) ||
+        args.annual_revenue_vnd < 0 ||
+        args.annual_revenue_vnd > 1_000_000_000_000
+      ) {
+        throw new KitValidationError("screen_decree_141 requires integer annual_revenue_vnd in 0..1_000_000_000_000");
+      }
+      break;
+    }
+    case "screen_decree_441": {
+      if (args.mode !== "cit_incentive" && args.mode !== "cash_exception") {
+        throw new KitValidationError("screen_decree_441 requires mode 'cit_incentive' or 'cash_exception'");
+      }
+      break;
+    }
+    case "check_vat_2027": {
+      const validVatCategories = new Set([
+        "standard_general",
+        "coal_eligible_8",
+        "gasoline_fuel",
+        "excluded_telecom_finance_real_estate",
+        "excluded_metals_mining",
+        "excluded_sct_goods",
+        "rate_5_percent",
+        "rate_0_percent",
+        "vat_exempt",
+        "uncertain_mixed_bundle",
+      ]);
+      if (typeof args.category !== "string" || !validVatCategories.has(args.category)) {
+        throw new KitValidationError("check_vat_2027 requires a valid VAT category");
+      }
+      validateIsoDate(args.supply_date, "supply_date");
+      validateIsoDate(args.invoice_date, "invoice_date");
+      if (
+        args.net_amount_vnd !== undefined &&
+        (typeof args.net_amount_vnd !== "number" ||
+          !Number.isFinite(args.net_amount_vnd) ||
+          args.net_amount_vnd < 0 ||
+          args.net_amount_vnd > 1_000_000_000_000)
+      ) {
+        throw new KitValidationError("check_vat_2027 net_amount_vnd must be a finite number in 0..1_000_000_000_000");
+      }
       break;
     }
   }

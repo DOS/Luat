@@ -1572,7 +1572,7 @@ describe("End-to-end offline extension integration against loopback mock server"
   });
 
   it("exposes full 22-tool MCP 2025-03-26 & 37-op REST v1 parity, MCP config helper, and security guards", async () => {
-    assert.equal(CANONICAL_MCP_TOOLS.length, 22);
+    assert.equal(CANONICAL_MCP_TOOLS.length, 25);
     assert.equal(CANONICAL_REST_OPERATIONS.length, 37);
     assert.equal(HS_TARIFF_REGIMES.length, 21);
 
@@ -1707,7 +1707,7 @@ describe("End-to-end offline extension integration against loopback mock server"
     const initRes = await mcpClient.initialize();
     assert.equal(initRes.protocolVersion, MCP_PROTOCOL_VERSION);
     const listRes = await mcpClient.listTools();
-    assert.equal(listRes.canonicalParityCount, 22);
+    assert.equal(listRes.canonicalParityCount, 25);
     const callRes = await mcpClient.callTool("get_procedure", { code_or_slug: "2.002043" });
     const callPayload = JSON.parse(callRes.content[0].text);
     assert.equal(callPayload.args.code_or_slug, "2.002043");
@@ -1753,7 +1753,7 @@ describe("End-to-end offline extension integration against loopback mock server"
       mcpUrl: "https://api.dos.ai/mcp/law",
     });
     assert.equal(cfgOut.validation.valid, true);
-    assert.equal(cfgOut.tools.length, 22);
+    assert.equal(cfgOut.tools.length, 25);
     assert.ok(
       host.outputLines.some((l) => l.includes("Bearer ${env:DOS_API_KEY}")),
       "configureMcp Output Channel log must preserve ${env:DOS_API_KEY} placeholder"

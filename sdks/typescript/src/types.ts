@@ -311,6 +311,8 @@ export interface CheckEffectivenessResponse {
     relation_type: CoreRelationType;
     source_node_uri: string;
     effective_from: string;
+    /** Statutory transitional exception note (present only on `exception_to` edges that carry one). */
+    notes?: string;
   }>;
   warnings: string[];
 }
@@ -1855,3 +1857,277 @@ export type SearchProceduresMcpOutput =
   McpToolCallResult<SearchProceduresResponse>;
 export type GetProcedureMcpInput = GetProcedureParams;
 export type GetProcedureMcpOutput = McpToolCallResult<ProcedureDetail>;
+
+// ============================================================================
+// Deterministic Compliance Screeners (MCP tools: screen_decree_141, screen_decree_441, check_vat_2027)
+// ============================================================================
+
+export const VAT_CUTOVER_CATEGORIES = [
+  "standard_general",
+  "coal_eligible_8",
+  "gasoline_fuel",
+  "excluded_telecom_finance_real_estate",
+  "excluded_metals_mining",
+  "excluded_sct_goods",
+  "rate_5_percent",
+  "rate_0_percent",
+  "vat_exempt",
+  "uncertain_mixed_bundle",
+] as const;
+export type VatCutoverCategory = (typeof VAT_CUTOVER_CATEGORIES)[number];
+
+export const VAT_TRANSACTION_TYPES = [
+  "goods_sale",
+  "service_completion",
+  "construction_handover",
+  "periodic_reconciliation",
+  "advance_payment",
+] as const;
+export type VatTransactionType = (typeof VAT_TRANSACTION_TYPES)[number];
+
+export const VAT_TAX_METHODS = ["credit", "direct_revenue"] as const;
+export type VatTaxMethod = (typeof VAT_TAX_METHODS)[number];
+
+export type VatCutoverStatus =
+  | "determined"
+  | "transition_caution"
+  | "exempt"
+  | "verify_with_accountant";
+
+export type VatCutoverRegime =
+  | "reduced_8_in_window"
+  | "reverted_10_post_cutover"
+  | "transition_dec_supply_jan_invoice"
+  | "transition_dec_supply_jan_invoice_late_risk"
+  | "transition_jan_supply_dec_invoice"
+  | "excluded_sector_always_10"
+  | "fuel_2026_special_regime"
+  | "statutory_5_percent"
+  | "statutory_0_percent"
+  | "statutory_exempt"
+  | "pre_nq204_window"
+  | "requires_classification_review";
+
+export interface CheckVat2027Input {
+  category: VatCutoverCategory;
+  transaction_type?: VatTransactionType;
+  supply_date: string;
+  invoice_date: string;
+  tax_method?: VatTaxMethod;
+  net_amount_vnd?: number;
+  locale?: LegalLocale;
+}
+
+export interface ComplianceScreenerCitation {
+  node_uri: string;
+  doc_number: string;
+  article_label: string;
+  summary: string;
+  reader_path: string;
+}
+
+export interface VatCutoverCalculation {
+  net_amount_vnd: number;
+  vat_rate_percent: number;
+  vat_amount_vnd: number;
+  gross_amount_vnd: number;
+  standard_10_vat_amount_vnd: number;
+  vat_savings_vs_10_vnd: number;
+}
+
+export interface CheckVat2027Result {
+  status: VatCutoverStatus;
+  regime: VatCutoverRegime;
+  applicable_rate_percent: number | null;
+  rate_badge: string;
+  direct_method_note?: string;
+  headline: string;
+  summary: string;
+  matched_rule_codes: string[];
+  reasons: string[];
+  warnings: string[];
+  invoice_action_steps: string[];
+  citations: ComplianceScreenerCitation[];
+  calculation?: VatCutoverCalculation;
+  requires_accountant_verification: true;
+  disclaimer: string;
+}
+
+export type CheckVat2027McpOutput = McpToolCallResult<CheckVat2027Result>;
+
+export type Decree141CheckerMode = "hkd_einvoice" | "sme_cit_exemption";
+export type Decree141Verdict =
+  | "mandatory"
+  | "voluntary"
+  | "eligible"
+  | "conditional"
+  | "not_eligible";
+export type Decree141HkdEntityType = "hkd" | "individual";
+export type Decree141SmeEnterpriseType =
+  | "micro_sme"
+  | "newly_established_sme"
+  | "converted_from_hkd";
+
+export interface ScreenDecree141HkdEinvoiceInput {
+  mode: "hkd_einvoice";
+  locale?: LegalLocale;
+  entity_type: Decree141HkdEntityType;
+  tax_period_year?: number;
+  annual_revenue_vnd: number;
+  currently_using_einvoice?: boolean;
+  uses_pos_cash_register?: boolean;
+  first_crossed_in_tax_period?: boolean;
+}
+
+export interface ScreenDecree141SmeCitExemptionInput {
+  mode: "sme_cit_exemption";
+  locale?: LegalLocale;
+  enterprise_type: Decree141SmeEnterpriseType;
+  tax_period_year?: number;
+  annual_revenue_vnd: number;
+  operating_months_in_reference_period?: number;
+  has_accounting_books_and_invoices?: boolean;
+  is_subsidiary_or_related_to_ineligible_enterprise?: boolean;
+  has_excluded_income?: boolean;
+  established_in_tax_period?: boolean;
+  first_period_revenue_is_actual?: boolean;
+}
+
+export type ScreenDecree141Input =
+  | ScreenDecree141HkdEinvoiceInput
+  | ScreenDecree141SmeCitExemptionInput;
+
+export interface Decree141HkdEinvoiceDetail {
+  threshold_vnd: number;
+  strictly_exceeds_threshold: boolean;
+  einvoice_mandatory: boolean | null;
+  voluntary_registration_allowed: boolean | null;
+  tax_period_year: number;
+  effective_from: string;
+  registration_deadline_days_after_period_end: number | null;
+}
+
+export interface Decree141SmeCitExemptionDetail {
+  threshold_vnd: number;
+  revenue_basis:
+    | "prior_period_annualized"
+    | "first_period_expected"
+    | "first_period_actual";
+  annualized_revenue_vnd: number | null;
+  provisional_cit_payment_required: boolean | null;
+  operating_months_in_reference_period: number;
+  at_or_below_threshold: boolean;
+  cit_exemption_candidate: boolean | null;
+  tax_period_year: number;
+  effective_from: string;
+}
+
+export interface Decree141ConsultationCta {
+  partner_name: "An Nhàn" | "Ludy";
+  label: string;
+  description: string;
+  url: string;
+}
+
+export interface ScreenDecree141Result {
+  mode: Decree141CheckerMode;
+  verdict: Decree141Verdict;
+  headline: string;
+  summary: string;
+  matched_rule_codes: string[];
+  hkd_einvoice_detail?: Decree141HkdEinvoiceDetail;
+  sme_cit_exemption_detail?: Decree141SmeCitExemptionDetail;
+  reasons: string[];
+  warnings: string[];
+  required_documents: string[];
+  citations: ComplianceScreenerCitation[];
+  requires_accountant_verification: true;
+  disclaimer: string;
+  consultation_ctas: Decree141ConsultationCta[];
+}
+
+export type ScreenDecree141McpOutput = McpToolCallResult<ScreenDecree141Result>;
+
+export type Decree441AdvisorMode = "cit_incentive" | "cash_exception";
+export type Decree441Verdict = "eligible" | "conditional" | "not_eligible";
+export type Decree441EntityCategory =
+  | "strategic_tech"
+  | "high_tech_group_1"
+  | "rd_center"
+  | "high_tech_manufacturing"
+  | "ordinary_software_ai";
+export type Decree441CashExpenseCategory =
+  | "agri_direct_producer"
+  | "individual_hkd_bang_ke"
+  | "remote_payroll_bonus"
+  | "general_business_expense";
+
+export interface ScreenDecree441CitIncentiveInput {
+  mode: "cit_incentive";
+  entity_category: Decree441EntityCategory;
+  has_valid_certificate: boolean;
+  certificate_granted_date?: string;
+  first_revenue_date?: string;
+  first_taxable_income_date?: string;
+  assessment_date?: string;
+  prior_incentive_applied?: boolean;
+  separate_accounting_maintained?: boolean;
+}
+
+export interface ScreenDecree441CashExceptionInput {
+  mode: "cash_exception";
+  expense_category: Decree441CashExpenseCategory;
+  tax_period_year?: number;
+  same_day_same_seller_amount_vnd: number;
+  seller_resides_in_difficult_area?: boolean;
+  meets_bang_ke_threshold?: boolean;
+  employee_resides_in_difficult_area?: boolean;
+  employee_works_in_difficult_area?: boolean;
+  has_supporting_vouchers?: boolean;
+}
+
+export type ScreenDecree441Input =
+  | ScreenDecree441CitIncentiveInput
+  | ScreenDecree441CashExceptionInput;
+
+export interface Decree441IncentivePackage {
+  preferential_rate_percent: number;
+  duration_years: number;
+  effective_from: string;
+  rate_start_note: string;
+  exemption_start_note: string;
+}
+
+export interface Decree441CashExceptionDetail {
+  threshold_vnd: number;
+  exceeds_threshold: boolean;
+  non_cash_required_for_cit: boolean;
+  tax_period_year: number;
+  vat_distinction_notice: string;
+}
+
+export interface Decree441ConsultationCta {
+  partner_name: "An Nhàn";
+  label: string;
+  description: string;
+  url: string;
+}
+
+export interface ScreenDecree441Result {
+  mode: Decree441AdvisorMode;
+  verdict: Decree441Verdict;
+  headline: string;
+  summary: string;
+  matched_rule_codes: string[];
+  incentive_package?: Decree441IncentivePackage;
+  cash_exception_detail?: Decree441CashExceptionDetail;
+  reasons: string[];
+  warnings: string[];
+  required_documents: string[];
+  citations: ComplianceScreenerCitation[];
+  requires_accountant_verification: true;
+  disclaimer: string;
+  consultation_cta: Decree441ConsultationCta;
+}
+
+export type ScreenDecree441McpOutput = McpToolCallResult<ScreenDecree441Result>;

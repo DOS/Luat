@@ -1670,3 +1670,139 @@ class ProcedureSearchInput(TypedDict, total=False):
     full_process: bool
     page: int
     page_size: int
+
+
+class ModifyingEdge(TypedDict):
+    edge_id: str
+    relation_type: CoreRelationType
+    source_node_uri: str
+    effective_from: str
+    notes: NotRequired[str | None]
+
+
+class CheckEffectivenessOutput(TypedDict):
+    uri: str
+    as_of_date: str
+    effectiveness_status: EffectivenessStatus
+    valid_range: list[str | None] | None
+    modifying_edges: list[ModifyingEdge]
+    warnings: list[str]
+
+
+VatCutoverCategory = Literal[
+    "standard_general",
+    "coal_eligible_8",
+    "gasoline_fuel",
+    "excluded_telecom_finance_real_estate",
+    "excluded_metals_mining",
+    "excluded_sct_goods",
+    "rate_5_percent",
+    "rate_0_percent",
+    "vat_exempt",
+    "uncertain_mixed_bundle",
+]
+VAT_CUTOVER_CATEGORIES: tuple[VatCutoverCategory, ...] = (
+    "standard_general",
+    "coal_eligible_8",
+    "gasoline_fuel",
+    "excluded_telecom_finance_real_estate",
+    "excluded_metals_mining",
+    "excluded_sct_goods",
+    "rate_5_percent",
+    "rate_0_percent",
+    "vat_exempt",
+    "uncertain_mixed_bundle",
+)
+
+VatTransactionType = Literal[
+    "goods_sale",
+    "service_completion",
+    "construction_handover",
+    "periodic_reconciliation",
+    "advance_payment",
+]
+VAT_TRANSACTION_TYPES: tuple[VatTransactionType, ...] = (
+    "goods_sale",
+    "service_completion",
+    "construction_handover",
+    "periodic_reconciliation",
+    "advance_payment",
+)
+
+VatTaxMethod = Literal["credit", "direct_revenue"]
+VAT_TAX_METHODS: tuple[VatTaxMethod, ...] = ("credit", "direct_revenue")
+
+VatCutoverStatus = Literal[
+    "determined",
+    "transition_caution",
+    "exempt",
+    "verify_with_accountant",
+]
+
+VatCutoverRegime = Literal[
+    "reduced_8_in_window",
+    "reverted_10_post_cutover",
+    "transition_dec_supply_jan_invoice",
+    "transition_dec_supply_jan_invoice_late_risk",
+    "transition_jan_supply_dec_invoice",
+    "excluded_sector_always_10",
+    "fuel_2026_special_regime",
+    "statutory_5_percent",
+    "statutory_0_percent",
+    "statutory_exempt",
+    "pre_nq204_window",
+    "requires_classification_review",
+]
+
+
+class ComplianceScreenerCitation(TypedDict):
+    node_uri: str
+    doc_number: str
+    article_label: str
+    summary: str
+    reader_path: str
+
+
+class VatCutoverCalculation(TypedDict):
+    net_amount_vnd: float
+    vat_rate_percent: float
+    vat_amount_vnd: float
+    gross_amount_vnd: float
+    standard_10_vat_amount_vnd: float
+    vat_savings_vs_10_vnd: float
+
+
+class CheckVat2027Input(TypedDict):
+    category: VatCutoverCategory
+    supply_date: str
+    invoice_date: str
+    transaction_type: NotRequired[VatTransactionType]
+    tax_method: NotRequired[VatTaxMethod]
+    net_amount_vnd: NotRequired[int | float]
+    locale: NotRequired[LegalLocale]
+
+
+class CheckVat2027Result(TypedDict):
+    status: VatCutoverStatus
+    regime: VatCutoverRegime
+    applicable_rate_percent: float | None
+    rate_badge: str
+    direct_method_note: NotRequired[str]
+    headline: str
+    summary: str
+    matched_rule_codes: list[str]
+    reasons: list[str]
+    warnings: list[str]
+    invoice_action_steps: list[str]
+    citations: list[ComplianceScreenerCitation]
+    calculation: NotRequired[VatCutoverCalculation]
+    requires_accountant_verification: Literal[True]
+    disclaimer: str
+
+
+Decree141CheckerMode = Literal["hkd_einvoice", "sme_cit_exemption"]
+Decree141Verdict = Literal[
+    "mandatory", "voluntary", "eligible", "conditional", "not_eligible"
+]
+Decree441AdvisorMode = Literal["cit_incentive", "cash_exception"]
+Decree441Verdict = Literal["eligible", "conditional", "not_eligible"]

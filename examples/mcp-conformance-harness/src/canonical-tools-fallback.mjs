@@ -1408,5 +1408,343 @@ export const CANONICAL_22_TOOLS_FALLBACK = deepFreeze([
         }
       }
     }
+  },
+  {
+    "name": "screen_decree_141",
+    "description": "Deterministic Vietnamese tax compliance screener for Decree 141/2026/NĐ-CP (vn/nd/2026/141-nd-cp): screens HKD/individual business 1B VND e-invoice mandate (mode: hkd_einvoice) and SME CIT exemption eligibility (mode: sme_cit_exemption) with exact statutory citations and mandatory requires_accountant_verification: true.",
+    "tier": "free",
+    "readOnly": true,
+    "required": [
+      "mode",
+      "annual_revenue_vnd"
+    ],
+    "properties": [
+      "mode",
+      "locale",
+      "entity_type",
+      "enterprise_type",
+      "tax_period_year",
+      "annual_revenue_vnd",
+      "currently_using_einvoice",
+      "uses_pos_cash_register",
+      "first_crossed_in_tax_period",
+      "operating_months_in_reference_period",
+      "has_accounting_books_and_invoices",
+      "is_subsidiary_or_related_to_ineligible_enterprise",
+      "has_excluded_income",
+      "established_in_tax_period",
+      "first_period_revenue_is_actual"
+    ],
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "annual_revenue_vnd"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "hkd_einvoice",
+            "sme_cit_exemption"
+          ],
+          "description": "Screening mode: 'hkd_einvoice' for HKD/individual business 1B VND e-invoice mandate, or 'sme_cit_exemption' for SME CIT exemption eligibility."
+        },
+        "locale": {
+          "type": "string",
+          "enum": [
+            "vi",
+            "en"
+          ],
+          "default": "vi"
+        },
+        "entity_type": {
+          "type": "string",
+          "enum": [
+            "hkd",
+            "individual"
+          ],
+          "description": "Required when mode='hkd_einvoice'."
+        },
+        "enterprise_type": {
+          "type": "string",
+          "enum": [
+            "micro_sme",
+            "newly_established_sme",
+            "converted_from_hkd"
+          ],
+          "description": "Required when mode='sme_cit_exemption'."
+        },
+        "tax_period_year": {
+          "type": "integer",
+          "minimum": 2025,
+          "maximum": 2035,
+          "default": 2026
+        },
+        "annual_revenue_vnd": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000000
+        },
+        "currently_using_einvoice": {
+          "type": "boolean",
+          "default": false,
+          "description": "Applicable when mode='hkd_einvoice'."
+        },
+        "uses_pos_cash_register": {
+          "type": "boolean",
+          "default": false,
+          "description": "Applicable when mode='hkd_einvoice'."
+        },
+        "first_crossed_in_tax_period": {
+          "type": "boolean",
+          "description": "Applicable when mode='hkd_einvoice': true when crossing 1B VND cumulative revenue during this tax period."
+        },
+        "operating_months_in_reference_period": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "default": 12,
+          "description": "Applicable when mode='sme_cit_exemption'."
+        },
+        "has_accounting_books_and_invoices": {
+          "type": "boolean",
+          "default": true,
+          "description": "Applicable when mode='sme_cit_exemption'."
+        },
+        "is_subsidiary_or_related_to_ineligible_enterprise": {
+          "type": "boolean",
+          "default": false,
+          "description": "Applicable when mode='sme_cit_exemption'."
+        },
+        "has_excluded_income": {
+          "type": "boolean",
+          "default": false,
+          "description": "Applicable when mode='sme_cit_exemption'."
+        },
+        "established_in_tax_period": {
+          "type": "boolean",
+          "description": "Applicable when mode='sme_cit_exemption' and enterprise_type='converted_from_hkd'."
+        },
+        "first_period_revenue_is_actual": {
+          "type": "boolean",
+          "description": "Applicable when mode='sme_cit_exemption' for first period screening."
+        }
+      }
+    }
+  },
+  {
+    "name": "screen_decree_441",
+    "description": "Deterministic Vietnamese tax compliance screener for Decree 441/2026/NĐ-CP (vn/nd/2026/441-nd-cp): screens high-tech/strategic-tech CIT incentives (mode: cit_incentive) and CIT cash-payment deductibility exceptions at 5M VND (mode: cash_exception) with exact statutory citations and mandatory requires_accountant_verification: true.",
+    "tier": "free",
+    "readOnly": true,
+    "required": [
+      "mode"
+    ],
+    "properties": [
+      "mode",
+      "entity_category",
+      "has_valid_certificate",
+      "certificate_granted_date",
+      "first_revenue_date",
+      "first_taxable_income_date",
+      "assessment_date",
+      "prior_incentive_applied",
+      "separate_accounting_maintained",
+      "expense_category",
+      "tax_period_year",
+      "same_day_same_seller_amount_vnd",
+      "seller_resides_in_difficult_area",
+      "meets_bang_ke_threshold",
+      "employee_resides_in_difficult_area",
+      "employee_works_in_difficult_area",
+      "has_supporting_vouchers"
+    ],
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "cit_incentive",
+            "cash_exception"
+          ],
+          "description": "Screening mode: 'cit_incentive' for high-tech/strategic-tech CIT incentives, or 'cash_exception' for CIT cash-payment deductibility exceptions at 5M VND."
+        },
+        "entity_category": {
+          "type": "string",
+          "enum": [
+            "strategic_tech",
+            "high_tech_group_1",
+            "rd_center",
+            "high_tech_manufacturing",
+            "ordinary_software_ai"
+          ],
+          "description": "Required when mode='cit_incentive'."
+        },
+        "has_valid_certificate": {
+          "type": "boolean",
+          "description": "Required when mode='cit_incentive'."
+        },
+        "certificate_granted_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "first_revenue_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "first_taxable_income_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "assessment_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "prior_incentive_applied": {
+          "type": "boolean",
+          "default": false
+        },
+        "separate_accounting_maintained": {
+          "type": "boolean",
+          "default": false
+        },
+        "expense_category": {
+          "type": "string",
+          "enum": [
+            "agri_direct_producer",
+            "individual_hkd_bang_ke",
+            "remote_payroll_bonus",
+            "general_business_expense"
+          ],
+          "description": "Required when mode='cash_exception'."
+        },
+        "tax_period_year": {
+          "type": "integer",
+          "minimum": 2025,
+          "maximum": 2035,
+          "default": 2026,
+          "description": "Applicable when mode='cash_exception'."
+        },
+        "same_day_same_seller_amount_vnd": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000000,
+          "description": "Required when mode='cash_exception'."
+        },
+        "seller_resides_in_difficult_area": {
+          "type": "boolean",
+          "default": false
+        },
+        "meets_bang_ke_threshold": {
+          "type": "boolean",
+          "default": false
+        },
+        "employee_resides_in_difficult_area": {
+          "type": "boolean",
+          "default": false
+        },
+        "employee_works_in_difficult_area": {
+          "type": "boolean",
+          "default": false
+        },
+        "has_supporting_vouchers": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    }
+  },
+  {
+    "name": "check_vat_2027",
+    "description": "Deterministic Vietnam VAT 2027 cutover (8% -> 10% on 2027-01-01) & Law 48/2024/QH15 rate checker (vn/luat/2024/48-qh15, vn/nq/2025/204-qh15, vn/nd/2025/174-nd-cp): evaluates eligible/excluded sectors, 2026 fuel special regime, Dec 2026 / Jan 2027 cross-year supply vs. invoice timing under bitemporal e-invoice rules (Decree 123/2020 & 70/2025 through 2026-06-30; Law 108/2025 & Decree 254/2026 from 2026-07-01), and credit vs. direct-revenue method with exact statutory citations and mandatory requires_accountant_verification: true.",
+    "tier": "free",
+    "readOnly": true,
+    "required": [
+      "category",
+      "supply_date",
+      "invoice_date"
+    ],
+    "properties": [
+      "category",
+      "transaction_type",
+      "supply_date",
+      "invoice_date",
+      "tax_method",
+      "net_amount_vnd",
+      "locale"
+    ],
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "category",
+        "supply_date",
+        "invoice_date"
+      ],
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": [
+            "standard_general",
+            "coal_eligible_8",
+            "gasoline_fuel",
+            "excluded_telecom_finance_real_estate",
+            "excluded_metals_mining",
+            "excluded_sct_goods",
+            "rate_5_percent",
+            "rate_0_percent",
+            "vat_exempt",
+            "uncertain_mixed_bundle"
+          ]
+        },
+        "transaction_type": {
+          "type": "string",
+          "enum": [
+            "goods_sale",
+            "service_completion",
+            "construction_handover",
+            "periodic_reconciliation",
+            "advance_payment"
+          ],
+          "default": "goods_sale"
+        },
+        "supply_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "invoice_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "tax_method": {
+          "type": "string",
+          "enum": [
+            "credit",
+            "direct_revenue"
+          ],
+          "default": "credit"
+        },
+        "net_amount_vnd": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000000
+        },
+        "locale": {
+          "type": "string",
+          "enum": [
+            "vi",
+            "en"
+          ],
+          "default": "vi"
+        }
+      }
+    }
   }
 ]);

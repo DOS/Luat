@@ -50,7 +50,10 @@
         "search_hs_codes",
         "get_hs_tariff",
         "search_procedures",
-        "get_procedure"
+        "get_procedure",
+        "screen_decree_141",
+        "screen_decree_441",
+        "check_vat_2027"
       ]
     }
   ],
@@ -224,7 +227,7 @@
               {
                 "name": "free_17",
                 "data_source": "metrics",
-                "query": "sum:dos.law.mcp.requests{$service,$env,dos.law.tier:free,mcp.tool.name IN (search_laws,get_article,get_law_as_of,check_effectiveness,compare_versions,get_related_laws,get_recent_changes,get_wiki_topic,verify_citation,search_precedents,get_precedent,search_templates,get_template,search_hs_codes,get_hs_tariff,search_procedures,get_procedure)}.as_rate()"
+                "query": "sum:dos.law.mcp.requests{$service,$env,dos.law.tier:free,mcp.tool.name IN (search_laws,get_article,get_law_as_of,check_effectiveness,compare_versions,get_related_laws,get_recent_changes,get_wiki_topic,verify_citation,search_precedents,get_precedent,search_templates,get_template,search_hs_codes,get_hs_tariff,search_procedures,get_procedure,screen_decree_141,screen_decree_441,check_vat_2027)}.as_rate()"
               },
               {
                 "name": "paid_5",

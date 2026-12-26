@@ -196,6 +196,9 @@ Aligned 1:1 with [`mcp/tools.json`](../../mcp/tools.json) and [`apps-sdk-manifes
 | 20 | `get_hs_tariff` | Free | `never` | `true` | `true` | `false` | `false` |
 | 21 | `search_procedures` | Free | `never` | `true` | `true` | `false` | `false` |
 | 22 | `get_procedure` | Free | `never` | `true` | `true` | `false` | `false` |
+| 23 | `screen_decree_141` | Free | `never` | `true` | `true` | `false` | `false` |
+| 24 | `screen_decree_441` | Free | `never` | `true` | `true` | `false` | `false` |
+| 25 | `check_vat_2027` | Free | `never` | `true` | `true` | `false` | `false` |
 
 ---
 

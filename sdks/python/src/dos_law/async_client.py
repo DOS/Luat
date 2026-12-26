@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import math
 import urllib.parse
 from typing import Any, Awaitable, Callable, Mapping, Sequence, cast
 
@@ -102,6 +103,12 @@ from .types import (
     TemplateStatusFilter,
     TemplatesListResponse,
     TenantAnnotation,
+    VAT_CUTOVER_CATEGORIES,
+    VAT_TAX_METHODS,
+    VAT_TRANSACTION_TYPES,
+    VatCutoverCategory,
+    VatTaxMethod,
+    VatTransactionType,
     WatchDeliveryMode,
     WatchSubscriptionScope,
 )
@@ -1546,6 +1553,82 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
             )
         return await self.call_tool("get_procedure", args)
 
+    async def screen_decree_141(self, params: Mapping[str, Any]) -> Any:
+        mode = params.get("mode")
+        if mode not in ("hkd_einvoice", "sme_cit_exemption"):
+            raise ValueError(
+                "screen_decree_141 requires mode to be 'hkd_einvoice' or 'sme_cit_exemption'"
+            )
+        revenue = params.get("annual_revenue_vnd")
+        if (
+            isinstance(revenue, bool)
+            or not isinstance(revenue, int)
+            or revenue < 0
+            or revenue > 1_000_000_000_000
+        ):
+            raise ValueError(
+                "screen_decree_141 annual_revenue_vnd must be an int between 0 and 1,000,000,000,000"
+            )
+        return await self.call_tool("screen_decree_141", dict(params))
+
+    async def screen_decree_441(self, params: Mapping[str, Any]) -> Any:
+        mode = params.get("mode")
+        if mode not in ("cit_incentive", "cash_exception"):
+            raise ValueError(
+                "screen_decree_441 requires mode to be 'cit_incentive' or 'cash_exception'"
+            )
+        return await self.call_tool("screen_decree_441", dict(params))
+
+    async def check_vat_2027(
+        self,
+        *,
+        category: VatCutoverCategory | str,
+        supply_date: str,
+        invoice_date: str,
+        transaction_type: VatTransactionType | str | None = None,
+        tax_method: VatTaxMethod | str | None = None,
+        net_amount_vnd: int | float | None = None,
+        locale: LegalLocale | str | None = None,
+    ) -> Any:
+        if category not in VAT_CUTOVER_CATEGORIES:
+            raise ValueError(
+                f"check_vat_2027 category must be one of: {', '.join(VAT_CUTOVER_CATEGORIES)}"
+            )
+        args: dict[str, Any] = {
+            "category": category,
+            "supply_date": _validate_iso_date(supply_date, field_name="supply_date"),
+            "invoice_date": _validate_iso_date(invoice_date, field_name="invoice_date"),
+        }
+        if transaction_type is not None:
+            if transaction_type not in VAT_TRANSACTION_TYPES:
+                raise ValueError(
+                    f"check_vat_2027 transaction_type must be one of: {', '.join(VAT_TRANSACTION_TYPES)}"
+                )
+            args["transaction_type"] = transaction_type
+        if tax_method is not None:
+            if tax_method not in VAT_TAX_METHODS:
+                raise ValueError(
+                    f"check_vat_2027 tax_method must be one of: {', '.join(VAT_TAX_METHODS)}"
+                )
+            args["tax_method"] = tax_method
+        if net_amount_vnd is not None:
+            if (
+                isinstance(net_amount_vnd, bool)
+                or not isinstance(net_amount_vnd, (int, float))
+                or not math.isfinite(net_amount_vnd)
+                or net_amount_vnd < 0
+                or net_amount_vnd > 1_000_000_000_000
+            ):
+                raise ValueError(
+                    "check_vat_2027 net_amount_vnd must be a finite number between 0 and 1,000,000,000,000"
+                )
+            args["net_amount_vnd"] = net_amount_vnd
+        if locale is not None:
+            if locale not in ("vi", "en"):
+                raise ValueError("check_vat_2027 locale must be 'vi' or 'en'")
+            args["locale"] = locale
+        return await self.call_tool("check_vat_2027", args)
+
 
 _ASYNC_TOOL_DISPATCH: dict[
     str, Callable[[AsyncDosLawClient, Mapping[str, Any]], Awaitable[Any]]
@@ -1706,6 +1789,7 @@ async def async_execute_law_tool(
     include_templates: bool = True,
     include_hs_tariff: bool = True,
     include_procedures: bool = True,
+    include_compliance_screeners: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     """Async counterpart of `execute_law_tool` with policy filters and tenant_org_id guard."""
@@ -1720,6 +1804,7 @@ async def async_execute_law_tool(
             include_templates=include_templates,
             include_hs_tariff=include_hs_tariff,
             include_procedures=include_procedures,
+            include_compliance_screeners=include_compliance_screeners,
             names=names,
         )
     }
@@ -1729,6 +1814,11 @@ async def async_execute_law_tool(
     if name == "assess_regulatory_impact" and "tenant_org_id" in arguments:
         raise ValueError(
             "tenant_org_id is strictly server-bound and must not be provided."
+        )
+
+    if name in ("screen_decree_141", "screen_decree_441", "check_vat_2027"):
+        raise ValueError(
+            f"Tool '{name}' is an MCP-only compliance screener; invoke it via AsyncDosLawMcpClient (https://api.dos.ai/mcp/law)."
         )
 
     handler = _ASYNC_TOOL_DISPATCH.get(name)

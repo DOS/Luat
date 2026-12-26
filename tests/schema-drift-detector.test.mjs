@@ -247,7 +247,7 @@ test("Mode 1 (--internal): passes cleanly on the actual DOS/Luat repository", ()
   assert.equal(result.ok, true, `Expected clean internal check, got: ${JSON.stringify(result.findings)}`);
   assert.equal(result.counts.openApiPaths, 34);
   assert.equal(result.counts.openApiOperations, 37);
-  assert.equal(result.counts.mcpTools, 22);
+  assert.equal(result.counts.mcpTools, 25);
   assert.equal(result.counts.chatgptOperations, 14);
   assert.equal(result.counts.lawErrorCodes, 13);
   assert.equal(result.counts.vietnamProvinceCodes, 64);
@@ -400,7 +400,7 @@ test("Mode 2 (--live-openapi + --live-mcp): clean match on loopback mock server 
     assert.equal(report.ok, true);
     assert.equal(report.status, "clean");
     assert.equal(report.sections.liveOpenApi.liveCount, 37);
-    assert.equal(report.sections.liveMcp.liveCount, 22);
+    assert.equal(report.sections.liveMcp.liveCount, 25);
   } finally {
     await mock.close();
   }

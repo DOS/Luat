@@ -461,7 +461,7 @@ describe("Direct Agent Chat API offline loopback harness", () => {
   it("runs CLI commands (validate, harness, render-broadcast, send --dry-run) cleanly offline", async () => {
     const kitCheck = validateBlueprintKit();
     assert.equal(kitCheck.ok, true, `Blueprint validation failed: ${kitCheck.errors.join("; ")}`);
-    assert.equal(kitCheck.toolCount, 22);
+    assert.equal(kitCheck.toolCount, 25);
 
     for (const argv of [
       ["validate"],

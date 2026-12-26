@@ -4,17 +4,17 @@
   "displayName": "DOS Law — Vietnamese Bitemporal Legal Intelligence & Business Risk",
   "version": "0.54.0",
   "license": "Apache-2.0",
-  "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 22 canonical Vietnamese legal, Vietnam HS Code & FTA Tariff (21 regimes), Administrative Procedures (TTHC, https://dichvucong.gov.vn/), Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), regulatory impact, and business risk tools (17 Free / 5 Paid, 21 Read-Only / 1 Write). Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
+  "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 25 canonical Vietnamese legal, Vietnam HS Code & FTA Tariff (21 regimes), Administrative Procedures (TTHC, https://dichvucong.gov.vn/), Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), regulatory impact, deterministic tax compliance screeners, and business risk tools (20 Free / 5 Paid, 24 Read-Only / 1 Write). Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.",
   "guardrails": {
     "dvcqgSourceUrlPrefix": "https://dichvucong.gov.vn/",
     "failClosedOnLegalBasisDrift": true,
     "vbhnPrimarySourceCheckRequired": true,
     "nonProfessionalAdviceDisclaimerRequired": true,
     "toolSummary": {
-      "total": 22,
-      "free": 17,
+      "total": 25,
+      "free": 20,
       "paid": 5,
-      "readOnly": 21,
+      "readOnly": 24,
       "write": 1
     }
   },
@@ -130,6 +130,18 @@
     "get_procedure": {
       "method": "GET",
       "path": "/procedures/{codeOrSlug}"
+    },
+    "screen_decree_141": {
+      "method": "MCP",
+      "path": "/mcp/law#screen_decree_141"
+    },
+    "screen_decree_441": {
+      "method": "MCP",
+      "path": "/mcp/law#screen_decree_441"
+    },
+    "check_vat_2027": {
+      "method": "MCP",
+      "path": "/mcp/law#check_vat_2027"
     }
   },
   "tools": [
@@ -1046,6 +1058,110 @@
                 "type": "string",
                 "description": "Optional ISO date (YYYY-MM-DD) for point-in-time legal-basis effectiveness and drift evaluation."
               }
+            }
+          }
+        },
+        {
+          "name": "screen_decree_141",
+          "description": "Deterministic Vietnamese tax compliance screener for Decree 141/2026/NĐ-CP (HKD 1B VND e-invoice mandate & SME CIT exemption eligibility).",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "mode",
+              "annual_revenue_vnd"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": ["hkd_einvoice", "sme_cit_exemption"]
+              },
+              "locale": { "type": "string", "enum": ["vi", "en"] },
+              "entity_type": { "type": "string", "enum": ["hkd", "individual"] },
+              "enterprise_type": { "type": "string", "enum": ["micro_sme", "newly_established_sme", "converted_from_hkd"] },
+              "tax_period_year": { "type": "integer" },
+              "annual_revenue_vnd": { "type": "integer" },
+              "currently_using_einvoice": { "type": "boolean" },
+              "uses_pos_cash_register": { "type": "boolean" },
+              "first_crossed_in_tax_period": { "type": "boolean" },
+              "operating_months_in_reference_period": { "type": "integer" },
+              "has_accounting_books_and_invoices": { "type": "boolean" },
+              "is_subsidiary_or_related_to_ineligible_enterprise": { "type": "boolean" },
+              "has_excluded_income": { "type": "boolean" },
+              "established_in_tax_period": { "type": "boolean" },
+              "first_period_revenue_is_actual": { "type": "boolean" }
+            }
+          }
+        },
+        {
+          "name": "screen_decree_441",
+          "description": "Deterministic Vietnamese tax compliance screener for Decree 441/2026/NĐ-CP (high-tech CIT incentives & 5M VND cash-payment deductibility exceptions).",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "mode"
+            ],
+            "properties": {
+              "mode": { "type": "string", "enum": ["cit_incentive", "cash_exception"] },
+              "entity_category": {
+                "type": "string",
+                "enum": ["strategic_tech", "high_tech_group_1", "rd_center", "high_tech_manufacturing", "ordinary_software_ai"]
+              },
+              "has_valid_certificate": { "type": "boolean" },
+              "certificate_granted_date": { "type": "string" },
+              "first_revenue_date": { "type": "string" },
+              "first_taxable_income_date": { "type": "string" },
+              "assessment_date": { "type": "string" },
+              "prior_incentive_applied": { "type": "boolean" },
+              "separate_accounting_maintained": { "type": "boolean" },
+              "expense_category": {
+                "type": "string",
+                "enum": ["agri_direct_producer", "individual_hkd_bang_ke", "remote_payroll_bonus", "general_business_expense"]
+              },
+              "tax_period_year": { "type": "integer" },
+              "same_day_same_seller_amount_vnd": { "type": "number" },
+              "seller_resides_in_difficult_area": { "type": "boolean" },
+              "meets_bang_ke_threshold": { "type": "boolean" },
+              "employee_resides_in_difficult_area": { "type": "boolean" },
+              "employee_works_in_difficult_area": { "type": "boolean" },
+              "has_supporting_vouchers": { "type": "boolean" }
+            }
+          }
+        },
+        {
+          "name": "check_vat_2027",
+          "description": "Deterministic Vietnam VAT 2027 cutover (8% -> 10% on 2027-01-01) & Law 48/2024/QH15 rate checker with bitemporal e-invoice rules and exact statutory citations.",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "category",
+              "supply_date",
+              "invoice_date"
+            ],
+            "properties": {
+              "category": {
+                "type": "string",
+                "enum": [
+                  "standard_general",
+                  "coal_eligible_8",
+                  "gasoline_fuel",
+                  "excluded_telecom_finance_real_estate",
+                  "excluded_metals_mining",
+                  "excluded_sct_goods",
+                  "rate_5_percent",
+                  "rate_0_percent",
+                  "vat_exempt",
+                  "uncertain_mixed_bundle"
+                ]
+              },
+              "transaction_type": {
+                "type": "string",
+                "enum": ["goods_sale", "service_completion", "construction_handover", "periodic_reconciliation", "advance_payment"]
+              },
+              "supply_date": { "type": "string" },
+              "invoice_date": { "type": "string" },
+              "tax_method": { "type": "string", "enum": ["credit", "direct_revenue"] },
+              "net_amount_vnd": { "type": "number" },
+              "locale": { "type": "string", "enum": ["vi", "en"] }
             }
           }
         }

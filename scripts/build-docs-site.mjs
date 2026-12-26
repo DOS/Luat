@@ -104,6 +104,9 @@ const FREE_MCP_TOOLS = new Set([
   "get_hs_tariff",
   "search_procedures",
   "get_procedure",
+  "screen_decree_141",
+  "screen_decree_441",
+  "check_vat_2027",
 ]);
 
 const CONFIG_ORDER = [
@@ -567,6 +570,56 @@ const TOOL_I18N = {
       as_of_date: "2026-12-23",
     },
     cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-test --tool get_procedure',
+  },
+  screen_decree_141: {
+    viTitle: "Sàng lọc tuân thủ Nghị định 141/2026/NĐ-CP (Hóa đơn HKD 1 tỷ & Miễn TNDN DNNVV)",
+    enTitle: "Screen Decree 141/2026/NĐ-CP Compliance (HKD E-Invoice & SME CIT Exemption)",
+    viDescription:
+      "Sàng lọc định danh nghĩa vụ hóa đơn điện tử HKD ngưỡng 1 tỷ đồng (mode: hkd_einvoice) và điều kiện miễn thuế TNDN cho DNNVV (mode: sme_cit_exemption) theo Nghị định 141/2026/NĐ-CP.",
+    tsMethod: "screenDecree141",
+    pyMethod: "screen_decree_141",
+    sampleArgs: {
+      mode: "hkd_einvoice",
+      entity_type: "hkd",
+      tax_period_year: 2026,
+      annual_revenue_vnd: 1200000000,
+      locale: "vi",
+    },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-test --tool screen_decree_141',
+  },
+  screen_decree_441: {
+    viTitle: "Sàng lọc tuân thủ Nghị định 441/2026/NĐ-CP (Ưu đãi TNDN CNC & Ngoại lệ tiền mặt 5 triệu)",
+    enTitle: "Screen Decree 441/2026/NĐ-CP Compliance (High-Tech CIT & 5M VND Cash Exceptions)",
+    viDescription:
+      "Sàng lọc ưu đãi thuế TNDN công nghệ cao/chiến lược (mode: cit_incentive) và ngoại lệ khấu trừ chi tiền mặt từ 5 triệu đồng (mode: cash_exception) theo Nghị định 441/2026/NĐ-CP.",
+    tsMethod: "screenDecree441",
+    pyMethod: "screen_decree_441",
+    sampleArgs: {
+      mode: "cash_exception",
+      expense_category: "agri_direct_producer",
+      tax_period_year: 2026,
+      same_day_same_seller_amount_vnd: 8000000,
+      has_supporting_vouchers: true,
+    },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-test --tool screen_decree_441',
+  },
+  check_vat_2027: {
+    viTitle: "Kiểm tra chuyển tiếp Thuế GTGT 2027 (8% -> 10%) & Luật 48/2024/QH15",
+    enTitle: "Check Vietnam VAT 2027 Cutover (8% -> 10%) & Law 48/2024/QH15",
+    viDescription:
+      "Đánh giá thuế suất GTGT 8% vs 10% tại mốc chuyển tiếp 01/01/2027, xử lý giao dịch vắt năm tháng 12/2026 - tháng 01/2027 theo quy tắc hóa đơn điện tử lưỡng thời và trích dẫn điều khoản chính xác.",
+    tsMethod: "checkVat2027",
+    pyMethod: "check_vat_2027",
+    sampleArgs: {
+      category: "standard_general",
+      transaction_type: "goods_sale",
+      supply_date: "2026-12-28",
+      invoice_date: "2027-01-03",
+      tax_method: "credit",
+      net_amount_vnd: 100000000,
+      locale: "vi",
+    },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-test --tool check_vat_2027',
   },
 };
 
@@ -2570,12 +2623,12 @@ export function verifyBuiltDocsSite({
     readFileSync(join(repoRoot, "mcp/tools.json"), "utf8")
   ).tools;
   assert(
-    Array.isArray(data.tools) && data.tools.length === 22,
-    `Expected 22 MCP tools, got ${data.tools?.length}`
+    Array.isArray(data.tools) && data.tools.length === 25,
+    `Expected 25 MCP tools, got ${data.tools?.length}`
   );
   assert(
-    data.meta?.counts?.mcpToolsFree === 17 && data.meta?.counts?.mcpToolsPaid === 5,
-    `Expected 17 Free / 5 Paid MCP tools, got ${data.meta?.counts?.mcpToolsFree}/${data.meta?.counts?.mcpToolsPaid}`
+    data.meta?.counts?.mcpToolsFree === 20 && data.meta?.counts?.mcpToolsPaid === 5,
+    `Expected 20 Free / 5 Paid MCP tools, got ${data.meta?.counts?.mcpToolsFree}/${data.meta?.counts?.mcpToolsPaid}`
   );
   const builtToolNames = (data.tools ?? []).map((t) => t.name);
   const sourceToolNames = sourceTools.map((t) => t.name);

@@ -89,6 +89,7 @@ class AuditModifyingEdge:
     source_or_target_uri: str | None = None
     target_doc: str | None = None
     effective_from: str | None = None
+    notes: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {"relation_type": self.relation_type}
@@ -98,6 +99,8 @@ class AuditModifyingEdge:
             payload["target_doc"] = self.target_doc
         if self.effective_from is not None:
             payload["effective_from"] = self.effective_from
+        if self.notes is not None:
+            payload["notes"] = self.notes
         return payload
 
 
@@ -795,11 +798,13 @@ def _evaluate_effectiveness_payload(
             rel = str(edge.get("relation_type") or "")
             src = edge.get("source_node_uri")
             eff_from = edge.get("effective_from")
+            raw_notes = edge.get("notes")
             edges.append(
                 AuditModifyingEdge(
                     relation_type=rel,
                     source_or_target_uri=str(src) if src is not None else None,
                     effective_from=str(eff_from) if eff_from is not None else None,
+                    notes=str(raw_notes) if isinstance(raw_notes, str) and raw_notes else None,
                 )
             )
 

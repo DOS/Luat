@@ -34,6 +34,7 @@ Audit the files or diff specified in `$ARGUMENTS` for citation integrity, tempor
    - **Business Risk & E-Invoice Checks (`check_business_risk`, `check_invoice_vendor_risk`):** Verify seller tax codes (`MST` / `CCCD` HKD) are sent via `POST /v1/law/risk/lookup` JSON body (never GET query params), surface `official_deep_links` & `coverage_disclaimers`, and fail closed on `verification_required_unapproved_rule` (`EXECUTION_GATE_BLOCKED`).
    - **Vietnam HS Codes & FTA Tariffs (`search_hs_codes`, `get_hs_tariff`):** Verify 2/4/6/8-digit HS codes, 21 canonical tariff regimes, point-in-time `as_of` dates, official `https://*.gov.vn` / `vbpl.vn` / `quochoi.vn` `source_url`, and statutory Decree provenance (`source_doc_uri`).
    - **Vietnam Administrative Procedures (`search_procedures`, `get_procedure`):** Verify DVCQG procedure codes/slugs, `https://dichvucong.gov.vn/` `source_url`, implementation level (`ministry`/`province`/`ward`), and point-in-time `legal_bases[].drift_alert` warnings (`expired`, `partially_repealed`, `amended`, `not_yet_effective`).
+   - **2026–2027 Deterministic Tax & VAT Screeners (`screen_decree_141`, `screen_decree_441`, `check_vat_2027`):** Screen Decree `141/2026/NĐ-CP`, Decree `441/2026/NĐ-CP`, and Vietnam VAT 2027 cutover (`8% -> 10%` on `2027-01-01`), always preserving `requires_accountant_verification: true` and exact statutory citations.
 
 ## Output Format
 

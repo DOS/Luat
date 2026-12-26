@@ -235,6 +235,9 @@ try {
 | 20 | `get_hs_tariff` | Miễn phí | Chỉ đọc | Tự động (`never`) |
 | 21 | `search_procedures` | Miễn phí | Chỉ đọc | Tự động (`never`) |
 | 22 | `get_procedure` | Miễn phí | Chỉ đọc | Tự động (`never`) |
+| 23 | `screen_decree_141` | Miễn phí | Chỉ đọc | Tự động (`never`) |
+| 24 | `screen_decree_441` | Miễn phí | Chỉ đọc | Tự động (`never`) |
+| 25 | `check_vat_2027` | Miễn phí | Chỉ đọc | Tự động (`never`) |
 
 ---
 

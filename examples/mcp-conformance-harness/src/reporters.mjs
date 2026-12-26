@@ -82,7 +82,7 @@ export function formatMarkdownReport(report, extraSecrets = []) {
   );
   if (safe.parity) {
     lines.push(
-      `- **Tool Parity**: ${safe.parity.discoveredCount ?? 0}/${safe.parity.expectedCount ?? 22} tools (${safe.parity.freeCount ?? 0}/17 Free, ${safe.parity.paidCount ?? 0}/5 Paid)`
+      `- **Tool Parity**: ${safe.parity.discoveredCount ?? 0}/${safe.parity.expectedCount ?? 25} tools (${safe.parity.freeCount ?? 0}/20 Free, ${safe.parity.paidCount ?? 0}/5 Paid)`
     );
   }
   lines.push("");

@@ -43,6 +43,9 @@ export const KNOWLEDGE_READ_ONLY_TOOL_NAMES: readonly LawToolName[] = [
   "get_hs_tariff",
   "search_procedures",
   "get_procedure",
+  "screen_decree_141",
+  "screen_decree_441",
+  "check_vat_2027",
 ];
 
 export const EXECUTION_TOOL_NAMES: readonly LawToolName[] = [

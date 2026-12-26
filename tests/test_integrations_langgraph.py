@@ -81,7 +81,7 @@ class LangGraphIntegrationTests(unittest.TestCase):
     def test_tool_counts_and_names_match_canonical_mcp_manifest(self) -> None:
         manifest = json.loads(MCP_TOOLS_JSON.read_text(encoding="utf-8"))
         manifest_names = [t["name"] for t in manifest["tools"]]
-        self.assertEqual(len(manifest_names), 22)
+        self.assertEqual(len(manifest_names), 25)
 
         def transport(
             method: str,
@@ -104,7 +104,7 @@ class LangGraphIntegrationTests(unittest.TestCase):
             client, include_paid=False, prefer_langchain_core=False
         )
         self.assertIn("LangGraphLawTool", free_backend)
-        self.assertEqual(len(free_tools), 17)
+        self.assertEqual(len(free_tools), 20)
         free_names = [t.name for t in free_tools]
         self.assertEqual(
             free_names,
@@ -133,14 +133,14 @@ class LangGraphIntegrationTests(unittest.TestCase):
             read_only_only=True,
             prefer_langchain_core=False,
         )
-        self.assertEqual(len(ro_tools), 21)
+        self.assertEqual(len(ro_tools), 24)
         self.assertNotIn("subscribe_changes", [t.name for t in ro_tools])
 
         # Full 22 canonical MCP tools
         full_tools, _ = integration_langgraph.build_langgraph_law_tools(
             client, include_paid=True, prefer_langchain_core=False
         )
-        self.assertEqual(len(full_tools), 22)
+        self.assertEqual(len(full_tools), 25)
         self.assertEqual(set(t.name for t in full_tools), set(manifest_names))
 
         # Verify tenant_org_id is never exposed in subscribe_changes schema or signature
@@ -268,7 +268,7 @@ class LangGraphIntegrationTests(unittest.TestCase):
                 self.assertEqual(
                     res["tool_backend"], "langchain_core.tools.StructuredTool"
                 )
-                self.assertEqual(len(res["tool_names"]), 22)
+                self.assertEqual(len(res["tool_names"]), 25)
                 self.assertEqual(res["citation_verdict"], "supported")
                 self.assertFalse(res["abstained"])
         finally:
@@ -991,7 +991,7 @@ class LangGraphIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(proc_free.returncode, 0, proc_free.stderr)
         self.assertIn("Mode: offline", proc_free.stdout)
-        self.assertIn("LangGraph Tools (17):", proc_free.stdout)
+        self.assertIn("LangGraph Tools (20):", proc_free.stdout)
         self.assertIn("Citation verdict: supported", proc_free.stdout)
         self.assertIn("Paid tools blocked in Free mode: True", proc_free.stdout)
         self.assertIn("Disclaimer:", proc_free.stdout)
@@ -1015,7 +1015,7 @@ class LangGraphIntegrationTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(proc_paid.returncode, 0, proc_paid.stderr)
-        self.assertIn("LangGraph Tools (22):", proc_paid.stdout)
+        self.assertIn("LangGraph Tools (25):", proc_paid.stdout)
         self.assertIn("Risk gate: ALLOW", proc_paid.stdout)
         self.assertIn("Paid tools blocked in Free mode: False", proc_paid.stdout)
 

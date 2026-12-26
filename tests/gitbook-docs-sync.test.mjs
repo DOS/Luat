@@ -450,7 +450,7 @@ test("English homepage (docs/README.md) publishes accurate v0.54.0 ecosystem cou
   for (const token of [
     "37 REST",
     "34 paths",
-    "22 structured MCP tools",
+    "25 structured MCP tools",
     "8 zero-dep SDKs",
     "20 Agent Skills",
     "4 No-Code platforms",

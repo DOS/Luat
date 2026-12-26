@@ -81,8 +81,8 @@ describe("Case Law (Án lệ) constants and slug validation", () => {
       "get_precedent",
     ]);
     assert.equal(CASE_LAW_SLUG_REGEX.test("an-le-so-01-2016-al"), true);
-    assert.equal(CANONICAL_MCP_TOOL_NAMES.length, 22);
-    assert.equal(EXPECTED_MCP_TOOL_COUNT, 22);
+    assert.equal(CANONICAL_MCP_TOOL_NAMES.length, 25);
+    assert.equal(EXPECTED_MCP_TOOL_COUNT, 25);
     assert.equal(CANONICAL_MCP_TOOL_NAMES[12], "search_precedents");
     assert.equal(CANONICAL_MCP_TOOL_NAMES[13], "get_precedent");
   });

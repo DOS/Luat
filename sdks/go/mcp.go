@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -735,4 +736,73 @@ func (m *MCPClient) GetProcedure(ctx context.Context, input *GetProcedureMCPInpu
 		return nil, err
 	}
 	return m.CallTool(ctx, "get_procedure", payload)
+}
+
+var validVatCutoverCategories = map[VatCutoverCategory]bool{
+	VatCategoryStandardGeneral:                  true,
+	VatCategoryCoalEligible8:                    true,
+	VatCategoryGasolineFuel:                     true,
+	VatCategoryExcludedTelecomFinanceRealEstate: true,
+	VatCategoryExcludedMetalsMining:             true,
+	VatCategoryExcludedSctGoods:                 true,
+	VatCategoryRate5Percent:                     true,
+	VatCategoryRate0Percent:                     true,
+	VatCategoryVatExempt:                        true,
+	VatCategoryUncertainMixedBundle:             true,
+}
+
+// ScreenDecree141 calls the `screen_decree_141` MCP tool for Decree 141/2026/NĐ-CP compliance screening.
+func (m *MCPClient) ScreenDecree141(ctx context.Context, args map[string]any) (*MCPToolCallResult, error) {
+	if args == nil {
+		return nil, errors.New("doslaw: MCP ScreenDecree141 requires non-nil args")
+	}
+	mode, _ := args["mode"].(string)
+	if mode != "hkd_einvoice" && mode != "sme_cit_exemption" {
+		return nil, errors.New("doslaw: MCP ScreenDecree141 requires mode 'hkd_einvoice' or 'sme_cit_exemption'")
+	}
+	return m.CallTool(ctx, "screen_decree_141", args)
+}
+
+// ScreenDecree441 calls the `screen_decree_441` MCP tool for Decree 441/2026/NĐ-CP compliance screening.
+func (m *MCPClient) ScreenDecree441(ctx context.Context, args map[string]any) (*MCPToolCallResult, error) {
+	if args == nil {
+		return nil, errors.New("doslaw: MCP ScreenDecree441 requires non-nil args")
+	}
+	mode, _ := args["mode"].(string)
+	if mode != "cit_incentive" && mode != "cash_exception" {
+		return nil, errors.New("doslaw: MCP ScreenDecree441 requires mode 'cit_incentive' or 'cash_exception'")
+	}
+	return m.CallTool(ctx, "screen_decree_441", args)
+}
+
+// CheckVat2027 calls the `check_vat_2027` MCP tool for deterministic Vietnam VAT 2027 cutover
+// (8% -> 10% on 2027-01-01) and Law 48/2024/QH15 rate screening.
+func (m *MCPClient) CheckVat2027(ctx context.Context, input *CheckVat2027Input) (*MCPToolCallResult, error) {
+	if input == nil {
+		return nil, errors.New("doslaw: MCP CheckVat2027 requires a non-nil input")
+	}
+	if !validVatCutoverCategories[input.Category] {
+		return nil, fmt.Errorf("doslaw: MCP CheckVat2027 invalid category %q", input.Category)
+	}
+	cleanSupply, err := validateISODate(input.SupplyDate, "CheckVat2027Input.SupplyDate")
+	if err != nil {
+		return nil, err
+	}
+	cleanInvoice, err := validateISODate(input.InvoiceDate, "CheckVat2027Input.InvoiceDate")
+	if err != nil {
+		return nil, err
+	}
+	if input.NetAmountVND != nil && (math.IsNaN(*input.NetAmountVND) || math.IsInf(*input.NetAmountVND, 0) || *input.NetAmountVND < 0 || *input.NetAmountVND > 1_000_000_000_000) {
+		return nil, errors.New("doslaw: MCP CheckVat2027 NetAmountVND must be a finite number between 0 and 1,000,000,000,000")
+	}
+	payload := &CheckVat2027Input{
+		Category:        input.Category,
+		TransactionType: input.TransactionType,
+		SupplyDate:      cleanSupply,
+		InvoiceDate:     cleanInvoice,
+		TaxMethod:       input.TaxMethod,
+		NetAmountVND:    input.NetAmountVND,
+		Locale:          input.Locale,
+	}
+	return m.CallTool(ctx, "check_vat_2027", payload)
 }

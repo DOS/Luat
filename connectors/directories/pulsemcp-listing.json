@@ -90,7 +90,7 @@
     "routeCount": 37,
     "openapiUrl": "https://raw.githubusercontent.com/DOS/Luat/main/docs/openapi-v1.yaml"
   },
-  "toolCount": 22,
+  "toolCount": 25,
   "tools": [
     {
       "name": "search_laws",
@@ -201,6 +201,21 @@
       "name": "get_procedure",
       "scope": "law:read",
       "description": "Retrieve full Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG code or slug, including execution methods, fees, steps, profile components, attachments, and deterministic point-in-time legal-basis drift alerts."
+    },
+    {
+      "name": "screen_decree_141",
+      "scope": "law:read",
+      "description": "Deterministic Vietnamese tax compliance screener for Decree 141/2026/NĐ-CP (HKD 1B VND e-invoice mandate & SME CIT exemption eligibility)."
+    },
+    {
+      "name": "screen_decree_441",
+      "scope": "law:read",
+      "description": "Deterministic Vietnamese tax compliance screener for Decree 441/2026/NĐ-CP (high-tech CIT incentives & 5M VND cash-payment deductibility exceptions)."
+    },
+    {
+      "name": "check_vat_2027",
+      "scope": "law:read",
+      "description": "Deterministic Vietnam VAT 2027 cutover (8% -> 10% on 2027-01-01) & Law 48/2024/QH15 rate checker with bitemporal e-invoice rules and exact statutory citations."
     }
   ],
   "skills": [

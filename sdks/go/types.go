@@ -689,6 +689,8 @@ type ModifyingEdge struct {
 	RelationType  CoreRelationType `json:"relation_type"`
 	SourceNodeURI string           `json:"source_node_uri"`
 	EffectiveFrom string           `json:"effective_from"`
+	// Notes holds statutory transitional exception text, present only on exception_to edges that carry one.
+	Notes string `json:"notes,omitempty"`
 }
 
 // CheckEffectivenessResponse is the response from POST /effectiveness.
@@ -1076,4 +1078,88 @@ type WebhookEvent struct {
 	TaxStatusCode          TaxStatusCode       `json:"tax_status_code,omitempty"`
 	PreviousTaxStatusCode  *TaxStatusCode      `json:"previous_tax_status_code,omitempty"`
 	Provenance             *RiskEvidenceSignal `json:"provenance,omitempty"`
+}
+
+// VatCutoverCategory classifies goods/services for the check_vat_2027 MCP tool.
+type VatCutoverCategory string
+
+const (
+	VatCategoryStandardGeneral                  VatCutoverCategory = "standard_general"
+	VatCategoryCoalEligible8                    VatCutoverCategory = "coal_eligible_8"
+	VatCategoryGasolineFuel                     VatCutoverCategory = "gasoline_fuel"
+	VatCategoryExcludedTelecomFinanceRealEstate VatCutoverCategory = "excluded_telecom_finance_real_estate"
+	VatCategoryExcludedMetalsMining             VatCutoverCategory = "excluded_metals_mining"
+	VatCategoryExcludedSctGoods                 VatCutoverCategory = "excluded_sct_goods"
+	VatCategoryRate5Percent                     VatCutoverCategory = "rate_5_percent"
+	VatCategoryRate0Percent                     VatCutoverCategory = "rate_0_percent"
+	VatCategoryVatExempt                        VatCutoverCategory = "vat_exempt"
+	VatCategoryUncertainMixedBundle             VatCutoverCategory = "uncertain_mixed_bundle"
+)
+
+// VatTransactionType classifies transaction timing for the check_vat_2027 MCP tool.
+type VatTransactionType string
+
+const (
+	VatTransactionGoodsSale               VatTransactionType = "goods_sale"
+	VatTransactionServiceCompletion       VatTransactionType = "service_completion"
+	VatTransactionConstructionHandover    VatTransactionType = "construction_handover"
+	VatTransactionPeriodicReconciliation  VatTransactionType = "periodic_reconciliation"
+	VatTransactionAdvancePayment          VatTransactionType = "advance_payment"
+)
+
+// VatTaxMethod identifies credit vs direct-revenue VAT calculation method.
+type VatTaxMethod string
+
+const (
+	VatTaxMethodCredit        VatTaxMethod = "credit"
+	VatTaxMethodDirectRevenue VatTaxMethod = "direct_revenue"
+)
+
+// CheckVat2027Input specifies arguments for the `check_vat_2027` MCP tool.
+type CheckVat2027Input struct {
+	Category        VatCutoverCategory `json:"category"`
+	TransactionType VatTransactionType `json:"transaction_type,omitempty"`
+	SupplyDate      string             `json:"supply_date"`
+	InvoiceDate     string             `json:"invoice_date"`
+	TaxMethod       VatTaxMethod       `json:"tax_method,omitempty"`
+	NetAmountVND    *float64           `json:"net_amount_vnd,omitempty"`
+	Locale          LegalLocale        `json:"locale,omitempty"`
+}
+
+// ComplianceScreenerCitation is a statutory citation returned by compliance screener MCP tools.
+type ComplianceScreenerCitation struct {
+	NodeURI      string `json:"node_uri"`
+	DocNumber    string `json:"doc_number"`
+	ArticleLabel string `json:"article_label"`
+	Summary      string `json:"summary"`
+	ReaderPath   string `json:"reader_path"`
+}
+
+// VatCutoverCalculation holds optional VND VAT amount calculations returned by check_vat_2027.
+type VatCutoverCalculation struct {
+	NetAmountVND           float64 `json:"net_amount_vnd"`
+	VatRatePercent         float64 `json:"vat_rate_percent"`
+	VatAmountVND           float64 `json:"vat_amount_vnd"`
+	GrossAmountVND         float64 `json:"gross_amount_vnd"`
+	Standard10VatAmountVND float64 `json:"standard_10_vat_amount_vnd"`
+	VatSavingsVs10VND      float64 `json:"vat_savings_vs_10_vnd"`
+}
+
+// CheckVat2027Result is the structuredContent payload returned by the `check_vat_2027` MCP tool.
+type CheckVat2027Result struct {
+	Status                         string                       `json:"status"`
+	Regime                         string                       `json:"regime"`
+	ApplicableRatePercent          *float64                     `json:"applicable_rate_percent"`
+	RateBadge                      string                       `json:"rate_badge"`
+	DirectMethodNote               string                       `json:"direct_method_note,omitempty"`
+	Headline                       string                       `json:"headline"`
+	Summary                        string                       `json:"summary"`
+	MatchedRuleCodes               []string                     `json:"matched_rule_codes"`
+	Reasons                        []string                     `json:"reasons"`
+	Warnings                       []string                     `json:"warnings"`
+	InvoiceActionSteps             []string                     `json:"invoice_action_steps"`
+	Citations                      []ComplianceScreenerCitation `json:"citations"`
+	Calculation                    *VatCutoverCalculation       `json:"calculation,omitempty"`
+	RequiresAccountantVerification bool                         `json:"requires_accountant_verification"`
+	Disclaimer                     string                       `json:"disclaimer"`
 }

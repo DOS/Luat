@@ -110,6 +110,9 @@ Aligned 1:1 with [`mcp/tools.json`](../../mcp/tools.json):
 | 20 | `get_hs_tariff` | Free | Read-Only | Full HS code hierarchy & point-in-time MFN/NORMAL/EXPORT/VAT/SCT + preferential FTA rates with `co_form` and Decree provenance |
 | 21 | `search_procedures` | Free | Read-Only | Search Vietnamese Administrative Procedures (TTHC) from DVCQG (`https://dichvucong.gov.vn/`) |
 | 22 | `get_procedure` | Free | Read-Only | Full DVCQG TTHC detail (steps, fees, attachments, `https://dichvucong.gov.vn/` `source_url`) & deterministic legal-basis drift alerts (`has_drift_alert`) |
+| 23 | `screen_decree_141` | Free | Read-Only | Deterministic Decree 141/2026/NĐ-CP screener (HKD 1B VND e-invoice mandate & SME CIT exemption) |
+| 24 | `screen_decree_441` | Free | Read-Only | Deterministic Decree 441/2026/NĐ-CP screener (high-tech CIT incentives & 5M VND cash exceptions) |
+| 25 | `check_vat_2027` | Free | Read-Only | Deterministic Vietnam VAT 2027 cutover (`8% -> 10%` on `2027-01-01`) & Law 48/2024/QH15 rate checker |
 
 ---
 

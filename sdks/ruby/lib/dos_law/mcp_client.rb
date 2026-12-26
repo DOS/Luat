@@ -301,6 +301,18 @@ module DosLaw
       call_tool("get_procedure", Client.build_get_procedure_payload(input))
     end
 
+    def screen_decree_141(arguments)
+      call_tool("screen_decree_141", arguments)
+    end
+
+    def screen_decree_441(arguments)
+      call_tool("screen_decree_441", arguments)
+    end
+
+    def check_vat_2027(arguments)
+      call_tool("check_vat_2027", arguments)
+    end
+
     # Extract `structuredContent` from a `tools/call` response.
     def self.extract_structured_content(tool_call_result)
       sc = tool_call_result.is_a?(Hash) ? tool_call_result["structuredContent"] : nil

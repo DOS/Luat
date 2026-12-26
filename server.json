@@ -72,6 +72,7 @@
     "io.modelcontextprotocol.registry/publisher-provided": {
       "license": "Apache-2.0",
       "protocolVersion": "2025-03-26",
+      "toolCount": 25,
       "toolsManifest": "https://raw.githubusercontent.com/DOS/Luat/main/mcp/tools.json",
       "skills": [
         "vn-law-research",

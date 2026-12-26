@@ -52,6 +52,9 @@ Only invoke or reference these exact 22 tools (`17 Free / 5 Paid`; `21 Read-Only
 | `get_hs_tariff` | Free · Read-Only | Get HS code detail & tariff rates | `GET /v1/law/hs-codes/{code}`; validate 2/4/6/8-digit `hs_code` before HTTP; surface `co_form`, `MFN` fallback & Decree provenance |
 | `search_procedures` | Free · Read-Only | Search Administrative Procedures (TTHC) | `GET /v1/law/procedures`; filters 7,145 DVCQG procedures; verify `https://dichvucong.gov.vn/` `source_url` |
 | `get_procedure` | Free · Read-Only | Get Administrative Procedure detail (TTHC) | `GET /v1/law/procedures/{codeOrSlug}`; validate `code_or_slug` before HTTP; pass `as_of_date` & surface `has_drift_alert` / `legal_bases[].drift_alert` |
+| `screen_decree_141` | Free · Read-Only | Decree 141/2026/NĐ-CP tax screener | HKD 1B VND e-invoice mandate & SME CIT exemption; always `requires_accountant_verification: true` |
+| `screen_decree_441` | Free · Read-Only | Decree 441/2026/NĐ-CP tax screener | High-tech CIT incentives & 5M VND cash-payment exceptions; always `requires_accountant_verification: true` |
+| `check_vat_2027` | Free · Read-Only | Vietnam VAT 2027 cutover (`8% -> 10%`) | Pin `supply_date` & `invoice_date` (`YYYY-MM-DD`); Law 48/2024/QH15 & NQ 204/2025/QH15; always `requires_accountant_verification: true` |
 
 ## 4. Pre-HTTP HS/FTA, `#545` TTHC & 4 Vietnam Enterprise Vertical Guardrails
 

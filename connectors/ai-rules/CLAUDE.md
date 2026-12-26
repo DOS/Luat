@@ -49,6 +49,9 @@ Only call or document these exact 22 canonical tools (`17 Free / 5 Paid`; `21 Re
 20. `get_hs_tariff(hs_code, regime?, as_of?)` *(Free · Read-Only)* — Full Vietnam HS code hierarchy, child subheadings, and point-in-time MFN/NORMAL/EXPORT/VAT/SCT & preferential FTA tariff rates with `co_form` and Decree provenance (`GET /v1/law/hs-codes/{code}`).
 21. `search_procedures(q?, level?, agency_code?, category?, full_process?, page?, page_size?)` *(Free · Read-Only)* — Search 7,145 Vietnamese Administrative Procedures (TTHC) from DVCQG (`GET /v1/law/procedures`).
 22. `get_procedure(code_or_slug, as_of_date?)` *(Free · Read-Only)* — Full Vietnamese Administrative Procedure (TTHC) detail including dossier components, fees, steps, attachments, `https://dichvucong.gov.vn/` provenance, and deterministic point-in-time legal-basis drift alerts (`GET /v1/law/procedures/{codeOrSlug}`).
+23. `screen_decree_141(mode, annual_revenue_vnd, ...)` *(Free · Read-Only)* — Deterministic Decree 141/2026/NĐ-CP screener (HKD 1B VND e-invoice mandate & SME CIT exemption).
+24. `screen_decree_441(mode, ...)` *(Free · Read-Only)* — Deterministic Decree 441/2026/NĐ-CP screener (high-tech CIT incentives & 5M VND cash-payment exceptions).
+25. `check_vat_2027(category, supply_date, invoice_date, ...)` *(Free · Read-Only)* — Deterministic Vietnam VAT 2027 cutover (`8% -> 10%` on `2027-01-01`) & Law 48/2024/QH15 rate checker.
 
 ## 4. Pre-HTTP HS/FTA, `#545` TTHC & 4 Vietnam Enterprise Vertical Guardrails
 

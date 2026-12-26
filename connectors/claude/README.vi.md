@@ -110,6 +110,9 @@ tools = to_anthropic_tools(include_paid=True)  # Đủ 22 công cụ chuẩn (17
 | 20 | `get_hs_tariff` | Miễn phí | Chỉ đọc | Chi tiết phân cấp mã HS và thuế suất MFN/NORMAL/EXPORT/VAT/SCT + FTA kèm mẫu C/O (`co_form`) và Nghị định nguồn |
 | 21 | `search_procedures` | Miễn phí | Chỉ đọc | Tìm kiếm Thủ tục hành chính (TTHC) từ Cổng DVCQG (`https://dichvucong.gov.vn/`) |
 | 22 | `get_procedure` | Miễn phí | Chỉ đọc | Chi tiết TTHC DVCQG (trình tự, phí/lệ phí, đính kèm, nguồn `https://dichvucong.gov.vn/`) và cảnh báo lệch căn cứ pháp lý (`has_drift_alert`) |
+| 23 | `screen_decree_141` | Miễn phí | Chỉ đọc | Sàng lọc tuân thủ Nghị định 141/2026/NĐ-CP (hóa đơn điện tử HKD 1 tỷ & miễn thuế TNDN DNNVV) |
+| 24 | `screen_decree_441` | Miễn phí | Chỉ đọc | Sàng lọc tuân thủ Nghị định 441/2026/NĐ-CP (ưu đãi TNDN công nghệ cao & ngoại lệ tiền mặt 5 triệu) |
+| 25 | `check_vat_2027` | Miễn phí | Chỉ đọc | Kiểm tra chuyển tiếp Thuế GTGT 2027 (`8% -> 10%` từ `01/01/2027`) & Luật 48/2024/QH15 |
 
 ---
 

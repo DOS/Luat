@@ -323,8 +323,8 @@ describe("2. Offline Asset Validator — 22-tool parity, YAML/JSON structure, ne
     assert.equal(repoReport.version, PACKAGE_VERSION);
     assert.equal(repoReport.tool_parity.source, "mcp/tools.json");
     assert.equal(repoReport.tool_parity.protocol_version, MCP_PROTOCOL_VERSION);
-    assert.equal(repoReport.tool_parity.total_tools, 22);
-    assert.equal(repoReport.tool_parity.free_tools, 17);
+    assert.equal(repoReport.tool_parity.total_tools, 25);
+    assert.equal(repoReport.tool_parity.free_tools, 20);
     assert.equal(repoReport.tool_parity.paid_tools, 5);
     assert.equal(repoReport.summary.assets_passed, 5);
     assert.equal(repoReport.hygiene.ok, true);
@@ -336,12 +336,12 @@ describe("2. Offline Asset Validator — 22-tool parity, YAML/JSON structure, ne
     });
     assert.equal(fallbackReport.ok, true);
     assert.equal(fallbackReport.tool_parity.source, "built-in-fallback");
-    assert.equal(fallbackReport.tool_parity.total_tools, 22);
+    assert.equal(fallbackReport.tool_parity.total_tools, 25);
     assert.equal(fallbackReport.warnings.length, 1);
 
     const catalog = loadCanonicalToolCatalog();
     assert.deepEqual(catalog.tools, CANONICAL_MCP_TOOLS);
-    assert.equal(FREE_MCP_TOOLS.length, 17);
+    assert.equal(FREE_MCP_TOOLS.length, 20);
     assert.equal(PAID_MCP_TOOLS.length, 5);
   });
 
@@ -627,7 +627,7 @@ describe("4. CLI Argument Parsing & Subprocess Execution", () => {
     assert.equal(valProc.status, 0, valProc.stderr);
     const valJson = JSON.parse(valProc.stdout);
     assert.equal(valJson.ok, true);
-    assert.equal(valJson.tool_parity.total_tools, 22);
+    assert.equal(valJson.tool_parity.total_tools, 25);
 
     const allProc = spawnSync(
       process.execPath,

@@ -12,6 +12,9 @@ from .types import (
     PROCEDURE_LEVELS,
     TEMPLATE_SOURCE_FILTERS,
     TEMPLATE_STATUS_FILTERS,
+    VAT_CUTOVER_CATEGORIES,
+    VAT_TAX_METHODS,
+    VAT_TRANSACTION_TYPES,
     CatalogDocTypeInput,
     EffectivenessStatus,
     SearchInScope,
@@ -40,6 +43,9 @@ LawToolName = Literal[
     "get_hs_tariff",
     "search_procedures",
     "get_procedure",
+    "screen_decree_141",
+    "screen_decree_441",
+    "check_vat_2027",
 ]
 
 
@@ -893,6 +899,115 @@ PROCEDURES_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
     },
 )
 
+COMPLIANCE_SCREENER_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
+    {
+        "name": "screen_decree_141",
+        "description": "Deterministic Vietnamese tax compliance screener for Decree 141/2026/NĐ-CP (vn/nd/2026/141-nd-cp): screens HKD/individual business 1B VND e-invoice mandate (mode: hkd_einvoice) and SME CIT exemption eligibility (mode: sme_cit_exemption) with exact statutory citations and mandatory requires_accountant_verification: true.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["mode", "annual_revenue_vnd"],
+            "properties": {
+                "mode": {"type": "string", "enum": ["hkd_einvoice", "sme_cit_exemption"]},
+                "locale": {"type": "string", "enum": ["vi", "en"], "default": "vi"},
+                "entity_type": {"type": "string", "enum": ["hkd", "individual"]},
+                "enterprise_type": {
+                    "type": "string",
+                    "enum": ["micro_sme", "newly_established_sme", "converted_from_hkd"],
+                },
+                "tax_period_year": {"type": "integer", "minimum": 2025, "maximum": 2035, "default": 2026},
+                "annual_revenue_vnd": {"type": "integer", "minimum": 0, "maximum": 1_000_000_000_000},
+                "currently_using_einvoice": {"type": "boolean", "default": False},
+                "uses_pos_cash_register": {"type": "boolean", "default": False},
+                "first_crossed_in_tax_period": {"type": "boolean"},
+                "operating_months_in_reference_period": {"type": "integer", "minimum": 1, "maximum": 12, "default": 12},
+                "has_accounting_books_and_invoices": {"type": "boolean", "default": True},
+                "is_subsidiary_or_related_to_ineligible_enterprise": {"type": "boolean", "default": False},
+                "has_excluded_income": {"type": "boolean", "default": False},
+                "established_in_tax_period": {"type": "boolean"},
+                "first_period_revenue_is_actual": {"type": "boolean"},
+            },
+        },
+    },
+    {
+        "name": "screen_decree_441",
+        "description": "Deterministic Vietnamese tax compliance screener for Decree 441/2026/NĐ-CP (vn/nd/2026/441-nd-cp): screens high-tech/strategic-tech CIT incentives (mode: cit_incentive) and CIT cash-payment deductibility exceptions at 5M VND (mode: cash_exception) with exact statutory citations and mandatory requires_accountant_verification: true.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["mode"],
+            "properties": {
+                "mode": {"type": "string", "enum": ["cit_incentive", "cash_exception"]},
+                "entity_category": {
+                    "type": "string",
+                    "enum": [
+                        "strategic_tech",
+                        "high_tech_group_1",
+                        "rd_center",
+                        "high_tech_manufacturing",
+                        "ordinary_software_ai",
+                    ],
+                },
+                "has_valid_certificate": {"type": "boolean"},
+                "certificate_granted_date": {"type": "string", "format": "date"},
+                "first_revenue_date": {"type": "string", "format": "date"},
+                "first_taxable_income_date": {"type": "string", "format": "date"},
+                "assessment_date": {"type": "string", "format": "date"},
+                "prior_incentive_applied": {"type": "boolean", "default": False},
+                "separate_accounting_maintained": {"type": "boolean", "default": False},
+                "expense_category": {
+                    "type": "string",
+                    "enum": [
+                        "agri_direct_producer",
+                        "individual_hkd_bang_ke",
+                        "remote_payroll_bonus",
+                        "general_business_expense",
+                    ],
+                },
+                "tax_period_year": {"type": "integer", "minimum": 2025, "maximum": 2035, "default": 2026},
+                "same_day_same_seller_amount_vnd": {"type": "number", "minimum": 0, "maximum": 1_000_000_000_000},
+                "seller_resides_in_difficult_area": {"type": "boolean", "default": False},
+                "meets_bang_ke_threshold": {"type": "boolean", "default": False},
+                "employee_resides_in_difficult_area": {"type": "boolean", "default": False},
+                "employee_works_in_difficult_area": {"type": "boolean", "default": False},
+                "has_supporting_vouchers": {"type": "boolean", "default": False},
+            },
+        },
+    },
+    {
+        "name": "check_vat_2027",
+        "description": "Deterministic Vietnam VAT 2027 cutover (8% -> 10% on 2027-01-01) & Law 48/2024/QH15 rate checker (vn/luat/2024/48-qh15, vn/nq/2025/204-qh15, vn/nd/2025/174-nd-cp): evaluates eligible/excluded sectors, 2026 fuel special regime, Dec 2026 / Jan 2027 cross-year supply vs. invoice timing under bitemporal e-invoice rules, and credit vs. direct-revenue method with exact statutory citations and mandatory requires_accountant_verification: true.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["category", "supply_date", "invoice_date"],
+            "properties": {
+                "category": {"type": "string", "enum": list(VAT_CUTOVER_CATEGORIES)},
+                "transaction_type": {
+                    "type": "string",
+                    "enum": list(VAT_TRANSACTION_TYPES),
+                    "default": "goods_sale",
+                },
+                "supply_date": {"type": "string", "format": "date"},
+                "invoice_date": {"type": "string", "format": "date"},
+                "tax_method": {
+                    "type": "string",
+                    "enum": list(VAT_TAX_METHODS),
+                    "default": "credit",
+                },
+                "net_amount_vnd": {"type": "number", "minimum": 0, "maximum": 1_000_000_000_000},
+                "locale": {"type": "string", "enum": ["vi", "en"], "default": "vi"},
+            },
+        },
+    },
+)
+
 
 def _sanitize_gemini_schema(value: Any) -> Any:
     if isinstance(value, list):
@@ -916,6 +1031,7 @@ def get_law_tool_definitions(
     include_templates: bool = True,
     include_hs_tariff: bool = True,
     include_procedures: bool = True,
+    include_compliance_screeners: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[LawToolDefinition]:
     allowed_names = set(names) if names is not None else None
@@ -932,6 +1048,8 @@ def get_law_tool_definitions(
         source_defs.extend(HS_TARIFF_TOOL_DEFINITIONS)
     if include_procedures:
         source_defs.extend(PROCEDURES_TOOL_DEFINITIONS)
+    if include_compliance_screeners:
+        source_defs.extend(COMPLIANCE_SCREENER_TOOL_DEFINITIONS)
     result: list[LawToolDefinition] = []
     for item in source_defs:
         if not include_paid and item["tier"] == "paid":
@@ -954,6 +1072,7 @@ def to_openai_tools(
     include_templates: bool = True,
     include_hs_tariff: bool = True,
     include_procedures: bool = True,
+    include_compliance_screeners: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -974,6 +1093,7 @@ def to_openai_tools(
             include_templates=include_templates,
             include_hs_tariff=include_hs_tariff,
             include_procedures=include_procedures,
+            include_compliance_screeners=include_compliance_screeners,
             names=names,
         )
     ]
@@ -989,6 +1109,7 @@ def to_anthropic_tools(
     include_templates: bool = True,
     include_hs_tariff: bool = True,
     include_procedures: bool = True,
+    include_compliance_screeners: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -1006,6 +1127,7 @@ def to_anthropic_tools(
             include_templates=include_templates,
             include_hs_tariff=include_hs_tariff,
             include_procedures=include_procedures,
+            include_compliance_screeners=include_compliance_screeners,
             names=names,
         )
     ]
@@ -1021,6 +1143,7 @@ def to_gemini_tools(
     include_templates: bool = True,
     include_hs_tariff: bool = True,
     include_procedures: bool = True,
+    include_compliance_screeners: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -1040,6 +1163,7 @@ def to_gemini_tools(
                     include_templates=include_templates,
                     include_hs_tariff=include_hs_tariff,
                     include_procedures=include_procedures,
+                    include_compliance_screeners=include_compliance_screeners,
                     names=names,
                 )
             ]
@@ -1060,6 +1184,7 @@ def execute_law_tool(
     include_templates: bool = True,
     include_hs_tariff: bool = True,
     include_procedures: bool = True,
+    include_compliance_screeners: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     allowed = {
@@ -1073,6 +1198,7 @@ def execute_law_tool(
             include_templates=include_templates,
             include_hs_tariff=include_hs_tariff,
             include_procedures=include_procedures,
+            include_compliance_screeners=include_compliance_screeners,
             names=names,
         )
     }
@@ -1244,5 +1370,9 @@ def execute_law_tool(
         return client.get_procedure(
             arguments["code_or_slug"],
             as_of_date=arguments.get("as_of_date"),
+        )
+    if name in ("screen_decree_141", "screen_decree_441", "check_vat_2027"):
+        raise ValueError(
+            f"Tool '{name}' is an MCP-only compliance screener; invoke it via DosLawMcpClient (https://api.dos.ai/mcp/law)."
         )
     raise ValueError(f"Unsupported DOS Law tool: {name}")

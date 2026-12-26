@@ -459,10 +459,13 @@ const expectedTools = [
   "get_hs_tariff",
   "search_procedures",
   "get_procedure",
+  "screen_decree_141",
+  "screen_decree_441",
+  "check_vat_2027",
 ];
 assert(
-  Array.isArray(mcpManifest.tools) && mcpManifest.tools.length === 22,
-  `mcp/tools.json must define exactly 22 tools, found ${mcpManifest.tools?.length}`
+  Array.isArray(mcpManifest.tools) && mcpManifest.tools.length === 25,
+  `mcp/tools.json must define exactly 25 tools, found ${mcpManifest.tools?.length}`
 );
 const toolNames = (mcpManifest.tools ?? []).map((t) => t.name);
 assert(
@@ -2044,5 +2047,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All canonical specs, benchmark schema, 22-tool MCP manifest, 17 MCP client configs, 37-route OpenAPI v1, 20 Agent Skills, and Closed-Core boundary checks PASSED."
+  "All canonical specs, benchmark schema, 25-tool MCP manifest, 17 MCP client configs, 37-route OpenAPI v1, 20 Agent Skills, and Closed-Core boundary checks PASSED."
 );

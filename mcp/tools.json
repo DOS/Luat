@@ -246,7 +246,12 @@
                 "edge_id": { "type": "string", "format": "uuid" },
                 "relation_type": { "type": "string" },
                 "source_node_uri": { "type": "string" },
-                "effective_from": { "type": "string", "format": "date" }
+                "effective_from": { "type": "string", "format": "date" },
+                "notes": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Statutory transitional exception note (present only on exception_to edges that carry one)."
+                }
               }
             }
           },
@@ -2769,6 +2774,527 @@
           "attachments": { "type": "array", "items": { "type": "object" } },
           "as_of_date": { "type": "string", "format": "date" },
           "content_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    },
+    {
+      "name": "screen_decree_141",
+      "description": "Deterministic Vietnamese tax compliance screener for Decree 141/2026/NĐ-CP (vn/nd/2026/141-nd-cp): screens HKD/individual business 1B VND e-invoice mandate (mode: hkd_einvoice) and SME CIT exemption eligibility (mode: sme_cit_exemption) with exact statutory citations and mandatory requires_accountant_verification: true.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mode", "annual_revenue_vnd"],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": ["hkd_einvoice", "sme_cit_exemption"],
+            "description": "Screening mode: 'hkd_einvoice' for HKD/individual business 1B VND e-invoice mandate, or 'sme_cit_exemption' for SME CIT exemption eligibility."
+          },
+          "locale": {
+            "type": "string",
+            "enum": ["vi", "en"],
+            "default": "vi"
+          },
+          "entity_type": {
+            "type": "string",
+            "enum": ["hkd", "individual"],
+            "description": "Required when mode='hkd_einvoice'."
+          },
+          "enterprise_type": {
+            "type": "string",
+            "enum": ["micro_sme", "newly_established_sme", "converted_from_hkd"],
+            "description": "Required when mode='sme_cit_exemption'."
+          },
+          "tax_period_year": {
+            "type": "integer",
+            "minimum": 2025,
+            "maximum": 2035,
+            "default": 2026
+          },
+          "annual_revenue_vnd": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          },
+          "currently_using_einvoice": {
+            "type": "boolean",
+            "default": false,
+            "description": "Applicable when mode='hkd_einvoice'."
+          },
+          "uses_pos_cash_register": {
+            "type": "boolean",
+            "default": false,
+            "description": "Applicable when mode='hkd_einvoice'."
+          },
+          "first_crossed_in_tax_period": {
+            "type": "boolean",
+            "description": "Applicable when mode='hkd_einvoice': true when crossing 1B VND cumulative revenue during this tax period."
+          },
+          "operating_months_in_reference_period": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12,
+            "default": 12,
+            "description": "Applicable when mode='sme_cit_exemption'."
+          },
+          "has_accounting_books_and_invoices": {
+            "type": "boolean",
+            "default": true,
+            "description": "Applicable when mode='sme_cit_exemption'."
+          },
+          "is_subsidiary_or_related_to_ineligible_enterprise": {
+            "type": "boolean",
+            "default": false,
+            "description": "Applicable when mode='sme_cit_exemption'."
+          },
+          "has_excluded_income": {
+            "type": "boolean",
+            "default": false,
+            "description": "Applicable when mode='sme_cit_exemption'."
+          },
+          "established_in_tax_period": {
+            "type": "boolean",
+            "description": "Applicable when mode='sme_cit_exemption' and enterprise_type='converted_from_hkd'."
+          },
+          "first_period_revenue_is_actual": {
+            "type": "boolean",
+            "description": "Applicable when mode='sme_cit_exemption' for first period screening."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mode",
+          "verdict",
+          "headline",
+          "summary",
+          "matched_rule_codes",
+          "reasons",
+          "warnings",
+          "required_documents",
+          "citations",
+          "requires_accountant_verification",
+          "disclaimer",
+          "consultation_ctas"
+        ],
+        "properties": {
+          "mode": { "type": "string", "enum": ["hkd_einvoice", "sme_cit_exemption"] },
+          "verdict": {
+            "type": "string",
+            "enum": ["mandatory", "voluntary", "eligible", "conditional", "not_eligible"]
+          },
+          "headline": { "type": "string", "minLength": 1 },
+          "summary": { "type": "string", "minLength": 1 },
+          "matched_rule_codes": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "hkd_einvoice_detail": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "threshold_vnd",
+              "strictly_exceeds_threshold",
+              "einvoice_mandatory",
+              "voluntary_registration_allowed",
+              "tax_period_year",
+              "effective_from",
+              "registration_deadline_days_after_period_end"
+            ],
+            "properties": {
+              "threshold_vnd": { "type": "integer", "minimum": 1 },
+              "strictly_exceeds_threshold": { "type": "boolean" },
+              "einvoice_mandatory": { "type": ["boolean", "null"] },
+              "voluntary_registration_allowed": { "type": ["boolean", "null"] },
+              "tax_period_year": { "type": "integer", "minimum": 2025, "maximum": 2035 },
+              "effective_from": { "type": "string", "format": "date" },
+              "registration_deadline_days_after_period_end": { "type": ["integer", "null"], "minimum": 1 }
+            }
+          },
+          "sme_cit_exemption_detail": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "threshold_vnd",
+              "revenue_basis",
+              "annualized_revenue_vnd",
+              "provisional_cit_payment_required",
+              "operating_months_in_reference_period",
+              "at_or_below_threshold",
+              "cit_exemption_candidate",
+              "tax_period_year",
+              "effective_from"
+            ],
+            "properties": {
+              "threshold_vnd": { "type": "integer", "minimum": 1 },
+              "revenue_basis": {
+                "type": "string",
+                "enum": ["prior_period_annualized", "first_period_expected", "first_period_actual"]
+              },
+              "annualized_revenue_vnd": { "type": ["integer", "null"], "minimum": 0 },
+              "provisional_cit_payment_required": { "type": ["boolean", "null"] },
+              "operating_months_in_reference_period": { "type": "integer", "minimum": 1, "maximum": 12 },
+              "at_or_below_threshold": { "type": "boolean" },
+              "cit_exemption_candidate": { "type": ["boolean", "null"] },
+              "tax_period_year": { "type": "integer", "minimum": 2025, "maximum": 2035 },
+              "effective_from": { "type": "string", "format": "date" }
+            }
+          },
+          "reasons": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+          "warnings": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "required_documents": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "citations": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["node_uri", "doc_number", "article_label", "summary", "reader_path"],
+              "properties": {
+                "node_uri": { "type": "string", "minLength": 1 },
+                "doc_number": { "type": "string", "minLength": 1 },
+                "article_label": { "type": "string", "minLength": 1 },
+                "summary": { "type": "string", "minLength": 1 },
+                "reader_path": { "type": "string", "pattern": "^/van-ban/" }
+              }
+            }
+          },
+          "requires_accountant_verification": { "const": true },
+          "disclaimer": { "type": "string", "minLength": 1 },
+          "consultation_ctas": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["partner_name", "label", "description", "url"],
+              "properties": {
+                "partner_name": { "type": "string", "enum": ["An Nhàn", "Ludy"] },
+                "label": { "type": "string", "minLength": 1 },
+                "description": { "type": "string", "minLength": 1 },
+                "url": { "type": "string", "format": "uri" }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "screen_decree_441",
+      "description": "Deterministic Vietnamese tax compliance screener for Decree 441/2026/NĐ-CP (vn/nd/2026/441-nd-cp): screens high-tech/strategic-tech CIT incentives (mode: cit_incentive) and CIT cash-payment deductibility exceptions at 5M VND (mode: cash_exception) with exact statutory citations and mandatory requires_accountant_verification: true.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mode"],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": ["cit_incentive", "cash_exception"],
+            "description": "Screening mode: 'cit_incentive' for high-tech/strategic-tech CIT incentives, or 'cash_exception' for CIT cash-payment deductibility exceptions at 5M VND."
+          },
+          "entity_category": {
+            "type": "string",
+            "enum": [
+              "strategic_tech",
+              "high_tech_group_1",
+              "rd_center",
+              "high_tech_manufacturing",
+              "ordinary_software_ai"
+            ],
+            "description": "Required when mode='cit_incentive'."
+          },
+          "has_valid_certificate": {
+            "type": "boolean",
+            "description": "Required when mode='cit_incentive'."
+          },
+          "certificate_granted_date": { "type": "string", "format": "date" },
+          "first_revenue_date": { "type": "string", "format": "date" },
+          "first_taxable_income_date": { "type": "string", "format": "date" },
+          "assessment_date": { "type": "string", "format": "date" },
+          "prior_incentive_applied": { "type": "boolean", "default": false },
+          "separate_accounting_maintained": { "type": "boolean", "default": false },
+          "expense_category": {
+            "type": "string",
+            "enum": [
+              "agri_direct_producer",
+              "individual_hkd_bang_ke",
+              "remote_payroll_bonus",
+              "general_business_expense"
+            ],
+            "description": "Required when mode='cash_exception'."
+          },
+          "tax_period_year": {
+            "type": "integer",
+            "minimum": 2025,
+            "maximum": 2035,
+            "default": 2026,
+            "description": "Applicable when mode='cash_exception'."
+          },
+          "same_day_same_seller_amount_vnd": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000000,
+            "description": "Required when mode='cash_exception'."
+          },
+          "seller_resides_in_difficult_area": { "type": "boolean", "default": false },
+          "meets_bang_ke_threshold": { "type": "boolean", "default": false },
+          "employee_resides_in_difficult_area": { "type": "boolean", "default": false },
+          "employee_works_in_difficult_area": { "type": "boolean", "default": false },
+          "has_supporting_vouchers": { "type": "boolean", "default": false }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mode",
+          "verdict",
+          "headline",
+          "summary",
+          "matched_rule_codes",
+          "reasons",
+          "warnings",
+          "required_documents",
+          "citations",
+          "requires_accountant_verification",
+          "disclaimer",
+          "consultation_cta"
+        ],
+        "properties": {
+          "mode": { "type": "string", "enum": ["cit_incentive", "cash_exception"] },
+          "verdict": { "type": "string", "enum": ["eligible", "conditional", "not_eligible"] },
+          "headline": { "type": "string", "minLength": 1 },
+          "summary": { "type": "string", "minLength": 1 },
+          "matched_rule_codes": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "incentive_package": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "preferential_rate_percent",
+              "duration_years",
+              "effective_from",
+              "rate_start_note",
+              "exemption_start_note"
+            ],
+            "properties": {
+              "preferential_rate_percent": { "type": "number", "minimum": 0, "maximum": 100 },
+              "duration_years": { "type": "integer", "minimum": 1 },
+              "effective_from": { "type": "string", "format": "date" },
+              "rate_start_note": { "type": "string", "minLength": 1 },
+              "exemption_start_note": { "type": "string", "minLength": 1 }
+            }
+          },
+          "cash_exception_detail": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "threshold_vnd",
+              "exceeds_threshold",
+              "non_cash_required_for_cit",
+              "tax_period_year",
+              "vat_distinction_notice"
+            ],
+            "properties": {
+              "threshold_vnd": { "type": "integer", "minimum": 1 },
+              "exceeds_threshold": { "type": "boolean" },
+              "non_cash_required_for_cit": { "type": "boolean" },
+              "tax_period_year": { "type": "integer", "minimum": 2025, "maximum": 2035 },
+              "vat_distinction_notice": { "type": "string", "minLength": 1 }
+            }
+          },
+          "reasons": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+          "warnings": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "required_documents": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "citations": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["node_uri", "doc_number", "article_label", "summary", "reader_path"],
+              "properties": {
+                "node_uri": { "type": "string", "minLength": 1 },
+                "doc_number": { "type": "string", "minLength": 1 },
+                "article_label": { "type": "string", "minLength": 1 },
+                "summary": { "type": "string", "minLength": 1 },
+                "reader_path": { "type": "string", "pattern": "^/van-ban/" }
+              }
+            }
+          },
+          "requires_accountant_verification": { "const": true },
+          "disclaimer": { "type": "string", "minLength": 1 },
+          "consultation_cta": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["partner_name", "label", "description", "url"],
+            "properties": {
+              "partner_name": { "const": "An Nhàn" },
+              "label": { "type": "string", "minLength": 1 },
+              "description": { "type": "string", "minLength": 1 },
+              "url": { "type": "string", "format": "uri" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "check_vat_2027",
+      "description": "Deterministic Vietnam VAT 2027 cutover (8% -> 10% on 2027-01-01) & Law 48/2024/QH15 rate checker (vn/luat/2024/48-qh15, vn/nq/2025/204-qh15, vn/nd/2025/174-nd-cp): evaluates eligible/excluded sectors, 2026 fuel special regime, Dec 2026 / Jan 2027 cross-year supply vs. invoice timing under bitemporal e-invoice rules (Decree 123/2020 & 70/2025 through 2026-06-30; Law 108/2025 & Decree 254/2026 from 2026-07-01), and credit vs. direct-revenue method with exact statutory citations and mandatory requires_accountant_verification: true.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["category", "supply_date", "invoice_date"],
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "standard_general",
+              "coal_eligible_8",
+              "gasoline_fuel",
+              "excluded_telecom_finance_real_estate",
+              "excluded_metals_mining",
+              "excluded_sct_goods",
+              "rate_5_percent",
+              "rate_0_percent",
+              "vat_exempt",
+              "uncertain_mixed_bundle"
+            ]
+          },
+          "transaction_type": {
+            "type": "string",
+            "enum": [
+              "goods_sale",
+              "service_completion",
+              "construction_handover",
+              "periodic_reconciliation",
+              "advance_payment"
+            ],
+            "default": "goods_sale"
+          },
+          "supply_date": { "type": "string", "format": "date" },
+          "invoice_date": { "type": "string", "format": "date" },
+          "tax_method": {
+            "type": "string",
+            "enum": ["credit", "direct_revenue"],
+            "default": "credit"
+          },
+          "net_amount_vnd": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000000
+          },
+          "locale": {
+            "type": "string",
+            "enum": ["vi", "en"],
+            "default": "vi"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "regime",
+          "applicable_rate_percent",
+          "rate_badge",
+          "headline",
+          "summary",
+          "matched_rule_codes",
+          "reasons",
+          "warnings",
+          "invoice_action_steps",
+          "citations",
+          "requires_accountant_verification",
+          "disclaimer"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["determined", "transition_caution", "exempt", "verify_with_accountant"]
+          },
+          "regime": {
+            "type": "string",
+            "enum": [
+              "reduced_8_in_window",
+              "reverted_10_post_cutover",
+              "transition_dec_supply_jan_invoice",
+              "transition_dec_supply_jan_invoice_late_risk",
+              "transition_jan_supply_dec_invoice",
+              "excluded_sector_always_10",
+              "fuel_2026_special_regime",
+              "statutory_5_percent",
+              "statutory_0_percent",
+              "statutory_exempt",
+              "pre_nq204_window",
+              "requires_classification_review"
+            ]
+          },
+          "applicable_rate_percent": {
+            "type": ["number", "null"],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "rate_badge": { "type": "string", "minLength": 1 },
+          "direct_method_note": { "type": "string", "minLength": 1 },
+          "headline": { "type": "string", "minLength": 1 },
+          "summary": { "type": "string", "minLength": 1 },
+          "matched_rule_codes": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "reasons": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "warnings": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "invoice_action_steps": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "citations": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["node_uri", "doc_number", "article_label", "summary", "reader_path"],
+              "properties": {
+                "node_uri": { "type": "string", "minLength": 1 },
+                "doc_number": { "type": "string", "minLength": 1 },
+                "article_label": { "type": "string", "minLength": 1 },
+                "summary": { "type": "string", "minLength": 1 },
+                "reader_path": { "type": "string", "pattern": "^/van-ban/" }
+              }
+            }
+          },
+          "calculation": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "net_amount_vnd",
+              "vat_rate_percent",
+              "vat_amount_vnd",
+              "gross_amount_vnd",
+              "standard_10_vat_amount_vnd",
+              "vat_savings_vs_10_vnd"
+            ],
+            "properties": {
+              "net_amount_vnd": { "type": "number", "minimum": 0 },
+              "vat_rate_percent": { "type": "number", "minimum": 0, "maximum": 100 },
+              "vat_amount_vnd": { "type": "number", "minimum": 0 },
+              "gross_amount_vnd": { "type": "number", "minimum": 0 },
+              "standard_10_vat_amount_vnd": { "type": "number", "minimum": 0 },
+              "vat_savings_vs_10_vnd": { "type": "number", "minimum": 0 }
+            }
+          },
+          "requires_accountant_verification": { "const": true },
+          "disclaimer": { "type": "string", "minLength": 1 }
         }
       }
     }

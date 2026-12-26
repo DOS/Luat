@@ -394,6 +394,21 @@ public final class DosLawMcpClient {
         return callTool("get_procedure", args);
     }
 
+    /** {@code screen_decree_141} */
+    public ToolCallResult screenDecree141(Map<String, Object> arguments) {
+        return callTool("screen_decree_141", arguments);
+    }
+
+    /** {@code screen_decree_441} */
+    public ToolCallResult screenDecree441(Map<String, Object> arguments) {
+        return callTool("screen_decree_441", arguments);
+    }
+
+    /** {@code check_vat_2027} */
+    public ToolCallResult checkVat2027(Map<String, Object> arguments) {
+        return callTool("check_vat_2027", arguments);
+    }
+
     // -------------------------------------------------------------------------
     // JSON-RPC 2.0 & Streamable HTTP / SSE Transport
     // -------------------------------------------------------------------------

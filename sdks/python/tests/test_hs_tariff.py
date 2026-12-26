@@ -166,7 +166,7 @@ class HsTariffConstantsAndHelpersTests(unittest.TestCase):
 
         # Stage A2 invariants: version and 18-tool catalog stay untouched until Stage B
         self.assertEqual(dos_law.__version__, "0.54.0")
-        self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 22)
+        self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 25)
 
         for symbol in (
             "HS_TARIFF_REGIMES",
