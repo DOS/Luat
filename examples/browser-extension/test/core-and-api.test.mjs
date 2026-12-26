@@ -1586,12 +1586,15 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     assert.match(f126.detail_en, /24\(2\)/);
     assert.match(f126.detail_en, /07-31/);
 
-    // Historical replacement reference must NOT false-positive HOLD
-    const historicalNote = scanVietnamVerticalCompliance(
+    // Historical replacement reference (including English "Art." / "No." abbreviations) must NOT false-positive HOLD
+    for (const validHistoricalOrTransition of [
       "Nghị định 252/2026/NĐ-CP thay thế Nghị định 117/2025/NĐ-CP, Nghị định 126/2020/NĐ-CP và Nghị định 91/2022/NĐ-CP từ ngày 01/07/2026.",
-      { asOfDate: "2026-07-01" }
-    );
-    assert.equal(historicalNote.decision, "ALLOW");
+      "Decree 252/2026/NĐ-CP replaces Decree No. 117/2025/NĐ-CP.",
+      "Under Art. 53 of Decree 248/2026/NĐ-CP, existing platforms continue applying Decree 52/2013/NĐ-CP.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(validHistoricalOrTransition, { asOfDate: "2026-07-01" });
+      assert.equal(res.decision, "ALLOW", `Expected ALLOW for: ${validHistoricalOrTransition}`);
+    }
 
     // Art. 53 transition for platforms confirmed/registered before 2026-07-01 through 2027-06-30
     const art53PolicyText =
@@ -1636,6 +1639,9 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       ["Hợp đồng hết hiệu lực sau 12 tháng; áp dụng Nghị định 126/2020/NĐ-CP.", "TAX_DECREE_126_2020_SUPERSEDED"],
       ["Kê khai theo Nghị định 126/2020/NĐ-CP thay thế Nghị định 83/2013/NĐ-CP.", "TAX_DECREE_126_2020_SUPERSEDED"],
       ["Nghị định 83/2013/NĐ-CP được thay bằng Nghị định 126/2020/NĐ-CP.", "TAX_DECREE_126_2020_SUPERSEDED"],
+      ["Nghị định 252/2026/NĐ-CP không thay thế Nghị định 126/2020/NĐ-CP.", "TAX_DECREE_126_2020_SUPERSEDED"],
+      ["Decree 252/2026/NĐ-CP does not replace Decree 126/2020/NĐ-CP.", "TAX_DECREE_126_2020_SUPERSEDED"],
+      ["Nghị định 117/2025/NĐ-CP → khấu trừ 1% GTGT.", "ECOM_DECREE_117_2025_SUPERSEDED"],
     ]) {
       const res = scanVietnamVerticalCompliance(sampleText, { asOfDate: "2026-07-01" });
       assert.equal(res.decision, "HOLD", `Expected HOLD for: ${sampleText}`);
@@ -1732,6 +1738,19 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       assert.ok(formRes.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_REQUIRED"));
     }
 
+    // Explicit fintech_aml vertical must still flag non-balance amounts even when an unrelated AML keyword appears above a blank line
+    for (const fintechSectorSample of [
+      "Khách hàng nộp 500 triệu đồng tiền mặt vào tài khoản.",
+      "Quy trình KYC khách hàng.\n\nKhách hàng nộp 500 triệu đồng tiền mặt vào tài khoản.",
+    ]) {
+      const fRes = scanVietnamVerticalCompliance(fintechSectorSample, {
+        vertical: "fintech_aml",
+        asOfDate: "2026-07-01",
+      });
+      assert.equal(fRes.decision, "HOLD", `Explicit fintech_aml must flag LVR for: ${fintechSectorSample}`);
+      assert.ok(fRes.findings.some((f) => f.code === "FINTECH_AML_LVR_AND_EFT_TRIGGERED"));
+    }
+
     for (const separateCashCase of [
       "Thanh toán tiền mặt 1 triệu đồng, chuyển khoản 10 triệu đồng.",
       "Paid 10,000,000 VND by bank transfer and 1,000,000 VND in cash.",
@@ -1751,6 +1770,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     for (const nonPaymentPolicy of [
       "Sàn TMĐT không có chức năng thanh toán, sàn không khấu trừ thuế; người bán tự kê khai và nộp thuế.",
       "Sàn TMĐT không có chức năng thanh toán, không khấu trừ thuế thay hộ kinh doanh.",
+      "Sàn TMĐT chưa có chức năng thanh toán nên không khấu trừ thuế thay người bán.",
       "Our listing-only e-commerce platform has no payment functionality and does not withhold tax.",
     ]) {
       const res = scanVietnamVerticalCompliance(nonPaymentPolicy, { asOfDate: "2026-07-01" });
@@ -1801,6 +1821,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "We still apply the old VAT cashless threshold of 20 million VND for all vendor invoices.",
       "We still apply the old VAT cashless threshold of 20 million VND instead of the current 5 million VND threshold.",
       "Hóa đơn từ 20 triệu đồng đã hạch toán phải thanh toán không dùng tiền mặt để khấu trừ thuế GTGT.",
+      "Hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT, thuế suất đã được giảm còn 8%.",
       "Thuế GTGT giảm từ 10% xuống 8%, hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",
       "Nghị định 252/2026/NĐ-CP thay thế Nghị định 117/2025/NĐ-CP; doanh nghiệp vẫn áp dụng ngưỡng 20 triệu đồng không dùng tiền mặt để khấu trừ thuế GTGT.",
     ]) {

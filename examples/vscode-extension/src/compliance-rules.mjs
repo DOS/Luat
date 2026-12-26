@@ -679,10 +679,10 @@ const ART53_ARTICLE_RE = /(?:điều\s+53|\bart(?:icle)?\.?\s*53\b)/iu;
 const ART53_TRANSITION_WORD_RE = /(?:chuyển\s+tiếp|\btransition(?:al)?\b)/iu;
 
 const REPEAL_BEFORE_DIRECT_OBJ_RE =
-  /(?:thay\s+thế(?:\s+cho)?|bãi\s+bỏ|\breplac(?:es?|ed|ing)\b|\bsupersed(?:es?|ed|ing)\b|\brepeal(?:s|ed|ing)\b)\s+(?:(?:toàn\s+bộ|các|the|former|old|prior|legacy)\s+){0,3}(?:(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})(?:\s*,\s*(?:và|and)\s+|\s*,\s*|\s+(?:và|and)\s+)){0,6}(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?$/iu;
+  /(?<!(?:không|chưa|\bnot|\bnever|n't)\s+)(?:thay\s+thế(?:\s+cho)?|bãi\s+bỏ|\breplac(?:es?|ed|ing)\b|\bsupersed(?:es?|ed|ing)\b|\brepeal(?:s|ed|ing)\b)\s+(?:(?:toàn\s+bộ|các|the|former|old|prior|legacy)\s+){0,3}(?:(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})(?:\s*,\s*(?:và|and)\s+|\s*,\s*|\s+(?:và|and)\s+)){0,6}(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?$/iu;
 
 const REPEAL_AFTER_SUBJECT_RE =
-  /^(?:(?:\s*,\s*(?:và|and)\s+|\s*,\s*|\s+(?:và|and)\s+)(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})){0,6}(?:\s*(?:về\s+[^,;()]{2,40}|của\s+chính\s+phủ|của\s+quốc\s+hội|\([^)]{1,30}\)))?\s*(?:(?:đã\s+|sẽ\s+)?hết\s+hiệu\s+lực|(?:đã\s+|sẽ\s+)?(?:được|bị)\s+(?:bãi\s+bỏ|thay\s+thế|thay\s+bằng)|(?:thay\s+thế|bãi\s+bỏ)\s+bởi|(?:->|→)|(?:is|are|was|were|has\s+been|have\s+been|will\s+be)?\s*(?:replaced\s+by|superseded\s+by|repealed(?:\s+by)?|expired|no\s+longer\s+(?:in\s+effect|effective|applicable)))/iu;
+  /^(?:(?:\s*,\s*(?:và|and)\s+|\s*,\s*|\s+(?:và|and)\s+)(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})){0,6}(?:\s*(?:về\s+[^,;()]{2,40}|của\s+chính\s+phủ|của\s+quốc\s+hội|\([^)]{1,30}\)))?\s*(?:(?:đã\s+|sẽ\s+)?hết\s+hiệu\s+lực|(?:đã\s+|sẽ\s+)?(?:được|bị)\s+(?:bãi\s+bỏ|thay\s+thế|thay\s+bằng)|(?:thay\s+thế|bãi\s+bỏ)\s+bởi|(?:->|→)\s*(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})|(?:is|are|was|were|has\s+been|have\s+been|will\s+be)?\s*(?:replaced\s+by|superseded\s+by|repealed(?:\s+by)?|expired|no\s+longer\s+(?:in\s+effect|effective|applicable)))/iu;
 
 const HISTORICAL_STATUTE_CUE_RE =
   /(?:(?<![\p{L}\p{M}\p{N}])(?:trước\s+đây|cũ)(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously|prior)\b)/iu;
@@ -736,10 +736,10 @@ function classifySupersededClauseContext(text, start, end, rule, effectiveDate) 
 }
 
 const NON_PAYMENT_PLATFORM_RE =
-  /(?:không\s+có\s+chức\s+năng\s+(?:đặt\s+hàng\s+(?:trực\s+tuyến\s+)?và\s+)?thanh\s+toán|không\s+tích\s+hợp\s+(?:chức\s+năng\s+)?thanh\s+toán|không\s+hỗ\s+trợ\s+thanh\s+toán(?!\s+(?:tiền\s+mặt|cod|bằng|qua|thẻ|trả\s+góp|quốc\s+tế))|không\s+có\s+(?:tính\s+năng|cổng)\s+thanh\s+toán|sàn\s+(?:tmđt\s+)?chỉ\s+niêm\s+yết|rao\s+vặt|(?:without|no|does\s+not\s+(?:have|provide|support|offer)|lacks?)\s+(?:online\s+)?(?:payment\s+(?:functionality|function|feature|capability|gateway)(?![\p{L}\p{M}\p{N}])|payment[\s-]+(?:intermediation|processing)(?![\p{L}\p{M}\p{N}])(?!\s+(?:fees?|charges?|costs?|receipts?|proof|records?)\b)(?:\s+(?:functionality|function|feature|capability|gateway))?)|non[- ]?payment\s+(?:listing\s+)?(?:e[- ]?commerce\s+)?(?:platform|marketplace)|listing[- ]only\s+(?:e[- ]?commerce\s+)?(?:platform|marketplace))/iu;
+  /(?:(?:không|chưa)\s+có\s+chức\s+năng\s+(?:đặt\s+hàng\s+(?:trực\s+tuyến\s+)?và\s+)?thanh\s+toán|(?:không|chưa)\s+tích\s+hợp\s+(?:chức\s+năng\s+)?thanh\s+toán|(?:không|chưa)\s+hỗ\s+trợ\s+thanh\s+toán(?!\s+(?:tiền\s+mặt|cod|bằng|qua|thẻ|trả\s+góp|quốc\s+tế))|(?:không|chưa)\s+có\s+(?:tính\s+năng|cổng)\s+thanh\s+toán|sàn\s+(?:tmđt\s+)?chỉ\s+niêm\s+yết|rao\s+vặt|(?:without|no|does\s+not\s+(?:have|provide|support|offer)|lacks?)\s+(?:online\s+)?(?:payment\s+(?:functionality|function|feature|capability|gateway)(?![\p{L}\p{M}\p{N}])|payment[\s-]+(?:intermediation|processing)(?![\p{L}\p{M}\p{N}])(?!\s+(?:fees?|charges?|costs?|receipts?|proof|records?)\b)(?:\s+(?:functionality|function|feature|capability|gateway))?)|non[- ]?payment\s+(?:listing\s+)?(?:e[- ]?commerce\s+)?(?:platform|marketplace)|listing[- ]only\s+(?:e[- ]?commerce\s+)?(?:platform|marketplace))/iu;
 
 const PAYMENT_ENABLED_PLATFORM_CUE_RE =
-  /(?:(?<!không\s+)có\s+chức\s+năng\s+(?:đặt\s+hàng\s+(?:trực\s+tuyến\s+)?và\s+)?thanh\s+toán|(?<![\p{L}\p{M}\p{N}])(?<!non[- ]?)payment[- ]enabled(?![\p{L}\p{M}\p{N}])|(?<![\p{L}\p{M}\p{N}])with\s+(?:online\s+)?payment\s+(?:functionality|function|intermediation)(?![\p{L}\p{M}\p{N}]))/iu;
+  /(?:(?<!(?:không|chưa)\s+)có\s+chức\s+năng\s+(?:đặt\s+hàng\s+(?:trực\s+tuyến\s+)?và\s+)?thanh\s+toán|(?<![\p{L}\p{M}\p{N}])(?<!non[- ]?)payment[- ]enabled(?![\p{L}\p{M}\p{N}])|(?<![\p{L}\p{M}\p{N}])with\s+(?:online\s+)?payment\s+(?:functionality|function|intermediation)(?![\p{L}\p{M}\p{N}]))/iu;
 
 const CONTRAST_SPLIT_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:while|whereas|but|however|còn|nhưng|trong\s+khi)(?![\p{L}\p{M}\p{N}])/giu;
@@ -1630,6 +1630,7 @@ export function analyzeComplianceDocument(
           const after20m = sliceBeforeNextSentenceBreak(
             text.slice(amountEnd, Math.min(text.length, amountEnd + 120))
           );
+          const after20mSameSegment = after20m.split(/,(?!\d)/)[0];
           const clause20m = before20m + fullMatch + after20m;
           // Allow semicolon continuation for "former 20M threshold; current is 5M" while keeping period boundaries strict
           const rawSentBefore = text.slice(Math.max(0, m.index - 120), m.index);
@@ -1646,8 +1647,8 @@ export function analyzeComplianceDocument(
           const hasActiveOldUse =
             ACTIVE_USE_OLD_20M_RE.test(clause20m) || REJECT_5M_CUE_RE.test(sentence20m);
           if (
-            TRANSITION_TO_5M_RE.test(after20m) ||
-            RETIRED_20M_AFTER_RE.test(after20m) ||
+            TRANSITION_TO_5M_RE.test(after20mSameSegment) ||
+            RETIRED_20M_AFTER_RE.test(after20mSameSegment) ||
             RETIRED_20M_BEFORE_RE.test(before20m) ||
             (!hasActiveOldUse &&
               RETIRED_20M_ADJECTIVE_RE.test(clause20m) &&

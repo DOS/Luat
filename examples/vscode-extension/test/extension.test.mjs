@@ -2641,6 +2641,9 @@ describe("End-to-end offline extension integration against loopback mock server"
       "Hợp đồng hết hiệu lực sau 12 tháng; áp dụng Nghị định 126/2020/NĐ-CP.",
       "Kê khai theo Nghị định 126/2020/NĐ-CP thay thế Nghị định 83/2013/NĐ-CP.",
       "Nghị định 83/2013/NĐ-CP được thay bằng Nghị định 126/2020/NĐ-CP.",
+      "Nghị định 252/2026/NĐ-CP không thay thế Nghị định 126/2020/NĐ-CP.",
+      "Decree 252/2026/NĐ-CP does not replace Decree 126/2020/NĐ-CP.",
+      "Nghị định 117/2025/NĐ-CP → khấu trừ 1% GTGT.",
     ]) {
       const f = analyzeComplianceDocument(mustBeErrorText, { asOfDate: "2026-07-01" }).filter(
         (x) => x.code === "SUPERSEDED_STATUTE"
@@ -2668,14 +2671,19 @@ describe("End-to-end offline extension integration against loopback mock server"
       0
     );
 
-    // Non-payment platform exclusion & negative guards (partial method ban, no payment receipt, contrast clause)
-    assert.equal(
-      analyzeComplianceDocument(
-        "Sàn TMĐT không có chức năng thanh toán, sàn không khấu trừ thuế; người bán tự kê khai và nộp thuế.",
-        { asOfDate: "2026-07-01" }
-      ).filter((f) => f.code === "ECOM_DECREE_117_WITHHOLDING_RISK").length,
-      0
-    );
+    // Non-payment platform exclusion ("không"/"chưa") & negative guards (partial method ban, no payment receipt, contrast clause)
+    for (const nonPaymentText of [
+      "Sàn TMĐT không có chức năng thanh toán, sàn không khấu trừ thuế; người bán tự kê khai và nộp thuế.",
+      "Sàn TMĐT chưa có chức năng thanh toán nên không khấu trừ thuế thay người bán.",
+    ]) {
+      assert.equal(
+        analyzeComplianceDocument(nonPaymentText, { asOfDate: "2026-07-01" }).filter(
+          (f) => f.code === "ECOM_DECREE_117_WITHHOLDING_RISK"
+        ).length,
+        0,
+        `Expected 0 withholding findings for non-payment platform: ${nonPaymentText}`
+      );
+    }
     for (const mustFlagWithholding of [
       "Sàn TMĐT không hỗ trợ thanh toán tiền mặt và không khấu trừ thuế thay hộ kinh doanh.",
       "Shopee e-commerce platform does not withhold VAT/PIT when there is no payment receipt.",
@@ -2711,6 +2719,7 @@ describe("End-to-end offline extension integration against loopback mock server"
       "Invoices from 20 million VND require cashless payment for input VAT credit. The old paper form was replaced.",
       "We still use the old rule: cashless payment from 20 million VND instead of 5 million VND for input VAT credit.",
       "Hóa đơn từ 20 triệu đồng đã hạch toán phải thanh toán không dùng tiền mặt để khấu trừ thuế GTGT.",
+      "Hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT, thuế suất đã được giảm còn 8%.",
       "Thuế GTGT giảm từ 10% xuống 8%, hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",
     ]) {
       assert.equal(
