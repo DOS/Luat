@@ -812,7 +812,7 @@ const ART_53_POST_CUTOVER_REG_DATE_RE =
 const ART_53_MENTION_RE =
   /(?:điều\s+53|dieu\s+53|\bart(?:icle)?\.?\s*53\b|chuyển\s+tiếp|transition(?:al)?)/iu;
 
-function isClauseArt53Transitional(clause, docNumberOrUri, validDate) {
+function isClauseArt53Transitional(clause, docNumberOrUri, validDate, nextClause = null) {
   if (
     !validDate ||
     validDate < DECREE_248_2026_EFFECTIVE_DATE ||
@@ -830,27 +830,56 @@ function isClauseArt53Transitional(clause, docNumberOrUri, validDate) {
   ) {
     return false;
   }
-  const mentionsTransitionStatute =
-    clause.includes("248/2026") || clause.includes("248-nd-cp");
-  return (
-    mentionsTransitionStatute &&
-    ART_53_MENTION_RE.test(clause) &&
-    ART_53_PRIOR_CONFIRMATION_RE.test(clause)
-  );
+  if (!ART_53_PRIOR_CONFIRMATION_RE.test(clause)) {
+    return false;
+  }
+  const hasTransitionInClause =
+    (clause.includes("248/2026") || clause.includes("248-nd-cp")) &&
+    ART_53_MENTION_RE.test(clause);
+  if (hasTransitionInClause) {
+    return true;
+  }
+  if (
+    nextClause &&
+    !ART_53_NEGATED_TRANSITION_RE.test(nextClause) &&
+    !ART_53_NEGATED_PRIOR_REG_RE.test(nextClause) &&
+    !ART_53_POST_CUTOVER_REG_DATE_RE.test(nextClause) &&
+    (nextClause.includes("248/2026") || nextClause.includes("248-nd-cp")) &&
+    ART_53_MENTION_RE.test(nextClause)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 const HIST_OPERATIVE_PREFIX_RE =
   /(?:\b(?:under|pursuant\s+to|in\s+accordance\s+with|based\s+on|per|comply\s+with|withheld\s+(?:at|under|per|by)|deducted\s+(?:at|under|per|by)|applied\s+(?:at|under|per|by)|still\s+(?:applies|apply|uses|use|withholds|withhold|operates|operate|follows|follow)|applies|uses|follows|governs|continues?\s+(?:to\s+)?(?:withhold|apply|use|operate|follow))\b|(?<!\p{L})(?:theo|căn\s+cứ(?:\s+vào)?|dựa\s+trên|phù\s+hợp\s+với|vẫn\s+(?:áp\s+dụng|khấu\s+trừ|dùng|thực\s+hiện)|áp\s+dụng|tiếp\s+tục\s+(?:áp\s+dụng|khấu\s+trừ)))\s*(?:(?:the\s+)?(?:decree|law|circular|nghị\s+định|luật|thông\s+tư)\s+)?(?:no\.?\s*)?$/iu;
 const HIST_OPERATIVE_SUFFIX_RE =
   /^\s*(?:\b(?:governs?|still\s+applies|applies|remains?\s+(?:in\s+force|operative|effective|applicable))\b|(?<!\p{L})(?:vẫn\s+(?:còn\s+)?(?:có\s+hiệu\s+lực|áp\s+dụng)|đang\s+có\s+hiệu\s+lực))/iu;
-const HIST_BETWEEN_OPERATIVE_VERB_RE =
-  /(?:\b(?:withholds?|withheld|withholding|deducts?|deducted|deducting|appl(?:y|ies|ied|ying)|uses?|using|follows?|operat(?:es?|ing)|governs?|continues?|still|under|pursuant|accordance|based|per|not|but|however|yet|while|whereas)\b|(?<!\p{L})(?:khấu\s+trừ|áp\s+dụng|dùng|thực\s+hiện|theo|căn\s+cứ|dựa\s+trên|phù\s+hợp|tiếp\s+tục|vẫn|nhưng|tuy\s+nhiên|không)(?!\p{L}))/iu;
+const HIST_BETWEEN_OPERATIVE_VERB_GLOBAL_RE =
+  /(?:\b(?:withholds?|withheld|withholding|deducts?|deducted|deducting|appl(?:y|ies|ied|ying)|uses?|using|follows?|operat(?:es?|ing)|governs?|continues?|still|under|pursuant|accordance|based|per|not|but|however|yet|while|whereas)\b|(?<!\p{L})(?:khấu\s+trừ|áp\s+dụng|dùng|thực\s+hiện|theo|căn\s+cứ|dựa\s+trên|phù\s+hợp|tiếp\s+tục|vẫn|nhưng|tuy\s+nhiên|không)(?!\p{L}))/giu;
+const HIST_CESSATION_PREFIX_RE =
+  /(?:\b(?:ceased|ceases|cease)\s+to|\bno\s+longer|\bdiscontinued|\bended|\babolished|(?<!\p{L})(?:không\s+còn|chấm\s+dứt|ngừng|hết\s+hiệu\s+lực))\s*$/iu;
+const HIST_CESSATION_VERB_RE =
+  /^(?:appl(?:y|ies|ied|ying)|operat(?:es?|ing)|áp\s+dụng|thực\s+hiện)$/iu;
 const HIST_FORWARD_VERB_RE =
   /(?:\breplac(?:e|es|ed|ing)\b|\bsupersed(?:e|es|ed|ing)\b|\brepeal(?:s|ed|ing)?\b|(?<!\p{L})(?:thay\s+thế|bãi\s+bỏ)(?!\p{L}))/giu;
 const HIST_PASSIVE_VERB_RE =
-  /(?:(?:(?:was|is|has\s+been)\s+)?(?:replaced|superseded|repealed)\s+by|được\s+thay\s+thế\s+bởi|bị\s+bãi\s+bỏ\s+(?:bởi|theo)|thay\s+thế\s+bởi)/giu;
+  /(?:(?:(?:was|is|has\s+been)\s+)?(?:replaced|superseded|repealed)\s+by|(?:đã\s+)?(?:được\s+)?thay\s+thế\s+(?:bởi|bằng)|(?:đã\s+)?bị\s+bãi\s+bỏ\s+(?:bởi|theo|bằng))/giu;
 const HIST_NEGATED_REPLACE_VERB_PREFIX_RE =
   /(?:\b(?:not|never|cannot|can['’]t|won['’]t|doesn['’]t|don['’]t|didn['’]t|hasn['’]t|haven['’]t)\b|(?<!\p{L})(?:không|chưa)(?!\p{L}))(?:\s+(?:yet|been|được|bị|còn|hề))*\s*$/iu;
+
+function hasPositionInRange(sortedPositions, start, end) {
+  if (sortedPositions.length === 0 || start >= end) return false;
+  let lo = 0;
+  let hi = sortedPositions.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sortedPositions[mid] < start) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < sortedPositions.length && sortedPositions[lo] < end;
+}
 
 function isClauseHistoricalReplacement(
   clause,
@@ -895,6 +924,21 @@ function isClauseHistoricalReplacement(
   }
   if (expiredOccurrences.length === 0) return false;
 
+  // Precompute all operative-verb positions once per clause in O(clause.length) time
+  // so every forward/passive replacement verb check runs in O(log M) without rescanning spans.
+  const operativePositions = [];
+  HIST_BETWEEN_OPERATIVE_VERB_GLOBAL_RE.lastIndex = 0;
+  let om;
+  while ((om = HIST_BETWEEN_OPERATIVE_VERB_GLOBAL_RE.exec(clause)) !== null) {
+    if (
+      HIST_CESSATION_VERB_RE.test(om[0]) &&
+      HIST_CESSATION_PREFIX_RE.test(clause.slice(Math.max(0, om.index - 32), om.index))
+    ) {
+      continue;
+    }
+    operativePositions.push(om.index);
+  }
+
   let fwdPtr = 0;
   let bwdPtr = 0;
   return expiredOccurrences.every(({ idx: expiredIdx, len: expiredLen }, occPos) => {
@@ -922,10 +966,10 @@ function isClauseHistoricalReplacement(
       let m;
       while ((m = HIST_FORWARD_VERB_RE.exec(span)) !== null) {
         const beforeVerb = span.slice(Math.max(0, m.index - 40), m.index);
-        const afterVerb = span.slice(m.index + m[0].length);
+        const verbAbsEnd = earliestRepIdx + m.index + m[0].length;
         if (
           !HIST_NEGATED_REPLACE_VERB_PREFIX_RE.test(beforeVerb) &&
-          !HIST_BETWEEN_OPERATIVE_VERB_RE.test(afterVerb)
+          !hasPositionInRange(operativePositions, verbAbsEnd, expiredIdx)
         ) {
           return true;
         }
@@ -947,18 +991,17 @@ function isClauseHistoricalReplacement(
       let repCursor = bwdPtr;
       let m;
       while ((m = HIST_PASSIVE_VERB_RE.exec(span)) !== null) {
-        const verbAbsEnd = spanStart + m.index + m[0].length;
+        const verbAbsStart = spanStart + m.index;
+        const verbAbsEnd = verbAbsStart + m[0].length;
         while (repCursor < bwdEnd && repIndexes[repCursor].idx < verbAbsEnd) {
           repCursor += 1;
         }
         if (repCursor >= bwdEnd) break;
-        const beforeVerb = span.slice(0, m.index);
-        const beforeVerbTail = beforeVerb.slice(Math.max(0, beforeVerb.length - 40));
-        const afterVerb = clause.slice(verbAbsEnd, repIndexes[repCursor].idx);
+        const beforeVerbTail = span.slice(Math.max(0, m.index - 40), m.index);
         if (
           !HIST_NEGATED_REPLACE_VERB_PREFIX_RE.test(beforeVerbTail) &&
-          !HIST_BETWEEN_OPERATIVE_VERB_RE.test(beforeVerb) &&
-          !HIST_BETWEEN_OPERATIVE_VERB_RE.test(afterVerb)
+          !hasPositionInRange(operativePositions, spanStart, verbAbsStart) &&
+          !hasPositionInRange(operativePositions, verbAbsEnd, repIndexes[repCursor].idx)
         ) {
           return true;
         }
@@ -1013,8 +1056,8 @@ function classifyExpiredCitationContext(
       ? new RegExp(`(?:${replacementIdList.map(escapeRegexLiteral).join("|")})`, "gi")
       : null;
 
-  const classifySingle = (clause) => {
-    if (isClauseArt53Transitional(clause, docNumberOrUri, validDate)) {
+  const classifySingle = (clause, nextClause = null) => {
+    if (isClauseArt53Transitional(clause, docNumberOrUri, validDate, nextClause)) {
       return "TRANSITIONAL";
     }
     if (
@@ -1027,6 +1070,13 @@ function classifyExpiredCitationContext(
       )
     ) {
       return "HISTORICAL_REFERENCE";
+    }
+    return null;
+  };
+
+  const nextNonEmptyClause = (clauseList, idx) => {
+    for (let j = idx + 1; j < clauseList.length; j += 1) {
+      if (clauseList[j]) return clauseList[j];
     }
     return null;
   };
@@ -1048,7 +1098,7 @@ function classifyExpiredCitationContext(
         const clause = paraState.normalizedClauses[idx];
         if (!clause || !expiredIdRe.test(clause)) continue;
         matchingCount += 1;
-        const status = classifySingle(clause);
+        const status = classifySingle(clause, nextNonEmptyClause(paraState.normalizedClauses, idx));
         clauseStatusMap.set(idx, status);
         if (status === null) {
           allValid = false;
@@ -1065,11 +1115,13 @@ function classifyExpiredCitationContext(
   const normalizedClaim = normalizeCitationText(claimText || "").toLowerCase();
   if (!normalizedClaim) return null;
   const clauses = splitLegalClauses(normalizedClaim);
-  const matchingClauses = clauses.filter((c) => expiredIdRe.test(c));
-  if (matchingClauses.length === 0) return null;
-
-  const statuses = matchingClauses.map(classifySingle);
-  if (statuses.some((s) => s === null)) {
+  const statuses = [];
+  for (let idx = 0; idx < clauses.length; idx += 1) {
+    const clause = clauses[idx];
+    if (!clause || !expiredIdRe.test(clause)) continue;
+    statuses.push(classifySingle(clause, nextNonEmptyClause(clauses, idx)));
+  }
+  if (statuses.length === 0 || statuses.some((s) => s === null)) {
     return null;
   }
   return statuses.includes("TRANSITIONAL") ? "TRANSITIONAL" : "HISTORICAL_REFERENCE";
@@ -4644,7 +4696,7 @@ function auditPolicyClauses(text, asOfDate) {
     const residentTokenRe =
       /(?<![\p{L}\p{N}])resident(?![\p{L}\p{N}])|(?<!\p{L})cư\s+trú(?!\p{L})/iu;
     const bridgedRateSuffix =
-      "(?:\\s+(?:\\d+(?:[.,]\\d+)?\\s*%\\s*(?:(?:tax|thuế)\\s+)?(?:(?:resident|non[-_ ]?resident|cư\\s+trú|không\\s+cư\\s+trú)\\s+)?(?:vat|gtgt|pit|tncn)|(?:vat|gtgt|pit|tncn)\\s*(?:(?:resident|non[-_ ]?resident|cư\\s+trú|không\\s+cư\\s+trú)\\s+)?(?::\\s*|\\s+)\\d+(?:[.,]\\d+)?\\s*%)\\s*(?:\\+|&|\\/|\\band\\b|và|,))?";
+      "(?:\\s+(?:(?:goods|lowest|minimum|transport)\\s+(?:(?:tax|withholding)\\s+)?rates?|mức\\s+(?:(?:thuế|khấu\\s+trừ)\\s+)?(?:hàng\\s+hóa|vận\\s+tải|thấp\\s+nhất)))?(?:\\s*\\()?(?:\\s*(?:\\d+(?:[.,]\\d+)?\\s*%\\s*(?:(?:tax|thuế)\\s+)?(?:(?:resident|non[-_ ]?resident|cư\\s+trú|không\\s+cư\\s+trú)\\s+)?(?:vat|gtgt|pit|tncn)|(?:vat|gtgt|pit|tncn)\\s*(?:(?:resident|non[-_ ]?resident|cư\\s+trú|không\\s+cư\\s+trú)\\s+)?(?::\\s*|\\s+)\\d+(?:[.,]\\d+)?\\s*%)\\s*(?:\\+|&|\\/|\\band\\b|và|,))?";
     const prohibitedLowPrefixRe = new RegExp(
       `(?:\\b(?:must\\s+not|shall\\s+not|may\\s+not|do(?:es)?\\s+not|will\\s+not|cannot|can['’]t|won['’]t|never|not|prohibit(?:s|ed)?|not\\s+allowed\\s+to)\\b|\\binstead\\s+of\\b|\\brather\\s+than\\b|(?<!\\p{L})(?:không\\s+(?:được|áp\\s+dụng|dùng|cho\\s+phép|phải|theo)|cấm(?:\\s+áp\\s+dụng)?|thay\\s+vì|chứ\\s+không)(?!\\p{L}))(?:\\s+(?:default(?:ing)?\\s+to|apply(?:ing)?|us(?:e|ing)|be\\s+withheld\\s+at|applying|at|the|theo|mức)){0,5}${bridgedRateSuffix}\\s*$`,
       "iu"
@@ -4655,11 +4707,17 @@ function auditPolicyClauses(text, asOfDate) {
       `(?:\\b(?:not|never|without|no|don['’]t|doesn['’]t|won['’]t|can['’]t|cannot|do\\s+not|does\\s+not|will\\s+not|shall\\s+not|must\\s+not|has\\s+not|have\\s+not)\\b|\\binstead\\s+of\\b|\\brather\\s+than\\b|(?<!\\p{L})(?:không|chưa|thay\\s+vì|chứ\\s+không)(?!\\p{L}))(?:\\s+(?:the|a|an|be|being|to|at|by|for|on|in|of|apply|applies|applied|applying|use|uses|used|using|withhold|withholds|withheld|withholding|deduct|deducts|deducted|deducting|default|defaulting|charge|charging|áp\\s+dụng|khấu\\s+trừ|dùng|sử\\s+dụng|theo|bằng|ở|tại|mức|phải|cần|được|thu)){0,6}${bridgedRateSuffix}\\s*$`,
       "iu"
     );
+    const sharedPitSuffixRe =
+      /(\d+(?:[.,]\d+)?\s*%)\s*\(?(resident|non[-_ ]?resident|cư\s+trú|không\s+cư\s+trú)\)?\s*(?:\/|;|,|\band\b|\bor\b|và|hoặc)\s*(\d+(?:[.,]\d+)?\s*%)\s*\(?(resident|non[-_ ]?resident|cư\s+trú|không\s+cư\s+trú)\)?\s*(pit|tncn)(?![\p{L}\p{N}])/giu;
+    const sharedPitPrefixRe =
+      /(?<![\p{L}\p{N}])(pit|tncn)\s*(?::\s*|\s+)(\d+(?:[.,]\d+)?\s*%)\s*\(?(resident|non[-_ ]?resident|cư\s+trú|không\s+cư\s+trú)\)?\s*(?:\/|;|,|\band\b|\bor\b|và|hoặc)\s*(\d+(?:[.,]\d+)?\s*%)\s*\(?(resident|non[-_ ]?resident|cư\s+trú|không\s+cư\s+trú)\)?/giu;
     const taxRateTokenRe =
       /(?:(\d+(?:[.,]\d+)?)\s*%\s*(?:(?:tax|thuế)\s+)?(?:(?:resident|non[-_ ]?resident|cư\s+trú|không\s+cư\s+trú)\s+)?(vat|gtgt|pit|tncn)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])(vat|gtgt|pit|tncn)\s*(?:(?:resident|non[-_ ]?resident|cư\s+trú|không\s+cư\s+trú)\s+)?(?::\s*|\s+)(\d+(?:[.,]\d+)?)\s*%)/giu;
 
     const extractUnnegatedTaxRates = (str, negPrefixRe) => {
-      const normalized = normalizeCitationText(str || "");
+      const normalized = normalizeCitationText(str || "")
+        .replace(sharedPitSuffixRe, "$1 $2 $5 / $3 $4 $5")
+        .replace(sharedPitPrefixRe, "$2 $3 $1 / $4 $5 $1");
       const vatRates = [];
       const pitRates = [];
       let hasLowNumericRate = false;
@@ -4768,10 +4826,13 @@ function auditPolicyClauses(text, asOfDate) {
         cells.every((c) => /^:?-{2,}:?$/.test(c));
       const classifyHeader = (cell) => {
         const norm = normalizeCitationText(cell).toLowerCase();
-        const isVat = /\bvat\b|gtgt|giá\s+trị\s+gia\s+tăng/iu.test(norm);
-        const isPit = /\bpit\b|tncn|thu\s+nhập\s+cá\s+nhân/iu.test(norm);
-        if (isVat && !isPit) return "vat";
-        if (isPit && !isVat) {
+        const vatMatch = /\bvat\b|gtgt|giá\s+trị\s+gia\s+tăng/iu.exec(norm);
+        const pitMatch = /\bpit\b|tncn|thu\s+nhập\s+cá\s+nhân/iu.exec(norm);
+        if (vatMatch && pitMatch) {
+          return vatMatch.index < pitMatch.index ? "vat_pit" : "pit_vat";
+        }
+        if (vatMatch) return "vat";
+        if (pitMatch) {
           const nonResMatch = nonResTokenRe.exec(norm);
           const withoutNonRes = norm.replace(nonResTokenGlobalRe, (match) => " ".repeat(match.length));
           const resMatch = residentTokenRe.exec(withoutNonRes);
@@ -4805,6 +4866,22 @@ function auditPolicyClauses(text, asOfDate) {
           return isNonResSlot ? `${full} non-resident PIT` : `${full} PIT`;
         });
       };
+      const labelCombinedVatPitCell = (cell, vatFirst) => {
+        if (/(?:\bvat\b|\bpit\b|gtgt|tncn)/iu.test(normalizeCitationText(cell))) {
+          return cell;
+        }
+        let idx = 0;
+        return cell.replace(barePctRe, (full) => {
+          let label;
+          if (vatFirst) {
+            label = idx === 0 ? "VAT" : idx === 1 ? "PIT" : "non-resident PIT";
+          } else {
+            label = idx === 0 ? "PIT" : "VAT";
+          }
+          idx += 1;
+          return `${full} ${label}`;
+        });
+      };
 
       for (let i = 0; i + 1 < docLines.length; i += 1) {
         const headerCells = splitCells(docLines[i]);
@@ -4828,6 +4905,10 @@ function auditPolicyClauses(text, asOfDate) {
               labeledParts.push(cell);
             } else if (role === "vat") {
               labeledParts.push(cell.replace(barePctRe, "$1 VAT"));
+            } else if (role === "vat_pit") {
+              labeledParts.push(labelCombinedVatPitCell(cell, true));
+            } else if (role === "pit_vat") {
+              labeledParts.push(labelCombinedVatPitCell(cell, false));
             } else if (role === "pit_non_resident") {
               labeledParts.push(cell.replace(barePctRe, "$1 non-resident PIT"));
             } else if (role === "pit_res_then_nonres") {
