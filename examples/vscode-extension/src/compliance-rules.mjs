@@ -678,11 +678,24 @@ const ART53_DECREE_248_RE = /\b248\/2026(?:\/n[đd]-cp)?\b|vn\/nd\/2026\/248-nd-
 const ART53_ARTICLE_RE = /(?:điều\s+53|\bart(?:icle)?\.?\s*53\b)/iu;
 const ART53_TRANSITION_WORD_RE = /(?:chuyển\s+tiếp|\btransition(?:al)?\b)/iu;
 
-const REPEAL_BEFORE_DIRECT_OBJ_RE =
-  /(?<!(?:không|chưa|\bnot|\bnever|n't)\s+)(?:thay\s+thế(?:\s+cho)?|bãi\s+bỏ|\breplac(?:es?|ed|ing)\b|\bsupersed(?:es?|ed|ing)\b|\brepeal(?:s|ed|ing)\b)\s+(?:(?:toàn\s+bộ|các|the|former|old|prior|legacy)\s+){0,3}(?:(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})(?:\s*,\s*(?:và|and)\s+|\s*,\s*|\s+(?:và|and)\s+)){0,6}(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?$/iu;
+const STATUTE_TYPE_PREFIX_SRC =
+  "(?:nghị\\s+định|luật|thông\\s+tư|quyết\\s+định|decrees?|laws?|circulars?|decisions?)(?:\\s+số|\\s+nos?\\.?)?";
+const STATUTE_DATE_ISSUER_SUFFIX_SRC =
+  "(?:\\s+của\\s+(?:chính\\s+phủ|quốc\\s+hội))?(?:\\s+(?:ngày\\s+\\d{1,2}(?:\\/\\d{1,2}\\/|\\s+tháng\\s+\\d{1,2}\\s+năm\\s+)\\d{4}|dated\\s+[a-z0-9,/-]{4,24}))?(?:\\s+của\\s+(?:chính\\s+phủ|quốc\\s+hội))?";
+const STATUTE_REF_TOKEN_SRC =
+  "(?:\\d{1,4}\\/\\d{4}\\/[a-zđ0-9-]+|vn\\/[a-z0-9_-]+(?:\\/[a-z0-9_-]+){1,4})";
+const STATUTE_LIST_SEP_SRC =
+  "(?:\\s*,\\s*(?:và|and)\\s+|\\s*,\\s*|\\s+(?:và|and)\\s+)";
 
-const REPEAL_AFTER_SUBJECT_RE =
-  /^(?:(?:\s*,\s*(?:và|and)\s+|\s*,\s*|\s+(?:và|and)\s+)(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})){0,6}(?:\s*(?:về\s+[^,;()]{2,40}|của\s+chính\s+phủ|của\s+quốc\s+hội|\([^)]{1,30}\)))?\s*(?:\(\s*)?(?:(?:đã\s+|sẽ\s+)?hết\s+hiệu\s+lực|(?:đã\s+|sẽ\s+)?(?:được|bị)\s+(?:bãi\s+bỏ|thay\s+thế|thay\s+bằng)|(?:thay\s+thế|bãi\s+bỏ)\s+bởi|(?:->|→)\s*(?:(?:nghị\s+định|luật|thông\s+tư|quyết\s+định|decree|law|circular|decision)(?:\s+số|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})|(?:is|are|was|were|has\s+been|have\s+been|will\s+be)?\s*(?:replaced\s+by|superseded\s+by|repealed(?:\s+by)?|expired|no\s+longer\s+(?:in\s+effect|effective|applicable)))/iu;
+const REPEAL_BEFORE_DIRECT_OBJ_RE = new RegExp(
+  `(?<!(?:không|chưa|\\bnot|\\bnever|n't)\\s+)(?:thay\\s+thế(?:\\s+cho)?|bãi\\s+bỏ|\\breplac(?:es?|ed|ing)\\b|\\bsupersed(?:es?|ed|ing)\\b|\\brepeal(?:s|ed|ing)\\b)\\s+(?:(?:toàn\\s+bộ|các|the|former|old|prior|legacy)\\s+){0,3}(?:(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}${STATUTE_DATE_ISSUER_SUFFIX_SRC}${STATUTE_LIST_SEP_SRC}){0,6}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?$`,
+  "iu"
+);
+
+const REPEAL_AFTER_SUBJECT_RE = new RegExp(
+  `^${STATUTE_DATE_ISSUER_SUFFIX_SRC}(?:${STATUTE_LIST_SEP_SRC}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}${STATUTE_DATE_ISSUER_SUFFIX_SRC}){0,6}(?:\\s*(?:về\\s+(?:(?!(?<![\\p{L}\\p{M}\\p{N}])(?:chưa|không|vẫn)(?![\\p{L}\\p{M}\\p{N}]))[^,;()]){2,45}|\\([^)]{1,30}\\)))?\\s*(?:\\(\\s*)?(?:(?:đã\\s+|sẽ\\s+)?hết\\s+hiệu\\s+lực|(?:đã\\s+|sẽ\\s+)?(?:được|bị)\\s+(?:bãi\\s+bỏ|thay\\s+thế|thay\\s+bằng)|(?:thay\\s+thế|bãi\\s+bỏ)\\s+bởi|(?:->|→)\\s*(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}|(?:is|are|was|were|has\\s+been|have\\s+been|will\\s+be)?\\s*(?:replaced\\s+by|superseded\\s+by|repealed(?:\\s+by)?|expired|no\\s+longer\\s+(?:in\\s+effect|effective|applicable)))`,
+  "iu"
+);
 
 const HISTORICAL_STATUTE_CUE_RE =
   /(?:(?<![\p{L}\p{M}\p{N}])(?:trước\s+đây|cũ)(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously|prior)\b)/iu;

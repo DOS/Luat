@@ -865,6 +865,9 @@ function splitClausePreservingNumbers(clause) {
 const FEE_OR_TAX_LINE_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:ph[ií]|l[eệ]\s+ph[ií]|thu[eế]|vat|fee|charges?|tax|commission)(?![\p{L}\p{M}\p{N}])/iu;
 
+const INSTALMENT_CONTINUATION_RE =
+  /(?<![\p{L}\p{M}\p{N}])(?:[đd][oợ]t|l[aầ]n|k[yỳ]|tranche|instal(?:l)?ment|phase|batch)\s*(?:#\s*)?\d+(?![\p{L}\p{M}\p{N}])/iu;
+
 function buildScanLineIndex(text) {
   const lines = [];
   const lineStarts = [];
@@ -894,7 +897,8 @@ function buildScanLineIndex(text) {
         !isBalance &&
         (extractVndAmounts(line).length > 0 || extractUsdAmounts(line).length > 0);
       const isFee = hasAmount && FEE_OR_TAX_LINE_RE.test(line);
-      cached = { line, isBlank, isBalance, hasAmount, isFee };
+      const isInstalment = !isBlank && !isBalance && INSTALMENT_CONTINUATION_RE.test(line);
+      cached = { line, isBlank, isBalance, hasAmount, isFee, isInstalment };
       metaCache[li] = cached;
     }
     return cached;
@@ -972,16 +976,31 @@ function isAmountInTransactionContext(
     const isAmountlessNonBalance = (s) =>
       !NON_TX_BALANCE_RE.test(s) && !hasMonetaryAmount(s);
 
-    // Same-line preceding clause/sentence (separated by ';' or '.', never crossing newline)
+    const isCurrentInstalment = INSTALMENT_CONTINUATION_RE.test(clause);
+
+    // Same-line preceding clause/sentence (separated by ';' or '.', never crossing newline).
+    // For instalment continuations ("đợt 2: 500 triệu"), walk back through up to 4 contiguous
+    // non-balance clauses so "Chuyển khoản đợt 1: 5 triệu; đợt 2: 500 triệu" inherits context.
     let prevPos = clauseStart - 1;
-    while (prevPos >= 0 && /[ \t.;]/.test(text[prevPos])) {
-      prevPos -= 1;
-    }
-    if (prevPos >= 0 && text[prevPos] !== "\n" && text[prevPos] !== "\r") {
-      const { clause: prevNeighbor } = extractClauseBoundsAt(text, prevPos);
-      if (isAmountlessNonBalance(prevNeighbor) && contextRe.test(prevNeighbor)) {
+    const maxSameLineSteps = isCurrentInstalment ? 4 : 1;
+    for (let step = 0; step < maxSameLineSteps; step += 1) {
+      while (prevPos >= 0 && /[ \t.;]/.test(text[prevPos])) {
+        prevPos -= 1;
+      }
+      if (prevPos < 0 || text[prevPos] === "\n" || text[prevPos] === "\r") {
+        break;
+      }
+      const { clause: prevNeighbor, start: prevStart } = extractClauseBoundsAt(text, prevPos);
+      if (NON_TX_BALANCE_RE.test(prevNeighbor)) {
+        break;
+      }
+      if (contextRe.test(prevNeighbor) && (isCurrentInstalment || !hasMonetaryAmount(prevNeighbor))) {
         return true;
       }
+      if (!isCurrentInstalment || !INSTALMENT_CONTINUATION_RE.test(prevNeighbor)) {
+        break;
+      }
+      prevPos = prevStart - 1;
     }
     // Same-line following clause/sentence (separated by ';' or '.', never crossing newline)
     let nextPos = clauseEnd;
@@ -1005,9 +1024,12 @@ function isAmountInTransactionContext(
         const meta = idx.getLineMeta(li);
         if (meta.isBlank) break; // blank line ends paragraph block
         if (meta.isBalance) break;
+        if (dir === -1 && isCurrentInstalment && contextRe.test(meta.line)) {
+          return true;
+        }
         if (meta.hasAmount) {
-          if (meta.isFee) {
-            continue; // step over ancillary fee/tax line (e.g. "Phí: 11.000 VND")
+          if (meta.isFee || (dir === -1 && isCurrentInstalment && meta.isInstalment)) {
+            continue; // step over ancillary fee/tax or prior instalment lines
           }
           break;
         }
@@ -1020,11 +1042,24 @@ function isAmountInTransactionContext(
   return Boolean(allowSectorFallback && !NON_TX_BALANCE_RE.test(clause));
 }
 
-const REPEAL_BEFORE_DIRECT_OBJ_RE =
-  /(?<!(?:kh[oô]ng|ch[uư]a|\bnot|\bnever|n't)\s+)(?:thay\s+th[eế](?:\s+cho)?|b[aã]i\s+b[oỏ]|\breplac(?:es?|ed|ing)\b|\bsupersed(?:es?|ed|ing)\b|\brepeal(?:s|ed|ing)\b)\s+(?:(?:to[aà]n\s+b[oộ]|c[aá]c|the|former|old|prior|legacy)\s+){0,3}(?:(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})(?:\s*,\s*(?:v[aà]|and)\s+|\s*,\s*|\s+(?:v[aà]|and)\s+)){0,6}(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?$/iu;
+const STATUTE_TYPE_PREFIX_SRC =
+  "(?:ngh[iị]\\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\\s+t[uư]|quy[eế]t\\s+[đd][iị]nh|decrees?|laws?|circulars?|decisions?)(?:\\s+s[oố]|\\s+nos?\\.?)?";
+const STATUTE_DATE_ISSUER_SUFFIX_SRC =
+  "(?:\\s+c[uủ]a\\s+(?:ch[ií]nh\\s+ph[uủ]|qu[oố]c\\s+h[oộ]i))?(?:\\s+(?:ng[aà]y\\s+\\d{1,2}(?:\\/\\d{1,2}\\/|\\s+th[aá]ng\\s+\\d{1,2}\\s+n[aă]m\\s+)\\d{4}|dated\\s+[a-z0-9,/-]{4,24}))?(?:\\s+c[uủ]a\\s+(?:ch[ií]nh\\s+ph[uủ]|qu[oố]c\\s+h[oộ]i))?";
+const STATUTE_REF_TOKEN_SRC =
+  "(?:\\d{1,4}\\/\\d{4}\\/[a-zđ0-9-]+|vn\\/[a-z0-9_-]+(?:\\/[a-z0-9_-]+){1,4})";
+const STATUTE_LIST_SEP_SRC =
+  "(?:\\s*,\\s*(?:v[aà]|and)\\s+|\\s*,\\s*|\\s+(?:v[aà]|and)\\s+)";
 
-const REPEAL_AFTER_SUBJECT_RE =
-  /^(?:(?:\s*,\s*(?:v[aà]|and)\s+|\s*,\s*|\s+(?:v[aà]|and)\s+)(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})){0,6}(?:\s*(?:v[eề]\s+[^,;()]{2,40}|c[uủ]a\s+ch[ií]nh\s+ph[uủ]|c[uủ]a\s+qu[oố]c\s+h[oộ]i|\([^)]{1,30}\)))?\s*(?:\(\s*)?(?:(?:[đd][aã]\s+|s[eẽ]\s+)?h[eế]t\s+hi[eệ]u\s+l[uự]c|(?:[đd][aã]\s+|s[eẽ]\s+)?(?:[đd][uư][oợ]c|b[iị])\s+(?:b[aã]i\s+b[oỏ]|thay\s+th[eế]|thay\s+b[aằ]ng)|(?:thay\s+th[eế]|b[aã]i\s+b[oỏ])\s+b[oở]i|(?:->|→)\s*(?:(?:ngh[iị]\s+[đd][iị]nh|lu[aậ]t|th[oô]ng\s+t[uư]|quy[eế]t\s+[đd][iị]nh|decree|law|circular|decision)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:\d{1,4}\/\d{4}\/[a-zđ0-9-]+|vn\/[a-z0-9_-]+(?:\/[a-z0-9_-]+){1,4})|(?:is|are|was|were|has\s+been|have\s+been|will\s+be)?\s*(?:replaced\s+by|superseded\s+by|repealed(?:\s+by)?|expired|no\s+longer\s+(?:in\s+effect|effective|applicable)))/iu;
+const REPEAL_BEFORE_DIRECT_OBJ_RE = new RegExp(
+  `(?<!(?:kh[oô]ng|ch[uư]a|\\bnot|\\bnever|n't)\\s+)(?:thay\\s+th[eế](?:\\s+cho)?|b[aã]i\\s+b[oỏ]|\\breplac(?:es?|ed|ing)\\b|\\bsupersed(?:es?|ed|ing)\\b|\\brepeal(?:s|ed|ing)\\b)\\s+(?:(?:to[aà]n\\s+b[oộ]|c[aá]c|the|former|old|prior|legacy)\\s+){0,3}(?:(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}${STATUTE_DATE_ISSUER_SUFFIX_SRC}${STATUTE_LIST_SEP_SRC}){0,6}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?$`,
+  "iu"
+);
+
+const REPEAL_AFTER_SUBJECT_RE = new RegExp(
+  `^${STATUTE_DATE_ISSUER_SUFFIX_SRC}(?:${STATUTE_LIST_SEP_SRC}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}${STATUTE_DATE_ISSUER_SUFFIX_SRC}){0,6}(?:\\s*(?:v[eề]\\s+(?:(?!(?<![\\p{L}\\p{M}\\p{N}])(?:ch[uư]a|kh[oô]ng|v[aẫ]n)(?![\\p{L}\\p{M}\\p{N}]))[^,;()]){2,45}|\\([^)]{1,30}\\)))?\\s*(?:\\(\\s*)?(?:(?:[đd][aã]\\s+|s[eẽ]\\s+)?h[eế]t\\s+hi[eệ]u\\s+l[uự]c|(?:[đd][aã]\\s+|s[eẽ]\\s+)?(?:[đd][uư][oợ]c|b[iị])\\s+(?:b[aã]i\\s+b[oỏ]|thay\\s+th[eế]|thay\\s+b[aằ]ng)|(?:thay\\s+th[eế]|b[aã]i\\s+b[oỏ])\\s+b[oở]i|(?:->|→)\\s*(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}|(?:is|are|was|were|has\\s+been|have\\s+been|will\\s+be)?\\s*(?:replaced\\s+by|superseded\\s+by|repealed(?:\\s+by)?|expired|no\\s+longer\\s+(?:in\\s+effect|effective|applicable)))`,
+  "iu"
+);
 
 const HISTORICAL_STATUTE_CUE_RE =
   /(?:(?<![\p{L}\p{M}\p{N}])(?:tr[uư][oớ]c\s+[đd][aâ]y|c[uũ])(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously|prior)\b)/iu;
@@ -2726,10 +2761,10 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
             platform_withholding_active: true,
           }
         : {
-            tax_administration_law: "38/2019/QH14",
+            tax_administration_law: asOfDate >= "2020-07-01" ? "38/2019/QH14" : null,
             tax_withholding_decree: null,
-            ecommerce_decree: "52/2013/NĐ-CP",
-            ecommerce_amending_decree: "85/2021/NĐ-CP",
+            ecommerce_decree: asOfDate >= "2013-07-01" ? "52/2013/NĐ-CP" : null,
+            ecommerce_amending_decree: asOfDate >= "2022-01-01" ? "85/2021/NĐ-CP" : null,
             effective_date: null,
             platform_withholding_active: false,
           }

@@ -2584,9 +2584,12 @@ describe("End-to-end offline extension integration against loopback mock server"
     assert.equal(attached117.length, 1);
     assert.equal(attached117[0].quickFix, null);
 
-    // Historical replacement notes (including parenthetical & legacy rules) downgrade to information with quickFix: null
+    // Historical replacement notes (including plurals, issue dates, parenthetical & legacy rules) downgrade to information with quickFix: null
     for (const histSample of [
       "Nghị định 252/2026/NĐ-CP thay thế Nghị định 117/2025/NĐ-CP từ 01/07/2026.",
+      "Decree 252/2026/NĐ-CP replaces Decrees 126/2020/NĐ-CP and 117/2025/NĐ-CP.",
+      "Nghị định 117/2025/NĐ-CP ngày 09/06/2025 hết hiệu lực từ 01/07/2026.",
+      "Nghị định 252/2026/NĐ-CP thay thế Nghị định 126/2020/NĐ-CP ngày 19/10/2020 và Nghị định 117/2025/NĐ-CP ngày 09/06/2025.",
       "Decree 117/2025/NĐ-CP (replaced by Decree 252/2026/NĐ-CP).",
       "Nghị định 117/2025/NĐ-CP (được thay thế bởi Nghị định 252/2026/NĐ-CP).",
       "Decree 01/2021/NĐ-CP (replaced by 168/2025/NĐ-CP).",
@@ -2594,9 +2597,11 @@ describe("End-to-end offline extension integration against loopback mock server"
       const h = analyzeComplianceDocument(histSample, { asOfDate: "2026-07-01" }).filter(
         (f) => f.code === "SUPERSEDED_STATUTE"
       );
-      assert.equal(h.length, 1, `Expected 1 historical finding for: ${histSample}`);
-      assert.equal(h[0].severity, "information", `Expected information severity for: ${histSample}`);
-      assert.equal(h[0].quickFix, null, `Expected quickFix: null for: ${histSample}`);
+      assert.ok(h.length >= 1, `Expected historical finding(s) for: ${histSample}`);
+      for (const item of h) {
+        assert.equal(item.severity, "information", `Expected information severity for: ${histSample}`);
+        assert.equal(item.quickFix, null, `Expected quickFix: null for: ${histSample}`);
+      }
     }
 
     // Art. 53 transition for 52/2013 & 85/2021 through 2027-06-30 downgrades to information (error after 2027-06-30)
@@ -2650,6 +2655,7 @@ describe("End-to-end offline extension integration against loopback mock server"
       "Nghị định 252/2026/NĐ-CP không thay thế Nghị định 126/2020/NĐ-CP.",
       "Decree 252/2026/NĐ-CP does not replace Decree 126/2020/NĐ-CP.",
       "Nghị định 117/2025/NĐ-CP → khấu trừ 1% GTGT.",
+      "Nghị định 117/2025/NĐ-CP về thuế TMĐT chưa hết hiệu lực.",
       "Chúng tôi vẫn áp dụng Nghị định 117/2025/NĐ-CP cũ thay vì Nghị định 252/2026/NĐ-CP.",
     ]) {
       const f = analyzeComplianceDocument(mustBeErrorText, { asOfDate: "2026-07-01" }).filter(

@@ -1561,6 +1561,21 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     assert.equal(pre117Scan.ecommerce_legal_basis.tax_withholding_decree, null);
     assert.equal(pre117Scan.ecommerce_legal_basis.platform_withholding_active, false);
     assert.equal(pre117Scan.ecommerce_rate_schedule, undefined);
+
+    // Earlier historical dates respect lower bounds of 38/2019 (2020-07-01) and 85/2021 (2022-01-01)
+    const scan2019 = scanVietnamVerticalCompliance("Sàn TMĐT 52/2013/NĐ-CP.", {
+      vertical: "ecommerce_tax",
+      asOfDate: "2019-06-01",
+    });
+    assert.equal(scan2019.ecommerce_legal_basis.tax_administration_law, null);
+    assert.equal(scan2019.ecommerce_legal_basis.ecommerce_amending_decree, null);
+    assert.equal(scan2019.ecommerce_legal_basis.ecommerce_decree, "52/2013/NĐ-CP");
+    const scan2021 = scanVietnamVerticalCompliance("Sàn TMĐT 52/2013/NĐ-CP.", {
+      vertical: "ecommerce_tax",
+      asOfDate: "2021-06-01",
+    });
+    assert.equal(scan2021.ecommerce_legal_basis.tax_administration_law, "38/2019/QH14");
+    assert.equal(scan2021.ecommerce_legal_basis.ecommerce_amending_decree, null);
   });
 
   test("2026-07-01 Tax & E-Commerce cutover (122/2025, 248/2026, 252/2026) & Art. 53 transition + 4 PR #684 P2 accuracy fixes", () => {
@@ -1590,6 +1605,9 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     for (const validHistoricalOrTransition of [
       "Nghị định 252/2026/NĐ-CP thay thế Nghị định 117/2025/NĐ-CP, Nghị định 126/2020/NĐ-CP và Nghị định 91/2022/NĐ-CP từ ngày 01/07/2026.",
       "Decree 252/2026/NĐ-CP replaces Decree No. 117/2025/NĐ-CP.",
+      "Decree 252/2026/NĐ-CP replaces Decrees 126/2020/NĐ-CP and 117/2025/NĐ-CP.",
+      "Nghị định 117/2025/NĐ-CP ngày 09/06/2025 hết hiệu lực từ 01/07/2026.",
+      "Nghị định 252/2026/NĐ-CP thay thế Nghị định 126/2020/NĐ-CP ngày 19/10/2020 và Nghị định 117/2025/NĐ-CP ngày 09/06/2025.",
       "Decree 117/2025/NĐ-CP (replaced by Decree 252/2026/NĐ-CP) previously applied to platforms.",
       "Nghị định 117/2025/NĐ-CP (được thay thế bởi Nghị định 252/2026/NĐ-CP) áp dụng đến 30/06/2026.",
       "Under Art. 53 of Decree 248/2026/NĐ-CP, existing platforms continue applying Decree 52/2013/NĐ-CP.",
@@ -1644,6 +1662,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       ["Nghị định 252/2026/NĐ-CP không thay thế Nghị định 126/2020/NĐ-CP.", "TAX_DECREE_126_2020_SUPERSEDED"],
       ["Decree 252/2026/NĐ-CP does not replace Decree 126/2020/NĐ-CP.", "TAX_DECREE_126_2020_SUPERSEDED"],
       ["Nghị định 117/2025/NĐ-CP → khấu trừ 1% GTGT.", "ECOM_DECREE_117_2025_SUPERSEDED"],
+      ["Nghị định 117/2025/NĐ-CP về thuế TMĐT chưa hết hiệu lực.", "ECOM_DECREE_117_2025_SUPERSEDED"],
       ["Chúng tôi vẫn áp dụng Nghị định 117/2025/NĐ-CP cũ thay vì Nghị định 252/2026/NĐ-CP.", "ECOM_DECREE_117_2025_SUPERSEDED"],
     ]) {
       const res = scanVietnamVerticalCompliance(sampleText, { asOfDate: "2026-07-01" });
@@ -1735,12 +1754,24 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Phương thức: chuyển khoản\nPhí: 11.000 VND\nSố tiền: 500.000.000 VND",
       "Khách hàng chuyển khoản qua ngân hàng. Số tiền 500 triệu đồng.",
       "Chuyển khoản đợt 1: 5 triệu đồng, đợt 2: 500 triệu đồng.",
+      "Chuyển khoản đợt 1: 5 triệu đồng; đợt 2: 500 triệu đồng.",
+      "Chuyển khoản đợt 1: 5 triệu đồng\nĐợt 2: 500 triệu đồng",
       "Chuyển khoản 20.000 USD, tương đương 500 triệu đồng.",
     ]) {
       const formRes = scanVietnamVerticalCompliance(multiLineForm, { asOfDate: "2026-07-01" });
       assert.equal(formRes.decision, "HOLD", `Multi-line transfer form must preserve AML LVR/EFT: ${multiLineForm}`);
       assert.ok(formRes.findings.some((f) => f.code === "FINTECH_AML_LVR_AND_EFT_TRIGGERED"));
       assert.ok(formRes.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_REQUIRED"));
+    }
+
+    // Semicolon & newline USD instalment continuations preserve cross-border EFT detection
+    for (const usdInstalment of [
+      "International wire transfer to Singapore installment 1: USD 500; installment 2: USD 2,000.",
+      "International wire transfer to Singapore installment 1: USD 500\nInstallment 2: USD 2,000",
+    ]) {
+      const uRes = scanVietnamVerticalCompliance(usdInstalment, { asOfDate: "2026-07-01" });
+      assert.equal(uRes.decision, "HOLD", `Expected cross-border USD EFT HOLD for: ${usdInstalment}`);
+      assert.ok(uRes.findings.some((f) => f.code === "FINTECH_AML_CROSS_BORDER_EFT_TRIGGERED"));
     }
 
     // Explicit fintech_aml vertical must still flag non-balance amounts even when an unrelated AML keyword appears above a blank line
