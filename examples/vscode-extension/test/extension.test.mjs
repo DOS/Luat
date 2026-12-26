@@ -2595,6 +2595,10 @@ describe("End-to-end offline extension integration against loopback mock server"
       "Nghị định 252/2026/NĐ-CP thay thế Nghị định 126/2020/NĐ-CP được sửa đổi bởi Nghị định 91/2022/NĐ-CP.",
       "Nghị định 52/2013/NĐ-CP (sửa đổi bởi Nghị định 85/2021/NĐ-CP) đã hết hiệu lực từ 01/07/2026.",
       "Decree 248/2026/NĐ-CP replaces Decree 52/2013/NĐ-CP (as amended by Decree 85/2021/NĐ-CP).",
+      "Decree `117/2025/NĐ-CP` was replaced by Decree `252/2026/NĐ-CP`.",
+      "Decree `252/2026/NĐ-CP` replaces `126/2020/NĐ-CP` and `117/2025/NĐ-CP`.",
+      "**52/2013/NĐ-CP** đã hết hiệu lực từ 01/07/2026.",
+      "[52/2013/NĐ-CP](https://vbpl.vn/52-2013) đã hết hiệu lực từ 01/07/2026.",
       "Decree 117/2025/NĐ-CP (replaced by Decree 252/2026/NĐ-CP).",
       "Nghị định 117/2025/NĐ-CP (được thay thế bởi Nghị định 252/2026/NĐ-CP).",
       "Decree 01/2021/NĐ-CP (replaced by 168/2025/NĐ-CP).",
@@ -2619,6 +2623,18 @@ describe("End-to-end offline extension integration against loopback mock server"
     assert.equal(art53During[0].severity, "information");
     assert.equal(art53During[0].quickFix, null);
     assert.ok(art53During[0].message.includes("2027-06-30"));
+
+    for (const vnDateArt53 of [
+      "Sàn đã đăng ký trước ngày 01/7/2026 tiếp tục áp dụng Nghị định 52/2013/NĐ-CP.",
+      "Sàn đã xác nhận trước ngày 01 tháng 7 năm 2026 tiếp tục chuyển tiếp Nghị định 52/2013/NĐ-CP đến ngày 30 tháng 6 năm 2027.",
+    ]) {
+      const f = analyzeComplianceDocument(vnDateArt53, { asOfDate: "2026-12-26" }).filter(
+        (x) => x.code === "SUPERSEDED_STATUTE"
+      );
+      assert.equal(f.length, 1);
+      assert.equal(f[0].severity, "information", `Expected Art. 53 transition info for: ${vnDateArt53}`);
+      assert.equal(f[0].quickFix, null);
+    }
 
     const art53Expired = analyzeComplianceDocument(art53Text, { asOfDate: "2027-07-01" }).filter(
       (f) => f.code === "SUPERSEDED_STATUTE"

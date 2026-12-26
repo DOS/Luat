@@ -902,7 +902,7 @@ const BARE_AMOUNT_SEGMENT_RE =
   /^\s*(?:v[aà]|and|ho[aặ]c|or)?\s*(?:s[oố]\s+ti[eề]n\s*[:=]?\s*)?(?:(?:vnd|vn[đd]|usd|\$|₫)\s*)?[\d.,]+(?:\s*(?:t[ỷỉ]|tri[eệ]u|tr|billion|bn|million|mn|m|vnd|vn[đd]|[đd][oồ]ng|[đd]|usd|\$|₫))*\s*$/iu;
 
 const RECIPIENT_CONTINUATION_RE =
-  /^\s*(?:v[aà]|and|ho[aặ]c|or)?\s*(?:s[oố]\s+ti[eề]n\s*[:=]?\s*)?(?:(?:vnd|vn[đd]|usd|\$|₫)\s*)?[\d.,]+(?:\s*(?:t[ỷỉ]|tri[eệ]u|tr|billion|bn|million|mn|m|vnd|vn[đd]|[đd][oồ]ng|[đd]|usd|\$|₫))+\s+(?:cho|t[oớ]i|[đd][eế]n|sang|v[aà]o|t[aạ]i|to|for|into)\s+\S/iu;
+  /(?:^\s*(?:v[aà]|and|ho[aặ]c|or)?\s*(?:s[oố]\s+ti[eề]n\s*[:=]?\s*)?(?:(?:vnd|vn[đd]|usd|\$|₫)\s*)?[\d.,]+(?:\s*(?:t[ỷỉ]|tri[eệ]u|tr|billion|bn|million|mn|m|vnd|vn[đd]|[đd][oồ]ng|[đd]|usd|\$|₫))+\s+(?:cho|t[oớ]i|[đd][eế]n|sang|v[aà]o|t[aạ]i|to|for|into)\s+\S|(?<![\p{L}\p{M}\p{N}])(?:nh[aậ]n|receiv(?:es?|ed|ing)|gets?|got)(?![\p{L}\p{M}\p{N}])|^\s*(?:v[aà]\s+|and\s+)?[^:\n]{1,40}:\s*(?:(?:vnd|vn[đd]|usd|\$|₫)\s*)?\d)/iu;
 
 function buildScanLineIndex(text) {
   const lines = [];
@@ -1164,22 +1164,29 @@ const NEGATED_ART53_TRANSITION_RE =
   /(?:kh[oô]ng\s+(?:thu[oộ]c\s+(?:di[eệ]n|tr[uư][oờ]ng\s+h[oợ]p)|[đd][uư][oợ]c\s+(?:h[uư][oở]ng|[aá]p\s+d[uụ]ng)|[aá]p\s+d[uụ]ng)\s+(?:quy\s+[đd][iị]nh\s+)?chuy[eể]n\s+ti[eế]p|h[eế]t\s+th[oờ]i\s+h[aạ]n\s+chuy[eể]n\s+ti[eế]p|(?:ch[uư]a|kh[oô]ng)\s+(?:[đd][uư][oợ]c\s+)?(?:x[aá]c\s+nh[aậ]n|[đd][aă]ng\s+k[yý])|(?:(?:\b(?:not|never)|n't)\s+(?:yet\s+)?(?:been\s+)?(?:confirmed|registered)\b)|\b(?:unregistered|unconfirmed)\b|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*53\s+)?transition(?:al)?\b)/iu;
 
 const ART53_PRE_CUTOVER_REG_RE =
-  /(?:[đd][aã]\s+(?:[đd][uư][oợ]c\s+)?(?:x[aá]c\s+nh[aậ]n|[đd][aă]ng\s+k[yý])[^.;\n]{0,50}tr[uư][oớ]c\s+(?:ng[aà]y\s+)?(?:01\/07\/2026|1\/7\/2026|2026-07-01)|(?:confirmed|registered)[^.;\n]{0,50}before\s+(?:2026-07-01|01\/07\/2026|july\s+1,?\s*2026))/iu;
+  /(?:[đd][aã]\s+(?:[đd][uư][oợ]c\s+)?(?:x[aá]c\s+nh[aậ]n|[đd][aă]ng\s+k[yý])[^.;\n]{0,50}tr[uư][oớ]c\s+(?:ng[aà]y\s+)?(?:0?1\/0?7\/2026|0?1\s+th[aá]ng\s+0?7\s+n[aă]m\s+2026|2026-07-01)|(?:confirmed|registered)[^.;\n]{0,50}before\s+(?:2026-07-01|0?1\/0?7\/2026|july\s+1,?\s*2026))/iu;
 
 const ART53_ATTACHED_TO_OLD_DECREE_RE =
   /(?:[đd]i[eề]u\s+53|\bart(?:icle)?\.?\s*53\b)\s+(?:(?:c[uủ]a|of)\s+)?(?:(?:ngh[iị]\s+[đd][iị]nh|decree)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:52\/2013|85\/2021)/iu;
 
-const ART53_END_DATE_RE = /(?:2027-06-30|30\/06\/2027|30\/6\/2027)/i;
+const ART53_END_DATE_RE =
+  /(?:2027-06-30|30\/0?6\/2027|30\s+th[aá]ng\s+0?6\s+n[aă]m\s+2027)/iu;
 const ART53_DECREE_248_RE = /\b248\/2026(?:\/n[đd]-cp)?\b/i;
 const ART53_ARTICLE_RE = /(?:[đd]i[eề]u\s+53|\bart(?:icle)?\.?\s*53\b)/iu;
 const ART53_TRANSITION_WORD_RE = /(?:chuy[eể]n\s+ti[eế]p|\btransition(?:al)?\b)/iu;
+
+function normalizeInlineDelimiters(snippet) {
+  return snippet
+    .replace(/\]\([^)\n]{1,300}\)/g, "")
+    .replace(/[`*_"'“”‘’\[\]]+/g, "");
+}
 
 function isHistoricalStatuteReference(text, matchIndex, matchLength, replacementTokens) {
   const { clause, start: clauseStart } = extractClauseBoundsAt(text, matchIndex);
   const relStart = Math.max(0, matchIndex - clauseStart);
   const relEnd = Math.min(clause.length, relStart + matchLength);
-  const before = clause.slice(0, relStart);
-  const after = clause.slice(relEnd);
+  const before = normalizeInlineDelimiters(clause.slice(0, relStart));
+  const after = normalizeInlineDelimiters(clause.slice(relEnd));
   if (REPEAL_BEFORE_DIRECT_OBJ_RE.test(before) || REPEAL_AFTER_SUBJECT_RE.test(after)) {
     return true;
   }

@@ -668,12 +668,13 @@ const NEGATED_ART53_TRANSITION_RE =
   /(?:không\s+(?:thuộc\s+(?:diện|trường\s+hợp)|được\s+(?:hưởng|áp\s+dụng)|áp\s+dụng)\s+(?:quy\s+định\s+)?chuyển\s+tiếp|hết\s+thời\s+hạn\s+chuyển\s+tiếp|(?:chưa|không)\s+(?:được\s+)?(?:xác\s+nhận|đăng\s+ký)|(?:(?:\b(?:not|never)|n't)\s+(?:yet\s+)?(?:been\s+)?(?:confirmed|registered)\b)|\b(?:unregistered|unconfirmed)\b|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*53\s+)?transition(?:al)?\b)/iu;
 
 const ART53_PRE_CUTOVER_REG_RE =
-  /(?:đã\s+(?:được\s+)?(?:xác\s+nhận|đăng\s+ký)[^.;\n]{0,50}trước\s+(?:ngày\s+)?(?:01\/07\/2026|1\/7\/2026|2026-07-01)|(?:confirmed|registered)[^.;\n]{0,50}before\s+(?:2026-07-01|01\/07\/2026|july\s+1,?\s*2026))/iu;
+  /(?:đã\s+(?:được\s+)?(?:xác\s+nhận|đăng\s+ký)[^.;\n]{0,50}trước\s+(?:ngày\s+)?(?:0?1\/0?7\/2026|0?1\s+tháng\s+0?7\s+năm\s+2026|2026-07-01)|(?:confirmed|registered)[^.;\n]{0,50}before\s+(?:2026-07-01|0?1\/0?7\/2026|july\s+1,?\s*2026))/iu;
 
 const ART53_ATTACHED_TO_OLD_DECREE_RE =
   /(?:điều\s+53|\bart(?:icle)?\.?\s*53\b)\s+(?:(?:của|of)\s+)?(?:(?:nghị\s+định|decree)(?:\s+số|\s+no\.?)?\s+)?(?:52\/2013|85\/2021)/iu;
 
-const ART53_END_DATE_RE = /(?:2027-06-30|30\/06\/2027|30\/6\/2027)/i;
+const ART53_END_DATE_RE =
+  /(?:2027-06-30|30\/0?6\/2027|30\s+tháng\s+0?6\s+năm\s+2027)/iu;
 const ART53_DECREE_248_RE = /\b248\/2026(?:\/n[đd]-cp)?\b|vn\/nd\/2026\/248-nd-cp\b/i;
 const ART53_ARTICLE_RE = /(?:điều\s+53|\bart(?:icle)?\.?\s*53\b)/iu;
 const ART53_TRANSITION_WORD_RE = /(?:chuyển\s+tiếp|\btransition(?:al)?\b)/iu;
@@ -725,6 +726,12 @@ function isArt53TransitionClause(clause) {
   return false;
 }
 
+function normalizeInlineDelimiters(snippet) {
+  return snippet
+    .replace(/\]\([^)\n]{1,300}\)/g, "")
+    .replace(/[`*_"'“”‘’\[\]]+/g, "");
+}
+
 function classifySupersededClauseContext(text, start, end, rule, effectiveDate) {
   const beforePart = sliceAfterLastSentenceBreak(text.slice(Math.max(0, start - 500), start));
   const afterPart = sliceBeforeNextSentenceBreak(text.slice(end, Math.min(text.length, end + 500)));
@@ -732,8 +739,10 @@ function classifySupersededClauseContext(text, start, end, rule, effectiveDate) 
   const clause = beforePart + matched + afterPart;
   const lowerClause = clause.toLowerCase();
 
+  const beforeNorm = normalizeInlineDelimiters(beforePart);
+  const afterNorm = normalizeInlineDelimiters(afterPart);
   const hasExplicitRepeal =
-    REPEAL_BEFORE_DIRECT_OBJ_RE.test(beforePart) || REPEAL_AFTER_SUBJECT_RE.test(afterPart);
+    REPEAL_BEFORE_DIRECT_OBJ_RE.test(beforeNorm) || REPEAL_AFTER_SUBJECT_RE.test(afterNorm);
   const mentionsReplacement =
     lowerClause.includes(rule.replacementDocNumber.toLowerCase()) ||
     lowerClause.includes(rule.replacementUri.toLowerCase()) ||

@@ -1612,6 +1612,9 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Nghị định 252/2026/NĐ-CP thay thế Nghị định 126/2020/NĐ-CP được sửa đổi bởi Nghị định 91/2022/NĐ-CP.",
       "Nghị định 52/2013/NĐ-CP (sửa đổi bởi Nghị định 85/2021/NĐ-CP) đã hết hiệu lực từ 01/07/2026.",
       "Decree 248/2026/NĐ-CP replaces Decree 52/2013/NĐ-CP (as amended by Decree 85/2021/NĐ-CP).",
+      "Decree `117/2025/NĐ-CP` was replaced by Decree `252/2026/NĐ-CP`.",
+      "Sàn đã đăng ký trước ngày 01/7/2026 tiếp tục áp dụng Nghị định 52/2013/NĐ-CP.",
+      "Sàn đã được xác nhận trước ngày 01 tháng 7 năm 2026 tiếp tục chuyển tiếp Nghị định 52/2013/NĐ-CP đến ngày 30 tháng 6 năm 2027.",
       "Decree 117/2025/NĐ-CP (replaced by Decree 252/2026/NĐ-CP) previously applied to platforms.",
       "Nghị định 117/2025/NĐ-CP (được thay thế bởi Nghị định 252/2026/NĐ-CP) áp dụng đến 30/06/2026.",
       "Under Art. 53 of Decree 248/2026/NĐ-CP, existing platforms continue applying Decree 52/2013/NĐ-CP.",
@@ -1774,6 +1777,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Chuyển khoản 5 triệu đồng cho Nguyễn A, 500 triệu đồng cho Trần B.",
       "Chuyển khoản 5 triệu đồng cho Nguyễn A; 500 triệu đồng cho Trần B.",
       "Bank transfer 5M VND to A, 500M VND to B.",
+      "Chuyển khoản 100 triệu đồng cho A, khách hàng B nhận 500 triệu đồng.",
       "Chuyển khoản 20.000 USD, tương đương 500 triệu đồng.",
     ]) {
       const formRes = scanVietnamVerticalCompliance(multiLineForm, { asOfDate: "2026-07-01" });
