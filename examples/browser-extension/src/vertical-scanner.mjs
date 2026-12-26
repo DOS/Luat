@@ -277,6 +277,9 @@ const NON_CASH_PAYMENT_METHOD_RE = buildTestBoundaryRegex(
   "chuy[eể]n\\s+kho[aả]n|bank\\s+transfer|wire\\s+transfer|qua\\s+ng[aâ]n\\s+h[aà]ng|kh[oô]ng\\s+d[uù]ng\\s+ti[eề]n\\s+m[aặ]t|non[- ]?cash|cashless|v[ií]\\s+[đd]i[eệ]n\\s+t[uử]|e[- ]?wallet|th[eẻ]\\s+(?:t[ií]n\\s+d[uụ]ng|ghi\\s+n[oợ]|ng[aâ]n\\s+h[aà]ng)|(?:credit|debit)\\s+card|vietqr|napas"
 );
 
+const NEGATED_NON_CASH_METHOD_RE =
+  /(?:kh[oô]ng\s+(?:nh[aậ]n|ch[aấ]p\s+nh[aậ]n|h[oỗ]\s+tr[oợ]|qua|d[uù]ng|thanh\s+to[aá]n\s+(?:b[aằ]ng|qua))\s+(?:chuy[eể]n\s+kho[aả]n|ng[aâ]n\s+h[aà]ng|th[eẻ]|v[ií]\s+[đd]i[eệ]n\s+t[uử]|vietqr|napas)|\b(?:no|not\s+(?:by|via|accepting)|does\s+not\s+accept)\s+(?:bank\s+transfer|wire\s+transfer|credit\s+card|debit\s+card|e[- ]?wallet)\b)/iu;
+
 const NON_PAYMENT_PLATFORM_RE =
   /(?:(?:kh[oô]ng|ch[uư]a)\s+c[oó]\s+ch[uứ]c\s+n[aă]ng\s+(?:[đd][aặ]t\s+h[aà]ng\s+(?:tr[uự]c\s+tuy[eế]n\s+)?v[aà]\s+)?thanh\s+to[aá]n|(?:kh[oô]ng|ch[uư]a)\s+t[ií]ch\s+h[oợ]p\s+(?:ch[uứ]c\s+n[aă]ng\s+)?thanh\s+to[aá]n|(?:kh[oô]ng|ch[uư]a)\s+h[oỗ]\s+tr[oợ]\s+thanh\s+to[aá]n(?!\s+(?:ti[eề]n\s+m[aặ]t|cod|b[aằ]ng|qua|th[eẻ]|tr[aả]\s+g[oó]p|qu[oố]c\s+t[eế]))|(?:kh[oô]ng|ch[uư]a)\s+c[oó]\s+(?:t[ií]nh\s+n[aă]ng|c[oổ]ng)\s+thanh\s+to[aá]n|s[aà]n\s+(?:tm[đd]t\s+)?ch[iỉ]\s+ni[eê]m\s+y[eế]t|rao\s+v[aặ]t|(?:without|no|does\s+not\s+(?:have|provide|support|offer)|lacks?)\s+(?:online\s+)?(?:payment\s+(?:functionality|function|feature|capability|gateway)(?![\p{L}\p{M}\p{N}])|payment[\s-]+(?:intermediation|processing)(?![\p{L}\p{M}\p{N}])(?!\s+(?:fees?|charges?|costs?|receipts?|proof|records?)\b)(?:\s+(?:functionality|function|feature|capability|gateway))?)|non[- ]?payment\s+(?:listing\s+)?(?:e[- ]?commerce\s+)?(?:platform|marketplace)|listing[- ]only\s+(?:e[- ]?commerce\s+)?(?:platform|marketplace))/iu;
 
@@ -868,6 +871,8 @@ const FEE_OR_TAX_LINE_RE =
 const INSTALMENT_CONTINUATION_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:[đd][oợ]t|l[aầ]n|k[yỳ]|tranche|instal(?:l)?ment|phase|batch)\s*(?:#\s*)?\d+(?![\p{L}\p{M}\p{N}])/iu;
 
+const LIST_OR_TABLE_ROW_RE = /^\s*(?:[-*•–—+]|(?:\d{1,3}|[a-z])[.)]|\|)/iu;
+
 const EQUIVALENCE_CONTINUATION_RE =
   /(?:t[uư][oơ]ng\s+[đd][uư][oơ]ng|quy\s+[đd][oổ]i|\bequivalent\b|\bapprox(?:\.|imately)?\b)/iu;
 
@@ -892,6 +897,7 @@ function buildScanLineIndex(text) {
   lines.push(text.slice(start));
   lineStarts.push(start);
   const metaCache = new Array(lines.length);
+  const contextCache = new WeakMap();
   const getLineMeta = (li) => {
     let cached = metaCache[li];
     if (!cached) {
@@ -904,10 +910,24 @@ function buildScanLineIndex(text) {
         (extractVndAmounts(line).length > 0 || extractUsdAmounts(line).length > 0);
       const isFee = hasAmount && FEE_OR_TAX_LINE_RE.test(line);
       const isInstalment = !isBlank && !isBalance && INSTALMENT_CONTINUATION_RE.test(line);
-      cached = { line, isBlank, isBalance, hasAmount, isFee, isInstalment };
+      const isListRow = !isBlank && !isBalance && LIST_OR_TABLE_ROW_RE.test(line);
+      cached = { line, isBlank, isBalance, hasAmount, isFee, isInstalment, isListRow };
       metaCache[li] = cached;
     }
     return cached;
+  };
+  const testLineContext = (li, re) => {
+    let arr = contextCache.get(re);
+    if (!arr) {
+      arr = new Array(lines.length);
+      contextCache.set(re, arr);
+    }
+    let hit = arr[li];
+    if (hit === undefined) {
+      hit = re.test(lines[li]);
+      arr[li] = hit;
+    }
+    return hit;
   };
   const findLineIndex = (offset) => {
     let lo = 0;
@@ -919,7 +939,7 @@ function buildScanLineIndex(text) {
     }
     return Math.max(0, hi);
   };
-  return { lines, lineStarts, findLineIndex, getLineMeta };
+  return { lines, lineStarts, findLineIndex, getLineMeta, testLineContext };
 }
 
 function isAmountInTransactionContext(
@@ -1029,26 +1049,32 @@ function isAmountInTransactionContext(
       }
     }
 
-    // Same-block multi-line neighbors using precomputed line index + per-line cache (O(N) total)
+    // Same-block multi-line neighbors using precomputed line index + per-line & per-regex caches (O(N) total)
     const idx = lineIndex ?? buildScanLineIndex(text);
     const curLineIdx = idx.findLineIndex(amtIndex);
+    const curLineIsListRow = idx.getLineMeta(curLineIdx).isListRow;
     for (const dir of [-1, 1]) {
-      for (let step = 1; step <= 4; step += 1) {
+      const maxSteps = dir === -1 && curLineIsListRow ? 20 : 4;
+      for (let step = 1; step <= maxSteps; step += 1) {
         const li = curLineIdx + dir * step;
         if (li < 0 || li >= idx.lines.length) break;
         const meta = idx.getLineMeta(li);
         if (meta.isBlank) break; // blank line ends paragraph block
         if (meta.isBalance) break;
-        if (dir === -1 && isCurrentInstalment && contextRe.test(meta.line)) {
+        if (dir === -1 && isCurrentInstalment && idx.testLineContext(li, contextRe)) {
           return true;
         }
         if (meta.hasAmount) {
-          if (meta.isFee || (dir === -1 && isCurrentInstalment && meta.isInstalment)) {
-            continue; // step over ancillary fee/tax or prior instalment lines
+          if (
+            meta.isFee ||
+            (dir === -1 && isCurrentInstalment && meta.isInstalment) ||
+            (dir === -1 && curLineIsListRow && meta.isListRow)
+          ) {
+            continue; // step over ancillary fee/tax, prior instalment, or sibling list/table rows
           }
           break;
         }
-        if (contextRe.test(meta.line)) {
+        if (idx.testLineContext(li, contextRe)) {
           return true;
         }
       }
@@ -2323,7 +2349,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
             nIdx += dir
           ) {
             const nText = paySegments[nIdx].text;
-            if (NON_CASH_PAYMENT_METHOD_RE.test(nText)) {
+            if (NON_CASH_PAYMENT_METHOD_RE.test(nText) && !NEGATED_NON_CASH_METHOD_RE.test(nText)) {
               break;
             }
             const nAmounts = extractVndAmounts(nText);
@@ -2614,16 +2640,19 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
           NAMED_MARKETPLACE_BRAND_RE.test(scopedClause) ||
           NAMED_PLATFORM_LABEL_RE.test(scopedClause);
         // Reject same-clause non-payment exemption if a different named platform appears between
-        // the non-payment cue and the withholding omission ("Sàn A không có chức năng thanh toán, Shopee không khấu trừ thuế").
+        // the non-payment cue and the withholding omission in EITHER order:
+        // - "Sàn A không có chức năng thanh toán, Shopee không khấu trừ thuế"
+        // - "Shopee không khấu trừ thuế, Sàn A không có chức năng thanh toán"
         let scopedNonPayApplies = false;
         if (scopedNonPayMatch) {
-          const betweenNonPayAndMatch = scopedClause.slice(
-            scopedNonPayMatch.index + scopedNonPayMatch[0].length,
-            matchEndInScoped
-          );
+          const nonPayEnd = scopedNonPayMatch.index + scopedNonPayMatch[0].length;
+          const betweenSpan =
+            nonPayEnd <= matchEndInScoped
+              ? scopedClause.slice(nonPayEnd, matchEndInScoped)
+              : scopedClause.slice(matchEndInScoped, scopedNonPayMatch.index);
           const switchedNamedPlatform =
-            NAMED_MARKETPLACE_BRAND_RE.test(betweenNonPayAndMatch) ||
-            NAMED_PLATFORM_LABEL_RE.test(betweenNonPayAndMatch);
+            NAMED_MARKETPLACE_BRAND_RE.test(betweenSpan) ||
+            NAMED_PLATFORM_LABEL_RE.test(betweenSpan);
           scopedNonPayApplies = !switchedNamedPlatform;
         }
         if (

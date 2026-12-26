@@ -1762,6 +1762,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Chuyển khoản đợt 1: 5 triệu đồng, đợt 2: 500 triệu đồng.",
       "Chuyển khoản đợt 1: 5 triệu đồng; đợt 2: 500 triệu đồng.",
       "Chuyển khoản đợt 1: 5 triệu đồng\nĐợt 2: 500 triệu đồng",
+      "Chuyển khoản:\n- Nguyễn A: 100 triệu đồng\n- Trần B: 500 triệu đồng",
       "Chuyển khoản 20.000 USD, tương đương 500 triệu đồng.",
     ]) {
       const formRes = scanVietnamVerticalCompliance(multiLineForm, { asOfDate: "2026-07-01" });
@@ -1769,6 +1770,13 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       assert.ok(formRes.findings.some((f) => f.code === "FINTECH_AML_LVR_AND_EFT_TRIGGERED"));
       assert.ok(formRes.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_REQUIRED"));
     }
+
+    // Performance safety: many amounts next to a 50k-char amountless line must finish in linear time (<150ms)
+    const perfStart = performance.now();
+    const perfDoc = `${"note ".repeat(10000)}\n${"1 triệu đồng, ".repeat(400)}chuyển khoản 2 triệu đồng.`;
+    scanVietnamVerticalCompliance(perfDoc, { asOfDate: "2026-07-01" });
+    const perfMs = performance.now() - perfStart;
+    assert.ok(perfMs < 150, `Expected cached O(N) line context scan (<150ms), took ${perfMs.toFixed(1)}ms`);
 
     // Semicolon & newline USD instalment continuations preserve cross-border EFT detection
     for (const usdInstalment of [
@@ -1807,13 +1815,15 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
         `1M cash payment must not inherit 10M bank transfer: ${separateCashCase}`
       );
     }
-    // Neutral metadata comma segment (e.g. invoice date) between >=5M amount and cash method must STILL trigger HOLD
-    const cashWithDateSegment = scanVietnamVerticalCompliance(
+    // Neutral metadata & negated non-cash comma segments between >=5M amount and cash method must STILL trigger HOLD
+    for (const cashBridgeCase of [
       "Hóa đơn 10.000.000 đồng, xuất ngày 05/08/2026, thanh toán bằng tiền mặt.",
-      { asOfDate: "2026-07-01" }
-    );
-    assert.equal(cashWithDateSegment.decision, "HOLD");
-    assert.ok(cashWithDateSegment.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+      "Hóa đơn 10.000.000 đồng, không nhận chuyển khoản, thanh toán bằng tiền mặt.",
+    ]) {
+      const cRes = scanVietnamVerticalCompliance(cashBridgeCase, { asOfDate: "2026-07-01" });
+      assert.equal(cRes.decision, "HOLD", `Expected cash >=5M HOLD for: ${cashBridgeCase}`);
+      assert.ok(cRes.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"));
+    }
 
     // D. P2 Fix 3 — Non-payment platforms excluded from withholding-omission critical violations (statement-scoped)
     for (const nonPaymentPolicy of [
@@ -1836,6 +1846,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Sàn A không có chức năng thanh toán nên không khấu trừ thuế. Sàn B có chức năng thanh toán nhưng không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn A không có chức năng thanh toán; Shopee không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn A không có chức năng thanh toán, Shopee không khấu trừ thuế thay hộ kinh doanh.",
+      "Shopee không khấu trừ thuế thay hộ kinh doanh, Sàn A không có chức năng thanh toán.",
       "Sàn ABC không có chức năng thanh toán, sàn XYZ không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn A không có chức năng thanh toán, còn Shopee không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn TMĐT không hỗ trợ thanh toán tiền mặt và không khấu trừ thuế thay hộ kinh doanh.",

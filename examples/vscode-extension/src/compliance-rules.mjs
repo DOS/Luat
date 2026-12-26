@@ -1589,13 +1589,14 @@ export function analyzeComplianceDocument(
               NAMED_PLATFORM_LABEL_RE.test(scopedClause);
             let scopedNonPayApplies = false;
             if (scopedNonPayMatch) {
-              const betweenNonPayAndMatch = scopedClause.slice(
-                scopedNonPayMatch.index + scopedNonPayMatch[0].length,
-                matchEndInScoped
-              );
+              const nonPayEnd = scopedNonPayMatch.index + scopedNonPayMatch[0].length;
+              const betweenSpan =
+                nonPayEnd <= matchEndInScoped
+                  ? scopedClause.slice(nonPayEnd, matchEndInScoped)
+                  : scopedClause.slice(matchEndInScoped, scopedNonPayMatch.index);
               const switchedNamedPlatform =
-                NAMED_MARKETPLACE_BRAND_RE.test(betweenNonPayAndMatch) ||
-                NAMED_PLATFORM_LABEL_RE.test(betweenNonPayAndMatch);
+                NAMED_MARKETPLACE_BRAND_RE.test(betweenSpan) ||
+                NAMED_PLATFORM_LABEL_RE.test(betweenSpan);
               scopedNonPayApplies = !switchedNamedPlatform;
             }
             // Full sentence (spanning ';' but stopping at '.' / newline) for semicolon-continued exemption
@@ -1685,7 +1686,7 @@ export function analyzeComplianceDocument(
             continue;
           }
           const before20m = sliceAfterLastSentenceBreak(
-            text.slice(Math.max(0, m.index - 120), m.index)
+            text.slice(Math.max(0, amountStart - 120), amountStart)
           );
           const before20mParts = before20m.split(/,(?!\d)/);
           const before20mSameSegment = before20mParts[before20mParts.length - 1] ?? "";

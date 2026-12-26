@@ -2701,6 +2701,7 @@ describe("End-to-end offline extension integration against loopback mock server"
     }
     for (const mustFlagWithholding of [
       "Sàn A không có chức năng thanh toán, Shopee không khấu trừ thuế thay hộ kinh doanh.",
+      "Shopee không khấu trừ thuế thay hộ kinh doanh, Sàn A không có chức năng thanh toán.",
       "Sàn ABC không có chức năng thanh toán, sàn XYZ không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn A không có chức năng thanh toán; Shopee không khấu trừ thuế thay hộ kinh doanh.",
       "Tiki không khấu trừ thuế thay hộ kinh doanh.",
@@ -2726,13 +2727,18 @@ describe("End-to-end offline extension integration against loopback mock server"
     assert.equal(contrastPlatforms.length, 1, "Only the payment-enabled half of a contrast sentence should be flagged");
 
     // Retired 20M VAT threshold parity + strict cross-sentence boundary guards
-    assert.equal(
-      analyzeComplianceDocument(
-        "The former VAT cashless threshold of 20 million VND no longer applies; the current threshold is 5 million VND.",
-        { asOfDate: "2026-07-01" }
-      ).filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY").length,
-      0
-    );
+    for (const retired20mText of [
+      "The former VAT cashless threshold of 20 million VND no longer applies; the current threshold is 5 million VND.",
+      "Ngưỡng không dùng tiền mặt để khấu trừ thuế GTGT giảm từ 20 triệu đồng còn 5 triệu đồng.",
+    ]) {
+      assert.equal(
+        analyzeComplianceDocument(retired20mText, { asOfDate: "2026-07-01" }).filter(
+          (f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY"
+        ).length,
+        0,
+        `Retired 20M VAT statement must produce 0 findings: ${retired20mText}`
+      );
+    }
     for (const crossSentence20m of [
       "Thông tư này thay thế Thông tư 219/2013/TT-BTC. Hóa đơn từ 20 triệu đồng phải chuyển khoản để khấu trừ thuế GTGT.",
       "Old Decree 13/2008/QH12 is retired. Invoices from 20 million VND require cashless payment for input VAT credit.",
