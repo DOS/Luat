@@ -115,6 +115,12 @@ const VALID_VERIFY_VERDICTS = new Set([
   "expired",
 ]);
 
+const VALID_EVIDENCE_CONFIDENCES = new Set([
+  "high",
+  "medium",
+  "insufficient_evidence",
+]);
+
 const VALID_EFFECTIVENESS_STATUSES = new Set([
   "effective",
   "amended",
@@ -514,9 +520,10 @@ function computeClauseSpans(rawLine) {
   return spans;
 }
 
-function extractClauseFromSpans(rawLine, spans, matchIndex) {
+function extractClauseFromSpans(rawLine, spans, matchIndex, matchLength = 0) {
   let lo = 0;
   let hi = spans.length - 1;
+  let targetSpan = null;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
     const span = spans[mid];
@@ -525,11 +532,14 @@ function extractClauseFromSpans(rawLine, spans, matchIndex) {
     } else if (matchIndex >= span.end && mid + 1 < spans.length) {
       lo = mid + 1;
     } else {
-      return rawLine.slice(span.start, span.end).trim().slice(0, 320);
+      targetSpan = span;
+      break;
     }
   }
-  const fallback = spans[Math.max(0, Math.min(lo, spans.length - 1))];
-  return rawLine.slice(fallback.start, fallback.end).trim().slice(0, 320);
+  const span = targetSpan || spans[Math.max(0, Math.min(lo, spans.length - 1))];
+  const clauseText = rawLine.slice(span.start, span.end);
+  const relIndex = Math.max(0, Math.min(clauseText.length, matchIndex - span.start));
+  return extractClaimWindow(clauseText, relIndex, matchLength, 320);
 }
 
 function isSingleOccurrenceHistoricalReplacement(
@@ -673,11 +683,11 @@ export function extractLegalCitations(lines) {
     const rawLine = normalizeCitationText(lines[i] ?? "");
     const lineNum = i + 1;
     let clauseSpans = null;
-    const getLocalClause = (matchIndex) => {
+    const getLocalClause = (matchIndex, matchLength = 0) => {
       if (!clauseSpans) {
         clauseSpans = computeClauseSpans(rawLine);
       }
-      return extractClauseFromSpans(rawLine, clauseSpans, matchIndex);
+      return extractClauseFromSpans(rawLine, clauseSpans, matchIndex, matchLength);
     };
 
     CANONICAL_URI_RE.lastIndex = 0;
@@ -685,7 +695,7 @@ export function extractLegalCitations(lines) {
     while ((uriMatch = CANONICAL_URI_RE.exec(rawLine)) !== null) {
       const candidate = uriMatch[1].toLowerCase();
       const excerpt = extractClaimWindow(rawLine, uriMatch.index, uriMatch[0].length, 320);
-      const localClause = getLocalClause(uriMatch.index);
+      const localClause = getLocalClause(uriMatch.index, uriMatch[0].length);
       const dedupeKey = `uri:${lineNum}:${candidate}`;
       if (byDedupeKey.has(dedupeKey)) {
         byDedupeKey.get(dedupeKey).occurrences.push(localClause);
@@ -715,7 +725,7 @@ export function extractLegalCitations(lines) {
     while ((docMatch = STATUTORY_NUMBER_RE.exec(rawLine)) !== null) {
       const docNumber = normalizeDocNumber(docMatch[1]);
       const excerpt = extractClaimWindow(rawLine, docMatch.index, docMatch[0].length, 320);
-      const localClause = getLocalClause(docMatch.index);
+      const localClause = getLocalClause(docMatch.index, docMatch[0].length);
       const dedupeKey = `doc:${lineNum}:${docNumber}`;
       if (byDedupeKey.has(dedupeKey)) {
         byDedupeKey.get(dedupeKey).occurrences.push(localClause);
@@ -1202,9 +1212,11 @@ export class DosLawFintechClient {
     const rawClaim =
       String(citation.claimText || `Reference to ${docNumber}`).trim() || `Reference to ${docNumber}`;
     const claimText = redactSecrets(rawClaim, this.getSecretsToRedact()).slice(0, 1000);
-    const cacheClaimKey = citation.batchDedupe
-      ? "batch"
-      : createHash("sha256").update(claimText).digest("hex").slice(0, 12);
+    const normalizedClaimForCache = claimText.replace(/\s+/g, " ").trim();
+    const cacheClaimKey = createHash("sha256")
+      .update(normalizedClaimForCache)
+      .digest("hex")
+      .slice(0, 16);
     const cacheKey = `cit:${docNumber}:${citation.citedArticle || ""}:${validDate}:${cacheClaimKey}`;
 
     let apiData = this.cache.get(cacheKey);
@@ -1231,6 +1243,16 @@ export class DosLawFintechClient {
           )
         );
       }
+      const ep = res.data?.evidence_pack;
+      const validEvidencePack =
+        ep &&
+        typeof ep === "object" &&
+        !Array.isArray(ep) &&
+        typeof ep.confidence === "string" &&
+        VALID_EVIDENCE_CONFIDENCES.has(ep.confidence) &&
+        Array.isArray(ep.evidence) &&
+        ep.evidence.every((item) => item && typeof item === "object" && !Array.isArray(item)) &&
+        Array.isArray(ep.warnings);
       if (
         !res.data ||
         typeof res.data !== "object" ||
@@ -1238,11 +1260,12 @@ export class DosLawFintechClient {
         typeof res.data.verdict !== "string" ||
         !VALID_VERIFY_VERDICTS.has(res.data.verdict) ||
         typeof res.data.citation_exists !== "boolean" ||
-        (res.data.effective_on_date !== null && typeof res.data.effective_on_date !== "boolean")
+        (res.data.effective_on_date !== null && typeof res.data.effective_on_date !== "boolean") ||
+        !validEvidencePack
       ) {
         throw new Error(
           redactSecrets(
-            `Malformed /citations/verify response for ${docNumber}: missing or invalid verdict/citation_exists/effective_on_date`,
+            `Malformed /citations/verify response for ${docNumber}: missing or invalid verdict/citation_exists/effective_on_date/evidence_pack`,
             this.getSecretsToRedact()
           )
         );
@@ -1251,17 +1274,15 @@ export class DosLawFintechClient {
       this.cache.set(cacheKey, apiData);
     }
 
-    const evidenceItems = Array.isArray(apiData.evidence_pack?.evidence)
-      ? apiData.evidence_pack.evidence
-      : [];
+    const evidenceItems = apiData.evidence_pack.evidence;
     const partitioned = partitionOperativeAndVbhn(evidenceItems);
     const citedIsVbhn = Boolean(citation.isVbhn || isConsolidatedVbhn(docNumber));
     const evidenceOnlyVbhn =
       partitioned.operative.length === 0 && partitioned.consolidatedVbhn.length > 0;
     const verdict = apiData.verdict;
-    const warnings = Array.isArray(apiData.evidence_pack?.warnings)
-      ? apiData.evidence_pack.warnings.map((w) => redactSecrets(String(w), this.getSecretsToRedact()))
-      : [];
+    const warnings = apiData.evidence_pack.warnings.map((w) =>
+      redactSecrets(String(w), this.getSecretsToRedact())
+    );
     if (evidenceOnlyVbhn && !citedIsVbhn) {
       warnings.unshift(VBHN_WARNING.en);
     }
@@ -1275,54 +1296,47 @@ export class DosLawFintechClient {
     let severity = null;
     let finding = null;
 
-    if (verdict === "expired" || verdict === "contradicted") {
-      const knownFixture = lookupOfflineFixture(citation);
-      const confirmedSuccessors = [
-        knownFixture?.replaced_by_doc_number,
-        knownFixture?.replaced_by_uri,
-      ].filter(Boolean);
-      if (
-        verdict === "expired" &&
-        confirmedSuccessors.length > 0 &&
-        isHistoricalReplacementContext(
-          citation.occurrences || claimText,
-          [docNumber, knownFixture?.canonical_uri],
-          confirmedSuccessors
-        )
-      ) {
-        status = "HISTORICAL_SUPERSEDED_REFERENCE";
-        severity = null;
-        finding = null;
-        warnings.push(
-          `Historical replacement reference: ${docNumber} is acknowledged as replaced by ${confirmedSuccessors[0]}.`
-        );
-      } else {
-        status = verdict === "expired" ? "EXPIRED_SUPERSEDED" : "CONTRADICTED";
-        severity = "critical";
-        finding = {
-          source: "citation",
-          ruleId: verdict === "expired" ? "citation-expired-superseded" : "citation-contradicted",
-          category: "citation_verification",
-          severity: "critical",
-          line: citation.line ?? null,
-          txId: citation.txId || null,
-          customerId: citation.customerId || null,
-          excerpt: claimText,
-          title: {
-            en: `Citation ${docNumber} verdict: ${verdict}`,
-            vi: `Trích dẫn ${docNumber} có kết luận: ${verdict}`,
-          },
-          riskSummary: {
-            en: `DOS Legal API reported verdict "${verdict}" for ${docNumber} as of ${validDate}.`,
-            vi: `DOS Legal API xác định trích dẫn ${docNumber} có trạng thái "${verdict}" tại ngày ${validDate}.`,
-          },
-          remediation: {
-            en: `Update or remove citation ${docNumber} based on official primary text effective on ${validDate}.`,
-            vi: `Cập nhật hoặc loại bỏ trích dẫn ${docNumber} theo văn bản quy phạm đang có hiệu lực tại ngày ${validDate}.`,
-          },
-          statutoryRefs: [docNumber],
-        };
-      }
+    const isInsufficientEvidence = apiData.evidence_pack.confidence === "insufficient_evidence";
+    const knownFixture = verdict === "expired" ? lookupOfflineFixture(citation) : null;
+    const confirmedSuccessors = [
+      knownFixture?.replaced_by_doc_number,
+      knownFixture?.replaced_by_uri,
+    ].filter(Boolean);
+    const isHistoricalReplacement =
+      verdict === "expired" &&
+      confirmedSuccessors.length > 0 &&
+      isHistoricalReplacementContext(
+        citation.occurrences || claimText,
+        [docNumber, knownFixture?.canonical_uri],
+        confirmedSuccessors
+      );
+
+    if (verdict === "contradicted" || (verdict === "expired" && !isHistoricalReplacement)) {
+      status = verdict === "expired" ? "EXPIRED_SUPERSEDED" : "CONTRADICTED";
+      severity = "critical";
+      finding = {
+        source: "citation",
+        ruleId: verdict === "expired" ? "citation-expired-superseded" : "citation-contradicted",
+        category: "citation_verification",
+        severity: "critical",
+        line: citation.line ?? null,
+        txId: citation.txId || null,
+        customerId: citation.customerId || null,
+        excerpt: claimText,
+        title: {
+          en: `Citation ${docNumber} verdict: ${verdict}`,
+          vi: `Trích dẫn ${docNumber} có kết luận: ${verdict}`,
+        },
+        riskSummary: {
+          en: `DOS Legal API reported verdict "${verdict}" for ${docNumber} as of ${validDate}.`,
+          vi: `DOS Legal API xác định trích dẫn ${docNumber} có trạng thái "${verdict}" tại ngày ${validDate}.`,
+        },
+        remediation: {
+          en: `Update or remove citation ${docNumber} based on official primary text effective on ${validDate}.`,
+          vi: `Cập nhật hoặc loại bỏ trích dẫn ${docNumber} theo văn bản quy phạm đang có hiệu lực tại ngày ${validDate}.`,
+        },
+        statutoryRefs: [docNumber],
+      };
     } else if (verdict === "not_found" || apiData.citation_exists === false) {
       status = "NOT_FOUND";
       severity = "high";
@@ -1348,33 +1362,7 @@ export class DosLawFintechClient {
           vi: `Kiểm tra lại số hiệu chính xác của "${docNumber}" trên https://luat.app/.`,
         },
       };
-    } else if (apiData.effective_on_date === false) {
-      status = "NOT_EFFECTIVE_ON_DATE";
-      severity = "high";
-      finding = {
-        source: "citation",
-        ruleId: "citation-not-yet-effective",
-        category: "citation_verification",
-        severity: "high",
-        line: citation.line ?? null,
-        txId: citation.txId || null,
-        customerId: citation.customerId || null,
-        excerpt: claimText,
-        title: {
-          en: `Citation ${docNumber} is not effective as of ${validDate}`,
-          vi: `Văn bản ${docNumber} không có hiệu lực tại ngày ${validDate}`,
-        },
-        riskSummary: {
-          en: `DOS Legal API reported effective_on_date=false for ${docNumber} as of ${validDate}.`,
-          vi: `DOS Legal API xác nhận văn bản ${docNumber} không có hiệu lực tại ngày ${validDate}.`,
-        },
-        remediation: {
-          en: `Replace ${docNumber} with the operative statute effective on ${validDate}.`,
-          vi: `Thay thế ${docNumber} bằng văn bản đang có hiệu lực tại ngày ${validDate}.`,
-        },
-        statutoryRefs: [docNumber],
-      };
-    } else if (apiData.evidence_pack?.confidence === "insufficient_evidence") {
+    } else if (isInsufficientEvidence) {
       status = "INSUFFICIENT_EVIDENCE";
       severity = "high";
       warnings.push(
@@ -1400,6 +1388,39 @@ export class DosLawFintechClient {
         remediation: {
           en: `Verify the operative primary text of ${docNumber} directly on https://luat.app/ before relying on this citation.`,
           vi: `Đối chiếu trực tiếp văn bản quy phạm gốc ${docNumber} trên https://luat.app/ trước khi áp dụng.`,
+        },
+        statutoryRefs: [docNumber],
+      };
+    } else if (isHistoricalReplacement) {
+      status = "HISTORICAL_SUPERSEDED_REFERENCE";
+      severity = null;
+      finding = null;
+      warnings.push(
+        `Historical replacement reference: ${docNumber} is acknowledged as replaced by ${confirmedSuccessors[0]}.`
+      );
+    } else if (apiData.effective_on_date === false) {
+      status = "NOT_EFFECTIVE_ON_DATE";
+      severity = "high";
+      finding = {
+        source: "citation",
+        ruleId: "citation-not-yet-effective",
+        category: "citation_verification",
+        severity: "high",
+        line: citation.line ?? null,
+        txId: citation.txId || null,
+        customerId: citation.customerId || null,
+        excerpt: claimText,
+        title: {
+          en: `Citation ${docNumber} is not effective as of ${validDate}`,
+          vi: `Văn bản ${docNumber} không có hiệu lực tại ngày ${validDate}`,
+        },
+        riskSummary: {
+          en: `DOS Legal API reported effective_on_date=false for ${docNumber} as of ${validDate}.`,
+          vi: `DOS Legal API xác nhận văn bản ${docNumber} không có hiệu lực tại ngày ${validDate}.`,
+        },
+        remediation: {
+          en: `Replace ${docNumber} with the operative statute effective on ${validDate}.`,
+          vi: `Thay thế ${docNumber} bằng văn bản đang có hiệu lực tại ngày ${validDate}.`,
         },
         statutoryRefs: [docNumber],
       };
@@ -1500,6 +1521,35 @@ export class DosLawFintechClient {
           en: `Verify the operative primary statute text for ${docNumber} on https://luat.app/ instead of relying solely on VBHN.`,
           vi: `Đối chiếu trực tiếp văn bản quy phạm gốc của ${docNumber} trên https://luat.app/ thay vì chỉ dựa vào VBHN.`,
         },
+      };
+    } else if (verdict === "supported" && partitioned.operative.length === 0) {
+      status = "INSUFFICIENT_EVIDENCE";
+      severity = "high";
+      warnings.push(
+        `DOS Legal API returned verdict="supported" with empty operative evidence array for ${docNumber} as of ${validDate}.`
+      );
+      finding = {
+        source: "citation",
+        ruleId: "citation-insufficient-evidence",
+        category: "citation_verification",
+        severity: "high",
+        line: citation.line ?? null,
+        txId: citation.txId || null,
+        customerId: citation.customerId || null,
+        excerpt: claimText,
+        title: {
+          en: `Fail-closed: DOS Legal API returned no operative primary evidence for ${docNumber}`,
+          vi: `Khóa an toàn (fail-closed): DOS Legal API không trả về bằng chứng văn bản gốc cho ${docNumber}`,
+        },
+        riskSummary: {
+          en: `EvidencePack contained zero operative primary provisions for ${docNumber} on ${validDate}; fail-closed citation gate forces HOLD.`,
+          vi: `EvidencePack không có điều khoản quy phạm gốc nào cho ${docNumber} tại ngày ${validDate}; hệ thống khóa an toàn HOLD.`,
+        },
+        remediation: {
+          en: `Verify the operative primary text of ${docNumber} directly on https://luat.app/ before relying on this citation.`,
+          vi: `Đối chiếu trực tiếp văn bản quy phạm gốc ${docNumber} trên https://luat.app/ trước khi áp dụng.`,
+        },
+        statutoryRefs: [docNumber],
       };
     }
 
@@ -2015,13 +2065,43 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
     return bioProhibitionBeforeWaiverRe.test(immediateBefore);
   };
 
-  const findUnprohibitedBiometricWaiver = (clause) => {
+  const findUnprohibitedBiometricWaivers = (clause) => {
+    const matches = [];
     for (const m of clause.matchAll(waivedBioGlobalRe)) {
       if (!isSingleWaiverMatchProhibited(clause, m)) {
-        return m;
+        matches.push(m);
       }
     }
-    return null;
+    return matches;
+  };
+  const bioSubclauseSepRe =
+    /(?:,(?!\d)\s*(?:(?:but|however|yet|whereas|while|and|or|nhưng|tuy\s+nhiên|và|hoặc)(?![\p{L}\p{N}])\s*)?|\(\s*|(?<!\s)\s+(?:but|however|yet|whereas|while|and|or|nhưng|tuy\s+nhiên|và|hoặc)(?![\p{L}\p{N}])\s+)/giu;
+  const bioContrastiveSepRe =
+    /(?<![\p{L}\p{N}])(?:but|however|yet|whereas|nhưng|tuy\s+nhiên)(?![\p{L}\p{N}])/iu;
+  const plainCommaSepRe = /^\s*,\s*$/;
+  const splitWaiverSubclauses = (clause) => {
+    const parts = [];
+    bioSubclauseSepRe.lastIndex = 0;
+    let lastEnd = 0;
+    let prevSep = "";
+    let m;
+    while ((m = bioSubclauseSepRe.exec(clause)) !== null) {
+      parts.push({
+        text: clause.slice(lastEnd, m.index),
+        start: lastEnd,
+        end: m.index,
+        leadingSep: prevSep,
+      });
+      prevSep = m[0];
+      lastEnd = m.index + m[0].length;
+    }
+    parts.push({
+      text: clause.slice(lastEnd),
+      start: lastEnd,
+      end: clause.length,
+      leadingSep: prevSep,
+    });
+    return parts;
   };
   const below10mCapRe =
     /(?:dưới|under|below|up\s*to|tối\s*đa|<=|≤|không\s*quá)\s*10(?:[\s.,]?000[\s.,]?000(?![.,]?\d)|\s*(?:triệu|trieu|million)(?![\p{L}\p{N}]))/iu;
@@ -2088,64 +2168,110 @@ function runPolicyClauseHeuristics(lines, asOfDate) {
         }
       }
 
-      // 2. Missing / waived SBV biometric authentication gate after 2024-07-01 (evaluated per clause)
+      // 2. Missing / waived SBV biometric authentication gate after 2024-07-01 (evaluated per waiver predicate)
       if (asOfDate >= SBV_BIOMETRIC_EFFECTIVE_DATE) {
         const bioBasis = getBiometricStatutoryBasis(asOfDate);
         for (const clause of clauses) {
-          if (!findUnprohibitedBiometricWaiver(clause)) {
+          const unprohibitedWaivers = findUnprohibitedBiometricWaivers(clause);
+          if (unprohibitedWaivers.length === 0) {
             continue;
           }
-          if (below10mCapRe.test(clause)) {
-            const lineHasDaily20mBio =
-              daily20mCapRe.test(clause) ||
-              clauses.some((other) => daily20mCapRe.test(other) && bioKeywordRe.test(other));
-            if (!lineHasDaily20mBio && !flaggedBioDailyOmitted) {
-              flaggedBioDailyOmitted = true;
+          const subclauses = splitWaiverSubclauses(clause);
+          const subHasUnprohibitedWaiver = new Set();
+          const waiverToSubIdx = new Map();
+          for (const waiverMatch of unprohibitedWaivers) {
+            let subIdx = subclauses.findIndex(
+              (sc) => waiverMatch.index >= sc.start && waiverMatch.index < sc.end
+            );
+            if (subIdx < 0) subIdx = subclauses.length - 1;
+            subHasUnprohibitedWaiver.add(subIdx);
+            waiverToSubIdx.set(waiverMatch, subIdx);
+          }
+
+          for (const waiverMatch of unprohibitedWaivers) {
+            const idx = waiverToSubIdx.get(waiverMatch);
+            const predicateSegments = [subclauses[idx].text];
+            if (
+              idx > 0 &&
+              plainCommaSepRe.test(subclauses[idx].leadingSep) &&
+              !subHasUnprohibitedWaiver.has(idx - 1)
+            ) {
+              for (let j = idx - 1; j >= 0; j -= 1) {
+                if (subHasUnprohibitedWaiver.has(j)) break;
+                predicateSegments.push(subclauses[j].text);
+                if (bioContrastiveSepRe.test(subclauses[j].leadingSep)) break;
+              }
+            }
+
+            if (predicateSegments.some((seg) => below10mCapRe.test(seg))) {
+              let waiverHasDaily20m = predicateSegments.some((seg) => daily20mCapRe.test(seg));
+              if (!waiverHasDaily20m) {
+                for (let j = idx + 1; j < subclauses.length; j += 1) {
+                  if (
+                    subHasUnprohibitedWaiver.has(j) ||
+                    bioContrastiveSepRe.test(subclauses[j].leadingSep)
+                  ) {
+                    break;
+                  }
+                  if (daily20mCapRe.test(subclauses[j].text)) {
+                    waiverHasDaily20m = true;
+                    break;
+                  }
+                }
+              }
+              if (!waiverHasDaily20m) {
+                waiverHasDaily20m = clauses.some(
+                  (other) => other !== clause && daily20mCapRe.test(other) && bioKeywordRe.test(other)
+                );
+              }
+              if (!waiverHasDaily20m && !flaggedBioDailyOmitted) {
+                flaggedBioDailyOmitted = true;
+                findings.push({
+                  source: "policy_clause",
+                  ruleId: "policy-biometric-daily-cap-omitted",
+                  category: "sbv_biometric_auth",
+                  severity: "medium",
+                  line: lineNum,
+                  excerpt: subclauses[idx].text.trim().slice(0, 280) || clause.trim().slice(0, 280),
+                  title: {
+                    en: "Below-10M VND biometric exemption omits the 20,000,000 VND cumulative daily biometric trigger",
+                    vi: "Điều khoản miễn sinh trắc học cho giao dịch <= 10 triệu chưa nêu rõ ngưỡng cộng dồn > 20.000.000 VND/ngày",
+                  },
+                  riskSummary: {
+                    en: `Under ${bioBasis.primaryLabel}, transfers <= 10,000,000 VND may use OTP only while cumulative daily electronic transfers remain <= 20,000,000 VND.`,
+                    vi: `Theo ${bioBasis.primaryLabelVi}, giao dịch <= 10.000.000 đồng chỉ được miễn sinh trắc học khi tổng giá trị giao dịch điện tử trong ngày chưa vượt 20.000.000 đồng.`,
+                  },
+                  remediation: {
+                    en: "Clarify that biometric authentication is still triggered once cumulative daily transfers exceed 20,000,000 VND.",
+                    vi: "Bổ sung điều kiện bắt buộc xác thực sinh trắc học khi tổng giao dịch điện tử cộng dồn trong ngày vượt 20.000.000 đồng.",
+                  },
+                  statutoryRefs: bioBasis.refs,
+                });
+              }
+            } else if (!flaggedWaivedBio) {
+              flaggedWaivedBio = true;
               findings.push({
                 source: "policy_clause",
-                ruleId: "policy-biometric-daily-cap-omitted",
+                ruleId: "policy-missing-sbv-biometric-gate",
                 category: "sbv_biometric_auth",
-                severity: "medium",
+                severity: "high",
                 line: lineNum,
-                excerpt: clause.trim().slice(0, 280),
+                excerpt: subclauses[idx].text.trim().slice(0, 280) || clause.trim().slice(0, 280),
                 title: {
-                  en: "Below-10M VND biometric exemption omits the 20,000,000 VND cumulative daily biometric trigger",
-                  vi: "Điều khoản miễn sinh trắc học cho giao dịch <= 10 triệu chưa nêu rõ ngưỡng cộng dồn > 20.000.000 VND/ngày",
+                  en: "Policy permits OTP-only / waives SBV mandatory biometric authentication (>10M VND/tx or >20M VND/day)",
+                  vi: "Chính sách cho phép chỉ dùng OTP / bỏ qua xác thực sinh trắc học bắt buộc của NHNN (>10 triệu/lần hoặc >20 triệu/ngày)",
                 },
                 riskSummary: {
-                  en: `Under ${bioBasis.primaryLabel}, transfers <= 10,000,000 VND may use OTP only while cumulative daily electronic transfers remain <= 20,000,000 VND.`,
-                  vi: `Theo ${bioBasis.primaryLabelVi}, giao dịch <= 10.000.000 đồng chỉ được miễn sinh trắc học khi tổng giá trị giao dịch điện tử trong ngày chưa vượt 20.000.000 đồng.`,
+                  en: `Under ${bioBasis.primaryLabel}, strong biometric authentication (chip CCCD / VNeID) is mandatory for electronic transfers > 10,000,000 VND per transaction or > 20,000,000 VND cumulative daily.`,
+                  vi: `Theo ${bioBasis.primaryLabelVi}, bắt buộc xác thực sinh trắc học đối với giao dịch chuyển tiền điện tử > 10.000.000 đồng/lần hoặc tổng > 20.000.000 đồng/ngày.`,
                 },
                 remediation: {
-                  en: "Clarify that biometric authentication is still triggered once cumulative daily transfers exceed 20,000,000 VND.",
-                  vi: "Bổ sung điều kiện bắt buộc xác thực sinh trắc học khi tổng giao dịch điện tử cộng dồn trong ngày vượt 20.000.000 đồng.",
+                  en: `Mandate biometric verification (chip-based CCCD / VNeID L2) for transfers > 10,000,000 VND or cumulative daily transfers > 20,000,000 VND per ${bioBasis.primaryLabel}.`,
+                  vi: `Bổ sung yêu cầu bắt buộc xác thực sinh trắc học (CCCD gắn chip / VNeID mức 2) cho giao dịch > 10 triệu đồng/lần hoặc tổng > 20 triệu đồng/ngày theo ${bioBasis.primaryLabelVi}.`,
                 },
-                statutoryRefs: bioBasis.refs,
+                statutoryRefs: [...bioBasis.refs, "52/2024/NĐ-CP"],
               });
             }
-          } else if (!flaggedWaivedBio) {
-            flaggedWaivedBio = true;
-            findings.push({
-              source: "policy_clause",
-              ruleId: "policy-missing-sbv-biometric-gate",
-              category: "sbv_biometric_auth",
-              severity: "high",
-              line: lineNum,
-              excerpt: clause.trim().slice(0, 280),
-              title: {
-                en: "Policy permits OTP-only / waives SBV mandatory biometric authentication (>10M VND/tx or >20M VND/day)",
-                vi: "Chính sách cho phép chỉ dùng OTP / bỏ qua xác thực sinh trắc học bắt buộc của NHNN (>10 triệu/lần hoặc >20 triệu/ngày)",
-              },
-              riskSummary: {
-                en: `Under ${bioBasis.primaryLabel}, strong biometric authentication (chip CCCD / VNeID) is mandatory for electronic transfers > 10,000,000 VND per transaction or > 20,000,000 VND cumulative daily.`,
-                vi: `Theo ${bioBasis.primaryLabelVi}, bắt buộc xác thực sinh trắc học đối với giao dịch chuyển tiền điện tử > 10.000.000 đồng/lần hoặc tổng > 20.000.000 đồng/ngày.`,
-              },
-              remediation: {
-                en: `Mandate biometric verification (chip-based CCCD / VNeID L2) for transfers > 10,000,000 VND or cumulative daily transfers > 20,000,000 VND per ${bioBasis.primaryLabel}.`,
-                vi: `Bổ sung yêu cầu bắt buộc xác thực sinh trắc học (CCCD gắn chip / VNeID mức 2) cho giao dịch > 10 triệu đồng/lần hoặc tổng > 20 triệu đồng/ngày theo ${bioBasis.primaryLabelVi}.`,
-              },
-              statutoryRefs: [...bioBasis.refs, "52/2024/NĐ-CP"],
-            });
           }
         }
       }
@@ -2197,7 +2323,14 @@ async function verifyExtractedCitations(
       verified.push(verifyCitationOffline(cit, asOfDate));
       continue;
     }
-    const failKey = `${cit.kind}:${normalizeDocNumber(cit.citedDocNumber || cit.canonicalUri || cit.raw)}:${asOfDate}`;
+    const failClaimHash =
+      cit.kind === "canonical_uri"
+        ? "uri"
+        : createHash("sha256")
+            .update(String(cit.claimText || cit.raw || "").replace(/\s+/g, " ").trim())
+            .digest("hex")
+            .slice(0, 12);
+    const failKey = `${cit.kind}:${normalizeDocNumber(cit.citedDocNumber || cit.canonicalUri || cit.raw)}:${cit.citedArticle || ""}:${asOfDate}:${failClaimHash}`;
     const cachedErr = failureCache.get(failKey);
     if (cachedErr) {
       verified.push({

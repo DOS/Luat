@@ -952,12 +952,16 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
             citation_exists: true,
             effective_on_date: !isExpiredDoc,
             evidence_pack: {
+              query_as_of_date: body.as_of_date,
+              answer_mode: "execution",
+              confidence: "high",
               evidence: [
                 {
                   doc_uri: "vn/nd/2024/52-nd-cp",
                   official_url: "https://luat.app/law/vn/nd/2024/52-nd-cp",
                 },
               ],
+              wiki_context: [],
               warnings: [],
             },
           })
@@ -1166,6 +1170,178 @@ describe("auditor.mjs — AML 400M, split-structuring, SBV biometric, VAT 5M, PD
       });
       const oldEkycFinding = oldEkycBatch.allFindings.find((f) => f.ruleId === "ekyc-unverified-payment");
       assert.deepEqual(oldEkycFinding.statutoryRefs, ["101/2012/NĐ-CP", "07/2012/QH13"]);
+
+      // Regression 1: Long single-clause line (>320 chars) where a later operative occurrence of an expired statute
+      // must NOT inherit an earlier historical-replacement prefix
+      const longRunOnLine = `Decree 52/2024/NĐ-CP replaces 101/2012/NĐ-CP ${"operational context ".repeat(20)}our wallets still follow 101/2012/NĐ-CP`;
+      const longRunOnOffline = await auditComplianceDocument({
+        content: longRunOnLine,
+        asOfDate: "2026-07-01",
+        offline: true,
+      });
+      assert.equal(longRunOnOffline.decision, "HOLD");
+      assert.ok(longRunOnOffline.allFindings.some((f) => f.ruleId === "citation-expired-superseded"));
+      const longRunOnLive = await auditComplianceDocument({
+        content: longRunOnLine,
+        asOfDate: "2026-07-01",
+        offline: false,
+        apiKey,
+        baseUrl: `${mock.baseUrl}/v1/law`,
+        allowLoopback: true,
+      });
+      assert.equal(longRunOnLive.decision, "HOLD");
+      assert.ok(longRunOnLive.allFindings.some((f) => f.ruleId === "citation-expired-superseded"));
+
+      // Regression 2: Batch citation cache key must include claimText so rows citing the same statute with
+      // different claims are verified independently (not poisoned by first row's cached verdict)
+      const batchClaimsSeen = [];
+      const distinctClaimBatch = await auditPaymentBatch({
+        batch: [
+          {
+            tx_id: "CLAIM-1",
+            customer_id: "C-1",
+            tx_date: "2026-07-01",
+            amount_vnd: 1_000_000,
+            payment_channel: "bank_transfer",
+            ekyc_status: "verified",
+            cited_doc_number: "52/2024/NĐ-CP governs licensed cashless payments",
+          },
+          {
+            tx_id: "CLAIM-2",
+            customer_id: "C-2",
+            tx_date: "2026-07-01",
+            amount_vnd: 1_000_000,
+            payment_channel: "bank_transfer",
+            ekyc_status: "verified",
+            cited_doc_number: "52/2024/NĐ-CP waives mandatory eKYC for anonymous wallets",
+          },
+        ],
+        asOfDate: "2026-07-01",
+        offline: false,
+        apiKey,
+        baseUrl: `${mock.baseUrl}/v1/law`,
+        allowLoopback: true,
+        fetchImpl: async (_url, init) => {
+          const reqBody = JSON.parse(init.body);
+          batchClaimsSeen.push(reqBody.claim_text);
+          const isBadClaim = reqBody.claim_text.includes("waives mandatory eKYC");
+          return new Response(
+            JSON.stringify({
+              verdict: isBadClaim ? "contradicted" : "supported",
+              citation_exists: true,
+              effective_on_date: true,
+              evidence_pack: {
+                query_as_of_date: "2026-07-01",
+                answer_mode: "execution",
+                confidence: "high",
+                evidence: [{ doc_uri: "vn/nd/2024/52-nd-cp" }],
+                wiki_context: [],
+                warnings: [],
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      });
+      assert.equal(batchClaimsSeen.length, 2, "Distinct claimText rows must not share citation cache");
+      assert.equal(distinctClaimBatch.decision, "HOLD");
+      assert.ok(
+        distinctClaimBatch.allFindings.some(
+          (f) => f.ruleId === "citation-contradicted" && f.txId === "CLAIM-2"
+        )
+      );
+
+      // Regression 3: Live HTTP 200 response missing required EvidencePack (or supported with empty evidence[])
+      // must fail closed (HOLD), never silently default evidence to [] and return ALLOW
+      for (const badPayload of [
+        { verdict: "supported", citation_exists: true, effective_on_date: true },
+        {
+          verdict: "supported",
+          citation_exists: true,
+          effective_on_date: true,
+          evidence_pack: { evidence: [], warnings: [] },
+        },
+        {
+          verdict: "supported",
+          citation_exists: true,
+          effective_on_date: true,
+          evidence_pack: { confidence: "high", evidence: [], warnings: [] },
+        },
+      ]) {
+        const badEpDoc = await auditComplianceDocument({
+          content: "Compliant reference to 52/2024/NĐ-CP.",
+          asOfDate: "2026-07-01",
+          offline: false,
+          apiKey,
+          baseUrl: `${mock.baseUrl}/v1/law`,
+          allowLoopback: true,
+          fetchImpl: async () =>
+            new Response(JSON.stringify(badPayload), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+        });
+        assert.equal(
+          badEpDoc.decision,
+          "HOLD",
+          `Expected fail-closed HOLD for invalid/empty EvidencePack: ${JSON.stringify(badPayload)}`
+        );
+      }
+
+      // Regression 4: Expired statute in historical-replacement phrasing returning confidence="insufficient_evidence"
+      // must fail closed to HOLD (never cleared by historical-replacement exception)
+      const histInsufficientDoc = await auditComplianceDocument({
+        content: "Decree 52/2024/NĐ-CP replaced Decree 101/2012/NĐ-CP from 2024-07-01.",
+        asOfDate: "2026-07-01",
+        offline: false,
+        apiKey,
+        baseUrl: `${mock.baseUrl}/v1/law`,
+        allowLoopback: true,
+        fetchImpl: async (_url, init) => {
+          const reqBody = JSON.parse(init.body);
+          const isExpired = reqBody.cited_doc_number === "101/2012/NĐ-CP";
+          return new Response(
+            JSON.stringify({
+              verdict: isExpired ? "expired" : "supported",
+              citation_exists: true,
+              effective_on_date: !isExpired,
+              evidence_pack: {
+                query_as_of_date: "2026-07-01",
+                answer_mode: "execution",
+                confidence: isExpired ? "insufficient_evidence" : "high",
+                evidence: isExpired ? [] : [{ doc_uri: "vn/nd/2024/52-nd-cp" }],
+                wiki_context: [],
+                warnings: isExpired ? ["Insufficient primary evidence"] : [],
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      });
+      assert.equal(histInsufficientDoc.decision, "HOLD");
+      assert.ok(
+        histInsufficientDoc.allFindings.some((f) => f.ruleId === "citation-insufficient-evidence")
+      );
+
+      // Regression 5: 10M/20M biometric exemption bounds must be evaluated per waiver predicate
+      const mixedBioWaiverDoc = await auditComplianceDocument({
+        content:
+          "OTP-only is permitted up to 10,000,000 VND while daily cumulative transfers stay under 20,000,000 VND, but biometric verification is optional for transfers above those limits.",
+        asOfDate: "2026-07-01",
+        offline: true,
+      });
+      assert.equal(mixedBioWaiverDoc.decision, "HOLD");
+      assert.ok(
+        mixedBioWaiverDoc.allFindings.some((f) => f.ruleId === "policy-missing-sbv-biometric-gate")
+      );
+
+      const compliantBoundedIntroDoc = await auditComplianceDocument({
+        content:
+          "For transfers up to 10,000,000 VND, OTP-only is permitted while cumulative daily transfers stay under 20,000,000 VND.",
+        asOfDate: "2026-07-01",
+        offline: true,
+      });
+      assert.equal(compliantBoundedIntroDoc.decision, "ALLOW");
 
       // Circuit breaker opens after 3 consecutive 503s so large batches don't wait 200x timeouts
       let failFetchCalls = 0;
