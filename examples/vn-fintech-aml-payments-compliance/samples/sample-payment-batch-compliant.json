@@ -1,0 +1,51 @@
+{
+  "batch_id": "DISB-2026-07-01-CLEAN",
+  "as_of_date": "2026-07-01",
+  "transactions": [
+    {
+      "tx_id": "TX-CLEAN-01",
+      "customer_id": "CUST-ENT-101",
+      "tx_date": "2026-07-01",
+      "amount_vnd": 420000000,
+      "payment_channel": "bank_transfer",
+      "auth_method": "biometric_chip_cccd",
+      "biometric_verified": true,
+      "ekyc_status": "verified",
+      "str_filed": true,
+      "is_vat_deductible_expense": true,
+      "counterparty_tax_code": "0101234567",
+      "cited_doc_number": "14/2022/QH15",
+      "notes": "Large-value settlement with electronic LVR filed and biometric verified"
+    },
+    {
+      "tx_id": "TX-CLEAN-02",
+      "customer_id": "CUST-ENT-102",
+      "tx_date": "2026-07-01",
+      "amount_vnd": 12000000,
+      "payment_channel": "e_wallet",
+      "auth_method": "biometric_vneid",
+      "biometric_verified": true,
+      "ekyc_status": "verified",
+      "str_filed": false,
+      "is_vat_deductible_expense": true,
+      "counterparty_tax_code": "0101234567",
+      "cited_doc_number": "50/2024/TT-NHNN",
+      "notes": "E-wallet disbursement >10M VND verified via VNeID L2 biometric"
+    },
+    {
+      "tx_id": "TX-CLEAN-03",
+      "customer_id": "CUST-ENT-103",
+      "tx_date": "2026-07-01",
+      "amount_vnd": 3500000,
+      "payment_channel": "cash",
+      "auth_method": "none",
+      "biometric_verified": false,
+      "ekyc_status": "verified",
+      "str_filed": false,
+      "is_vat_deductible_expense": true,
+      "counterparty_tax_code": "0101234567",
+      "cited_doc_number": "48/2024/QH15",
+      "notes": "Petty cash office expense below 5M VND VAT cashless threshold"
+    }
+  ]
+}

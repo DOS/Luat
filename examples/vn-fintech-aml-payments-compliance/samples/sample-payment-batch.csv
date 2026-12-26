@@ -1,0 +1,12 @@
+tx_id,customer_id,tx_date,amount_vnd,payment_channel,auth_method,biometric_verified,ekyc_status,str_filed,is_vat_deductible_expense,counterparty_tax_code,cited_doc_number,notes
+TX-001,CUST-OK-01,2026-07-01,8000000,bank_transfer,biometric_chip_cccd,true,verified,false,true,0101234567,52/2024/NĐ-CP,Compliant B2B SaaS settlement
+TX-002,CUST-LVR-01,2026-07-01,450000000,bank_transfer,biometric_chip_cccd,true,verified,false,true,0101234567,14/2022/QH15,Large-value disbursement missing AML LVR
+TX-003,CUST-SPLIT-01,2026-07-01,150000000,bank_transfer,biometric_chip_cccd,true,verified,false,false,0101234567,11/2023/QĐ-TTg,Split transfer tranche 1/3
+TX-004,CUST-SPLIT-01,2026-07-01,150000000,bank_transfer,biometric_chip_cccd,true,verified,false,false,0101234567,11/2023/QĐ-TTg,Split transfer tranche 2/3
+TX-005,CUST-SPLIT-01,2026-07-01,150000000,bank_transfer,biometric_chip_cccd,true,verified,false,false,0101234567,11/2023/QĐ-TTg,Split transfer tranche 3/3
+TX-006,CUST-BIO-01,2026-07-01,15000000,e_wallet,otp_sms,false,verified,false,false,0101234567,2345/QĐ-NHNN,Single transfer >10M VND with SMS OTP only
+TX-007,CUST-BIO-02,2026-07-01,8000000,bank_transfer,otp_sms,false,verified,false,false,0101234567,,Daily cumulative transfer 1/3
+TX-008,CUST-BIO-02,2026-07-01,8000000,bank_transfer,otp_sms,false,verified,false,false,0101234567,,Daily cumulative transfer 2/3
+TX-009,CUST-BIO-02,2026-07-01,7000000,bank_transfer,otp_sms,false,verified,false,false,0101234567,,Daily cumulative transfer 3/3 crosses 20M VND without biometric
+TX-010,CUST-VAT-01,2026-07-01,8500000,cash,none,false,verified,false,true,0101234567,48/2024/QH15,Cash disbursement >=5M VND with VAT invoice
+TX-011,CUST-RISK-01,2026-07-01,5000000,bank_transfer,biometric_vneid,true,verified,false,true,0319999999,,Payment to counterparty with adverse tax bulletin
