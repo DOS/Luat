@@ -1615,7 +1615,7 @@ export class SapNetSuiteComplianceAdapter {
       sendJson(200, {
         ok: true,
         service: "erp-sap-netsuite-adapter",
-        version: "0.54.0",
+        version: "0.55.0",
         offline: this.offline,
       });
       return;

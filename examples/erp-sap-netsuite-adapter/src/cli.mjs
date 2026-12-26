@@ -21,7 +21,7 @@ import {
 } from "./adapter.mjs";
 
 function printHelp() {
-  console.log(`DOS Legal Core <-> SAP Business One & Oracle NetSuite Compliance Adapter (v0.54.0)
+  console.log(`DOS Legal Core <-> SAP Business One & Oracle NetSuite Compliance Adapter (v0.55.0)
 
 Usage:
   node src/cli.mjs [options]

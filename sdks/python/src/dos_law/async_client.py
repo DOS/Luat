@@ -1042,7 +1042,7 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
         endpoint: str = DEFAULT_MCP_URL,
         protocol_version: str = MCP_PROTOCOL_VERSION,
         client_name: str = "dos-law",
-        client_version: str = "0.54.0",
+        client_version: str = "0.55.0",
         timeout: float = 30.0,
         max_retries: int = DEFAULT_MAX_RETRIES,
         retry_base_delay: float = DEFAULT_RETRY_BASE_DELAY,

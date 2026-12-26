@@ -19,7 +19,7 @@ Official, zero-dependency Ruby 3.2+ SDK (`Apache-2.0`) for **DOS Legal Core API 
 
 ```ruby
 # Gemfile (RubyGems once published, or directly from Git):
-gem "dos-law", "~> 0.54.0"
+gem "dos-law", "~> 0.55.0"
 # Or from source:
 # gem "dos-law", git: "https://github.com/DOS/Luat.git", glob: "sdks/ruby/dos-law.gemspec"
 ```

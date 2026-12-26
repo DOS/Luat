@@ -937,7 +937,7 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       assert.equal(healthResp.headers.get("vary"), "Origin");
       const healthData = await healthResp.json();
       assert.equal(healthData.mode, "offline");
-      assert.equal(healthData.version, "0.54.0");
+      assert.equal(healthData.version, "0.55.0");
       assert.equal(healthData.disclaimer.en, BILINGUAL_DISCLAIMER.en);
 
       // Unlisted CORS origin receives no Access-Control-Allow-Origin on GET, and 403 on cross-origin POST

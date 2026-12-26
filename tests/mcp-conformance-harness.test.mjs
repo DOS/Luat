@@ -61,7 +61,7 @@ function collectFiles(dir) {
 }
 
 describe("examples/mcp-conformance-harness repo-level contract (Issue #602)", () => {
-  it("contains all required starter files and valid zero-dependency manifest pinned at 0.54.0", () => {
+  it("contains all required starter files and valid zero-dependency manifest pinned at 0.55.0", () => {
     for (const rel of REQUIRED_FILES) {
       assert.ok(
         existsSync(join(STARTER_DIR, rel)),
@@ -71,7 +71,7 @@ describe("examples/mcp-conformance-harness repo-level contract (Issue #602)", ()
 
     const pkg = JSON.parse(readFileSync(join(STARTER_DIR, "package.json"), "utf8"));
     assert.equal(pkg.name, "dos-law-mcp-conformance-harness");
-    assert.equal(pkg.version, "0.54.0");
+    assert.equal(pkg.version, "0.55.0");
     assert.equal(pkg.type, "module");
     assert.equal(pkg.license, "Apache-2.0");
     assert.match(pkg.engines?.node || "", />=20/);

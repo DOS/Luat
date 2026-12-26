@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.54.0`)
+## Shipped Milestones (`v0.1.0` – `v0.55.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -610,6 +610,13 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Agent Skills, Claude Code Plugin, IDE AI Rules & API Collections `2026-07-01` Sync (`skills/`, `connectors/`, `collections/`)** | [`#688`](https://github.com/DOS/Luat/issues/688) (PR `#692`) | **Shipped:** Synced `vn-ecommerce-tax-117-2025`, `vn-statutory-calendar` (strict Ruby `YAML.safe_load`, `<= 1024` char descriptions), `/dos-law:luat-tmdt`, IDE AI rule packs, and Scenario Pack 9 (`09-healthcare-ecommerce-tax`) across Postman, Insomnia & Bruno. |
 | **Chrome/Edge MV3 & VS Code/Cursor Extensions `2026-07-01` Cutover & Scanner P2 Hardening (`examples/{browser,vscode}-extension/`)** | [`#687`](https://github.com/DOS/Luat/issues/687) (PR `#693`) | **Shipped:** Synced browser & IDE vertical compliance scanners and Quick Fixes to `122/2025/QH15`, `248/2026/NĐ-CP` (`Art. 53`), and `252/2026/NĐ-CP` (`Art. 44(2)(b)` & `Art. 24(2)`) with ReDoS-safe O(N) repeal, AML multi-instalment, non-payment platform, and retired `20M VND` VAT guards. |
 | **Wave `v0.54.0` Stage B Legal Accuracy Sync, Bilingual GitBook/Portal Rebuild & Atomic `0.54.0` Prep** | [`#689`](https://github.com/DOS/Luat/issues/689) | **Shipped:** Cleaned up Stage A skill caveats, audited secondary starters & bilingual docs (`README*.md`, `examples/README.md`, `docs/{,vi/}**`, `PUBLISHING.md`, `CHROMEWEBSTORE.md`, `scripts/build-docs-site.mjs`), synced `docs/en/**` & `site/**`, and atomically bumped all active version anchors across 8 SDKs & ecosystem to `0.54.0`. |
+
+### `v0.55.0` (2026-12-26) — 25-Tool `MCP 2025-03-26` Parity (`check_vat_2027`, `screen_decree_141`, `screen_decree_441`) & `modifying_edges[].notes`
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **OpenAPI, 8-SDK, MCP Manifest, Connectors & Guardrails Sync for 25 MCP Tools & `modifying_edges[].notes`** | [`#697`](https://github.com/DOS/Luat/issues/697) (PR `#698`) | **Shipped:** Synced OpenAPI v1, `mcp/tools.json` (`22 -> 25` tools: `check_vat_2027`, `screen_decree_141`, `screen_decree_441`), all 8 zero-dependency SDKs (typed `check_vat_2027`, `screen_decree_141`, `screen_decree_441` & optional `CheckEffectivenessResponse.modifying_edges[].notes`), AI framework & IDE connectors, DOS Claw guardrails, MCP conformance harness, OTel/Grafana/Datadog dashboards, and bilingual docs. |
+| **Atomic `v0.55.0` Release Prep, GitBook Sync & Docs Portal Rebuild** | [`#697`](https://github.com/DOS/Luat/issues/697) | **Shipped:** Updated `CHANGELOG.md`, `ROADMAP*.md`, and `CHROMEWEBSTORE.md`, synced `docs/en/**` & `site/**` (`llms.txt`, `llms-full.txt`, `site/dist/`), and atomically bumped all active version anchors across all 8 SDKs, `server.json`, and the ecosystem from `0.54.0` to `0.55.0`. |
 
 ---
 

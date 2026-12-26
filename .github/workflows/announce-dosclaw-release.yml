@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to announce (e.g. v0.54.0)"
+        description: "Release tag to announce (e.g. v0.55.0)"
         required: true
         type: string
       mode:

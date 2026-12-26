@@ -2,14 +2,14 @@
 
 **Vietnamese Legal Intelligence Infrastructure for Humans, Enterprises & AI Agents.**
 
-Welcome to the official English documentation hub for **[Luat.app](https://luat.app)** and the **DOS Legal Open Ecosystem (`DOS/Luat`, `v0.54.0`, `Apache-2.0`)**.
+Welcome to the official English documentation hub for **[Luat.app](https://luat.app)** and the **DOS Legal Open Ecosystem (`DOS/Luat`, `v0.55.0`, `Apache-2.0`)**.
 
 - **For Humans — [Luat.app](https://luat.app):** Free Vietnamese legal search portal with structured articles, point-in-time effectiveness timelines, version diffs, official Supreme People's Court Precedents (*Án lệ TANDTC*), Official Legal Templates & Forms (*Biểu mẫu pháp lý*), and Business & E-Invoice Vendor Risk verification.
 - **For Developers & AI Agents — [api.dos.ai/v1/law](https://luat.app/api-mcp):** Unified DOS Gateway providing **REST API v1** (`https://api.dos.ai/v1/law`), **Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`), and `HMAC-SHA256` signed Legal Watch webhooks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key or 1-click `DOS.Me` OAuth 2.1**.
 
 ---
 
-## Ecosystem at a Glance (`v0.54.0`)
+## Ecosystem at a Glance (`v0.55.0`)
 
 | Surface | Coverage | Start Here |
 |---|---|---|
