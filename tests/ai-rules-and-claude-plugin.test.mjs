@@ -20,6 +20,10 @@ const EXPECTED_PLUGIN_FILES = [
   "connectors/claude-code-plugin/commands/luat-hs.md",
   "connectors/claude-code-plugin/commands/luat-thutuc.md",
   "connectors/claude-code-plugin/commands/luat-contract.md",
+  "connectors/claude-code-plugin/commands/luat-bds.md",
+  "connectors/claude-code-plugin/commands/luat-fintech.md",
+  "connectors/claude-code-plugin/commands/luat-yte.md",
+  "connectors/claude-code-plugin/commands/luat-tmdt.md",
   "connectors/claude-code-plugin/README.md",
   "connectors/claude-code-plugin/README.vi.md",
 ];
@@ -134,12 +138,16 @@ describe("Claude Code plugin bundle (connectors/claude-code-plugin/)", () => {
       [...pluginJson.commands].sort(),
       [
         "./commands/luat-audit.md",
+        "./commands/luat-bds.md",
         "./commands/luat-check.md",
         "./commands/luat-contract.md",
+        "./commands/luat-fintech.md",
         "./commands/luat-hs.md",
         "./commands/luat-search.md",
         "./commands/luat-thutuc.md",
+        "./commands/luat-tmdt.md",
         "./commands/luat-verify.md",
+        "./commands/luat-yte.md",
       ]
     );
     for (const cmdRel of pluginJson.commands) {
@@ -181,11 +189,27 @@ describe("Claude Code plugin bundle (connectors/claude-code-plugin/)", () => {
       "connectors/claude-code-plugin/commands/luat-hs.md",
       "connectors/claude-code-plugin/commands/luat-thutuc.md",
       "connectors/claude-code-plugin/commands/luat-contract.md",
+      "connectors/claude-code-plugin/commands/luat-bds.md",
+      "connectors/claude-code-plugin/commands/luat-fintech.md",
+      "connectors/claude-code-plugin/commands/luat-yte.md",
+      "connectors/claude-code-plugin/commands/luat-tmdt.md",
     ];
 
     const combinedText = commandFiles
       .map((relPath) => {
         const raw = readRepoText(relPath);
+        const fmBlock = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+        assert.ok(fmBlock, `${relPath} must start with YAML frontmatter`);
+        assert.match(
+          fmBlock[1],
+          /^description:\s*"[^"\r\n]+"$/m,
+          `${relPath} YAML description must be a strict quoted string`
+        );
+        assert.match(
+          fmBlock[1],
+          /^argument-hint:\s*"[^"\r\n]+"$/m,
+          `${relPath} YAML argument-hint must be a strict quoted string`
+        );
         const { frontmatter, body } = extractYamlFrontmatter(raw, relPath);
         assert.equal(typeof frontmatter.description, "string");
         assert.ok(frontmatter.description.trim().length > 20, `${relPath} needs clear description`);
@@ -322,6 +346,134 @@ describe("Claude Code plugin bundle (connectors/claude-code-plugin/)", () => {
     ]) {
       assert.ok(contractText.includes(marker), `luat-contract.md missing required marker: ${marker}`);
     }
+
+    // 4 new Wave v0.53.0 Vietnam enterprise vertical slash commands (/luat-bds, /luat-fintech, /luat-yte, /luat-tmdt)
+    const verticalWorkflowCommands = [
+      "connectors/claude-code-plugin/commands/luat-bds.md",
+      "connectors/claude-code-plugin/commands/luat-fintech.md",
+      "connectors/claude-code-plugin/commands/luat-yte.md",
+      "connectors/claude-code-plugin/commands/luat-tmdt.md",
+    ];
+    for (const relPath of verticalWorkflowCommands) {
+      const content = readRepoText(relPath);
+      for (const marker of [
+        "date_a <= date_b",
+        "tenant_org_id",
+        "VBHN",
+        "official_source_disclaimer",
+        "https://dichvucong.gov.vn/",
+        "2.002043",
+        "1.001193",
+        "1.004602",
+        "Enterprise Registration",
+        "Birth Registration",
+        "International Travel Business Licensing",
+        "Not legal advice, not tax advice, and not professional advice",
+        "not medical",
+        "không phải tư vấn pháp lý, không phải tư vấn thuế",
+        "không phải tư vấn y tế",
+      ]) {
+        assert.ok(content.includes(marker), `${relPath} missing required vertical guardrail marker: ${marker}`);
+      }
+      // Verify canonical #545 DVCQG codes are not swapped across titles
+      assert.match(content, /`2\.002043`\s*=\s*Enterprise Registration/);
+      assert.match(content, /`1\.001193`\s*=\s*Birth Registration/);
+      assert.match(content, /`1\.004602`\s*=\s*International Travel Business Licensing/);
+    }
+
+    const bdsText = readRepoText("connectors/claude-code-plugin/commands/luat-bds.md");
+    for (const marker of [
+      "--developer domestic|fdi",
+      "31/2024/QH15",
+      "27/2023/QH15",
+      "29/2023/QH15",
+      "2024-08-01",
+      "45/2013/QH13",
+      "65/2014/QH13",
+      "66/2014/QH13",
+      "<= 5%",
+      "<= 30%",
+      "<= 70%",
+      "<= 50%",
+      "<= 95%",
+      "Art. 48",
+      "48/2024/QH15",
+      "5,000,000 VND",
+      "01/2021/NĐ-CP",
+      "168/2025/NĐ-CP",
+    ]) {
+      assert.ok(bdsText.includes(marker), `luat-bds.md missing required marker: ${marker}`);
+    }
+
+    const fintechText = readRepoText("connectors/claude-code-plugin/commands/luat-fintech.md");
+    for (const marker of [
+      "52/2024/NĐ-CP",
+      "101/2012/NĐ-CP",
+      "14/2022/QH15",
+      "11/2023/QĐ-TTg",
+      "400M VND",
+      "LVR",
+      "STR",
+      "2345/QĐ-NHNN",
+      "10M/tx",
+      "20M/day",
+      "50/2024/TT-NHNN",
+      "17/2024/TT-NHNN",
+      "27/2025/TT-NHNN",
+      "500M VND",
+      "USD 1,000",
+      "13/2023/NĐ-CP",
+      "91/2025/QH15",
+      "356/2025/NĐ-CP",
+    ]) {
+      assert.ok(fintechText.includes(marker), `luat-fintech.md missing required marker: ${marker}`);
+    }
+
+    const yteText = readRepoText("connectors/claude-code-plugin/commands/luat-yte.md");
+    for (const marker of [
+      "06/2011/TT-BYT",
+      "15/2018/NĐ-CP",
+      "Art. 27",
+      "Thực phẩm này không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh",
+      "98/2021/NĐ-CP",
+      "07/2023/NĐ-CP",
+      "Class A & B",
+      "Class C & D",
+      "44/2024/QH15",
+      "16/2012/QH13",
+      "chữa bệnh",
+      "has_drift_alert",
+    ]) {
+      assert.ok(yteText.includes(marker), `luat-yte.md missing required marker: ${marker}`);
+    }
+
+    const tmdtText = readRepoText("connectors/claude-code-plugin/commands/luat-tmdt.md");
+    for (const marker of [
+      "117/2025/NĐ-CP",
+      "2025-07-01",
+      "`goods`",
+      "`services`",
+      "`transport_or_attached_services`",
+      "`resident`",
+      "`non_resident`",
+      "`corporate`",
+      "52/2013/NĐ-CP",
+      "85/2021/NĐ-CP",
+      "19/2023/QH15",
+      "70/2025/NĐ-CP",
+      "2025-06-01",
+      "254/2026/NĐ-CP",
+      "108/2025/QH15",
+    ]) {
+      assert.ok(tmdtText.includes(marker), `luat-tmdt.md missing required marker: ${marker}`);
+    }
+    // Verify exact Decree 117/2025/NĐ-CP VAT + PIT withholding table rates
+    assert.match(tmdtText, /\|\s*`goods`\s*\|\s*\*\*1%\*\*\s*\|\s*\*\*0\.5%\*\*\s*\|\s*\*\*1%\*\*\s*\|/);
+    assert.match(tmdtText, /\|\s*`services`\s*\|\s*\*\*5%\*\*\s*\|\s*\*\*2%\*\*\s*\|\s*\*\*5%\*\*\s*\|/);
+    assert.match(
+      tmdtText,
+      /\|\s*`transport_or_attached_services`\s*\|\s*\*\*3%\*\*\s*\|\s*\*\*1\.5%\*\*\s*\|\s*\*\*2%\*\*\s*\|/
+    );
   });
 });
 
@@ -417,11 +569,39 @@ describe("AI coding rule packs (connectors/ai-rules/)", () => {
         "official_source_disclaimer",
         "curated:<slug>",
         "docx_download_path",
+        "date_a <= date_b",
+        "20 Agent Skills",
+        "/dos-law:luat-bds",
+        "/dos-law:luat-fintech",
+        "/dos-law:luat-yte",
+        "/dos-law:luat-tmdt",
+        "2.002043",
+        "1.001193",
+        "1.004602",
+        "31/2024/QH15",
+        "29/2023/QH15",
+        "52/2024/NĐ-CP",
+        "14/2022/QH15",
+        "2345/QĐ-NHNN",
+        "27/2025/TT-NHNN",
+        "06/2011/TT-BYT",
+        "15/2018/NĐ-CP",
+        "98/2021/NĐ-CP",
+        "44/2024/QH15",
+        "16/2012/QH13",
+        "117/2025/NĐ-CP",
+        "19/2023/QH15",
+        "254/2026/NĐ-CP",
         "Not legal advice, not tax advice, and not professional advice",
+        "not medical advice",
         "không phải tư vấn pháp lý, không phải tư vấn thuế",
+        "không phải tư vấn y tế",
       ]) {
         assert.ok(content.includes(requiredMarker), `${relPath} missing required marker: ${requiredMarker}`);
       }
+      assert.match(content, /`2\.002043`\s*=\s*Enterprise Registration/);
+      assert.match(content, /`1\.001193`\s*=\s*Birth Registration/);
+      assert.match(content, /`1\.004602`\s*=\s*International Travel Business Licensing/);
     }
   });
 });
@@ -440,11 +620,24 @@ describe("Bilingual READMEs, link integrity, and boundary/secret hygiene", () =>
           "/dos-law:luat-hs",
           "/dos-law:luat-thutuc",
           "/dos-law:luat-contract",
+          "/dos-law:luat-bds",
+          "/dos-law:luat-fintech",
+          "/dos-law:luat-yte",
+          "/dos-law:luat-tmdt",
+          "20 Agent Skills",
+          "date_a <= date_b",
+          "2.002043",
+          "1.001193",
+          "1.004602",
           "claude --plugin-dir",
           "17 Free / 5 Paid",
           "21 Read-Only / 1 Write",
           "https://dichvucong.gov.vn/",
           "VBHN",
+          "Not legal advice, not tax advice, and not professional advice",
+          "not medical advice",
+          "không phải tư vấn pháp lý, không phải tư vấn thuế",
+          "không phải tư vấn y tế",
         ],
       ],
       [
@@ -455,6 +648,15 @@ describe("Bilingual READMEs, link integrity, and boundary/secret hygiene", () =>
           ".windsurf/rules/dos-law.md",
           ".github/copilot-instructions.md",
           "CLAUDE.md",
+          "20 Agent Skills",
+          "date_a <= date_b",
+          "2.002043",
+          "1.001193",
+          "1.004602",
+          "/dos-law:luat-bds",
+          "/dos-law:luat-fintech",
+          "/dos-law:luat-yte",
+          "/dos-law:luat-tmdt",
           "17 Free / 5 Paid",
           "21 Read-Only / 1 Write",
           "search_hs_codes",
@@ -463,6 +665,10 @@ describe("Bilingual READMEs, link integrity, and boundary/secret hygiene", () =>
           "get_procedure",
           "https://dichvucong.gov.vn/",
           "VBHN",
+          "Not legal advice, not tax advice, and not professional advice",
+          "not medical advice",
+          "không phải tư vấn pháp lý, không phải tư vấn thuế",
+          "không phải tư vấn y tế",
         ],
       ],
     ];
@@ -506,10 +712,15 @@ describe("Bilingual READMEs, link integrity, and boundary/secret hygiene", () =>
     assert.ok(aiRulesEn.includes("Not legal advice, not tax advice, and not professional advice"));
     assert.ok(aiRulesVi.includes("không phải tư vấn pháp lý, không phải tư vấn thuế"));
 
-    const pluginDocs = [
-      readRepoText("connectors/claude-code-plugin/README.md"),
-      readRepoText("connectors/claude-code-plugin/README.vi.md"),
-    ];
+    const pluginEn = readRepoText("connectors/claude-code-plugin/README.md");
+    const pluginVi = readRepoText("connectors/claude-code-plugin/README.vi.md");
+    assert.match(pluginEn, /`2\.002043`\s*=\s*Enterprise Registration/);
+    assert.match(pluginEn, /`1\.001193`\s*=\s*Birth Registration/);
+    assert.match(pluginEn, /`1\.004602`\s*=\s*International Travel Business Licensing/);
+    assert.match(pluginVi, /`2\.002043`\s*=\s*Đăng ký thành lập doanh nghiệp/);
+    assert.match(pluginVi, /`1\.001193`\s*=\s*Đăng ký khai sinh/);
+    assert.match(pluginVi, /`1\.004602`\s*=\s*Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế/);
+    const pluginDocs = [pluginEn, pluginVi];
     for (const docText of pluginDocs) {
       for (const toolName of canonicalToolNames) {
         assert.ok(docText.includes(toolName), `Plugin README missing MCP tool: ${toolName}`);
@@ -519,7 +730,17 @@ describe("Bilingual READMEs, link integrity, and boundary/secret hygiene", () =>
         false,
         "Plugin README must not retain stale 13/14/18/20 tool counts"
       );
+      assert.equal(
+        /\b7\s+(?:fail-closed|lệnh slash command)\b/iu.test(docText),
+        false,
+        "Plugin README must not retain stale 7 slash command count"
+      );
     }
+    assert.equal(
+      /\b3\s+slash command\b/i.test(aiRulesEn + "\n" + aiRulesVi),
+      false,
+      "AI Rules READMEs must not retain stale 3 slash command count"
+    );
   });
 
   it("enforces zero retired host references, zero hardcoded secrets, zero misspelled MCP tools, and valid Canonical URIs", () => {
