@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -791,8 +792,8 @@ func (m *MCPClient) CheckVat2027(ctx context.Context, input *CheckVat2027Input) 
 	if err != nil {
 		return nil, err
 	}
-	if input.NetAmountVND != nil && (*input.NetAmountVND < 0 || *input.NetAmountVND > 1_000_000_000_000) {
-		return nil, errors.New("doslaw: MCP CheckVat2027 NetAmountVND must be between 0 and 1,000,000,000,000")
+	if input.NetAmountVND != nil && (math.IsNaN(*input.NetAmountVND) || math.IsInf(*input.NetAmountVND, 0) || *input.NetAmountVND < 0 || *input.NetAmountVND > 1_000_000_000_000) {
+		return nil, errors.New("doslaw: MCP CheckVat2027 NetAmountVND must be a finite number between 0 and 1,000,000,000,000")
 	}
 	payload := &CheckVat2027Input{
 		Category:        input.Category,

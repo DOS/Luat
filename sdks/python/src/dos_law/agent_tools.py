@@ -1072,6 +1072,7 @@ def to_openai_tools(
     include_templates: bool = True,
     include_hs_tariff: bool = True,
     include_procedures: bool = True,
+    include_compliance_screeners: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -1092,6 +1093,7 @@ def to_openai_tools(
             include_templates=include_templates,
             include_hs_tariff=include_hs_tariff,
             include_procedures=include_procedures,
+            include_compliance_screeners=include_compliance_screeners,
             names=names,
         )
     ]
@@ -1107,6 +1109,7 @@ def to_anthropic_tools(
     include_templates: bool = True,
     include_hs_tariff: bool = True,
     include_procedures: bool = True,
+    include_compliance_screeners: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -1124,6 +1127,7 @@ def to_anthropic_tools(
             include_templates=include_templates,
             include_hs_tariff=include_hs_tariff,
             include_procedures=include_procedures,
+            include_compliance_screeners=include_compliance_screeners,
             names=names,
         )
     ]
@@ -1139,6 +1143,7 @@ def to_gemini_tools(
     include_templates: bool = True,
     include_hs_tariff: bool = True,
     include_procedures: bool = True,
+    include_compliance_screeners: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -1158,6 +1163,7 @@ def to_gemini_tools(
                     include_templates=include_templates,
                     include_hs_tariff=include_hs_tariff,
                     include_procedures=include_procedures,
+                    include_compliance_screeners=include_compliance_screeners,
                     names=names,
                 )
             ]
@@ -1178,6 +1184,7 @@ def execute_law_tool(
     include_templates: bool = True,
     include_hs_tariff: bool = True,
     include_procedures: bool = True,
+    include_compliance_screeners: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     allowed = {
@@ -1191,6 +1198,7 @@ def execute_law_tool(
             include_templates=include_templates,
             include_hs_tariff=include_hs_tariff,
             include_procedures=include_procedures,
+            include_compliance_screeners=include_compliance_screeners,
             names=names,
         )
     }

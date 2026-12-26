@@ -120,6 +120,9 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 | 20 | `get_hs_tariff` | Free (Knowledge) | Fetch full Vietnam HS code hierarchy, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates with C/O forms & Decree provenance |
 | 21 | `search_procedures` | Free (Knowledge) | Search 7,145 Vietnamese Administrative Procedures (TTHC) from DVCQG by keyword, level, agency, category, or full-process online availability |
 | 22 | `get_procedure` | Free (Knowledge) | Fetch full Vietnamese Administrative Procedure (TTHC) dossier checklist, fees, steps, attachments, and point-in-time legal-basis drift alerts |
+| 23 | `screen_decree_141` | Free (Knowledge) | Deterministic Decree 141/2026/NĐ-CP tax compliance screener (HKD 1B VND e-invoice & SME CIT exemption) |
+| 24 | `screen_decree_441` | Free (Knowledge) | Deterministic Decree 441/2026/NĐ-CP tax compliance screener (high-tech CIT incentives & 5M VND cash exceptions) |
+| 25 | `check_vat_2027` | Free (Knowledge) | Deterministic Vietnam VAT 2027 cutover (`8% -> 10%` on `2027-01-01`) & Law 48/2024/QH15 rate checker |
 
 ---
 

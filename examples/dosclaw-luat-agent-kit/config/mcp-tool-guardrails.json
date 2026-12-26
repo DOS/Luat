@@ -275,6 +275,33 @@
         "Verify source_url strictly starts with https://dichvucong.gov.vn/.",
         "Fail closed (HOLD_FOR_LEGAL_REVIEW) if has_drift_alert=true, linked_legal_basis_count < legal_basis_count, or any legal basis is expired (e.g., Decree 01/2021/NĐ-CP replaced by 168/2025/NĐ-CP effective 2025-07-01)."
       ]
+    },
+    {
+      "name": "screen_decree_141",
+      "category": "tax_screeners",
+      "mutating": false,
+      "requiredInputs": ["mode", "annual_revenue_vnd"],
+      "guardrails": [
+        "Always preserve requires_accountant_verification: true and exact statutory citations."
+      ]
+    },
+    {
+      "name": "screen_decree_441",
+      "category": "tax_screeners",
+      "mutating": false,
+      "requiredInputs": ["mode"],
+      "guardrails": [
+        "Always preserve requires_accountant_verification: true and exact statutory citations."
+      ]
+    },
+    {
+      "name": "check_vat_2027",
+      "category": "tax_screeners",
+      "mutating": false,
+      "requiredInputs": ["category", "supply_date", "invoice_date"],
+      "guardrails": [
+        "Pin supply_date and invoice_date (YYYY-MM-DD) and preserve requires_accountant_verification: true."
+      ]
     }
   ]
 }

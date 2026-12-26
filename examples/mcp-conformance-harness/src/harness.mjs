@@ -59,6 +59,9 @@ export const FREE_TOOL_NAMES = Object.freeze([
   "get_hs_tariff",
   "search_procedures",
   "get_procedure",
+  "screen_decree_141",
+  "screen_decree_441",
+  "check_vat_2027",
 ]);
 
 export const PAID_TOOL_NAMES = Object.freeze([
@@ -1912,8 +1915,8 @@ export async function runConformanceSuite({
             `Unexpected non-canonical tool(s) in tools/list: ${extraTools.join(", ")}`
           );
         }
-        if (actualNames.length !== 22) {
-          throw new Error(`Expected exactly 22 tools, got ${actualNames.length}`);
+        if (actualNames.length !== 25) {
+          throw new Error(`Expected exactly 25 tools, got ${actualNames.length}`);
         }
 
         return {

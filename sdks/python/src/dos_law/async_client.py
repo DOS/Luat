@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import math
 import urllib.parse
 from typing import Any, Awaitable, Callable, Mapping, Sequence, cast
 
@@ -1614,11 +1615,12 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
             if (
                 isinstance(net_amount_vnd, bool)
                 or not isinstance(net_amount_vnd, (int, float))
+                or not math.isfinite(net_amount_vnd)
                 or net_amount_vnd < 0
                 or net_amount_vnd > 1_000_000_000_000
             ):
                 raise ValueError(
-                    "check_vat_2027 net_amount_vnd must be a number between 0 and 1,000,000,000,000"
+                    "check_vat_2027 net_amount_vnd must be a finite number between 0 and 1,000,000,000,000"
                 )
             args["net_amount_vnd"] = net_amount_vnd
         if locale is not None:
@@ -1787,6 +1789,7 @@ async def async_execute_law_tool(
     include_templates: bool = True,
     include_hs_tariff: bool = True,
     include_procedures: bool = True,
+    include_compliance_screeners: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     """Async counterpart of `execute_law_tool` with policy filters and tenant_org_id guard."""
@@ -1801,6 +1804,7 @@ async def async_execute_law_tool(
             include_templates=include_templates,
             include_hs_tariff=include_hs_tariff,
             include_procedures=include_procedures,
+            include_compliance_screeners=include_compliance_screeners,
             names=names,
         )
     }
@@ -1810,6 +1814,11 @@ async def async_execute_law_tool(
     if name == "assess_regulatory_impact" and "tenant_org_id" in arguments:
         raise ValueError(
             "tenant_org_id is strictly server-bound and must not be provided."
+        )
+
+    if name in ("screen_decree_141", "screen_decree_441", "check_vat_2027"):
+        raise ValueError(
+            f"Tool '{name}' is an MCP-only compliance screener; invoke it via AsyncDosLawMcpClient (https://api.dos.ai/mcp/law)."
         )
 
     handler = _ASYNC_TOOL_DISPATCH.get(name)

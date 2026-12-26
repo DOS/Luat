@@ -40,6 +40,9 @@ Follow these repository rules whenever generating, reviewing, or explaining Viet
   - `get_hs_tariff` — Free-read full Vietnam HS code hierarchy, child subheadings, and point-in-time MFN/NORMAL/EXPORT/VAT/SCT & preferential FTA tariff rates with `co_form` and Decree provenance (`GET /v1/law/hs-codes/{code}`).
   - `search_procedures` — Free-read search across 7,145 Vietnamese Administrative Procedures (TTHC) from DVCQG (`GET /v1/law/procedures`).
   - `get_procedure` — Free-read full Vietnamese Administrative Procedure (TTHC) dossier checklist, fees, steps, attachments, `https://dichvucong.gov.vn/` provenance, and deterministic point-in-time legal-basis drift alerts (`GET /v1/law/procedures/{codeOrSlug}`).
+  - `screen_decree_141` — Free-read deterministic Decree 141/2026/NĐ-CP screener (HKD 1B VND e-invoice mandate & SME CIT exemption).
+  - `screen_decree_441` — Free-read deterministic Decree 441/2026/NĐ-CP screener (high-tech CIT incentives & 5M VND cash-payment exceptions).
+  - `check_vat_2027` — Free-read deterministic Vietnam VAT 2027 cutover (`8% -> 10%` on `2027-01-01`) & Law 48/2024/QH15 rate checker.
 - **Execution, Watch, Regulatory Impact & Business Risk (`5 Paid` tools — `4 Read-Only`, `1 Write`):**
   - `check_obligations` *(Read-Only)* — deterministic `human_approved` Compliance Rules backed by Gold `source_version_ids`.
   - `subscribe_changes` *(Write — sole write tool)* — Legal Watch in-app or HTTPS webhook subscription (`subscription_scope`, `delivery_mode`, public `https://` SSRF-safe `webhook_url`, one-time `signing_secret_once`, verify incoming `HMAC-SHA256` signatures over raw unparsed request body bytes).

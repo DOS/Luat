@@ -754,7 +754,9 @@ function evaluateEffectivenessPayload(
     relationType: edge.relation_type,
     sourceOrTargetUri: edge.source_node_uri,
     effectiveFrom: edge.effective_from,
-    ...(edge.notes !== undefined ? { notes: edge.notes } : {}),
+    ...(typeof edge.notes === "string" && edge.notes.length > 0
+      ? { notes: edge.notes }
+      : {}),
   }));
 
   // In CheckEffectivenessResponse.modifying_edges, edges point from modifying

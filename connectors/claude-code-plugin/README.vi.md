@@ -120,6 +120,9 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 | 20 | `get_hs_tariff` | Miễn phí (Knowledge) | Lấy đầy đủ phân cấp mã HS, mã con và biểu thuế MFN/FTA/VAT/SCT kèm mẫu C/O và nguồn Nghị định |
 | 21 | `search_procedures` | Miễn phí (Knowledge) | Tìm kiếm 7.145 Thủ tục hành chính (TTHC) từ Cổng DVCQG theo từ khóa, cấp thực hiện, cơ quan, lĩnh vực hoặc trực tuyến toàn trình |
 | 22 | `get_procedure` | Miễn phí (Knowledge) | Lấy đầy đủ thành phần hồ sơ, lệ phí, trình tự, tệp đính kèm và cảnh báo độ trễ căn cứ pháp lý theo ngày `as_of_date` |
+| 23 | `screen_decree_141` | Miễn phí (Knowledge) | Sàng lọc tuân thủ Nghị định 141/2026/NĐ-CP (hóa đơn điện tử HKD 1 tỷ & miễn thuế TNDN DNNVV) |
+| 24 | `screen_decree_441` | Miễn phí (Knowledge) | Sàng lọc tuân thủ Nghị định 441/2026/NĐ-CP (ưu đãi TNDN công nghệ cao & ngoại lệ tiền mặt 5 triệu) |
+| 25 | `check_vat_2027` | Miễn phí (Knowledge) | Kiểm tra chuyển tiếp Thuế GTGT 2027 (`8% -> 10%` từ `01/01/2027`) & Luật 48/2024/QH15 |
 
 ---
 

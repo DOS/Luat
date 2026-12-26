@@ -43,6 +43,9 @@ export const CANONICAL_22_MCP_TOOLS = Object.freeze([
   "get_hs_tariff",
   "search_procedures",
   "get_procedure",
+  "screen_decree_141",
+  "screen_decree_441",
+  "check_vat_2027",
 ]);
 
 const CANONICAL_22_TOOL_SET = new Set(CANONICAL_22_MCP_TOOLS);

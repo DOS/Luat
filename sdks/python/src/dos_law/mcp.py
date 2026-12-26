@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import time
 from typing import Any, Callable, Mapping, Sequence
 
@@ -691,11 +692,12 @@ class DosLawMcpClient:
             if (
                 isinstance(net_amount_vnd, bool)
                 or not isinstance(net_amount_vnd, (int, float))
+                or not math.isfinite(net_amount_vnd)
                 or net_amount_vnd < 0
                 or net_amount_vnd > 1_000_000_000_000
             ):
                 raise ValueError(
-                    "check_vat_2027 net_amount_vnd must be a number between 0 and 1,000,000,000,000"
+                    "check_vat_2027 net_amount_vnd must be a finite number between 0 and 1,000,000,000,000"
                 )
             args["net_amount_vnd"] = net_amount_vnd
         if locale is not None:

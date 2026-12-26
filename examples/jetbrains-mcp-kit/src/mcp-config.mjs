@@ -44,6 +44,9 @@ export const CANONICAL_MCP_TOOLS = Object.freeze([
   "get_hs_tariff",
   "search_procedures",
   "get_procedure",
+  "screen_decree_141",
+  "screen_decree_441",
+  "check_vat_2027",
 ]);
 
 export const MCP_TOOL_GROUPS = Object.freeze([
@@ -89,6 +92,10 @@ export const MCP_TOOL_GROUPS = Object.freeze([
   Object.freeze({
     group: "DVCQG Administrative Procedures (TTHC)",
     tools: Object.freeze(["search_procedures", "get_procedure"]),
+  }),
+  Object.freeze({
+    group: "2026–2027 Deterministic Tax & VAT Cutover Screeners",
+    tools: Object.freeze(["screen_decree_141", "screen_decree_441", "check_vat_2027"]),
   }),
 ]);
 

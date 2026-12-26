@@ -40,6 +40,7 @@ Dán hoặc hợp nhất tệp [`jetbrains/mcp.json`](./jetbrains/mcp.json) tạ
 | Rủi ro doanh nghiệp & Hóa đơn điện tử (2) | `check_business_risk`, `check_invoice_vendor_risk` |
 | Mã HS & Biểu thuế FTA Việt Nam (2) | `search_hs_codes`, `get_hs_tariff` |
 | Thủ tục hành chính DVCQG / TTHC (2) | `search_procedures`, `get_procedure` |
+| Sàng lọc thuế 2026–2027 & VAT 2027 (3) | `screen_decree_141`, `screen_decree_441`, `check_vat_2027` |
 
 ---
 

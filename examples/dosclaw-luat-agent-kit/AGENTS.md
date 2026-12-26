@@ -37,6 +37,9 @@ Use **only** the 22 canonical tools defined in `mcp/tools.json` and `config/mcp-
 | 20 | `get_hs_tariff` | Read | `hs_code` | Validate 2/4/6/8-digit HS code; include C/O form and `valid_range`. |
 | 21 | `search_procedures` | Read | *(optional filters)* | Validate `level` (`ministry`/`province`/`ward`); enforce `https://dichvucong.gov.vn/` `source_url`. |
 | 22 | `get_procedure` | Read | `code_or_slug` | Enforce `https://dichvucong.gov.vn/` `source_url` and **fail closed (`HOLD_FOR_LEGAL_REVIEW`)** on any legal-basis drift or unlinked basis. |
+| 23 | `screen_decree_141` | Read | `mode`, `annual_revenue_vnd` | Preserve `requires_accountant_verification: true` and exact Decree `141/2026/NĐ-CP` citations. |
+| 24 | `screen_decree_441` | Read | `mode` | Preserve `requires_accountant_verification: true` and exact Decree `441/2026/NĐ-CP` citations. |
+| 25 | `check_vat_2027` | Read | `category`, `supply_date`, `invoice_date` | Pin ISO dates (`YYYY-MM-DD`) and preserve `requires_accountant_verification: true`. |
 
 ## 3. Fail-Closed Legal Decision Gates
 
