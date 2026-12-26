@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const RUBY_SDK_DIR = join(REPO_ROOT, "sdks/ruby");
-const EXPECTED_VERSION = "0.54.0";
+const EXPECTED_VERSION = "0.55.0";
 
 const EN_DISCLAIMER =
   "Not legal advice, not tax advice, and not professional advice. For general legal and tax information only — always verify against official Vietnamese statutory texts and consult a licensed lawyer or certified tax adviser before making legal, tax, or filing decisions.";
@@ -83,7 +83,7 @@ function runRubyConformance(rubyBin, mode, payload) {
 }
 
 describe("Ruby 3.2+ SDK (sdks/ruby, dos-law gem) Contract & Conformance", () => {
-  it("validates dos-law.gemspec manifest, Apache-2.0, Ruby >= 3.2.0, version 0.54.0, and zero runtime dependencies", () => {
+  it("validates dos-law.gemspec manifest, Apache-2.0, Ruby >= 3.2.0, version 0.55.0, and zero runtime dependencies", () => {
     const gemspecPath = join(RUBY_SDK_DIR, "dos-law.gemspec");
     const versionPath = join(RUBY_SDK_DIR, "lib/dos_law/version.rb");
     assert.ok(existsSync(gemspecPath), "Missing sdks/ruby/dos-law.gemspec");

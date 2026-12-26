@@ -17,7 +17,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export const DEFAULT_DOS_LAW_BASE_URL = "https://api.dos.ai/v1/law";
 export const LUAT_APP_ORIGIN_PREFIX = "https://luat.app/";
-export const USER_AGENT = "dos-law-contract-redline-cli/0.54.0";
+export const USER_AGENT = "dos-law-contract-redline-cli/0.55.0";
 export const DEFAULT_TIMEOUT_MS = 15_000;
 export const DEFAULT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MiB
 export const MAX_URL_LENGTH = 2048;

@@ -24,7 +24,7 @@ Bộ khởi tạo ứng dụng web full-stack FastAPI chuẩn sản xuất, **kh
 | `adapters/main.py.example` | Adapter FastAPI chuẩn với `lifespan` quản lý `AsyncDosLawClient`, `APIRouter` và `await request.body()` cho webhook HMAC. |
 | `test_fastapi_app.py` | Bộ kiểm thử tích hợp loopback mock DOS Legal API, kiểm thử bảo mật và xác thực cú pháp `ast.parse()` cho `adapters/main.py.example`. |
 | `.env.example` | Mẫu biến môi trường. |
-| `requirements.txt` | `dos-law>=0.54.0` kèm tùy chọn `# fastapi` / `# uvicorn`. |
+| `requirements.txt` | `dos-law>=0.55.0` kèm tùy chọn `# fastapi` / `# uvicorn`. |
 
 ## Khởi chạy nhanh
 
@@ -44,7 +44,7 @@ python3 -B examples/fastapi-app/preview_server.py
 
 ```bash
 cp examples/fastapi-app/adapters/main.py.example examples/fastapi-app/main.py
-pip install "dos-law>=0.54.0" "fastapi>=0.115.0" "uvicorn[standard]>=0.34.0"
+pip install "dos-law>=0.55.0" "fastapi>=0.115.0" "uvicorn[standard]>=0.34.0"
 uvicorn main:app --app-dir examples/fastapi-app --host 127.0.0.1 --port 8000 --reload
 ```
 

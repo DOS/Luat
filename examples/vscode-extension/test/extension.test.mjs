@@ -343,7 +343,7 @@ function createMockDocument(uri, text, languageId = "markdown") {
 describe("VS Code Extension manifest & static hygiene", () => {
   it("validates package.json manifest, 6 commands, baseUrl default, and zero runtime deps", () => {
     const pkg = JSON.parse(readFileSync(join(EXT_ROOT, "package.json"), "utf8"));
-    assert.equal(pkg.version, "0.54.0");
+    assert.equal(pkg.version, "0.55.0");
     assert.ok(pkg.engines?.vscode, "engines.vscode must be set");
     assert.equal(pkg.dependencies, undefined, "must have zero runtime npm dependencies");
     assert.equal(pkg.devDependencies, undefined, "must have zero devDependencies");
@@ -1070,7 +1070,7 @@ describe("End-to-end offline extension integration against loopback mock server"
               id: body.id,
               result: {
                 protocolVersion: MCP_PROTOCOL_VERSION,
-                serverInfo: { name: "dos-law-mcp", version: "0.54.0" },
+                serverInfo: { name: "dos-law-mcp", version: "0.55.0" },
                 capabilities: { tools: {} },
               },
             })

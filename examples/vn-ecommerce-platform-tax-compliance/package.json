@@ -1,6 +1,6 @@
 {
   "name": "vn-ecommerce-platform-tax-compliance",
-  "version": "0.54.0",
+  "version": "0.55.0",
   "private": true,
   "description": "Zero-dependency Node.js 20+ ESM Vietnam E-Commerce Platform & Household Seller Tax (Decree 252/2026/NĐ-CP, Law 122/2025/QH15 & Decree 248/2026/NĐ-CP from 2026-07-01; Decree 117/2025/NĐ-CP prior) Compliance starter calling DOS Legal Core (https://api.dos.ai/v1/law).",
   "license": "Apache-2.0",

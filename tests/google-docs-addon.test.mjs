@@ -58,7 +58,7 @@ describe("Google Docs Apps Script Add-on Starter (Issue #527)", () => {
     assert.match(viReadme, /https:\/\/dichvucong\.gov\.vn\//);
   });
 
-  it("enforces strict Apps Script manifest security & package.json 0.54.0 zero-dependency policy", () => {
+  it("enforces strict Apps Script manifest security & package.json 0.55.0 zero-dependency policy", () => {
     const manifest = JSON.parse(readFileSync(join(ADDON_DIR, "appsscript.json"), "utf8"));
     const pkg = JSON.parse(readFileSync(join(ADDON_DIR, "package.json"), "utf8"));
 
@@ -66,7 +66,7 @@ describe("Google Docs Apps Script Add-on Starter (Issue #527)", () => {
     assert.deepEqual(manifest.urlFetchWhitelist, ["https://api.dos.ai/v1/law/"]);
     assert.ok(manifest.oauthScopes.includes("https://www.googleapis.com/auth/documents.currentonly"));
 
-    assert.equal(pkg.version, "0.54.0");
+    assert.equal(pkg.version, "0.55.0");
     assert.equal(pkg.license, "Apache-2.0");
     assert.equal(pkg.dependencies, undefined);
     assert.equal(pkg.devDependencies, undefined);

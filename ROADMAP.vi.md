@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.54.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.55.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -610,6 +610,13 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Đồng bộ mốc `2026-07-01` cho Agent Skills, Claude Code Plugin, IDE AI Rules & API Collections (`skills/`, `connectors/`, `collections/`)** | [`#688`](https://github.com/DOS/Luat/issues/688) (PR `#692`) | **Shipped:** Đồng bộ `vn-ecommerce-tax-117-2025`, `vn-statutory-calendar` (chuẩn Ruby `YAML.safe_load`, mô tả `<= 1024` ký tự), `/dos-law:luat-tmdt`, bộ quy tắc IDE AI và Bộ Kịch bản 9 (`09-healthcare-ecommerce-tax`) trên Postman, Insomnia & Bruno. |
 | **Đồng bộ mốc `2026-07-01` & Gia cố P2 Bộ quét trên Chrome/Edge MV3 & VS Code/Cursor (`examples/{browser,vscode}-extension/`)** | [`#687`](https://github.com/DOS/Luat/issues/687) (PR `#693`) | **Shipped:** Đồng bộ bộ quét tuân thủ & Quick Fix trên tiện ích trình duyệt và IDE theo `122/2025/QH15`, `248/2026/NĐ-CP` (`Điều 53`) và `252/2026/NĐ-CP` (`Điều 44(2)(b)` & `Điều 24(2)`) kèm rào chắn O(N) chống ReDoS cho bãi bỏ, AML chia nhỏ, sàn không thanh toán và ngưỡng GTGT `20 triệu` đã hết hiệu lực. |
 | **Wave `v0.54.0` Stage B: Đồng bộ Pháp lý, Tái tạo GitBook/Portal & Chuẩn bị `0.54.0`** | [`#689`](https://github.com/DOS/Luat/issues/689) | **Shipped:** Gỡ ghi chú tạm Stage A trên 2 Agent Skills, kiểm toán các bộ khởi tạo phụ & tài liệu song ngữ (`README*.md`, `examples/README.md`, `docs/{,vi/}**`, `PUBLISHING.md`, `CHROMEWEBSTORE.md`, `scripts/build-docs-site.mjs`), đồng bộ `docs/en/**` & `site/**` và nâng nguyên tử toàn bộ điểm neo phiên bản trên 8 SDK & hệ sinh thái lên `0.54.0`. |
+
+### `v0.55.0` (2026-12-26) — Đồng bộ 25 Công cụ `MCP 2025-03-26` (`check_vat_2027`, `screen_decree_141`, `screen_decree_441`) & `modifying_edges[].notes`
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Đồng bộ OpenAPI, 8 SDK, MCP Manifest, Connectors & Rào chắn cho 25 Công cụ MCP & `modifying_edges[].notes`** | [`#697`](https://github.com/DOS/Luat/issues/697) (PR `#698`) | **Shipped:** Đồng bộ OpenAPI v1, `mcp/tools.json` (`22 -> 25` công cụ: `check_vat_2027`, `screen_decree_141`, `screen_decree_441`), cả 8 SDK không phụ thuộc ngoài (hỗ trợ kiểu tường minh cho `check_vat_2027`, `screen_decree_141`, `screen_decree_441` và trường tùy chọn `CheckEffectivenessResponse.modifying_edges[].notes`), bộ kết nối AI framework & IDE, rào chắn DOS Claw, bộ kiểm định MCP, dashboard OTel/Grafana/Datadog và tài liệu song ngữ. |
+| **Chuẩn bị Phát hành `v0.55.0`, Đồng bộ GitBook & Tái tạo Docs Portal** | [`#697`](https://github.com/DOS/Luat/issues/697) | **Shipped:** Cập nhật `CHANGELOG.md`, `ROADMAP*.md` và `CHROMEWEBSTORE.md`, đồng bộ `docs/en/**` & `site/**` (`llms.txt`, `llms-full.txt`, `site/dist/`), và nâng nguyên tử toàn bộ điểm neo phiên bản trên cả 8 SDK, `server.json` và hệ sinh thái từ `0.54.0` lên `0.55.0`. |
 
 ---
 

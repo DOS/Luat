@@ -1,6 +1,6 @@
 {
   "name": "vn-healthcare-cosmetics-dvcqg-compliance",
-  "version": "0.54.0",
+  "version": "0.55.0",
   "private": true,
   "description": "Zero-dependency Node.js 20+ ESM CLI & loopback HTTP compliance starter for Vietnam Healthcare, Cosmetics, Functional Foods/Health Supplements, Pharmacy & Medical Device MOH/DVCQG product dossiers and ad/label copy calling DOS Legal Core (https://api.dos.ai/v1/law).",
   "license": "Apache-2.0",

@@ -5,7 +5,7 @@ description: Perform bitemporal Vietnamese legal research using DOS Legal Core M
 
 # Vietnamese Bitemporal Legal Research (`api.dos.ai/mcp/law`)
 
-Research Vietnamese normative legal documents accurately across time using the DOS Legal Core MCP server (`https://api.dos.ai/mcp/law`, or local stdio bridge `dos-law-check mcp-proxy` from `@dos.ai/law@0.54.0` with `DOS_API_KEY`).
+Research Vietnamese normative legal documents accurately across time using the DOS Legal Core MCP server (`https://api.dos.ai/mcp/law`, or local stdio bridge `dos-law-check mcp-proxy` from `@dos.ai/law@0.55.0` with `DOS_API_KEY`).
 
 ## Core Rules
 

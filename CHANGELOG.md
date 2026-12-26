@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-26
+
+### Added
+- **25-Tool `MCP 2025-03-26` Parity (`check_vat_2027`, `screen_decree_141`, `screen_decree_441`) & `CheckEffectivenessResponse.modifying_edges[].notes` (`mcp/tools.json`, `docs/openapi-v1.yaml`, `sdks/`, `connectors/`, `examples/`, `#697`, PR `#698`):** Synchronized OpenAPI v1, `mcp/tools.json` (`22 -> 25` tools: 20 Free + 5 Paid), `server.json`, all 8 zero-dependency SDKs (TypeScript, Python, Go, PHP, .NET, Java, Rust, Ruby — including full typed `check_vat_2027`, `screen_decree_141`, `screen_decree_441` methods and optional `notes` on `CheckEffectivenessResponse.modifying_edges[]`), AI agent framework & IDE connectors (LangGraph, AutoGen, Haystack, Vercel AI SDK, OpenAI Apps/ChatGPT/Responses, Gemini/Vertex AI, Claude Code plugin, IDE AI rules), DOS Claw MCP guardrails, MCP Conformance Harness, OTel/Grafana/Datadog observability pack, VS Code/Cursor & JetBrains kits, and bilingual docs (`docs/{,en/,vi/}mcp-tools.md`, `site/llms*.txt`, `site/app.js`) with live Production contracts.
+
+### Changed
+- **Atomic `v0.55.0` Release Prep (`#697`):** Updated `CHANGELOG.md`, `ROADMAP*.md`, and `examples/browser-extension/CHROMEWEBSTORE.md`, synced `docs/en/**`, rebuilt `site/**` (`llms.txt`, `llms-full.txt`, `site/dist/`), and atomically bumped all active version anchors across all 8 SDKs, `server.json`, 20 Agent Skills, starters, extensions, connectors, collections, workflows, scripts, and tests from `0.54.0` to `0.55.0`.
+
 ## [0.54.0] - 2026-12-26
 
 ### Fixed

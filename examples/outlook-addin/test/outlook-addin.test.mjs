@@ -73,7 +73,7 @@ describe("examples/outlook-addin — Manifest XML & Zero-innerHTML / Safari Hygi
     const xml = readFileSync(join(STARTER_DIR, "manifest.xml"), "utf8");
     assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8" standalone="yes"\?>/);
     assert.match(xml, /xsi:type="MailApp"/);
-    assert.match(xml, /<Version>0\.54\.0\.0<\/Version>/);
+    assert.match(xml, /<Version>0\.55\.0\.0<\/Version>/);
     assert.match(xml, /<Host Name="Mailbox"\/>/);
     assert.match(xml, /<Permissions>ReadItem<\/Permissions>/);
     assert.doesNotMatch(xml, /ReadWriteMailbox|ReadWriteItem/i);
@@ -937,7 +937,7 @@ describe("examples/outlook-addin — Hardened BFF Loopback & Live-Mock E2E", () 
       assert.equal(healthResp.headers.get("vary"), "Origin");
       const healthData = await healthResp.json();
       assert.equal(healthData.mode, "offline");
-      assert.equal(healthData.version, "0.54.0");
+      assert.equal(healthData.version, "0.55.0");
       assert.equal(healthData.disclaimer.en, BILINGUAL_DISCLAIMER.en);
 
       // Unlisted CORS origin receives no Access-Control-Allow-Origin on GET, and 403 on cross-origin POST

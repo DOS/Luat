@@ -46,7 +46,7 @@ variable "image_repository" {
 variable "image_tag" {
   description = "Container image tag (ignored when image_digest is set)."
   type        = string
-  default     = "0.54.0"
+  default     = "0.55.0"
 
   validation {
     condition     = length(trimspace(var.image_tag)) > 0

@@ -1,6 +1,6 @@
 {
   "name": "erp-misa-bravo-adapter",
-  "version": "0.54.0",
+  "version": "0.55.0",
   "private": true,
   "description": "Zero-dependency Node.js 22+ webhook and batch adapter starter bridging MISA AMIS / meInvoice and Bravo 8R3 ERP events to DOS Legal Core canonical REST APIs (https://api.dos.ai/v1/law).",
   "license": "Apache-2.0",

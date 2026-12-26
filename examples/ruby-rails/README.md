@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Zero-dependency enterprise **Ruby 3.2–4.0+** starter (`VERSION = "0.54.0"`, `Apache-2.0`) for **Ruby on Rails**, **Rack**, **Sinatra**, and **Hanami** integrating with **[DOS Legal Core API (`https://api.dos.ai/v1/law`)](https://luat.app/api-mcp)** and **[Luat.app](https://luat.app)** using pure Ruby standard library only (zero external gems, zero `webrick` dependency).
+Zero-dependency enterprise **Ruby 3.2–4.0+** starter (`VERSION = "0.55.0"`, `Apache-2.0`) for **Ruby on Rails**, **Rack**, **Sinatra**, and **Hanami** integrating with **[DOS Legal Core API (`https://api.dos.ai/v1/law`)](https://luat.app/api-mcp)** and **[Luat.app](https://luat.app)** using pure Ruby standard library only (zero external gems, zero `webrick` dependency).
 
 > **Disclaimer (EN):** Not legal or tax advice. For general Vietnamese legal and compliance reference only — always verify supplier tax status and e-invoices on `https://hoadondientu.gdt.gov.vn/` and Administrative Procedures (TTHC) on `https://dichvucong.gov.vn/`, and consult a licensed lawyer or certified tax adviser before making binding decisions.
 >
@@ -17,7 +17,7 @@ Zero-dependency enterprise **Ruby 3.2–4.0+** starter (`VERSION = "0.54.0"`, `A
 | File | Purpose |
 |---|---|
 | `lib/dos_law_rails.rb` | Zero-dependency library loader (`require_relative`) |
-| `lib/dos_law_rails/version.rb` | Package version anchor (`0.54.0`), `Apache-2.0`, and bilingual EN/VI disclaimers |
+| `lib/dos_law_rails/version.rb` | Package version anchor (`0.55.0`), `Apache-2.0`, and bilingual EN/VI disclaimers |
 | `lib/dos_law_rails/security.rb` | Pre-HTTP & outbound `dos_sk_` leak detection (raw + percent-encoded), deep secret redaction, strict HTTPS allowlist (`https://api.dos.ai/v1/law`) & private-IP/SSRF blocker, bounded `read_bounded_io` (`413`), DVCQG/HS/MST validators, hardened `Net::HTTP` client, and security headers |
 | `lib/dos_law_rails/webhook_replay_cache.rb` | Thread-safe (`Mutex`) bounded-capacity TTL cache with `delivery_id` deduplication, atomic `:in_flight` lock against concurrent duplicate races, FIFO eviction of `:done` entries only, and failure rollback (`release`/`forget`) |
 | `lib/dos_law_rails/webhook_verifier.rb` | `DosLawWebhookVerifier`: constant-time `HMAC-SHA256` over `"<timestamp>.<raw_body>"` for `X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature: v1=<hex>`, ±300s window, duplicate-header rejection, header/body `delivery_id` binding, and all 4 canonical `WebhookEvent` union branches |

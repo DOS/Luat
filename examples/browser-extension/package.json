@@ -1,6 +1,6 @@
 {
   "name": "dos-law-browser-extension",
-  "version": "0.54.0",
+  "version": "0.55.0",
   "private": true,
   "description": "Zero-dependency Chrome/Edge Manifest V3 browser extension starter for DOS Legal Public API v1 (api.dos.ai/v1/law).",
   "license": "Apache-2.0",

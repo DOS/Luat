@@ -10,7 +10,7 @@
 
 import net from "node:net";
 
-export const USER_AGENT = "dos-law-jira-linear-legal-sync/0.54.0";
+export const USER_AGENT = "dos-law-jira-linear-legal-sync/0.55.0";
 export const DEFAULT_REPLAY_TOLERANCE_SECONDS = 300;
 export const MAX_WEBHOOK_BODY_BYTES = 1024 * 1024; // 1 MiB hard cap
 export const DEFAULT_TIMEOUT_MS = 15_000;

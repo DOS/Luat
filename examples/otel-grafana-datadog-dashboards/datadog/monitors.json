@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "pack_version": "0.54.0",
+  "pack_version": "0.55.0",
   "upstream_endpoint": "https://api.dos.ai/mcp/law",
   "mcp_protocol_version": "2025-03-26",
   "monitors": [

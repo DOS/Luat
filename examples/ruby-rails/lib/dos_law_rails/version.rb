@@ -3,7 +3,7 @@
 # Apache-2.0 — DOS Legal Core Ruby on Rails & Rack Enterprise Starter
 
 module DosLawRails
-  VERSION = "0.54.0"
+  VERSION = "0.55.0"
   LICENSE = "Apache-2.0"
   USER_AGENT = "dos-law-ruby-rails-starter/#{VERSION}"
 
