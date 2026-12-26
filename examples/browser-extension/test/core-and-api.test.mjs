@@ -1608,6 +1608,10 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Decree 252/2026/NĐ-CP replaces Decrees 126/2020/NĐ-CP and 117/2025/NĐ-CP.",
       "Nghị định 117/2025/NĐ-CP ngày 09/06/2025 hết hiệu lực từ 01/07/2026.",
       "Nghị định 252/2026/NĐ-CP thay thế Nghị định 126/2020/NĐ-CP ngày 19/10/2020 và Nghị định 117/2025/NĐ-CP ngày 09/06/2025.",
+      "Nghị định 248/2026/NĐ-CP thay thế Nghị định 52/2013/NĐ-CP được sửa đổi, bổ sung bởi Nghị định 85/2021/NĐ-CP.",
+      "Nghị định 252/2026/NĐ-CP thay thế Nghị định 126/2020/NĐ-CP được sửa đổi bởi Nghị định 91/2022/NĐ-CP.",
+      "Nghị định 52/2013/NĐ-CP (sửa đổi bởi Nghị định 85/2021/NĐ-CP) đã hết hiệu lực từ 01/07/2026.",
+      "Decree 248/2026/NĐ-CP replaces Decree 52/2013/NĐ-CP (as amended by Decree 85/2021/NĐ-CP).",
       "Decree 117/2025/NĐ-CP (replaced by Decree 252/2026/NĐ-CP) previously applied to platforms.",
       "Nghị định 117/2025/NĐ-CP (được thay thế bởi Nghị định 252/2026/NĐ-CP) áp dụng đến 30/06/2026.",
       "Under Art. 53 of Decree 248/2026/NĐ-CP, existing platforms continue applying Decree 52/2013/NĐ-CP.",
@@ -1663,6 +1667,8 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       ["Decree 252/2026/NĐ-CP does not replace Decree 126/2020/NĐ-CP.", "TAX_DECREE_126_2020_SUPERSEDED"],
       ["Nghị định 117/2025/NĐ-CP → khấu trừ 1% GTGT.", "ECOM_DECREE_117_2025_SUPERSEDED"],
       ["Nghị định 117/2025/NĐ-CP về thuế TMĐT chưa hết hiệu lực.", "ECOM_DECREE_117_2025_SUPERSEDED"],
+      ["Platforms must obtain prior approval under Decree 52/2013/NĐ-CP and Decree 248/2026/NĐ-CP.", "ECOM_DECREE_52_2013_SUPERSEDED"],
+      ["Prior to launch, register under Decree 52/2013/NĐ-CP and Decree 248/2026/NĐ-CP.", "ECOM_DECREE_52_2013_SUPERSEDED"],
       ["Chúng tôi vẫn áp dụng Nghị định 117/2025/NĐ-CP cũ thay vì Nghị định 252/2026/NĐ-CP.", "ECOM_DECREE_117_2025_SUPERSEDED"],
     ]) {
       const res = scanVietnamVerticalCompliance(sampleText, { asOfDate: "2026-07-01" });
@@ -1819,6 +1825,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     for (const cashBridgeCase of [
       "Hóa đơn 10.000.000 đồng, xuất ngày 05/08/2026, thanh toán bằng tiền mặt.",
       "Hóa đơn 10.000.000 đồng, không nhận chuyển khoản, thanh toán bằng tiền mặt.",
+      "Hóa đơn 10.000.000 đồng, không chuyển khoản, thanh toán bằng tiền mặt.",
     ]) {
       const cRes = scanVietnamVerticalCompliance(cashBridgeCase, { asOfDate: "2026-07-01" });
       assert.equal(cRes.decision, "HOLD", `Expected cash >=5M HOLD for: ${cashBridgeCase}`);
@@ -1831,6 +1838,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Sàn TMĐT không có chức năng thanh toán, không khấu trừ thuế thay hộ kinh doanh.",
       "Sàn TMĐT chưa có chức năng thanh toán nên không khấu trừ thuế thay người bán.",
       "Sàn rao vặt không còn thu phí nên không khấu trừ thuế thay người bán.",
+      "Sàn ABC không có chức năng thanh toán nên Sàn ABC không khấu trừ thuế thay hộ kinh doanh.",
       "Our listing-only e-commerce platform has no payment functionality and does not withhold tax.",
     ]) {
       const res = scanVietnamVerticalCompliance(nonPaymentPolicy, { asOfDate: "2026-07-01" });

@@ -685,20 +685,20 @@ const STATUTE_DATE_ISSUER_SUFFIX_SRC =
 const STATUTE_REF_TOKEN_SRC =
   "(?:\\d{1,4}\\/\\d{4}\\/[a-zđ0-9-]+|vn\\/[a-z0-9_-]+(?:\\/[a-z0-9_-]+){1,4})";
 const STATUTE_LIST_SEP_SRC =
-  "(?:\\s*,\\s*(?:và|and)\\s+|\\s*,\\s*|\\s+(?:và|and)\\s+)";
+  "(?:\\s*,\\s*(?:và|and)\\s+|\\s*,\\s*|\\s+(?:và|and)\\s+|\\s*(?:\\(\\s*)?(?:(?:đã\\s+)?(?:được\\s+)?sửa\\s+đổi(?:\\s*,?\\s*bổ\\s+sung)?\\s+bởi|(?:as\\s+)?amended(?:\\s+and\\s+supplemented)?\\s+by)\\s+)";
 
 const REPEAL_BEFORE_DIRECT_OBJ_RE = new RegExp(
-  `(?<!(?:không|chưa|\\bnot|\\bnever|n't)\\s+)(?:thay\\s+thế(?:\\s+cho)?|bãi\\s+bỏ|\\breplac(?:es?|ed|ing)\\b|\\bsupersed(?:es?|ed|ing)\\b|\\brepeal(?:s|ed|ing)\\b)\\s+(?:(?:toàn\\s+bộ|các|the|former|old|prior|legacy)\\s+){0,3}(?:(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}${STATUTE_DATE_ISSUER_SUFFIX_SRC}${STATUTE_LIST_SEP_SRC}){0,6}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?$`,
+  `(?<!(?:không|chưa|\\bnot|\\bnever|n't)\\s+)(?:thay\\s+thế(?:\\s+cho)?|bãi\\s+bỏ|\\breplac(?:es?|ed|ing)\\b|\\bsupersed(?:es?|ed|ing)\\b|\\brepeal(?:s|ed|ing)\\b)\\s+(?:(?:toàn\\s+bộ|các|the|former|old|prior|legacy)\\s+){0,3}(?:(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}${STATUTE_DATE_ISSUER_SUFFIX_SRC}(?:\\s*\\))?${STATUTE_LIST_SEP_SRC}){0,6}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?$`,
   "iu"
 );
 
 const REPEAL_AFTER_SUBJECT_RE = new RegExp(
-  `^${STATUTE_DATE_ISSUER_SUFFIX_SRC}(?:${STATUTE_LIST_SEP_SRC}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}${STATUTE_DATE_ISSUER_SUFFIX_SRC}){0,6}(?:\\s*(?:về\\s+(?:(?!(?<![\\p{L}\\p{M}\\p{N}])(?:chưa|không|vẫn)(?![\\p{L}\\p{M}\\p{N}]))[^,;()]){2,45}|\\([^)]{1,30}\\)))?\\s*(?:\\(\\s*)?(?:(?:đã\\s+|sẽ\\s+)?hết\\s+hiệu\\s+lực|(?:đã\\s+|sẽ\\s+)?(?:được|bị)\\s+(?:bãi\\s+bỏ|thay\\s+thế|thay\\s+bằng)|(?:thay\\s+thế|bãi\\s+bỏ)\\s+bởi|(?:->|→)\\s*(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}|(?:is|are|was|were|has\\s+been|have\\s+been|will\\s+be)?\\s*(?:replaced\\s+by|superseded\\s+by|repealed(?:\\s+by)?|expired|no\\s+longer\\s+(?:in\\s+effect|effective|applicable)))`,
+  `^${STATUTE_DATE_ISSUER_SUFFIX_SRC}(?:\\s*\\))?(?:${STATUTE_LIST_SEP_SRC}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}${STATUTE_DATE_ISSUER_SUFFIX_SRC}(?:\\s*\\))?){0,6}(?:\\s*(?:về\\s+(?:(?!(?<![\\p{L}\\p{M}\\p{N}])(?:chưa|không|vẫn)(?![\\p{L}\\p{M}\\p{N}]))[^,;()]){2,45}|\\([^)]{1,60}\\)))?\\s*(?:\\(\\s*)?(?:(?:đã\\s+|sẽ\\s+)?hết\\s+hiệu\\s+lực|(?:đã\\s+|sẽ\\s+)?(?:được|bị)\\s+(?:bãi\\s+bỏ|thay\\s+thế|thay\\s+bằng)|(?:thay\\s+thế|bãi\\s+bỏ)\\s+bởi|(?:->|→)\\s*(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}|(?:is|are|was|were|has\\s+been|have\\s+been|will\\s+be)?\\s*(?:replaced\\s+by|superseded\\s+by|repealed(?:\\s+by)?|expired|no\\s+longer\\s+(?:in\\s+effect|effective|applicable)))`,
   "iu"
 );
 
 const HISTORICAL_STATUTE_CUE_RE =
-  /(?:(?<![\p{L}\p{M}\p{N}])(?:trước\s+đây|cũ)(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously|prior)\b)/iu;
+  /(?:(?<![\p{L}\p{M}\p{N}])(?:trước\s+đây|cũ)(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously)\b)/iu;
 
 const ACTIVE_OLD_STATUTE_USE_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:vẫn|tiếp\s+tục|thay\s+vì|still|continue\s+to|continues\s+to|instead\s+of|rather\s+than)(?![\p{L}\p{M}\p{N}])/iu;
@@ -768,6 +768,19 @@ const NAMED_MARKETPLACE_BRAND_RE =
 
 const NAMED_PLATFORM_LABEL_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:[Ss][aà]n|[Nn][eề]n\s+t[aả]ng|[Pp]latform)\s+(?!TM[ĐD]T(?![\p{L}\p{M}\p{N}]))[A-Z0-9][\p{L}\p{N}_-]*(?![\p{L}\p{M}\p{N}])/u;
+
+function extractNamedPlatforms(snippet) {
+  const names = new Set();
+  const brandRe = new RegExp(NAMED_MARKETPLACE_BRAND_RE.source, "giu");
+  const labelRe = new RegExp(NAMED_PLATFORM_LABEL_RE.source, "gu");
+  for (const bm of snippet.matchAll(brandRe)) {
+    names.add(bm[0].replace(/\s+/g, " ").trim().toLowerCase());
+  }
+  for (const lm of snippet.matchAll(labelRe)) {
+    names.add(lm[0].replace(/\s+/g, " ").trim().toLowerCase());
+  }
+  return names;
+}
 
 const RETIRED_20M_AFTER_RE =
   /(?:no\s+longer\s+(?:applies?|valid|in\s+effect|used|enforced|applicable)\b|(?:is|was|has\s+been)\s+(?:replaced|superseded|retired|abolished|reduced|lowered|repealed|eliminated)\b|(?:reduced|lowered|cut|changed|updated)\s+to\s+(?:5\s*(?:million|m\b|triệu)|5[.,]000[.,]000)|không\s+còn\s+(?:áp\s+dụng|hiệu\s+lực)(?![\p{L}\p{M}\p{N}])|đã\s+(?:hết\s+hiệu\s+lực|(?:bị|được)\s+(?:bãi\s+bỏ|thay\s+thế|giảm|hạ))(?![\p{L}\p{M}\p{N}])|(?:đã\s+)?(?:giảm|hạ|xuống|thành)\s+(?:(?:xuống|còn)\s+)?(?:mức\s+)?(?:5\s*(?:triệu|tr|million|m\b)|5[.,]000[.,]000))/iu;
@@ -1590,14 +1603,29 @@ export function analyzeComplianceDocument(
             let scopedNonPayApplies = false;
             if (scopedNonPayMatch) {
               const nonPayEnd = scopedNonPayMatch.index + scopedNonPayMatch[0].length;
-              const betweenSpan =
-                nonPayEnd <= matchEndInScoped
-                  ? scopedClause.slice(nonPayEnd, matchEndInScoped)
-                  : scopedClause.slice(matchEndInScoped, scopedNonPayMatch.index);
-              const switchedNamedPlatform =
-                NAMED_MARKETPLACE_BRAND_RE.test(betweenSpan) ||
-                NAMED_PLATFORM_LABEL_RE.test(betweenSpan);
-              scopedNonPayApplies = !switchedNamedPlatform;
+              if (nonPayEnd <= matchEndInScoped) {
+                const nonPaySideNames = extractNamedPlatforms(
+                  scopedClause.slice(0, scopedNonPayMatch.index)
+                );
+                const omissionSideNames = extractNamedPlatforms(
+                  scopedClause.slice(nonPayEnd, matchEndInScoped)
+                );
+                const switchedNamedPlatform = Array.from(omissionSideNames).some(
+                  (name) => !nonPaySideNames.has(name)
+                );
+                scopedNonPayApplies = !switchedNamedPlatform;
+              } else {
+                const omissionSideNames = extractNamedPlatforms(
+                  scopedClause.slice(0, matchEndInScoped)
+                );
+                const nonPaySideNames = extractNamedPlatforms(
+                  scopedClause.slice(matchEndInScoped, scopedNonPayMatch.index)
+                );
+                const switchedNamedPlatform = Array.from(nonPaySideNames).some(
+                  (name) => !omissionSideNames.has(name)
+                );
+                scopedNonPayApplies = !switchedNamedPlatform;
+              }
             }
             // Full sentence (spanning ';' but stopping at '.' / newline) for semicolon-continued exemption
             const rawSentBefore = text.slice(Math.max(0, start - 180), start);

@@ -278,7 +278,7 @@ const NON_CASH_PAYMENT_METHOD_RE = buildTestBoundaryRegex(
 );
 
 const NEGATED_NON_CASH_METHOD_RE =
-  /(?:kh[oô]ng\s+(?:nh[aậ]n|ch[aấ]p\s+nh[aậ]n|h[oỗ]\s+tr[oợ]|qua|d[uù]ng|thanh\s+to[aá]n\s+(?:b[aằ]ng|qua))\s+(?:chuy[eể]n\s+kho[aả]n|ng[aâ]n\s+h[aà]ng|th[eẻ]|v[ií]\s+[đd]i[eệ]n\s+t[uử]|vietqr|napas)|\b(?:no|not\s+(?:by|via|accepting)|does\s+not\s+accept)\s+(?:bank\s+transfer|wire\s+transfer|credit\s+card|debit\s+card|e[- ]?wallet)\b)/iu;
+  /(?:kh[oô]ng\s+(?:(?:nh[aậ]n|ch[aấ]p\s+nh[aậ]n|h[oỗ]\s+tr[oợ]|qua|d[uù]ng|thanh\s+to[aá]n\s+(?:b[aằ]ng|qua))\s+)?chuy[eể]n\s+kho[aả]n|kh[oô]ng\s+(?:nh[aậ]n|ch[aấ]p\s+nh[aậ]n|h[oỗ]\s+tr[oợ]|qua|d[uù]ng|thanh\s+to[aá]n\s+(?:b[aằ]ng|qua))\s+(?:ng[aâ]n\s+h[aà]ng|th[eẻ]|v[ií]\s+[đd]i[eệ]n\s+t[uử]|vietqr|napas)|\b(?:no|not\s+(?:by|via|accepting)|does\s+not\s+accept)\s+(?:bank\s+transfer|wire\s+transfer|credit\s+card|debit\s+card|e[- ]?wallet)\b)/iu;
 
 const NON_PAYMENT_PLATFORM_RE =
   /(?:(?:kh[oô]ng|ch[uư]a)\s+c[oó]\s+ch[uứ]c\s+n[aă]ng\s+(?:[đd][aặ]t\s+h[aà]ng\s+(?:tr[uự]c\s+tuy[eế]n\s+)?v[aà]\s+)?thanh\s+to[aá]n|(?:kh[oô]ng|ch[uư]a)\s+t[ií]ch\s+h[oợ]p\s+(?:ch[uứ]c\s+n[aă]ng\s+)?thanh\s+to[aá]n|(?:kh[oô]ng|ch[uư]a)\s+h[oỗ]\s+tr[oợ]\s+thanh\s+to[aá]n(?!\s+(?:ti[eề]n\s+m[aặ]t|cod|b[aằ]ng|qua|th[eẻ]|tr[aả]\s+g[oó]p|qu[oố]c\s+t[eế]))|(?:kh[oô]ng|ch[uư]a)\s+c[oó]\s+(?:t[ií]nh\s+n[aă]ng|c[oổ]ng)\s+thanh\s+to[aá]n|s[aà]n\s+(?:tm[đd]t\s+)?ch[iỉ]\s+ni[eê]m\s+y[eế]t|rao\s+v[aặ]t|(?:without|no|does\s+not\s+(?:have|provide|support|offer)|lacks?)\s+(?:online\s+)?(?:payment\s+(?:functionality|function|feature|capability|gateway)(?![\p{L}\p{M}\p{N}])|payment[\s-]+(?:intermediation|processing)(?![\p{L}\p{M}\p{N}])(?!\s+(?:fees?|charges?|costs?|receipts?|proof|records?)\b)(?:\s+(?:functionality|function|feature|capability|gateway))?)|non[- ]?payment\s+(?:listing\s+)?(?:e[- ]?commerce\s+)?(?:platform|marketplace)|listing[- ]only\s+(?:e[- ]?commerce\s+)?(?:platform|marketplace))/iu;
@@ -288,6 +288,19 @@ const NAMED_MARKETPLACE_BRAND_RE =
 
 const NAMED_PLATFORM_LABEL_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:[Ss][aà]n|[Nn][eề]n\s+t[aả]ng|[Pp]latform)\s+(?!TM[ĐD]T(?![\p{L}\p{M}\p{N}]))[A-Z0-9][\p{L}\p{N}_-]*(?![\p{L}\p{M}\p{N}])/u;
+
+function extractNamedPlatforms(snippet) {
+  const names = new Set();
+  const brandRe = new RegExp(NAMED_MARKETPLACE_BRAND_RE.source, "giu");
+  const labelRe = new RegExp(NAMED_PLATFORM_LABEL_RE.source, "gu");
+  for (const bm of snippet.matchAll(brandRe)) {
+    names.add(bm[0].replace(/\s+/g, " ").trim().toLowerCase());
+  }
+  for (const lm of snippet.matchAll(labelRe)) {
+    names.add(lm[0].replace(/\s+/g, " ").trim().toLowerCase());
+  }
+  return names;
+}
 
 const CONTRAST_SPLIT_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:while|whereas|but|however|(?<!(?:kh[oô]ng|ch[uư]a)\s+)c[oò]n|nh[uư]ng|trong\s+khi)(?![\p{L}\p{M}\p{N}])/giu;
@@ -1090,20 +1103,20 @@ const STATUTE_DATE_ISSUER_SUFFIX_SRC =
 const STATUTE_REF_TOKEN_SRC =
   "(?:\\d{1,4}\\/\\d{4}\\/[a-zđ0-9-]+|vn\\/[a-z0-9_-]+(?:\\/[a-z0-9_-]+){1,4})";
 const STATUTE_LIST_SEP_SRC =
-  "(?:\\s*,\\s*(?:v[aà]|and)\\s+|\\s*,\\s*|\\s+(?:v[aà]|and)\\s+)";
+  "(?:\\s*,\\s*(?:v[aà]|and)\\s+|\\s*,\\s*|\\s+(?:v[aà]|and)\\s+|\\s*(?:\\(\\s*)?(?:(?:[đd][aã]\\s+)?(?:[đd][uư][oợ]c\\s+)?s[uử]a\\s+[đd][oổ]i(?:\\s*,?\\s*b[oổ]\\s+sung)?\\s+b[oở]i|(?:as\\s+)?amended(?:\\s+and\\s+supplemented)?\\s+by)\\s+)";
 
 const REPEAL_BEFORE_DIRECT_OBJ_RE = new RegExp(
-  `(?<!(?:kh[oô]ng|ch[uư]a|\\bnot|\\bnever|n't)\\s+)(?:thay\\s+th[eế](?:\\s+cho)?|b[aã]i\\s+b[oỏ]|\\breplac(?:es?|ed|ing)\\b|\\bsupersed(?:es?|ed|ing)\\b|\\brepeal(?:s|ed|ing)\\b)\\s+(?:(?:to[aà]n\\s+b[oộ]|c[aá]c|the|former|old|prior|legacy)\\s+){0,3}(?:(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}${STATUTE_DATE_ISSUER_SUFFIX_SRC}${STATUTE_LIST_SEP_SRC}){0,6}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?$`,
+  `(?<!(?:kh[oô]ng|ch[uư]a|\\bnot|\\bnever|n't)\\s+)(?:thay\\s+th[eế](?:\\s+cho)?|b[aã]i\\s+b[oỏ]|\\breplac(?:es?|ed|ing)\\b|\\bsupersed(?:es?|ed|ing)\\b|\\brepeal(?:s|ed|ing)\\b)\\s+(?:(?:to[aà]n\\s+b[oộ]|c[aá]c|the|former|old|prior|legacy)\\s+){0,3}(?:(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}${STATUTE_DATE_ISSUER_SUFFIX_SRC}(?:\\s*\\))?${STATUTE_LIST_SEP_SRC}){0,6}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?$`,
   "iu"
 );
 
 const REPEAL_AFTER_SUBJECT_RE = new RegExp(
-  `^${STATUTE_DATE_ISSUER_SUFFIX_SRC}(?:${STATUTE_LIST_SEP_SRC}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}${STATUTE_DATE_ISSUER_SUFFIX_SRC}){0,6}(?:\\s*(?:v[eề]\\s+(?:(?!(?<![\\p{L}\\p{M}\\p{N}])(?:ch[uư]a|kh[oô]ng|v[aẫ]n)(?![\\p{L}\\p{M}\\p{N}]))[^,;()]){2,45}|\\([^)]{1,30}\\)))?\\s*(?:\\(\\s*)?(?:(?:[đd][aã]\\s+|s[eẽ]\\s+)?h[eế]t\\s+hi[eệ]u\\s+l[uự]c|(?:[đd][aã]\\s+|s[eẽ]\\s+)?(?:[đd][uư][oợ]c|b[iị])\\s+(?:b[aã]i\\s+b[oỏ]|thay\\s+th[eế]|thay\\s+b[aằ]ng)|(?:thay\\s+th[eế]|b[aã]i\\s+b[oỏ])\\s+b[oở]i|(?:->|→)\\s*(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}|(?:is|are|was|were|has\\s+been|have\\s+been|will\\s+be)?\\s*(?:replaced\\s+by|superseded\\s+by|repealed(?:\\s+by)?|expired|no\\s+longer\\s+(?:in\\s+effect|effective|applicable)))`,
+  `^${STATUTE_DATE_ISSUER_SUFFIX_SRC}(?:\\s*\\))?(?:${STATUTE_LIST_SEP_SRC}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}${STATUTE_DATE_ISSUER_SUFFIX_SRC}(?:\\s*\\))?){0,6}(?:\\s*(?:v[eề]\\s+(?:(?!(?<![\\p{L}\\p{M}\\p{N}])(?:ch[uư]a|kh[oô]ng|v[aẫ]n)(?![\\p{L}\\p{M}\\p{N}]))[^,;()]){2,45}|\\([^)]{1,60}\\)))?\\s*(?:\\(\\s*)?(?:(?:[đd][aã]\\s+|s[eẽ]\\s+)?h[eế]t\\s+hi[eệ]u\\s+l[uự]c|(?:[đd][aã]\\s+|s[eẽ]\\s+)?(?:[đd][uư][oợ]c|b[iị])\\s+(?:b[aã]i\\s+b[oỏ]|thay\\s+th[eế]|thay\\s+b[aằ]ng)|(?:thay\\s+th[eế]|b[aã]i\\s+b[oỏ])\\s+b[oở]i|(?:->|→)\\s*(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?${STATUTE_REF_TOKEN_SRC}|(?:is|are|was|were|has\\s+been|have\\s+been|will\\s+be)?\\s*(?:replaced\\s+by|superseded\\s+by|repealed(?:\\s+by)?|expired|no\\s+longer\\s+(?:in\\s+effect|effective|applicable)))`,
   "iu"
 );
 
 const HISTORICAL_STATUTE_CUE_RE =
-  /(?:(?<![\p{L}\p{M}\p{N}])(?:tr[uư][oớ]c\s+[đd][aâ]y|c[uũ])(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously|prior)\b)/iu;
+  /(?:(?<![\p{L}\p{M}\p{N}])(?:tr[uư][oớ]c\s+[đd][aâ]y|c[uũ])(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously)\b)/iu;
 
 const ACTIVE_OLD_STATUTE_USE_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:v[aẫ]n|ti[eế]p\s+t[uụ]c|thay\s+v[iì]|still|continue\s+to|continues\s+to|instead\s+of|rather\s+than)(?![\p{L}\p{M}\p{N}])/iu;
@@ -2639,21 +2652,35 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         const introducesNamedPlatform =
           NAMED_MARKETPLACE_BRAND_RE.test(scopedClause) ||
           NAMED_PLATFORM_LABEL_RE.test(scopedClause);
-        // Reject same-clause non-payment exemption if a different named platform appears between
-        // the non-payment cue and the withholding omission in EITHER order:
-        // - "Sàn A không có chức năng thanh toán, Shopee không khấu trừ thuế"
-        // - "Shopee không khấu trừ thuế, Sàn A không có chức năng thanh toán"
+        // Reject same-clause non-payment exemption ONLY when a DIFFERENT named platform appears between
+        // the non-payment cue and the withholding omission (preserving same-platform repetition like
+        // "Sàn ABC không có chức năng thanh toán nên Sàn ABC không khấu trừ thuế"):
         let scopedNonPayApplies = false;
         if (scopedNonPayMatch) {
           const nonPayEnd = scopedNonPayMatch.index + scopedNonPayMatch[0].length;
-          const betweenSpan =
-            nonPayEnd <= matchEndInScoped
-              ? scopedClause.slice(nonPayEnd, matchEndInScoped)
-              : scopedClause.slice(matchEndInScoped, scopedNonPayMatch.index);
-          const switchedNamedPlatform =
-            NAMED_MARKETPLACE_BRAND_RE.test(betweenSpan) ||
-            NAMED_PLATFORM_LABEL_RE.test(betweenSpan);
-          scopedNonPayApplies = !switchedNamedPlatform;
+          if (nonPayEnd <= matchEndInScoped) {
+            const nonPaySideNames = extractNamedPlatforms(
+              scopedClause.slice(0, scopedNonPayMatch.index)
+            );
+            const omissionSideNames = extractNamedPlatforms(
+              scopedClause.slice(nonPayEnd, matchEndInScoped)
+            );
+            const switchedNamedPlatform = Array.from(omissionSideNames).some(
+              (name) => !nonPaySideNames.has(name)
+            );
+            scopedNonPayApplies = !switchedNamedPlatform;
+          } else {
+            const omissionSideNames = extractNamedPlatforms(
+              scopedClause.slice(0, matchEndInScoped)
+            );
+            const nonPaySideNames = extractNamedPlatforms(
+              scopedClause.slice(matchEndInScoped, scopedNonPayMatch.index)
+            );
+            const switchedNamedPlatform = Array.from(nonPaySideNames).some(
+              (name) => !omissionSideNames.has(name)
+            );
+            scopedNonPayApplies = !switchedNamedPlatform;
+          }
         }
         if (
           !hasScopedPaymentEnabled &&
