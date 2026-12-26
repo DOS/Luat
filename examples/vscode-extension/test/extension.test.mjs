@@ -1863,18 +1863,72 @@ describe("End-to-end offline extension integration against loopback mock server"
       'Statutory title "Luật Khám bệnh, chữa bệnh" must be exempted'
     );
 
-    // Compliant negated prohibitions & disclaimers must NOT trigger errors
+    // Compliant negated prohibitions & trailing penalty statements must NOT trigger errors
     const negatedDoc = createMockDocument(
       "file:///compliant-negations.md",
       [
-        "Hợp đồng căn hộ hình thành trong tương lai: Không thanh toán bằng tiền mặt. Nghiêm cấm mọi hình thức thanh toán bằng tiền mặt. Không hỗ trợ thanh toán bằng tiền mặt. Khách hàng không được phép thanh toán bằng tiền mặt và Chủ đầu tư không nhận thanh toán bằng tiền mặt. Do not accept cash payment. We cannot accept cash payment.",
+        "Hợp đồng căn hộ hình thành trong tương lai: Không thanh toán bằng tiền mặt. Thanh toán bằng tiền mặt bị nghiêm cấm. Nghiêm cấm mọi hình thức thanh toán bằng tiền mặt. Không hỗ trợ thanh toán bằng tiền mặt. Khách hàng không được phép thanh toán bằng tiền mặt và Chủ đầu tư không nhận thanh toán bằng tiền mặt. Do not accept cash payment. We cannot accept cash payment.",
         "Nhà ở hình thành trong tương lai: không được đặt cọc 10%.",
+        "Sàn TMĐT không khấu trừ thuế sẽ bị xử phạt hành chính.",
         "Sản phẩm này không phải là thuốc chữa bệnh và không dùng thay thế thuốc chữa bệnh.",
-        `Thực phẩm bảo vệ sức khỏe này does not cure disease and cannot cure disease. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
+        `Thực phẩm bảo vệ sức khỏe: Người đang dùng thuốc chữa bệnh cần hỏi ý kiến bác sĩ. This product does not cure disease and cannot cure disease. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
       ].join("\n")
     );
     const negatedDiags = await ext.auditDocument(negatedDoc, { asOfDate: "2026-07-01" });
     assert.equal(negatedDiags.length, 0, "Compliant negated prohibitions and disclaimers must have zero false positives");
+
+    // Unrelated prohibition earlier in clause MUST NOT suppress real violations
+    assert.equal(
+      analyzeComplianceDocument(
+        "Căn hộ hình thành trong tương lai: Bên mua không được hoàn lại tiền đặt cọc 10%.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "RE_OFFPLAN_DEPOSIT_CAP_EXCEEDED").length,
+      1,
+      "Non-refundable 10% off-plan deposit must still be flagged"
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "Dự án bất động sản: Khách hàng không nhận hóa đơn khi thanh toán bằng tiền mặt.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "RE_ENTERPRISE_CASH_PAYMENT").length,
+      1,
+      "Cash payment with unrelated earlier negation must still be flagged"
+    );
+
+    // Trailing low-value biometric cap ("từ 10 triệu đồng trở xuống") must NOT trigger error
+    assert.equal(
+      analyzeComplianceDocument(
+        "Chính sách ví điện tử: Không yêu cầu sinh trắc học cho giao dịch từ 10 triệu đồng trở xuống.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      0
+    );
+
+    // Missing-threshold checks must enforce digit boundaries (1,400,000,000 != 400M; 110 triệu != 10M)
+    assert.equal(
+      analyzeComplianceDocument(
+        "AML monitoring policy: total volume 1,400,000,000 VND.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_AML_LEGACY_THRESHOLD").length,
+      1
+    );
+
+    // Replacement history statement downgrades to information with quickFix: null
+    const historyFindings = analyzeComplianceDocument(
+      "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP từ ngày 01/07/2025.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "SUPERSEDED_STATUTE");
+    assert.equal(historyFindings.length, 1);
+    assert.equal(historyFindings[0].severity, "information");
+    assert.equal(historyFindings[0].quickFix, null);
+
+    // Unquoted YAML payment_method: cash is detected and fixed to unquoted bank_transfer
+    const yamlCash = analyzeComplianceDocument(
+      "vertical: real-estate\npayment_method: cash\n",
+      { asOfDate: "2026-07-01", languageId: "yaml" }
+    ).filter((f) => f.code === "RE_ENTERPRISE_CASH_PAYMENT");
+    assert.equal(yamlCash.length, 1);
+    assert.equal(yamlCash[0].quickFix.replacement, "payment_method: bank_transfer");
 
     // Invoice administrative penalty (20M-50M VND) must NOT trigger VAT 5M threshold error
     assert.equal(
