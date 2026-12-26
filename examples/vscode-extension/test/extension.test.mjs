@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   DEFAULT_BASE_URL,
   HS_TARIFF_DISCLAIMERS,
+  HS_TARIFF_REGIMES,
   PROCEDURE_DISCLAIMERS,
   createDosLawClient,
   detectHsCode8,
@@ -26,11 +27,29 @@ import {
   validateCanonicalUri,
 } from "../src/client.mjs";
 import {
+  BILINGUAL_DISCLAIMER,
+  CANONICAL_MCP_TOOLS,
+  CANONICAL_REST_OPERATIONS,
+  CANONICAL_TTHC_FIXTURES,
+  DECREE_117_RATES,
+  DEFAULT_MCP_URL,
+  MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER,
+  MCP_PROTOCOL_VERSION,
   API_KEY_SECRET_KEY,
   activate,
+  analyzeComplianceDocument,
+  buildCursorMcpConfig,
+  buildVsCodeMcpConfig,
+  buildWindsurfMcpConfig,
+  createDosMcpClient,
   deactivate,
   extractDocNumberFromText,
+  formatVietnamIsoDate,
   getConfiguredBaseUrl,
+  getConfiguredMcpUrl,
+  parseSseJsonRpcResponse,
+  validateIdeMcpConfig,
+  validateMcpUrl,
 } from "../src/extension.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -45,6 +64,9 @@ const FAKE_TEST_KEY = ["dos", "sk", "test", "mock", "001"].join("_");
 function createMockVscodeHost({
   baseUrl,
   workspaceBaseUrl = undefined,
+  mcpUrl = undefined,
+  workspaceMcpUrl = undefined,
+  enableVerticalDiagnostics = true,
   inputBoxQueue = [],
   activeDocument = null,
   selection = null,
@@ -52,6 +74,7 @@ function createMockVscodeHost({
 } = {}) {
   const registeredCommands = new Map();
   const hoverProviders = [];
+  const codeActionProviders = [];
   const diagnosticCollections = new Map();
   const outputLines = [];
   const notifications = { info: [], warn: [], error: [] };
@@ -100,6 +123,26 @@ function createMockVscodeHost({
   }
 
   const DiagnosticSeverity = { Error: 0, Warning: 1, Information: 2, Hint: 3 };
+  const CodeActionKind = { QuickFix: "quickfix" };
+
+  class CodeAction {
+    constructor(title, kind) {
+      this.title = title;
+      this.kind = kind;
+      this.diagnostics = [];
+      this.edit = null;
+      this.isPreferred = false;
+    }
+  }
+
+  class WorkspaceEdit {
+    constructor() {
+      this.edits = [];
+    }
+    replace(uri, range, newText) {
+      this.edits.push({ uri, range, newText });
+    }
+  }
 
   const vscodeApi = {
     Position,
@@ -108,6 +151,9 @@ function createMockVscodeHost({
     Hover,
     Diagnostic,
     DiagnosticSeverity,
+    CodeAction,
+    CodeActionKind,
+    WorkspaceEdit,
     commands: {
       registerCommand(id, handler) {
         registeredCommands.set(id, handler);
@@ -156,6 +202,8 @@ function createMockVscodeHost({
         return {
           get(key, defaultValue) {
             if (key === "baseUrl") return workspaceBaseUrl ?? baseUrl ?? defaultValue;
+            if (key === "mcpUrl") return workspaceMcpUrl ?? mcpUrl ?? defaultValue;
+            if (key === "enableVerticalDiagnostics") return enableVerticalDiagnostics;
             return defaultValue;
           },
           inspect(key) {
@@ -164,6 +212,13 @@ function createMockVscodeHost({
                 defaultValue: DEFAULT_BASE_URL,
                 globalValue: baseUrl,
                 workspaceValue: workspaceBaseUrl,
+              };
+            }
+            if (key === "mcpUrl") {
+              return {
+                defaultValue: DEFAULT_MCP_URL,
+                globalValue: mcpUrl,
+                workspaceValue: workspaceMcpUrl,
               };
             }
             return undefined;
@@ -190,6 +245,10 @@ function createMockVscodeHost({
     languages: {
       registerHoverProvider(selector, provider) {
         hoverProviders.push({ selector, provider });
+        return { dispose() {} };
+      },
+      registerCodeActionsProvider(selector, provider, metadata) {
+        codeActionProviders.push({ selector, provider, metadata });
         return { dispose() {} };
       },
       createDiagnosticCollection(name = "default") {
@@ -238,12 +297,16 @@ function createMockVscodeHost({
     context,
     registeredCommands,
     hoverProviders,
+    codeActionProviders,
     diagnosticCollections,
     outputLines,
     notifications,
     secretStore,
     emitChange(doc, contentChanges = [{ text: "edit" }]) {
       for (const fn of changeListeners) fn({ document: doc, contentChanges });
+    },
+    emitSave(doc) {
+      for (const fn of saveListeners) fn(doc);
     },
     emitClose(doc) {
       for (const fn of closeListeners) fn(doc);
@@ -298,6 +361,9 @@ describe("VS Code Extension manifest & static hygiene", () => {
     const props = pkg.contributes.configuration.properties;
     assert.equal(props["dosLaw.baseUrl"].default, DEFAULT_BASE_URL);
     assert.equal(props["dosLaw.baseUrl"].scope, "application", "baseUrl must be application-scoped");
+    assert.equal(props["dosLaw.mcpUrl"].default, DEFAULT_MCP_URL);
+    assert.equal(props["dosLaw.mcpUrl"].scope, "application", "mcpUrl must be application-scoped");
+    assert.equal(props["dosLaw.enableVerticalDiagnostics"].default, true);
     assert.equal(props["dosLaw.apiKey"], undefined, "API key must NEVER be in plaintext settings");
   });
 
@@ -309,7 +375,11 @@ describe("VS Code Extension manifest & static hygiene", () => {
     for (const rel of [
       "package.json",
       "src/client.mjs",
+      "src/mcp-config.mjs",
+      "src/compliance-rules.mjs",
       "src/extension.mjs",
+      "mcp/vscode.mcp.json",
+      "mcp/cursor.mcp.json",
       "test/extension.test.mjs",
       "README.md",
       "README.vi.md",
@@ -851,6 +921,233 @@ describe("End-to-end offline extension integration against loopback mock server"
         return;
       }
 
+      // POST /v1/law/risk/lookup
+      if (req.method === "POST" && url.pathname === "/v1/law/risk/lookup") {
+        sendJson(200, {
+          tax_code: body.tax_code,
+          include_industries: body.include_industries ?? false,
+          include_fuzzy_matches: body.include_fuzzy_matches ?? false,
+          force_refresh: body.force_refresh ?? false,
+          overall_status: "no_adverse_record",
+          enterprise_name: "Cong ty Co phan Demo",
+        });
+        return;
+      }
+
+      // POST /v1/law/risk/invoice-check
+      if (req.method === "POST" && url.pathname === "/v1/law/risk/invoice-check") {
+        sendJson(200, {
+          tax_code: body.tax_code,
+          invoice_date: body.invoice_date,
+          invoice_amount_vnd: body.invoice_amount_vnd ?? null,
+          same_day_total_vnd: body.same_day_total_vnd ?? null,
+          invoice_type: body.invoice_type ?? null,
+          temporal_verdict: "clean_on_invoice_date",
+        });
+        return;
+      }
+
+      // GET /v1/law/article
+      if (req.method === "GET" && url.pathname === "/v1/law/article") {
+        sendJson(200, {
+          node_uri: url.searchParams.get("node_uri"),
+          as_of_date: url.searchParams.get("as_of_date"),
+        });
+        return;
+      }
+
+      // GET /v1/law/as-of
+      if (req.method === "GET" && url.pathname === "/v1/law/as-of") {
+        sendJson(200, {
+          doc_uri: url.searchParams.get("doc_uri"),
+          as_of_date: url.searchParams.get("as_of_date"),
+          locale: url.searchParams.get("locale"),
+        });
+        return;
+      }
+
+      // POST /v1/law/compare
+      if (req.method === "POST" && url.pathname === "/v1/law/compare") {
+        sendJson(200, {
+          node_uri: body.node_uri,
+          date_a: body.date_a,
+          date_b: body.date_b,
+          changed: true,
+        });
+        return;
+      }
+
+      // POST /v1/law/recent-changes
+      if (req.method === "POST" && url.pathname === "/v1/law/recent-changes") {
+        sendJson(200, {
+          since_date: body.since_date,
+          domains: body.domains ?? [],
+          impact_level: body.impact_level ?? null,
+          changes: [],
+        });
+        return;
+      }
+
+      // GET /v1/law/catalog
+      if (req.method === "GET" && url.pathname === "/v1/law/catalog") {
+        sendJson(200, {
+          domain: url.searchParams.get("domain"),
+          as_of_date: url.searchParams.get("as_of_date"),
+          sort: url.searchParams.get("sort"),
+          items: [],
+        });
+        return;
+      }
+
+      // POST /v1/law/wiki/topics
+      if (req.method === "POST" && url.pathname === "/v1/law/wiki/topics") {
+        sendJson(200, {
+          slug_or_query: body.slug_or_query,
+          include_stale: body.include_stale ?? false,
+        });
+        return;
+      }
+
+      // GET /v1/law/risk/watchlist
+      if (req.method === "GET" && url.pathname === "/v1/law/risk/watchlist") {
+        sendJson(200, {
+          limit: Number(url.searchParams.get("limit") || 50),
+          offset: Number(url.searchParams.get("offset") || 0),
+          items: [],
+        });
+        return;
+      }
+
+      // GET /v1/law/templates
+      if (req.method === "GET" && url.pathname === "/v1/law/templates") {
+        sendJson(200, {
+          domain: url.searchParams.get("domain"),
+          source_type: url.searchParams.get("source_type"),
+          status: url.searchParams.get("status"),
+          as_of_date: url.searchParams.get("as_of_date"),
+          items: [],
+        });
+        return;
+      }
+
+      // GET /v1/law/templates/tpl-001
+      if (req.method === "GET" && url.pathname === "/v1/law/templates/tpl-001") {
+        sendJson(200, {
+          id: "tpl-001",
+          as_of_date: url.searchParams.get("as_of_date"),
+        });
+        return;
+      }
+
+      // GET /v1/law/templates/tpl-001/docx
+      if (req.method === "GET" && url.pathname === "/v1/law/templates/tpl-001/docx") {
+        res.writeHead(200, {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        });
+        res.end(Buffer.from("PK\x03\x04mock-docx"));
+        return;
+      }
+
+      // Streamable HTTP MCP 2025-03-26 endpoint (/mcp/law and /mcp/sse)
+      if (req.method === "POST" && (url.pathname === "/mcp/law" || url.pathname === "/mcp/sse")) {
+        if (req.headers["mcp-protocol-version"] !== MCP_PROTOCOL_VERSION) {
+          sendJson(400, { error: { code: "BAD_PROTOCOL", message: "Missing MCP-Protocol-Version" } });
+          return;
+        }
+        if (body.method === "notifications/initialized") {
+          res.writeHead(202);
+          res.end();
+          return;
+        }
+        if (body.method === "initialize") {
+          res.writeHead(200, {
+            "Content-Type": "application/json",
+            "Mcp-Session-Id": "sess_mock_001",
+          });
+          res.end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: {
+                protocolVersion: MCP_PROTOCOL_VERSION,
+                serverInfo: { name: "dos-law-mcp", version: "0.52.0" },
+                capabilities: { tools: {} },
+              },
+            })
+          );
+          return;
+        }
+        if (body.method === "tools/list") {
+          sendJson(200, {
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              tools: CANONICAL_MCP_TOOLS.map((name) => ({ name, description: `Tool ${name}` })),
+            },
+          });
+          return;
+        }
+        if (body.method === "tools/call") {
+          if (body.params?.arguments?.forceError === true) {
+            sendJson(200, {
+              jsonrpc: "2.0",
+              id: body.id,
+              result: {
+                isError: true,
+                content: [{ type: "text", text: `Tool failed with ${req.headers.authorization ?? ""}` }],
+              },
+            });
+            return;
+          }
+          const toolResult = {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  tool: body.params?.name,
+                  args: body.params?.arguments ?? {},
+                  session: req.headers["mcp-session-id"] ?? null,
+                }),
+              },
+            ],
+          };
+          if (url.pathname === "/mcp/sse") {
+            res.writeHead(200, { "Content-Type": "text/event-stream" });
+            res.end(
+              [
+                `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { progress: 1 } })}`,
+                `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: body.id, result: toolResult })}`,
+                "",
+              ].join("\n\n")
+            );
+            return;
+          }
+          sendJson(200, {
+            jsonrpc: "2.0",
+            id: body.id,
+            result: toolResult,
+          });
+          return;
+        }
+      }
+
+      // Malformed MCP 200 payload check (/mcp/malformed)
+      if (req.method === "POST" && url.pathname === "/mcp/malformed") {
+        sendJson(200, { message: "not-a-jsonrpc-envelope" });
+        return;
+      }
+
+      // MCP 401 leak check (/mcp/error-leak)
+      if (req.method === "POST" && url.pathname === "/mcp/error-leak") {
+        sendJson(401, {
+          error: {
+            code: "UNAUTHORIZED",
+            message: `Invalid MCP token ${req.headers.authorization ?? ""}`,
+          },
+        });
+        return;
+      }
+
       sendJson(404, { error: { code: "NOT_FOUND", message: "Route not found" } });
     });
 
@@ -1087,6 +1384,39 @@ describe("End-to-end offline extension integration against loopback mock server"
     assert.equal(host.secretStore.get(API_KEY_SECRET_KEY), undefined, "401 must clear invalid key");
     assert.ok(host.notifications.error.some((m) => m.includes("HTTP 401")));
     assert.ok(host.outputLines.every((line) => !line.includes(FAKE_TEST_KEY)));
+
+    // Late 401 from an in-flight HS hover with an old key must NOT delete a newly stored replacement key
+    const NEW_KEY = ["dos", "sk", "test", "mock", "002"].join("_");
+    let releaseHs401;
+    const deferredHsFetch = () =>
+      new Promise((resolveFetch) => {
+        releaseHs401 = () =>
+          resolveFetch(
+            new Response(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "expired" } }), {
+              status: 401,
+              headers: { "Content-Type": "application/json" },
+            })
+          );
+      });
+    const hsDoc = createMockDocument("file:///hs-race.md", "HS 8471.30.20");
+    const hsRaceHost = createMockVscodeHost({ baseUrl, activeDocument: hsDoc });
+    await hsRaceHost.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
+    const hsRaceExt = await activate(hsRaceHost.context, hsRaceHost.vscodeApi, {
+      fetchImpl: deferredHsFetch,
+    });
+    const pendingHover = hsRaceExt.hoverProvider.provideHover(
+      hsDoc,
+      new hsRaceHost.vscodeApi.Position(0, 5)
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    await hsRaceHost.context.secrets.store(API_KEY_SECRET_KEY, NEW_KEY);
+    releaseHs401();
+    await pendingHover;
+    assert.equal(
+      hsRaceHost.secretStore.get(API_KEY_SECRET_KEY),
+      NEW_KEY,
+      "In-flight HS hover 401 for old key must preserve newly saved replacement key"
+    );
   });
 
   it("detects 8-digit HS codes without MST/CCCD false positives and runs dosLaw.lookupHsTariff + HS HoverProvider", async () => {
@@ -1239,5 +1569,984 @@ describe("End-to-end offline extension integration against loopback mock server"
     assert.equal(searchRes.validUrlItems.length, 1);
     assert.equal(searchRes.rejectedUrlCount, 1);
     assert.ok(host.outputLines.every((line) => !line.includes(FAKE_TEST_KEY)));
+  });
+
+  it("exposes full 22-tool MCP 2025-03-26 & 37-op REST v1 parity, MCP config helper, and security guards", async () => {
+    assert.equal(CANONICAL_MCP_TOOLS.length, 22);
+    assert.equal(CANONICAL_REST_OPERATIONS.length, 37);
+    assert.equal(HS_TARIFF_REGIMES.length, 21);
+
+    const restClient = createDosLawClient({ baseUrl, apiKey: FAKE_TEST_KEY });
+    for (const op of CANONICAL_REST_OPERATIONS) {
+      assert.equal(
+        typeof restClient[op.operationId],
+        "function",
+        `REST client missing operationId method: ${op.operationId}`
+      );
+    }
+
+    // Verify OpenAPI v1 request contracts (GET query vs POST body + strict field names)
+    const artRes = await restClient.getArticle({
+      nodeUri: "vn/nd/2020/123-nd-cp/art-10",
+      asOfDate: "2026-07-01",
+    });
+    assert.equal(artRes.node_uri, "vn/nd/2020/123-nd-cp/art-10");
+    assert.equal(artRes.as_of_date, "2026-07-01");
+
+    const asOfRes = await restClient.getLawAsOf({
+      docUri: "vn/nd/2020/123-nd-cp",
+      asOfDate: "2026-07-01",
+      locale: "vi",
+    });
+    assert.equal(asOfRes.doc_uri, "vn/nd/2020/123-nd-cp");
+    assert.equal(asOfRes.locale, "vi");
+
+    const cmpRes = await restClient.compareVersions({
+      nodeUri: "vn/nd/2020/123-nd-cp/art-10",
+      dateA: "2022-07-01",
+      dateB: "2025-06-01",
+    });
+    assert.equal(cmpRes.node_uri, "vn/nd/2020/123-nd-cp/art-10");
+
+    const recentRes = await restClient.getRecentChanges({
+      sinceDate: "2026-01-01",
+      domains: ["tax"],
+      impactLevel: "high",
+    });
+    assert.equal(recentRes.since_date, "2026-01-01");
+    assert.deepEqual(recentRes.domains, ["tax"]);
+    assert.equal(recentRes.impact_level, "high");
+    await assert.rejects(() => restClient.getRecentChanges({ since: "not-a-date" }), /since_date/);
+
+    const catalogRes = await restClient.browseCatalog({
+      domain: "tax",
+      asOfDate: "2026-07-01",
+      sort: "effective_desc",
+    });
+    assert.equal(catalogRes.domain, "tax");
+    assert.equal(catalogRes.as_of_date, "2026-07-01");
+    assert.equal(catalogRes.sort, "effective_desc");
+
+    const wikiRes = await restClient.getWikiTopic({ slugOrQuery: "hoa-don-dien-tu", includeStale: false });
+    assert.equal(wikiRes.slug_or_query, "hoa-don-dien-tu");
+
+    const riskRes = await restClient.checkBusinessRisk({
+      taxCode: "0101234565",
+      includeIndustries: true,
+      forceRefresh: true,
+    });
+    assert.equal(riskRes.overall_status, "no_adverse_record");
+    assert.equal(riskRes.include_industries, true);
+    assert.equal(riskRes.force_refresh, true);
+
+    const invRiskRes = await restClient.checkInvoiceVendorRisk({
+      taxCode: "0101234565",
+      invoiceDate: "2026-07-01",
+      invoiceAmountVnd: 15_000_000,
+      sameDayTotalVnd: 20_000_000,
+      invoiceType: "vat",
+    });
+    assert.equal(invRiskRes.tax_code, "0101234565");
+    assert.equal(invRiskRes.invoice_date, "2026-07-01");
+    assert.equal(invRiskRes.invoice_amount_vnd, 15_000_000);
+    await assert.rejects(
+      () => restClient.checkInvoiceVendorRisk({ taxCode: "0101234565" }),
+      /invoice_date/
+    );
+
+    const watchRes = await restClient.listMstWatchlist({ limit: 25, offset: 50 });
+    assert.equal(watchRes.limit, 25);
+    assert.equal(watchRes.offset, 50);
+
+    const tplRes = await restClient.listTemplates({
+      domain: "contracts",
+      sourceType: "curated_contract",
+      status: "valid",
+      asOfDate: "2026-07-01",
+    });
+    assert.equal(tplRes.domain, "contracts");
+    assert.equal(tplRes.source_type, "curated_contract");
+    assert.equal(tplRes.as_of_date, "2026-07-01");
+
+    const tplDetail = await restClient.getTemplateById("tpl-001", { asOfDate: "2026-07-01" });
+    assert.equal(tplDetail.as_of_date, "2026-07-01");
+    await assert.rejects(() => restClient.getTemplateById("tpl-001", { asOfDate: "invalid" }), /as_of_date/);
+
+    const docxRes = await restClient.downloadTemplateDocx("tpl-001");
+    assert.ok(docxRes.data instanceof Uint8Array && docxRes.data.length > 0);
+    await assert.rejects(() => restClient.getTemplateById("../secret"), /path traversal/i);
+
+    const forbiddenField = ["tenant", "org", "id"].join("_");
+    await assert.rejects(
+      () => restClient.assessRegulatoryImpact({ [forbiddenField]: "org-1" }),
+      /Forbidden field/
+    );
+
+    // MCP URL SSRF guard & workspace override isolation
+    assert.equal(validateMcpUrl("https://api.dos.ai/mcp/law"), "https://api.dos.ai/mcp/law");
+    assert.throws(() => validateMcpUrl("https://evil.example/mcp/law"), /Invalid DOS Law mcpUrl/);
+    const isolatedHost = createMockVscodeHost({
+      baseUrl,
+      mcpUrl: "https://api.dos.ai/mcp/law",
+      workspaceMcpUrl: "https://evil.example/mcp/law",
+    });
+    assert.equal(getConfiguredMcpUrl(isolatedHost.vscodeApi), "https://api.dos.ai/mcp/law");
+
+    // VS Code, Cursor & Windsurf MCP config builders & validators
+    assert.equal(validateIdeMcpConfig(buildVsCodeMcpConfig(), "vscode").valid, true);
+    assert.equal(validateIdeMcpConfig(buildCursorMcpConfig(), "cursor").valid, true);
+    assert.equal(validateIdeMcpConfig(buildWindsurfMcpConfig(), "windsurf").valid, true);
+
+    const badMcpCfg = buildCursorMcpConfig();
+    badMcpCfg.mcpServers["dos-law"].headers.Authorization = `Bearer ${["dos", "sk", "1234567890abcdef1234"].join("_")}`;
+    assert.equal(validateIdeMcpConfig(badMcpCfg, "cursor").valid, false);
+
+    // Live Streamable HTTP JSON-RPC 2.0 MCP client (JSON + SSE + initialize->notifications/initialized handshake)
+    const mcpUrl = baseUrl.replace(/\/v1\/law$/, "/mcp/law");
+    const mcpClient = createDosMcpClient({ mcpUrl, apiKey: FAKE_TEST_KEY });
+    const initRes = await mcpClient.initialize();
+    assert.equal(initRes.protocolVersion, MCP_PROTOCOL_VERSION);
+    const listRes = await mcpClient.listTools();
+    assert.equal(listRes.canonicalParityCount, 22);
+    const callRes = await mcpClient.callTool("get_procedure", { code_or_slug: "2.002043" });
+    const callPayload = JSON.parse(callRes.content[0].text);
+    assert.equal(callPayload.args.code_or_slug, "2.002043");
+    assert.equal(callPayload.session, "sess_mock_001");
+
+    // SSE (text/event-stream) MCP response support
+    const sseMcpUrl = baseUrl.replace(/\/v1\/law$/, "/mcp/sse");
+    const sseClient = createDosMcpClient({ mcpUrl: sseMcpUrl, apiKey: FAKE_TEST_KEY });
+    await sseClient.initialize();
+    const sseCallRes = await sseClient.callTool("get_hs_tariff", { hs_code: "84713020" });
+    assert.ok(sseCallRes.content[0].text.includes("84713020"));
+    assert.equal(
+      parseSseJsonRpcResponse(
+        `data: {"jsonrpc":"2.0","method":"notifications/log"}\n\ndata: {"jsonrpc":"2.0","id":7,"result":{"ok":true}}\n\n`,
+        7
+      ).result.ok,
+      true
+    );
+
+    await assert.rejects(() => mcpClient.callTool("unknown_tool", {}), /Unknown MCP tool/);
+    await assert.rejects(
+      () => mcpClient.callTool("subscribe_changes", { [forbiddenField]: "org-x" }),
+      /Forbidden parameter/
+    );
+
+    // Malformed HTTP 200 MCP payload without result/matching id throws INVALID_RESPONSE
+    const malformedClient = createDosMcpClient({
+      mcpUrl: baseUrl.replace(/\/v1\/law$/, "/mcp/malformed"),
+      apiKey: FAKE_TEST_KEY,
+    });
+    await assert.rejects(
+      () => malformedClient.callTool("search_laws", { query: "test" }),
+      (err) => err.code === "INVALID_RESPONSE"
+    );
+
+    // Runtime commands dosLaw.configureMcp & dosLaw.invokeMcpTool (+ 401 key clear)
+    const host = createMockVscodeHost({ baseUrl, mcpUrl });
+    await host.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
+    await activate(host.context, host.vscodeApi);
+
+    const cfgOut = await host.vscodeApi.commands.executeCommand("dosLaw.configureMcp", {
+      target: "cursor",
+      mcpUrl: "https://api.dos.ai/mcp/law",
+    });
+    assert.equal(cfgOut.validation.valid, true);
+    assert.equal(cfgOut.tools.length, 22);
+    assert.ok(
+      host.outputLines.some((l) => l.includes("Bearer ${env:DOS_API_KEY}")),
+      "configureMcp Output Channel log must preserve ${env:DOS_API_KEY} placeholder"
+    );
+
+    const invokeOut = await host.vscodeApi.commands.executeCommand("dosLaw.invokeMcpTool", {
+      toolName: "search_laws",
+      arguments: { query: "Luật Đất đai 31/2024/QH15" },
+    });
+    assert.equal(invokeOut.ok, true);
+    assert.equal(invokeOut.isError, false);
+    assert.equal(invokeOut.toolName, "search_laws");
+    const invokePayload = JSON.parse(invokeOut.result.content[0].text);
+    assert.equal(invokePayload.tool, "search_laws");
+    assert.equal(invokePayload.session, "sess_mock_001", "invokeMcpTool must run initialize -> notifications/initialized handshake");
+
+    // MCP tool returning isError: true must report failure & redact secrets
+    const toolErrOut = await host.vscodeApi.commands.executeCommand("dosLaw.invokeMcpTool", {
+      toolName: "search_laws",
+      arguments: { forceError: true },
+    });
+    assert.equal(toolErrOut.ok, false);
+    assert.equal(toolErrOut.isError, true);
+    assert.ok(!toolErrOut.error.includes(FAKE_TEST_KEY));
+    assert.ok(host.notifications.error.some((m) => m.includes("search_laws") && m.includes("failed")));
+
+    // 401 on MCP endpoint clears stored key and never leaks secret
+    const leakMcpUrl = baseUrl.replace(/\/v1\/law$/, "/mcp/error-leak");
+    const leakRes = await host.vscodeApi.commands.executeCommand("dosLaw.invokeMcpTool", {
+      toolName: "search_laws",
+      mcpUrl: leakMcpUrl,
+    });
+    assert.equal(leakRes, null);
+    assert.equal(host.secretStore.get(API_KEY_SECRET_KEY), undefined);
+    assert.ok(host.outputLines.every((line) => !line.includes(FAKE_TEST_KEY)));
+  });
+
+  it("provides #545 canonical offline TTHC hover previews (2.002043 / 1.001193 / 1.004602) without title swaps", async () => {
+    assert.equal(CANONICAL_TTHC_FIXTURES["2.002043"].name, "Đăng ký thành lập công ty cổ phần");
+    assert.equal(CANONICAL_TTHC_FIXTURES["1.001193"].name, "Đăng ký khai sinh");
+    assert.equal(
+      CANONICAL_TTHC_FIXTURES["1.004602"].name,
+      "Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế"
+    );
+
+    const doc = createMockDocument(
+      "file:///canonical-tthc.md",
+      [
+        "Enterprise: TTHC 2.002043",
+        "Birth: TTHC 1.001193",
+        "Travel: TTHC 1.004602",
+      ].join("\n")
+    );
+    const host = createMockVscodeHost({ baseUrl, activeDocument: doc });
+    await activate(host.context, host.vscodeApi);
+    const hoverProvider = host.hoverProviders[0].provider;
+
+    const h0 = await hoverProvider.provideHover(doc, new host.vscodeApi.Position(0, 18));
+    assert.ok(h0.contents.value.includes("Đăng ký thành lập công ty cổ phần"));
+    assert.ok(h0.contents.value.includes("LEGAL-BASIS DRIFT ALERT"));
+    assert.ok(h0.contents.value.includes("168/2025/NĐ-CP"));
+
+    const h1 = await hoverProvider.provideHover(doc, new host.vscodeApi.Position(1, 14));
+    assert.ok(h1.contents.value.includes("Đăng ký khai sinh"));
+    assert.ok(!h1.contents.value.includes("công ty cổ phần"));
+
+    const h2 = await hoverProvider.provideHover(doc, new host.vscodeApi.Position(2, 15));
+    assert.ok(h2.contents.value.includes("Cấp Giấy phép kinh doanh dịch vụ lữ hành quốc tế"));
+  });
+
+  it("flags superseded statutes (including point-in-time 38/2019 -> 108/2025 on 2026-07-01), VBHN, and all 4 VN verticals with Quick-Fix CodeActions", async () => {
+    // Point-in-time check for Tax Administration Law 38/2019/QH14 -> 108/2025/QH15
+    const taxSample = "Tax administration follows Law 38/2019/QH14.";
+    const beforeCutover = analyzeComplianceDocument(taxSample, { asOfDate: "2026-06-30" });
+    assert.equal(beforeCutover.filter((f) => f.code === "SUPERSEDED_STATUTE").length, 0);
+    const onCutover = analyzeComplianceDocument(taxSample, { asOfDate: "2026-07-01" });
+    assert.equal(onCutover.filter((f) => f.code === "SUPERSEDED_STATUTE").length, 1);
+    assert.equal(onCutover[0].quickFix.replacement, "108/2025/QH15");
+
+    // 1. Real Estate (Markdown)
+    const reDoc = createMockDocument(
+      "file:///real-estate.md",
+      [
+        "Căn cứ Luật Đất đai 45/2013/QH13, Luật Nhà ở 65/2014/QH13, Luật KDBĐS 66/2014/QH13, Nghị định 01/2021/NĐ-CP và 04/VBHN-VPQH.",
+        "Hợp đồng mua bán căn hộ hình thành trong tương lai: Tiền đặt cọc 10% giá bán.",
+        "Bên Mua có thể thanh toán bằng tiền mặt tại văn phòng Chủ đầu tư.",
+      ].join("\n")
+    );
+    const host = createMockVscodeHost({ baseUrl, activeDocument: reDoc });
+    const ext = await activate(host.context, host.vscodeApi);
+
+    const reDiags = await ext.auditDocument(reDoc, { asOfDate: "2026-07-01" });
+    const reCodes = reDiags.map((d) => d.code);
+    assert.equal(reCodes.filter((c) => c === "SUPERSEDED_STATUTE").length, 4);
+    assert.ok(reCodes.includes("CONSOLIDATED_VBHN_NOTICE"));
+    assert.ok(reCodes.includes("RE_OFFPLAN_DEPOSIT_CAP_EXCEEDED"));
+    assert.ok(reCodes.includes("RE_ENTERPRISE_CASH_PAYMENT"));
+
+    // Verify Quick-Fix CodeActions are generated for Real Estate diagnostics & reject stale versions
+    const reActions = ext.codeActionProvider.provideCodeActions(reDoc, null, {
+      diagnostics: reDiags,
+    });
+    assert.ok(reActions.length >= 6);
+    assert.ok(reActions.some((a) => a.title.includes("31/2024/QH15") && a.edit.edits[0].newText === "31/2024/QH15"));
+    assert.ok(reActions.some((a) => a.title.includes("5%") && a.edit.edits[0].newText === "5"));
+
+    // Stale document version rejects old quick fixes; real edit clears diagnosticCollection
+    reDoc.version = 2;
+    assert.equal(
+      ext.codeActionProvider.provideCodeActions(reDoc, null, { diagnostics: reDiags }).length,
+      0,
+      "Stale quick fixes must be skipped after document version bump"
+    );
+    host.emitChange(reDoc, [{ text: "edited" }]);
+    assert.equal(ext.diagnosticCollection.get("file:///real-estate.md").length, 0);
+
+    // Deep superseded Canonical URI (article-level) flags diagnostic WITHOUT rewriting article number
+    const deepUriDoc = createMockDocument(
+      "file:///deep-uri.md",
+      "Doc-level vn/luat/2013/45-2013-qh13 vs article-level vn/luat/2013/45-2013-qh13/art-10"
+    );
+    const deepDiags = await ext.auditDocument(deepUriDoc, { asOfDate: "2026-07-01" });
+    const supersededUriDiags = deepDiags.filter((d) => d.code === "SUPERSEDED_STATUTE");
+    assert.equal(supersededUriDiags.length, 2);
+    assert.equal(supersededUriDiags[0]._quickFix?.replacement, "vn/luat/2024/31-2024-qh15");
+    assert.equal(supersededUriDiags[1]._quickFix, undefined, "Clause-level superseded URI must NOT auto-copy article number");
+
+    // Syntax-preserving allowCashPayment / allow_cash_payment fixes
+    const reCodeFindings = analyzeComplianceDocument(
+      'const realEstate = true;\nconst allowCashPayment = true;\nconst json = { "allow_cash_payment": true };',
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "RE_ENTERPRISE_CASH_PAYMENT");
+    assert.equal(reCodeFindings.length, 2);
+    assert.equal(reCodeFindings[0].quickFix.replacement, "allowCashPayment = false");
+    assert.equal(reCodeFindings[1].quickFix.replacement, '"allow_cash_payment": false');
+
+    // Ordinary TS/JS code using identifier `str` must NOT trigger AML false positive
+    const normalTs = createMockDocument(
+      "file:///utils.ts",
+      'export function trimStr(str: string): string { return str.trim(); }',
+      "typescript"
+    );
+    const normalTsDiags = await ext.auditDocument(normalTs, { asOfDate: "2026-07-01" });
+    assert.equal(normalTsDiags.length, 0, "Ordinary TS code with `str` variable must have zero false positives");
+
+    // Unseparated 300000000 AML threshold detected and preserves format
+    const raw300Findings = analyzeComplianceDocument(
+      'const aml = { threshold: 300000000 };',
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "FINTECH_AML_LEGACY_THRESHOLD");
+    assert.equal(raw300Findings.length, 1);
+    assert.equal(raw300Findings[0].quickFix.replacement, "400000000");
+
+    // Statutory title "Luật Khám bệnh, chữa bệnh" must NOT trigger prohibited curative claim
+    const medLawDoc = createMockDocument(
+      "file:///med-device.md",
+      "Trang thiết bị y tế theo Nghị định 98/2021/NĐ-CP và Luật Khám bệnh, chữa bệnh 15/2023/QH15."
+    );
+    const medLawDiags = await ext.auditDocument(medLawDoc, { asOfDate: "2026-07-01" });
+    assert.equal(
+      medLawDiags.filter((d) => d.code === "HEALTH_PROHIBITED_CURATIVE_CLAIM").length,
+      0,
+      'Statutory title "Luật Khám bệnh, chữa bệnh" must be exempted'
+    );
+
+    // Compliant negated prohibitions & trailing penalty statements must NOT trigger errors
+    const negatedDoc = createMockDocument(
+      "file:///compliant-negations.md",
+      [
+        "Hợp đồng căn hộ hình thành trong tương lai: Không thanh toán bằng tiền mặt. Thanh toán bằng tiền mặt bị nghiêm cấm. Nghiêm cấm mọi hình thức thanh toán bằng tiền mặt. Không hỗ trợ thanh toán bằng tiền mặt. Khách hàng không được phép thanh toán bằng tiền mặt và Chủ đầu tư không nhận thanh toán bằng tiền mặt. Do not accept cash payment. We cannot accept cash payment.",
+        "Nhà ở hình thành trong tương lai: không được đặt cọc 10%.",
+        "Sàn TMĐT không khấu trừ thuế sẽ bị xử phạt hành chính.",
+        "Sản phẩm này không phải là thuốc chữa bệnh và không dùng thay thế thuốc chữa bệnh.",
+        `Thực phẩm bảo vệ sức khỏe: Người đang dùng thuốc chữa bệnh cần hỏi ý kiến bác sĩ. This product does not cure disease and cannot cure disease. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
+      ].join("\n")
+    );
+    const negatedDiags = await ext.auditDocument(negatedDoc, { asOfDate: "2026-07-01" });
+    assert.equal(negatedDiags.length, 0, "Compliant negated prohibitions and disclaimers must have zero false positives");
+
+    // Unrelated prohibition earlier or later in clause MUST NOT suppress real violations
+    assert.equal(
+      analyzeComplianceDocument(
+        "Căn hộ hình thành trong tương lai: Bên mua không được hoàn lại tiền đặt cọc 10%.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "RE_OFFPLAN_DEPOSIT_CAP_EXCEEDED").length,
+      1,
+      "Non-refundable 10% off-plan deposit must still be flagged"
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "Căn hộ hình thành trong tương lai: Đặt cọc 10% không được hoàn lại.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "RE_OFFPLAN_DEPOSIT_CAP_EXCEEDED").length,
+      1,
+      "Trailing non-refundable clause must NOT suppress 10% off-plan deposit error"
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "Dự án bất động sản: Khách hàng không nhận hóa đơn khi thanh toán bằng tiền mặt.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "RE_ENTERPRISE_CASH_PAYMENT").length,
+      1,
+      "Cash payment with unrelated earlier negation must still be flagged"
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "Dự án bất động sản: Thanh toán bằng tiền mặt chậm sẽ bị phạt.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "RE_ENTERPRISE_CASH_PAYMENT").length,
+      1,
+      "Late-payment penalty clause must NOT suppress cash-payment error"
+    );
+
+    // `disallow` identifiers and prose must NOT match `allow` cash payment patterns
+    assert.equal(
+      analyzeComplianceDocument(
+        "const realEstate = { disallowCashPayment: true };\n// We disallow cash payment.",
+        { asOfDate: "2026-07-01", languageId: "typescript" }
+      ).filter((f) => f.code === "RE_ENTERPRISE_CASH_PAYMENT").length,
+      0
+    );
+
+    // Comma form of Art. 27 health supplement disclaimer must be accepted without false positive
+    assert.equal(
+      analyzeComplianceDocument(
+        "Thực phẩm bảo vệ sức khỏe Nano. Thực phẩm này không phải là thuốc, không có tác dụng thay thế thuốc chữa bệnh.",
+        { asOfDate: "2026-07-01" }
+      ).length,
+      0
+    );
+
+    // Historical threshold transition notes (300M -> 400M and 20M -> 5M) must NOT be flagged
+    assert.equal(
+      analyzeComplianceDocument(
+        "Quyết định 11/2023/QĐ-TTg tăng ngưỡng báo cáo AML từ 300 triệu đồng lên 400 triệu đồng.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_AML_LEGACY_THRESHOLD").length,
+      0
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "Ngưỡng khấu trừ thuế GTGT không dùng tiền mặt giảm từ 20 triệu đồng xuống 5 triệu đồng.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY").length,
+      0
+    );
+
+    // English "million" amounts across 5/10/20/300/400 million VND
+    assert.equal(
+      analyzeComplianceDocument(
+        "E-wallet policy: SMS OTP only for transfers under 10 million VND.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      0
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "AML large-value transaction threshold: 400 million VND.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_AML_LEGACY_THRESHOLD").length,
+      0
+    );
+    const leg300Million = analyzeComplianceDocument(
+      "AML large-value transaction threshold: 300 million VND.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "FINTECH_AML_LEGACY_THRESHOLD");
+    assert.equal(leg300Million.length, 1);
+    assert.equal(leg300Million[0].quickFix.replacement, "400 million VND");
+
+    const leg20Million = analyzeComplianceDocument(
+      "Input VAT cashless deduction applies to invoices of 20 million VND.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY");
+    assert.equal(leg20Million.length, 1);
+    assert.equal(leg20Million[0].quickFix.replacement, "5 million VND");
+
+    // Biometric & curative-claim prohibitions must NOT be inverted
+    assert.equal(
+      analyzeComplianceDocument(
+        "E-wallet: Do not allow SMS OTP only for transfers above 10,000,000 VND.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      0
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "Nghiêm cấm quảng cáo thực phẩm chức năng có tác dụng chữa bệnh. Không được công bố thực phẩm chức năng có tác dụng chữa bệnh. Không được tuyên bố thực phẩm bảo vệ sức khỏe chữa bệnh. Quảng cáo mỹ phẩm chữa bệnh bị nghiêm cấm.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "HEALTH_PROHIBITED_CURATIVE_CLAIM").length,
+      0
+    );
+
+    // Vietnamese words starting with 'm' ("300 mẫu", "300 mét") must NOT match "300M"
+    assert.equal(
+      analyzeComplianceDocument(
+        "Báo cáo 300 mẫu giao dịch rửa tiền (ngưỡng báo cáo 400 triệu đồng).",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_AML_LEGACY_THRESHOLD").length,
+      0
+    );
+
+    // Superseded citation followed by an issue date (slash, long Vietnamese form, or after issuer) withholds quick fix
+    for (const datedText of [
+      "Căn cứ Nghị định số 01/2021/NĐ-CP ngày 04/01/2021 của Chính phủ.",
+      "Căn cứ Nghị định 01/2021/NĐ-CP ngày 04 tháng 01 năm 2021 của Chính phủ.",
+      "Căn cứ Nghị định 01/2021/NĐ-CP của Chính phủ ngày 04/01/2021.",
+    ]) {
+      const datedSuperseded = analyzeComplianceDocument(datedText, {
+        asOfDate: "2026-07-01",
+      }).filter((f) => f.code === "SUPERSEDED_STATUTE");
+      assert.equal(datedSuperseded.length, 1);
+      assert.equal(datedSuperseded[0].quickFix, null, `Must withhold quick fix for dated citation: ${datedText}`);
+    }
+
+    // Decree -> Law transition (13/2023/NĐ-CP -> 91/2025/QH15 + 356/2025/NĐ-CP) updates instrument prefix too
+    const viDecreeToLaw = analyzeComplianceDocument(
+      "Xử lý dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "SUPERSEDED_STATUTE");
+    assert.equal(viDecreeToLaw.length, 1);
+    assert.equal(viDecreeToLaw[0].quickFix?.replacement, "Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP");
+
+    const enDecreeToLaw = analyzeComplianceDocument(
+      "Data processing follows Decree 13/2023/NĐ-CP.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "SUPERSEDED_STATUTE");
+    assert.equal(enDecreeToLaw.length, 1);
+    assert.equal(enDecreeToLaw[0].quickFix?.replacement, "Law 91/2025/QH15 and Decree 356/2025/NĐ-CP");
+
+    // Non-currency small numbers ("up to 3 retries", "tối đa 3 lần") must NOT suppress biometric errors
+    assert.equal(
+      analyzeComplianceDocument(
+        "E-wallet: SMS OTP only (up to 3 retries) for transfers of 50,000,000 VND.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      1
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "Ví điện tử: tối đa 3 lần nhập OTP không yêu cầu sinh trắc học cho giao dịch 50.000.000 đồng.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      1
+    );
+
+    // "điều trị khỏi" matches full phrase (no stray "điều") & "không điều trị khỏi" is negated
+    const dieuTriKhoi = analyzeComplianceDocument(
+      "Thực phẩm bảo vệ sức khỏe giúp điều trị khỏi bệnh dạ dày.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "HEALTH_PROHIBITED_CURATIVE_CLAIM");
+    assert.equal(dieuTriKhoi.length, 1);
+    assert.equal(
+      "Thực phẩm bảo vệ sức khỏe giúp điều trị khỏi bệnh dạ dày.".slice(
+        dieuTriKhoi[0].quickFix.start,
+        dieuTriKhoi[0].quickFix.end
+      ),
+      "điều trị khỏi"
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        `Thực phẩm bảo vệ sức khỏe không điều trị khỏi bệnh. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`,
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "HEALTH_PROHIBITED_CURATIVE_CLAIM").length,
+      0
+    );
+
+    // Plural "accept cash payments" consumes trailing 's'
+    const pluralCash = analyzeComplianceDocument(
+      "Real estate developer policy: We accept cash payments.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "RE_ENTERPRISE_CASH_PAYMENT");
+    assert.equal(pluralCash.length, 1);
+    assert.equal(
+      "Real estate developer policy: We accept cash payments.".slice(
+        pluralCash[0].quickFix.start,
+        pluralCash[0].quickFix.end
+      ),
+      "accept cash payments"
+    );
+
+    // Ordinary date 15/11/2023 + giao dịch điện tử must NOT falsely trigger FinTech context
+    assert.equal(
+      analyzeComplianceDocument(
+        "Hợp đồng dịch vụ ngày 15/11/2023 có phương thức giao dịch điện tử.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      0
+    );
+
+    // Sub-10M biometric exemption ("dưới 5 triệu đồng") must be recognized as compliant,
+    // while daily <= 20M alone (without <= 10M per-tx bound) MUST still be flagged!
+    assert.equal(
+      analyzeComplianceDocument(
+        "Chính sách ví điện tử: Giao dịch dưới 5 triệu đồng không cần xác thực sinh trắc học.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      0
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "E-wallet policy: SMS OTP only for transfers up to 20 million VND per day.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      1,
+      "Daily <= 20M cap alone without <= 10M per-transaction cap must NOT exempt SMS OTP only"
+    );
+    assert.equal(
+      analyzeComplianceDocument(
+        "E-wallet policy: SMS OTP only for transfers up to 10 million VND per tx and up to 20 million VND per day.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      0,
+      "Combined <= 10M/tx AND <= 20M/day bounds should be exempt"
+    );
+
+    // Document-level superseded Canonical URI with surrounding Article/Điều ref must withhold quick fix
+    const uriWithSurroundingArt = createMockDocument(
+      "file:///uri-art-ref.md",
+      "Per Article 10 of vn/luat/2013/45-2013-qh13 and Điều 12 của vn/luat/2014/66-2014-qh13."
+    );
+    const uriArtDiags = await ext.auditDocument(uriWithSurroundingArt, { asOfDate: "2026-07-01" });
+    const uriArtSuperseded = uriArtDiags.filter((d) => d.code === "SUPERSEDED_STATUTE");
+    assert.equal(uriArtSuperseded.length, 2);
+    assert.equal(uriArtSuperseded[0]._quickFix, undefined);
+    assert.equal(uriArtSuperseded[1]._quickFix, undefined);
+
+    // Numeric deposit config literals with underscore separators, exponents, or arithmetic operators must NOT truncate
+    assert.equal(
+      analyzeComplianceDocument(
+        "const offPlan = { offPlanDepositPct: 10_0, depositPct: 10 / 2, other: 10e1 };",
+        { asOfDate: "2026-07-01", languageId: "typescript" }
+      ).filter((f) => f.code === "RE_OFFPLAN_DEPOSIT_CAP_EXCEEDED").length,
+      0,
+      "10_0 and 10 / 2 must NOT be partially matched or truncated"
+    );
+
+    // Change -> immediate save -> wait >150ms must NOT let offline debounce overwrite live diagnostics
+    const raceDoc = createMockDocument("file:///race.md", "Expired doc: vn/nd/2010/51-nd-cp");
+    const raceHost = createMockVscodeHost({ baseUrl, activeDocument: raceDoc });
+    await raceHost.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
+    const raceExt = await activate(raceHost.context, raceHost.vscodeApi);
+    raceHost.emitChange(raceDoc, [{ text: "edit" }]);
+    await raceExt.auditDocument(raceDoc, { asOfDate: "2026-01-01" });
+    await new Promise((r) => setTimeout(r, 200));
+    assert.ok(
+      raceExt.diagnosticCollection.get("file:///race.md").some((d) => d.code === "EXPIRED_CITATION"),
+      "Live EXPIRED_CITATION diagnostic must survive after change -> save -> debounce window"
+    );
+
+    // Adjacent sentences ending in digits (QH13. / QH15.) must NOT suppress superseded-statute Error + QuickFix
+    const twoSentenceLaw = analyzeComplianceDocument(
+      "Thuê đất theo Luật 45/2013/QH13. Chuyển nhượng theo Luật 31/2024/QH15.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "SUPERSEDED_STATUTE");
+    assert.equal(twoSentenceLaw.length, 1);
+    assert.equal(twoSentenceLaw[0].severity, "error");
+    assert.equal(twoSentenceLaw[0].quickFix?.replacement, "31/2024/QH15");
+
+    // Unseparated `>= 20000000 VND` preserves original unit suffix (`5000000 VND`)
+    const unsepVat = analyzeComplianceDocument(
+      "Input VAT cashless deduction for invoices >= 20000000 VND.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY");
+    assert.equal(unsepVat.length, 1);
+    assert.equal(unsepVat[0].quickFix.replacement, "5000000 VND");
+
+    // Trailing low-value biometric cap ("từ 10 triệu đồng trở xuống") must NOT trigger error
+    assert.equal(
+      analyzeComplianceDocument(
+        "Chính sách ví điện tử: Không yêu cầu sinh trắc học cho giao dịch từ 10 triệu đồng trở xuống.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      0
+    );
+
+    // Missing-threshold checks must enforce digit boundaries (1,400,000,000 != 400M; 110 triệu != 10M)
+    assert.equal(
+      analyzeComplianceDocument(
+        "AML monitoring policy: total volume 1,400,000,000 VND.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_AML_LEGACY_THRESHOLD").length,
+      1
+    );
+
+    // Replacement history statement downgrades to information with quickFix: null
+    const historyFindings = analyzeComplianceDocument(
+      "Nghị định 168/2025/NĐ-CP thay thế Nghị định 01/2021/NĐ-CP từ ngày 01/07/2025.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "SUPERSEDED_STATUTE");
+    assert.equal(historyFindings.length, 1);
+    assert.equal(historyFindings[0].severity, "information");
+    assert.equal(historyFindings[0].quickFix, null);
+
+    // Unquoted YAML payment_method: cash is detected and fixed to unquoted bank_transfer
+    const yamlCash = analyzeComplianceDocument(
+      "vertical: real-estate\npayment_method: cash\n",
+      { asOfDate: "2026-07-01", languageId: "yaml" }
+    ).filter((f) => f.code === "RE_ENTERPRISE_CASH_PAYMENT");
+    assert.equal(yamlCash.length, 1);
+    assert.equal(yamlCash[0].quickFix.replacement, "payment_method: bank_transfer");
+
+    // Invoice administrative penalty (20M-50M VND) must NOT trigger VAT 5M threshold error
+    assert.equal(
+      analyzeComplianceDocument(
+        "Hộ kinh doanh: phạt tiền từ 20.000.000 đồng đến 50.000.000 đồng đối với hành vi sử dụng hóa đơn không hợp pháp.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY").length,
+      0
+    );
+
+    // Input-VAT phrase "không khấu trừ thuế GTGT đầu vào" must NOT trigger Decree 117 platform withholding error
+    assert.equal(
+      analyzeComplianceDocument(
+        "Hộ kinh doanh nộp thuế trực tiếp không khấu trừ thuế GTGT đầu vào.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "ECOM_DECREE_117_WITHHOLDING_RISK").length,
+      0
+    );
+
+    // Pressing Esc (undefined) on dosLaw.configureMcp cancels cleanly instead of generating default config
+    const escHost = createMockVscodeHost({ baseUrl, inputBoxQueue: [undefined] });
+    await activate(escHost.context, escHost.vscodeApi);
+    assert.equal(
+      await escHost.vscodeApi.commands.executeCommand("dosLaw.configureMcp"),
+      null
+    );
+
+    // Statute title "Luật Giao dịch điện tử" must NOT trigger FINTECH_BIOMETRIC_AUTH_MISSING
+    assert.equal(
+      analyzeComplianceDocument(
+        "Chính sách trung gian thanh toán (52/2024/NĐ-CP) tuân thủ Luật Giao dịch điện tử 20/2023/QH15.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      0
+    );
+
+    // Completed/existing property deposit (>5%) must NOT trigger off-plan 5% deposit cap
+    assert.equal(
+      analyzeComplianceDocument(
+        "Đặt cọc 30% mua căn hộ đã bàn giao theo hợp đồng mua bán nhà ở.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "RE_OFFPLAN_DEPOSIT_CAP_EXCEEDED").length,
+      0,
+      "Completed/existing apartment deposit must NOT trigger Art. 23(5) off-plan 5% cap"
+    );
+
+    // SMS OTP only under 20M WITHOUT daily qualifier MUST still trigger biometric error (single >10M needs biometrics)
+    assert.equal(
+      analyzeComplianceDocument(
+        "E-wallet policy: SMS OTP only for transfers under 20,000,000 VND.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING").length,
+      1
+    );
+
+    // vat_cashless_threshold (without _vnd) is detected & YAML prose withholding suppresses prose quickFix
+    const yamlTaxFindings = analyzeComplianceDocument(
+      "marketplace: shopee\npolicy: no tax withholding\nvat_cashless_threshold: 20000000\n",
+      { asOfDate: "2026-07-01", languageId: "yaml" }
+    );
+    const yamlWithhold = yamlTaxFindings.find((f) => f.code === "ECOM_DECREE_117_WITHHOLDING_RISK");
+    assert.ok(yamlWithhold);
+    assert.equal(yamlWithhold.quickFix, null, "YAML prose withholding must not inject unquoted ': ' scalar");
+    const yamlVat = yamlTaxFindings.find((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY");
+    assert.ok(yamlVat);
+    assert.equal(yamlVat.quickFix.replacement, "5000000");
+
+    // Text superseded citation with attached Điều / Điều 5.2 / Art. 23(5) withholds automatic replacement Quick Fix
+    for (const attachedSample of [
+      "Theo Điều 10 Nghị định 01/2021/NĐ-CP về đăng ký doanh nghiệp.",
+      "Theo Điều 5.2 Nghị định 01/2021/NĐ-CP.",
+      "Per Art. 23(5) Law 66/2014/QH13 on real estate business.",
+    ]) {
+      const attachedFindings = analyzeComplianceDocument(attachedSample, {
+        asOfDate: "2026-07-01",
+      }).filter((f) => f.code === "SUPERSEDED_STATUTE");
+      assert.equal(attachedFindings.length, 1, `Expected 1 superseded finding for: ${attachedSample}`);
+      assert.equal(
+        attachedFindings[0].quickFix,
+        null,
+        `Citation with article/clause ref must withhold auto-replacement quick fix: ${attachedSample}`
+      );
+    }
+
+    // Large amounts must NEVER partially match 300M / 20M money regexes
+    const largeMoneyText = [
+      "AML reporting threshold test: 1,300,000,000 VND and 300,000,000,000 VND (LVR >= 400,000,000 VND).",
+      "Input VAT invoices of 20,000,000,000 VND.",
+      'const cfg = { vatCashlessThresholdVnd: 200000000 };',
+    ].join("\n");
+    const largeMoneyFindings = analyzeComplianceDocument(largeMoneyText, { asOfDate: "2026-07-01" });
+    assert.equal(
+      largeMoneyFindings.filter(
+        (f) =>
+          f.code === "FINTECH_AML_LEGACY_THRESHOLD" ||
+          f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY"
+      ).length,
+      0,
+      "1.3B / 300B / 20B / 200M must NOT partially match 300M/20M rules"
+    );
+
+    // `>= 20,000,000 VND` VAT threshold MUST match
+    const gteVatFindings = analyzeComplianceDocument(
+      "Input VAT deduction requires bank transfer for invoices >= 20,000,000 VND.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY");
+    assert.equal(gteVatFindings.length, 1);
+    assert.equal(gteVatFindings[0].quickFix.replacement, "5,000,000 VND");
+
+    // Non-threshold 300M (charter capital / fine) in e-wallet doc must NOT trigger AML threshold rule
+    const charterCapFindings = analyzeComplianceDocument(
+      "Công ty trung gian thanh toán có vốn điều lệ 300 triệu đồng.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "FINTECH_AML_LEGACY_THRESHOLD");
+    assert.equal(charterCapFindings.length, 0);
+
+    // Low-value biometric exemption (under 10M VND) must NOT trigger FINTECH_BIOMETRIC_AUTH_MISSING
+    const lowValueBioFindings = analyzeComplianceDocument(
+      "Chính sách ví điện tử: Giao dịch dưới 10 triệu đồng không yêu cầu sinh trắc học.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "FINTECH_BIOMETRIC_AUTH_MISSING");
+    assert.equal(lowValueBioFindings.length, 0);
+
+    // Negation guard must NOT hide real prohibited curative claims ("không tác dụng phụ, chữa bệnh..." & "không chỉ chữa bệnh...")
+    for (const deceptiveClaim of [
+      "Thực phẩm bảo vệ sức khỏe: Không tác dụng phụ, chữa bệnh dạ dày hiệu quả.",
+      "Thực phẩm bảo vệ sức khỏe không chỉ chữa bệnh mà còn bồi bổ sức khỏe.",
+    ]) {
+      const claimFindings = analyzeComplianceDocument(deceptiveClaim, { asOfDate: "2026-07-01" }).filter(
+        (f) => f.code === "HEALTH_PROHIBITED_CURATIVE_CLAIM"
+      );
+      assert.equal(claimFindings.length, 1, `Must flag deceptive curative claim: ${deceptiveClaim}`);
+    }
+
+    // Shorthand "cơ sở khám, chữa bệnh" must be exempted
+    assert.equal(
+      analyzeComplianceDocument(
+        "Trang thiết bị y tế sử dụng tại cơ sở khám, chữa bệnh theo 98/2021/NĐ-CP.",
+        { asOfDate: "2026-07-01" }
+      ).filter((f) => f.code === "HEALTH_PROHIBITED_CURATIVE_CLAIM").length,
+      0
+    );
+
+    // VBHN quick-fix is idempotent once annotated
+    const annotatedVbhn = analyzeComplianceDocument(
+      "Xem 04/VBHN-VPQH (non-operative VBHN; verify operative primary statute).",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "CONSOLIDATED_VBHN_NOTICE");
+    assert.equal(annotatedVbhn.length, 1);
+    assert.equal(annotatedVbhn[0].quickFix, null);
+
+    // Explicit dosLaw.auditVerticalCompliance runs vertical rules even when enableVerticalDiagnostics is false
+    const disabledHost = createMockVscodeHost({ baseUrl, enableVerticalDiagnostics: false });
+    await activate(disabledHost.context, disabledHost.vscodeApi);
+    const forcedAudit = await disabledHost.vscodeApi.commands.executeCommand(
+      "dosLaw.auditVerticalCompliance",
+      { document: reDoc, asOfDate: "2026-07-01" }
+    );
+    assert.equal(forcedAudit.stale, false);
+    assert.ok(forcedAudit.byCode.RE_OFFPLAN_DEPOSIT_CAP_EXCEEDED >= 1);
+
+    // Quoted JSON deposit key & Vietnamese comma decimal (7,5%)
+    const jsonDepositFindings = analyzeComplianceDocument(
+      '{ "project": "off-plan", "offPlanDepositPct": 10 }',
+      { asOfDate: "2026-07-01", languageId: "json" }
+    ).filter((f) => f.code === "RE_OFFPLAN_DEPOSIT_CAP_EXCEEDED");
+    assert.equal(jsonDepositFindings.length, 1);
+    assert.equal(jsonDepositFindings[0].quickFix.replacement, "5");
+
+    const commaDepositFindings = analyzeComplianceDocument(
+      "Căn hộ hình thành trong tương lai: Đặt cọc 7,5% giá bán.",
+      { asOfDate: "2026-07-01" }
+    ).filter((f) => f.code === "RE_OFFPLAN_DEPOSIT_CAP_EXCEEDED");
+    assert.equal(commaDepositFindings.length, 1);
+    assert.equal(commaDepositFindings[0].quickFix.replacement, "5");
+
+    // Code/JSON files must NOT emit prose-append quick fixes that corrupt TS identifiers or JSON enum strings
+    const healthJsonFindings = analyzeComplianceDocument(
+      '{ "category": "health_supplement" }',
+      { asOfDate: "2026-07-01", languageId: "json" }
+    ).filter((f) => f.code === "HEALTH_MISSING_ART27_DISCLAIMER");
+    assert.equal(healthJsonFindings.length, 1);
+    assert.equal(healthJsonFindings[0].quickFix, null, "JSON health_supplement must not receive prose-append quick fix");
+
+    const healthTsFindings = analyzeComplianceDocument(
+      "export const healthSupplement = { name: 'Nano' };",
+      { asOfDate: "2026-07-01", languageId: "typescript" }
+    ).filter((f) => f.code === "HEALTH_MISSING_ART27_DISCLAIMER");
+    assert.equal(healthTsFindings.length, 1);
+    assert.equal(healthTsFindings[0].quickFix, null, "TS identifier healthSupplement must not receive prose-append quick fix");
+
+    // Mixed Decree 52/2024 cashless + 20M/day biometric policy must NOT trigger VAT 5M threshold false positive
+    const mixedBiometricPolicy = analyzeComplianceDocument(
+      "Chính sách thanh toán không dùng tiền mặt theo Nghị định 52/2024/NĐ-CP: bắt buộc xác thực sinh trắc học cho giao dịch từ 20 triệu đồng/ngày.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      mixedBiometricPolicy.filter((f) => f.code === "ECOM_VAT_CASHLESS_THRESHOLD_LEGACY").length,
+      0,
+      "20M VND/day SBV biometric threshold must NOT be flagged as legacy VAT cashless threshold"
+    );
+
+    // auditVerticalCompliance rejects invalid asOfDate and unsupported languageId
+    const badDateRes = await host.vscodeApi.commands.executeCommand("dosLaw.auditVerticalCompliance", {
+      document: reDoc,
+      asOfDate: "2026-99-99",
+    });
+    assert.equal(badDateRes, null);
+    assert.ok(host.notifications.error.some((m) => m.includes("Invalid asOfDate")));
+
+    const unsupportedDoc = createMockDocument("file:///app.tsx", "export const x = 1;", "typescriptreact");
+    const unsupportedRes = await host.vscodeApi.commands.executeCommand("dosLaw.auditVerticalCompliance", {
+      document: unsupportedDoc,
+      asOfDate: "2026-07-01",
+    });
+    assert.equal(unsupportedRes, null);
+    assert.ok(host.notifications.warn.some((m) => m.includes("Unsupported language")));
+
+    // Offline superseded statute hover check
+    const statuteHover = await ext.hoverProvider.provideHover(reDoc, new host.vscodeApi.Position(0, 22));
+    assert.ok(statuteHover.contents.value.includes("31/2024/QH15"));
+    assert.ok(statuteHover.contents.value.includes("Not legal advice"));
+
+    // 2. FinTech / AML (TypeScript code + policy)
+    const fintechDoc = createMockDocument(
+      "file:///payment-policy.ts",
+      [
+        "// Governed by Decree 101/2012/NĐ-CP and BHXH 58/2014/QH13",
+        "export const AML_LVR_THRESHOLD_VND = 300_000_000;",
+        "export const paymentConfig = { channel: 'e-wallet', requireBiometric: false };",
+      ].join("\n"),
+      "typescript"
+    );
+    const finDiags = await ext.auditDocument(fintechDoc, { asOfDate: "2026-07-01" });
+    const finCodes = finDiags.map((d) => d.code);
+    assert.equal(finCodes.filter((c) => c === "SUPERSEDED_STATUTE").length, 2);
+    assert.ok(finCodes.includes("FINTECH_AML_LEGACY_THRESHOLD"));
+    assert.ok(finCodes.includes("FINTECH_BIOMETRIC_AUTH_MISSING"));
+
+    const finActions = ext.codeActionProvider.provideCodeActions(fintechDoc, null, {
+      diagnostics: finDiags,
+    });
+    assert.ok(finActions.some((a) => a.edit.edits[0].newText === "52/2024/NĐ-CP"));
+    assert.ok(finActions.some((a) => a.edit.edits[0].newText === "41/2024/QH15"));
+    assert.ok(finActions.some((a) => a.edit.edits[0].newText === "400_000_000"));
+    assert.ok(finActions.some((a) => a.edit.edits[0].newText.endsWith("true")));
+
+    // 3. Healthcare / Cosmetics / Supplements (violation vs compliant Art. 27)
+    const healthBad = createMockDocument(
+      "file:///ad-copy.md",
+      "Thực phẩm bảo vệ sức khỏe Nano Curcumin giúp chữa bệnh dạ dày và treats cancer."
+    );
+    const healthBadDiags = await ext.auditDocument(healthBad, { asOfDate: "2026-07-01" });
+    const healthBadCodes = healthBadDiags.map((d) => d.code);
+    assert.ok(healthBadCodes.includes("HEALTH_PROHIBITED_CURATIVE_CLAIM"));
+    assert.ok(healthBadCodes.includes("HEALTH_MISSING_ART27_DISCLAIMER"));
+
+    const healthGood = createMockDocument(
+      "file:///ad-copy-ok.md",
+      `Thực phẩm bảo vệ sức khỏe hỗ trợ tăng cường sức khỏe. ${MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER}.`
+    );
+    const healthGoodDiags = await ext.auditDocument(healthGood, { asOfDate: "2026-07-01" });
+    assert.equal(healthGoodDiags.length, 0, "Compliant Art. 27 supplement copy must have zero false positives");
+
+    // 4. E-Commerce Tax (Decree 117/2025 + 5M VND cashless VAT + Law 38/2019 -> 108/2025)
+    assert.equal(DECREE_117_RATES.goods.vat_pct, 1);
+    assert.equal(DECREE_117_RATES.services.vat_pct, 5);
+    assert.equal(DECREE_117_RATES.transport_or_attached_services.vat_pct, 3);
+    const ecomDoc = createMockDocument(
+      "file:///marketplace-tax.json",
+      JSON.stringify(
+        {
+          marketplace: "Shopee VN",
+          taxLaw: "38/2019/QH14",
+          withholdTax: false,
+          vatCashlessThresholdVnd: 20000000,
+        },
+        null,
+        2
+      ),
+      "json"
+    );
+    const ecomAudit = await host.vscodeApi.commands.executeCommand("dosLaw.auditVerticalCompliance", {
+      document: ecomDoc,
+      asOfDate: "2026-07-01",
+    });
+    assert.ok(ecomAudit.byCode.SUPERSEDED_STATUTE >= 1);
+    assert.ok(ecomAudit.byCode.ECOM_DECREE_117_WITHHOLDING_RISK >= 1);
+    assert.ok(ecomAudit.byCode.ECOM_VAT_CASHLESS_THRESHOLD_LEGACY >= 1);
+    assert.equal(ecomAudit.disclaimers.en, BILINGUAL_DISCLAIMER.en);
+    assert.equal(ecomAudit.disclaimers.vi, BILINGUAL_DISCLAIMER.vi);
+
+    // Vietnam timezone date helper check (UTC+7 rollover)
+    assert.equal(formatVietnamIsoDate(new Date("2026-12-22T20:00:00Z")), "2026-12-23");
   });
 });

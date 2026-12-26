@@ -8,6 +8,7 @@
 import {
   DEFAULT_BASE_URL,
   HS_TARIFF_DISCLAIMERS,
+  HS_TARIFF_REGIMES,
   PROCEDURE_DISCLAIMERS,
   createDosLawClient,
   detectHsCode8,
@@ -19,20 +20,77 @@ import {
   isConsolidatedLegalDocRef,
   isProcedureSlug,
   isValidDvcqgSourceUrl,
+  isValidIsoDate,
   isValidPrecedentSourceUrl,
   isValidProcedureCodeOrSlug,
   normalizeHsCodeInput,
   partitionEvidencePack,
   redactSecrets,
   sanitizeDvcqgSourceUrl,
-  todayIsoDate,
   validateBaseUrl,
   validateCanonicalUri,
 } from "./client.mjs";
+import {
+  BILINGUAL_DISCLAIMER,
+  CANONICAL_TTHC_FIXTURES,
+  DECREE_117_RATES,
+  MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER,
+  SUPERSEDED_STATUTE_RULES,
+  VBHN_WARNING,
+  analyzeComplianceDocument,
+  findSupersededStatuteRule,
+  formatVietnamIsoDate,
+  getCanonicalOfflineProcedure,
+} from "./compliance-rules.mjs";
+import {
+  CANONICAL_MCP_TOOLS,
+  CANONICAL_REST_OPERATIONS,
+  DEFAULT_MCP_URL,
+  MCP_PROTOCOL_VERSION,
+  buildCursorMcpConfig,
+  buildVsCodeMcpConfig,
+  buildWindsurfMcpConfig,
+  createDosMcpClient,
+  parseSseJsonRpcResponse,
+  validateIdeMcpConfig,
+  validateMcpUrl,
+} from "./mcp-config.mjs";
 
 export const API_KEY_SECRET_KEY = "dosLaw.apiKey";
 export const DIAGNOSTIC_SOURCE = "dos-law";
-export const SUPPORTED_LANGUAGES = ["markdown", "plaintext"];
+export const SUPPORTED_LANGUAGES = [
+  "markdown",
+  "plaintext",
+  "typescript",
+  "javascript",
+  "json",
+  "yaml",
+];
+
+export {
+  BILINGUAL_DISCLAIMER,
+  CANONICAL_MCP_TOOLS,
+  CANONICAL_REST_OPERATIONS,
+  CANONICAL_TTHC_FIXTURES,
+  DECREE_117_RATES,
+  DEFAULT_MCP_URL,
+  HS_TARIFF_REGIMES,
+  MANDATORY_HEALTH_SUPPLEMENT_DISCLAIMER,
+  MCP_PROTOCOL_VERSION,
+  SUPERSEDED_STATUTE_RULES,
+  VBHN_WARNING,
+  analyzeComplianceDocument,
+  buildCursorMcpConfig,
+  buildVsCodeMcpConfig,
+  buildWindsurfMcpConfig,
+  createDosMcpClient,
+  findSupersededStatuteRule,
+  formatVietnamIsoDate,
+  getCanonicalOfflineProcedure,
+  parseSseJsonRpcResponse,
+  validateIdeMcpConfig,
+  validateMcpUrl,
+};
 
 const MAX_HOVER_CACHE_ENTRIES = 128;
 const MAX_LIVE_URIS_PER_DOC = 50;
@@ -75,12 +133,51 @@ export function getConfiguredBaseUrl(vscodeApi) {
 }
 
 /**
- * Clears the stored DOS.AI API key from VS Code SecretStorage (e.g. after HTTP 401 rejection).
+ * Reads `dosLaw.mcpUrl` strictly from application/global user settings (never workspace settings),
+ * preventing untrusted `.vscode/settings.json` files from redirecting MCP requests to attacker hosts.
  */
-export async function clearStoredApiKey(context) {
-  if (typeof context?.secrets?.delete === "function") {
-    await context.secrets.delete(API_KEY_SECRET_KEY);
+export function getConfiguredMcpUrl(vscodeApi) {
+  const config = vscodeApi.workspace.getConfiguration("dosLaw");
+  let raw = DEFAULT_MCP_URL;
+  if (typeof config?.inspect === "function") {
+    const inspected = config.inspect("mcpUrl");
+    raw = inspected?.globalValue ?? inspected?.defaultValue ?? DEFAULT_MCP_URL;
+  } else {
+    raw = config?.get?.("mcpUrl", DEFAULT_MCP_URL) ?? DEFAULT_MCP_URL;
   }
+  return validateMcpUrl(raw);
+}
+
+/**
+ * Reads resource-scoped `dosLaw.enableVerticalDiagnostics` (defaults to true).
+ */
+export function getVerticalDiagnosticsEnabled(vscodeApi, resourceUri = undefined) {
+  const config = vscodeApi?.workspace?.getConfiguration?.("dosLaw", resourceUri);
+  const val = config?.get?.("enableVerticalDiagnostics", true);
+  return val !== false;
+}
+
+/**
+ * Clears the stored DOS.AI API key from VS Code SecretStorage (e.g. after HTTP 401 rejection).
+ * When `rejectedKey` is supplied, only deletes the stored key if it still matches `rejectedKey`,
+ * preventing an in-flight 401 from an old key from deleting a newly saved replacement key.
+ */
+export async function clearStoredApiKey(context, rejectedKey = null) {
+  if (typeof context?.secrets?.delete !== "function") {
+    return false;
+  }
+  if (
+    typeof rejectedKey === "string" &&
+    rejectedKey.trim().length > 0 &&
+    typeof context?.secrets?.get === "function"
+  ) {
+    const current = (await context.secrets.get(API_KEY_SECRET_KEY))?.trim() ?? "";
+    if (!current || current !== rejectedKey.trim()) {
+      return false;
+    }
+  }
+  await context.secrets.delete(API_KEY_SECRET_KEY);
+  return true;
 }
 
 /**
@@ -141,7 +238,16 @@ export function formatHoverMarkdown(uriInfo, effectiveness = null) {
   if (uriInfo.docType === "vbhn") {
     lines.push(
       "",
-      "ℹ️ **Consolidated Text (VBHN)**: Reference consolidation only — verify operative amending acts before relying on statutory text."
+      `ℹ️ **Consolidated Text (VBHN)**: ${VBHN_WARNING.en}`
+    );
+  }
+
+  const supersededRule = findSupersededStatuteRule(uriInfo.uri, effectiveness?.as_of_date ?? formatVietnamIsoDate());
+  if (supersededRule) {
+    lines.push(
+      "",
+      `⚠️ **Superseded Statute (offline check)**: ${supersededRule.reason}`,
+      `- **Replacement:** \`${supersededRule.replacementDocNumber}\` (\`${supersededRule.replacementUri}\`)`
     );
   }
 
@@ -149,6 +255,7 @@ export function formatHoverMarkdown(uriInfo, effectiveness = null) {
     lines.push(
       "",
       `Document type: \`${uriInfo.docType}\` · Year: \`${uriInfo.year}\``,
+      `- **Portal:** [luat.app](https://luat.app/law/${uriInfo.uri})`,
       "",
       "_Run any DOS Law command to store your API key in VS Code SecretStorage for live point-in-time effectiveness previews._"
     );
@@ -279,15 +386,37 @@ export function formatHsHoverMarkdown(hsInfo, detail = null) {
 }
 
 /**
+ * Formats an offline superseded Vietnam statute hover card as Markdown.
+ */
+export function formatStatuteHoverMarkdown(matchedText, rule, asOfDate = formatVietnamIsoDate()) {
+  const lines = [
+    `**DOS.AI Superseded Vietnam Statute**: \`${matchedText}\``,
+    "",
+    `⚠️ **Expired since \`${rule.expiredOn}\`** (as of \`${asOfDate}\`): ${rule.reason}`,
+    `- **Replacement Statute:** \`${rule.replacementDocNumber}\``,
+    `- **Canonical ELI/AKN URI:** \`${rule.replacementUri}\``,
+    `- **Primary Reference:** [luat.app](https://luat.app/law/${rule.replacementUri})`,
+    "",
+    `_${BILINGUAL_DISCLAIMER.en}_`,
+    `_${BILINGUAL_DISCLAIMER.vi}_`,
+  ];
+  return lines.join("\n");
+}
+
+/**
  * Formats a DVCQG Administrative Procedure (TTHC) hover card as Markdown,
- * including legal-basis drift alerts, strict `https://dichvucong.gov.vn/` URL allowlisting,
+ * including canonical #545 offline fallback (`2.002043`, `1.001193`, `1.004602`),
+ * legal-basis drift alerts, strict `https://dichvucong.gov.vn/` URL allowlisting,
  * and bilingual EN/VI non-legal/non-professional-advice disclaimers.
  */
 export function formatProcedureHoverMarkdown(procInfo, detail = null) {
   const code = procInfo.code || detail?.procedure_code || "TTHC";
   const lines = [`**DOS.AI DVCQG Procedure (TTHC)**: \`${code}\``];
 
-  if (!detail) {
+  const offlineFixture = !detail ? getCanonicalOfflineProcedure(code) : null;
+  const effectiveDetail = detail ?? offlineFixture;
+
+  if (!effectiveDetail) {
     lines.push(
       "",
       "_Run any DOS Law command to store your API key in VS Code SecretStorage for live DVCQG dossier checklists and legal-basis drift alerts._",
@@ -298,20 +427,24 @@ export function formatProcedureHoverMarkdown(procInfo, detail = null) {
     return lines.join("\n");
   }
 
-  if (detail.name) {
-    lines.push("", `**Procedure:** ${detail.name}`);
+  if (!detail && offlineFixture) {
+    lines.push("", "_Offline canonical #545 DVCQG preview (store API key in SecretStorage for live dossier checklist)._");
   }
-  const agency = [detail.promulgating_agency_name, detail.executing_agencies]
+
+  if (effectiveDetail.name) {
+    lines.push("", `**Procedure:** ${effectiveDetail.name}`);
+  }
+  const agency = [effectiveDetail.promulgating_agency_name, effectiveDetail.executing_agencies]
     .filter((v) => typeof v === "string" && v.trim())
     .join(" · ");
   if (agency) {
     lines.push(`- **Agency:** ${agency}`);
   }
-  if (detail.is_full_process === true) {
+  if (effectiveDetail.is_full_process === true) {
     lines.push("- **Online Delivery:** Full-process online (Trực tuyến toàn trình)");
   }
 
-  const legalBases = Array.isArray(detail.legal_bases) ? detail.legal_bases : [];
+  const legalBases = Array.isArray(effectiveDetail.legal_bases) ? effectiveDetail.legal_bases : [];
   const driftedBases = legalBases.filter(
     (lb) =>
       lb &&
@@ -321,7 +454,7 @@ export function formatProcedureHoverMarkdown(procInfo, detail = null) {
         lb.is_partially_repealed === true ||
         lb.effectiveness_status === "expired")
   );
-  if (detail.has_drift_alert === true || driftedBases.length > 0) {
+  if (effectiveDetail.has_drift_alert === true || driftedBases.length > 0) {
     lines.push("", "⚠️ **LEGAL-BASIS DRIFT ALERT:**");
     for (const lb of driftedBases.slice(0, 5)) {
       const sev = String(lb.drift_severity ?? lb.effectiveness_status ?? "drift").toUpperCase();
@@ -330,17 +463,17 @@ export function formatProcedureHoverMarkdown(procInfo, detail = null) {
     }
   }
 
-  const cases = Array.isArray(detail.execution_cases) ? detail.execution_cases : [];
+  const cases = Array.isArray(effectiveDetail.execution_cases) ? effectiveDetail.execution_cases : [];
   const componentCount = cases.reduce(
     (sum, ec) => sum + (Array.isArray(ec?.profile_components) ? ec.profile_components.length : 0),
     0
   );
-  const stepsCount = Array.isArray(detail.execution_steps) ? detail.execution_steps.length : 0;
+  const stepsCount = Array.isArray(effectiveDetail.execution_steps) ? effectiveDetail.execution_steps.length : 0;
   if (componentCount > 0 || stepsCount > 0) {
     lines.push(`- **Dossier & Steps:** ${componentCount} component(s) · ${stepsCount} step(s)`);
   }
 
-  const safeUrl = sanitizeDvcqgSourceUrl(detail.source_url);
+  const safeUrl = sanitizeDvcqgSourceUrl(effectiveDetail.source_url);
   if (safeUrl) {
     lines.push(`- **Official Portal:** [dichvucong.gov.vn](${safeUrl})`);
   }
@@ -360,10 +493,11 @@ export async function auditDocumentCitations(
   {
     client = null,
     vscodeApi,
-    asOfDate = todayIsoDate(),
+    asOfDate = formatVietnamIsoDate(),
     apiKeyForRedaction = "",
     isStale = () => false,
     onUnauthorized = null,
+    enableVerticalDiagnostics = true,
   } = {}
 ) {
   if (!document || !SUPPORTED_LANGUAGES.includes(document.languageId)) {
@@ -512,11 +646,132 @@ export async function auditDocumentCitations(
     }
   }
 
+  // Offline Vietnam compliance diagnostics (superseded statutes, non-URI VBHN, and 4 verticals)
+  if (enableVerticalDiagnostics) {
+    const complianceFindings = analyzeComplianceDocument(text, {
+      asOfDate,
+      languageId: document.languageId,
+      canonicalUriRanges: occurrences.map((o) => ({
+        start: o.start,
+        end: o.end,
+        uri: o.uri,
+      })),
+    });
+    for (const finding of complianceFindings) {
+      if (isStale()) {
+        return [];
+      }
+      const range = makeRange(
+        vscodeApi,
+        finding.line,
+        finding.character,
+        finding.endLine,
+        finding.endCharacter
+      );
+      const severity =
+        finding.severity === "error"
+          ? vscodeApi.DiagnosticSeverity.Error
+          : finding.severity === "warning"
+            ? vscodeApi.DiagnosticSeverity.Warning
+            : vscodeApi.DiagnosticSeverity.Information;
+      const diag = new vscodeApi.Diagnostic(range, finding.message, severity);
+      diag.source = DIAGNOSTIC_SOURCE;
+      diag.code = finding.code;
+      diag._vertical = finding.vertical;
+      diag._statute = finding.statute;
+      diag._docVersion = document.version;
+      if (finding.quickFix) {
+        const qfStartPos = finding.quickFix.start;
+        const qfEndPos = finding.quickFix.end;
+        // Convert quickFix offsets to line/col using document text
+        let qfRange = range;
+        if (
+          typeof qfStartPos === "number" &&
+          typeof qfEndPos === "number" &&
+          (qfStartPos !== finding.start || qfEndPos !== finding.end)
+        ) {
+          const beforeStart = text.slice(0, qfStartPos).split("\n");
+          const beforeEnd = text.slice(0, qfEndPos).split("\n");
+          qfRange = makeRange(
+            vscodeApi,
+            beforeStart.length - 1,
+            beforeStart[beforeStart.length - 1].length,
+            beforeEnd.length - 1,
+            beforeEnd[beforeEnd.length - 1].length
+          );
+        }
+        diag._quickFix = {
+          title: finding.quickFix.title,
+          replacement: finding.quickFix.replacement,
+          range: qfRange,
+        };
+      }
+      diagnostics.push(diag);
+    }
+  }
+
   if (isStale()) {
     return [];
   }
   diagnosticCollection.set(document.uri, diagnostics);
   return diagnostics;
+}
+
+/**
+ * Builds a VS Code CodeActionProvider turning `dos-law` compliance diagnostics with `_quickFix`
+ * metadata into actionable Quick Fixes (superseded statute replacement, 5% deposit cap,
+ * 400M VND AML / 10M-20M biometric, Art. 27 supplement disclaimer, Decree 117/2025 & 5M VAT).
+ */
+export function createComplianceCodeActionProvider(vscodeApi, diagnosticCollection) {
+  return {
+    provideCodeActions(document, range, context = {}) {
+      if (!document || !SUPPORTED_LANGUAGES.includes(document.languageId)) {
+        return [];
+      }
+      const candidates =
+        Array.isArray(context?.diagnostics) && context.diagnostics.length > 0
+          ? context.diagnostics
+          : Array.from(diagnosticCollection.get(document.uri) ?? []).filter((d) =>
+              !range ? true : rangesOverlap(d.range, range)
+            );
+
+      const actions = [];
+      for (const diag of candidates) {
+        if (diag?.source !== DIAGNOSTIC_SOURCE || !diag?._quickFix) {
+          continue;
+        }
+        if (
+          diag._docVersion !== undefined &&
+          document.version !== undefined &&
+          diag._docVersion !== document.version
+        ) {
+          continue;
+        }
+        const qf = diag._quickFix;
+        const kind = vscodeApi.CodeActionKind?.QuickFix ?? "quickfix";
+        const action =
+          typeof vscodeApi.CodeAction === "function"
+            ? new vscodeApi.CodeAction(qf.title, kind)
+            : { title: qf.title, kind };
+        action.diagnostics = [diag];
+        action.isPreferred = true;
+
+        if (typeof vscodeApi.WorkspaceEdit === "function") {
+          const edit = new vscodeApi.WorkspaceEdit();
+          edit.replace(document.uri, qf.range ?? diag.range, qf.replacement);
+          action.edit = edit;
+        } else {
+          action.edit = {
+            uri: document.uri,
+            range: qf.range ?? diag.range,
+            newText: qf.replacement,
+          };
+        }
+        actions.push(action);
+      }
+      return actions;
+    },
+  };
 }
 
 /**
@@ -533,8 +788,15 @@ export async function activate(context, vscodeApi = null, options = {}) {
   const verificationDiagnostics = api.languages.createDiagnosticCollection("dos-law-verification");
   const hoverCache = new Map();
   const auditGenerations = new Map();
+  let nextAuditGeneration = 0;
+  const changeDebounceTimers = new Map();
 
-  context.subscriptions.push(outputChannel, diagnosticCollection, verificationDiagnostics);
+  context.subscriptions.push(outputChannel, diagnosticCollection, verificationDiagnostics, {
+    dispose() {
+      for (const timer of changeDebounceTimers.values()) clearTimeout(timer);
+      changeDebounceTimers.clear();
+    },
+  });
 
   function logSafe(line, secret = "") {
     outputChannel.appendLine(redactSecrets(line, [secret]));
@@ -553,12 +815,25 @@ export async function activate(context, vscodeApi = null, options = {}) {
   async function handleCommandError(commandName, err, apiKey) {
     if (err?.status === 401) {
       hoverCache.clear();
-      await clearStoredApiKey(context);
+      const cleared = await clearStoredApiKey(context, apiKey);
       const safe = redactSecrets(err?.message || String(err), [apiKey]);
-      logSafe(`[${commandName}] 401 Unauthorized — cleared stored API key from SecretStorage: ${safe}`, apiKey);
-      api.window.showErrorMessage(
-        "DOS Law: API key was rejected (HTTP 401) and cleared from SecretStorage. Run the command again to enter a valid key."
-      );
+      if (cleared) {
+        logSafe(
+          `[${commandName}] 401 Unauthorized — cleared stored API key from SecretStorage: ${safe}`,
+          apiKey
+        );
+        api.window.showErrorMessage(
+          "DOS Law: API key was rejected (HTTP 401) and cleared from SecretStorage. Run the command again to enter a valid key."
+        );
+      } else {
+        logSafe(
+          `[${commandName}] 401 Unauthorized for superseded key — preserved newer SecretStorage key: ${safe}`,
+          apiKey
+        );
+        api.window.showErrorMessage(
+          "DOS Law: Previous API key was rejected (HTTP 401); your newer stored API key was preserved. Retry the command."
+        );
+      }
       return;
     }
     const safe = redactSecrets(err?.message || String(err), [apiKey]);
@@ -872,7 +1147,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
           return null;
         }
 
-        const asOfDate = arg?.asOfDate || todayIsoDate();
+        const asOfDate = arg?.asOfDate || formatVietnamIsoDate();
         const client = buildClient(apiKey);
         const result = await client.checkEffectiveness({
           docUriOrNodeUri: uriCheck.uri,
@@ -1091,8 +1366,8 @@ export async function activate(context, vscodeApi = null, options = {}) {
           rawInput =
             (
               await api.window.showInputBox({
-                prompt: "Enter DVCQG Procedure Code (e.g. 2.002057, 1.004628) or TTHC keyword",
-                placeHolder: "2.002057 or đăng ký doanh nghiệp",
+                prompt: "Enter DVCQG Procedure Code (e.g. 2.002043, 1.001193, 1.004602) or TTHC keyword",
+                placeHolder: "2.002043 or đăng ký thành lập công ty cổ phần",
               })
             )?.trim() ?? "";
         }
@@ -1208,13 +1483,227 @@ export async function activate(context, vscodeApi = null, options = {}) {
     }
   );
 
+  // Runtime helper command 7: dosLaw.configureMcp (VS Code / Cursor / Windsurf MCP 2025-03-26 config helper)
+  const configureMcpCmd = api.commands.registerCommand(
+    "dosLaw.configureMcp",
+    async (arg = {}) => {
+      try {
+        let rawTarget;
+        if (typeof arg?.target === "string" && arg.target.trim()) {
+          rawTarget = arg.target.trim().toLowerCase();
+        } else {
+          const entered = await api.window.showInputBox({
+            prompt: "Select IDE MCP config target (vscode, cursor, or windsurf)",
+            placeHolder: "vscode",
+          });
+          if (entered === undefined) {
+            return null;
+          }
+          rawTarget = entered.trim().toLowerCase() || "vscode";
+        }
+        const mcpUrl = arg?.mcpUrl ? validateMcpUrl(arg.mcpUrl) : getConfiguredMcpUrl(api);
+        let config;
+        if (rawTarget === "vscode") {
+          config = buildVsCodeMcpConfig({ mcpUrl });
+        } else if (rawTarget === "cursor") {
+          config = buildCursorMcpConfig({ mcpUrl });
+        } else if (rawTarget === "windsurf") {
+          config = buildWindsurfMcpConfig({ mcpUrl });
+        } else {
+          api.window.showErrorMessage(
+            `DOS Law: Unsupported MCP target "${rawTarget}" (expected vscode, cursor, or windsurf).`
+          );
+          return null;
+        }
+        const validation = validateIdeMcpConfig(config, rawTarget);
+        if (!validation.valid) {
+          api.window.showErrorMessage(
+            `DOS Law: MCP config validation failed: ${validation.errors.join("; ")}`
+          );
+          return null;
+        }
+        logSafe(
+          `[configureMcp] target=${rawTarget} url=${mcpUrl} protocol=${MCP_PROTOCOL_VERSION} tools=${CANONICAL_MCP_TOOLS.length}`
+        );
+        logSafe(JSON.stringify(config, null, 2));
+        api.window.showInformationMessage(
+          `DOS Law: Generated ${rawTarget} MCP ${MCP_PROTOCOL_VERSION} config (${CANONICAL_MCP_TOOLS.length} tools) for ${mcpUrl}.`
+        );
+        return {
+          target: rawTarget,
+          mcpUrl,
+          protocolVersion: MCP_PROTOCOL_VERSION,
+          config,
+          validation,
+          tools: CANONICAL_MCP_TOOLS,
+          disclaimers: BILINGUAL_DISCLAIMER,
+        };
+      } catch (err) {
+        await handleCommandError("configureMcp", err, "");
+        return null;
+      }
+    }
+  );
+
+  // Runtime helper command 8: dosLaw.invokeMcpTool (all 22 canonical MCP 2025-03-26 tools)
+  const invokeMcpToolCmd = api.commands.registerCommand(
+    "dosLaw.invokeMcpTool",
+    async (arg = {}) => {
+      let apiKey = "";
+      try {
+        const toolName =
+          (typeof arg?.toolName === "string" && arg.toolName.trim()) ||
+          (typeof arg?.name === "string" && arg.name.trim()) ||
+          (
+            await api.window.showInputBox({
+              prompt: "Enter canonical DOS Legal MCP tool name (22 tools, e.g. search_laws, get_procedure)",
+              placeHolder: "search_laws",
+            })
+          )?.trim() ||
+          "";
+        if (!toolName) return null;
+
+        apiKey = await resolveApiKey(context, api, { promptIfMissing: true });
+        if (!apiKey) {
+          api.window.showWarningMessage(
+            "DOS Law: API key is required (stored in VS Code SecretStorage)."
+          );
+          return null;
+        }
+
+        const mcpUrl = arg?.mcpUrl ? validateMcpUrl(arg.mcpUrl) : getConfiguredMcpUrl(api);
+        const mcpClient = createDosMcpClient({
+          mcpUrl,
+          apiKey,
+          fetchImpl: options.fetchImpl ?? globalThis.fetch,
+          timeoutMs: options.timeoutMs,
+        });
+
+        await mcpClient.initialize();
+        const result = await mcpClient.callTool(toolName, arg?.arguments ?? {});
+        if (result?.isError === true) {
+          const rawErrText = Array.isArray(result?.content)
+            ? result.content
+                .map((c) => (typeof c?.text === "string" ? c.text : ""))
+                .filter(Boolean)
+                .join(" ")
+            : "MCP tool execution returned isError=true";
+          const safeErr = redactSecrets(rawErrText || "MCP tool execution failed", [apiKey]);
+          logSafe(`[invokeMcpTool] tool=${toolName} url=${mcpUrl} ok=false: ${safeErr}`, apiKey);
+          api.window.showErrorMessage(`DOS Law MCP (${toolName}) failed: ${safeErr}`);
+          return {
+            ok: false,
+            isError: true,
+            toolName,
+            mcpUrl,
+            protocolVersion: MCP_PROTOCOL_VERSION,
+            error: safeErr,
+            result,
+            disclaimers: BILINGUAL_DISCLAIMER,
+          };
+        }
+        logSafe(`[invokeMcpTool] tool=${toolName} url=${mcpUrl} ok=true`, apiKey);
+        api.window.showInformationMessage(`DOS Law MCP (${toolName}): completed.`);
+        return {
+          ok: true,
+          isError: false,
+          toolName,
+          mcpUrl,
+          protocolVersion: MCP_PROTOCOL_VERSION,
+          result,
+          disclaimers: BILINGUAL_DISCLAIMER,
+        };
+      } catch (err) {
+        await handleCommandError("invokeMcpTool", err, apiKey);
+        return null;
+      }
+    }
+  );
+
+  // Runtime helper command 9: dosLaw.auditVerticalCompliance (offline + optional live 4-vertical audit)
+  const auditVerticalComplianceCmd = api.commands.registerCommand(
+    "dosLaw.auditVerticalCompliance",
+    async (arg = {}) => {
+      try {
+        const doc = arg?.document ?? api.window.activeTextEditor?.document ?? null;
+        if (!doc) {
+          api.window.showWarningMessage("DOS Law: Open a Markdown, plaintext, or code/policy file to audit.");
+          return null;
+        }
+        if (!SUPPORTED_LANGUAGES.includes(doc.languageId)) {
+          api.window.showWarningMessage(
+            `DOS Law: Unsupported language "${String(doc.languageId ?? "")}" for compliance audit (supported: ${SUPPORTED_LANGUAGES.join(", ")}).`
+          );
+          return null;
+        }
+        const rawAsOf = arg?.asOfDate ?? arg?.as_of_date;
+        const asOfDate =
+          rawAsOf !== undefined && rawAsOf !== null && rawAsOf !== ""
+            ? String(rawAsOf).trim()
+            : formatVietnamIsoDate();
+        if (!isValidIsoDate(asOfDate)) {
+          api.window.showErrorMessage(
+            `DOS Law: Invalid asOfDate "${asOfDate}" (expected YYYY-MM-DD).`
+          );
+          return null;
+        }
+        const outcome = await auditDocument(doc, {
+          asOfDate,
+          forceVerticalDiagnostics: true,
+          returnStatus: true,
+        });
+        if (outcome.stale) {
+          logSafe(`[auditVerticalCompliance] uri=${String(doc.uri)} as_of=${asOfDate} status=stale`);
+          api.window.showWarningMessage(
+            "DOS Law Compliance Audit was superseded by a newer document edit (incomplete)."
+          );
+          return {
+            uri: doc.uri,
+            asOfDate,
+            stale: true,
+            diagnostics: [],
+            byCode: {},
+            disclaimers: BILINGUAL_DISCLAIMER,
+          };
+        }
+        const diagnostics = outcome.diagnostics;
+        const byCode = {};
+        for (const d of diagnostics) {
+          byCode[d.code] = (byCode[d.code] ?? 0) + 1;
+        }
+        logSafe(
+          `[auditVerticalCompliance] uri=${String(doc.uri)} as_of=${asOfDate} findings=${diagnostics.length}`
+        );
+        logSafe(`  ${BILINGUAL_DISCLAIMER.en}`);
+        logSafe(`  ${BILINGUAL_DISCLAIMER.vi}`);
+        api.window.showInformationMessage(
+          `DOS Law Compliance Audit: ${diagnostics.length} finding(s) as of ${asOfDate}.`
+        );
+        return {
+          uri: doc.uri,
+          asOfDate,
+          stale: false,
+          diagnostics,
+          byCode,
+          disclaimers: BILINGUAL_DISCLAIMER,
+        };
+      } catch (err) {
+        await handleCommandError("auditVerticalCompliance", err, "");
+        return null;
+      }
+    }
+  );
+
   context.subscriptions.push(
     searchLawsCmd,
     searchPrecedentsCmd,
     verifySelectionCmd,
     checkEffectivenessCmd,
     lookupHsTariffCmd,
-    lookupProcedureCmd
+    lookupProcedureCmd,
+    configureMcpCmd,
+    invokeMcpToolCmd,
+    auditVerticalComplianceCmd
   );
 
   // Canonical ELI/AKN URI & 8-digit Vietnam HS Code HoverProvider
@@ -1242,6 +1731,24 @@ export async function activate(context, vscodeApi = null, options = {}) {
             (occ) => position.character >= occ.character && position.character <= occ.endCharacter
           );
           if (!procHit) {
+            // Fallback: check for superseded Vietnamese statute document numbers at cursor position
+            const asOfDate = formatVietnamIsoDate();
+            for (const rule of SUPERSEDED_STATUTE_RULES) {
+              if (asOfDate < rule.expiredOn) continue;
+              const re = new RegExp(rule.pattern.source, "gi");
+              let m;
+              while ((m = re.exec(lineText)) !== null) {
+                const startChar = m.index;
+                const endChar = startChar + m[0].length;
+                if (position.character >= startChar && position.character <= endChar) {
+                  const statRange = makeRange(api, position.line, startChar, position.line, endChar);
+                  const md = new api.MarkdownString(
+                    formatStatuteHoverMarkdown(m[0], rule, asOfDate)
+                  );
+                  return new api.Hover(md, statRange);
+                }
+              }
+            }
             return null;
           }
           const procRange = makeRange(
@@ -1266,7 +1773,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
             );
             return new api.Hover(md, procRange);
           }
-          const asOfDate = todayIsoDate();
+          const asOfDate = formatVietnamIsoDate();
           const cacheKey = `proc|${client.baseUrl}|${procHit.code}@${asOfDate}`;
           let detail = hoverCache.get(cacheKey);
           if (!detail) {
@@ -1280,7 +1787,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
             } catch (err) {
               if (err?.status === 401) {
                 hoverCache.clear();
-                await clearStoredApiKey(context);
+                await clearStoredApiKey(context, apiKey);
               }
               const safe = redactSecrets(err?.message || String(err), [apiKey]);
               const md = new api.MarkdownString(
@@ -1314,7 +1821,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
           );
           return new api.Hover(md, hsRange);
         }
-        const asOf = todayIsoDate();
+        const asOf = formatVietnamIsoDate();
         const cacheKey = `hs|${client.baseUrl}|${hsHit.code}@${asOf}`;
         let detail = hoverCache.get(cacheKey);
         if (!detail) {
@@ -1328,7 +1835,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
           } catch (err) {
             if (err?.status === 401) {
               hoverCache.clear();
-              await clearStoredApiKey(context);
+              await clearStoredApiKey(context, apiKey);
             }
             const safe = redactSecrets(err?.message || String(err), [apiKey]);
             const md = new api.MarkdownString(
@@ -1353,7 +1860,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
         return new api.Hover(md, range);
       }
 
-      const asOfDate = todayIsoDate();
+      const asOfDate = formatVietnamIsoDate();
       let client;
       try {
         client = buildClient(apiKey);
@@ -1381,7 +1888,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
         } catch (err) {
           if (err?.status === 401) {
             hoverCache.clear();
-            await clearStoredApiKey(context);
+            await clearStoredApiKey(context, apiKey);
           }
           const safe = redactSecrets(err?.message || String(err), [apiKey]);
           const md = new api.MarkdownString(
@@ -1402,12 +1909,32 @@ export async function activate(context, vscodeApi = null, options = {}) {
   );
   context.subscriptions.push(hoverDisposable);
 
-  async function auditDocument(document, { asOfDate = todayIsoDate() } = {}) {
+  const codeActionProvider = createComplianceCodeActionProvider(api, diagnosticCollection);
+  if (typeof api.languages.registerCodeActionsProvider === "function") {
+    const codeActionDisposable = api.languages.registerCodeActionsProvider(
+      SUPPORTED_LANGUAGES.map((language) => ({ language })),
+      codeActionProvider,
+      {
+        providedCodeActionKinds: [api.CodeActionKind?.QuickFix ?? "quickfix"],
+      }
+    );
+    context.subscriptions.push(codeActionDisposable);
+  }
+
+  async function auditDocument(
+    document,
+    { asOfDate = formatVietnamIsoDate(), forceVerticalDiagnostics = false, returnStatus = false } = {}
+  ) {
     if (!document || !SUPPORTED_LANGUAGES.includes(document.languageId)) {
-      return [];
+      return returnStatus ? { stale: false, diagnostics: [] } : [];
     }
     const uriKey = String(document.uri);
-    const gen = (auditGenerations.get(uriKey) ?? 0) + 1;
+    const pendingTimer = changeDebounceTimers.get(uriKey);
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      changeDebounceTimers.delete(uriKey);
+    }
+    const gen = ++nextAuditGeneration;
     auditGenerations.set(uriKey, gen);
     const isStale = () => auditGenerations.get(uriKey) !== gen;
 
@@ -1421,17 +1948,23 @@ export async function activate(context, vscodeApi = null, options = {}) {
         client = null;
       }
     }
-    return auditDocumentCitations(document, diagnosticCollection, {
+    const diagnostics = await auditDocumentCitations(document, diagnosticCollection, {
       client,
       vscodeApi: api,
       asOfDate,
       apiKeyForRedaction: apiKey,
       isStale,
+      enableVerticalDiagnostics:
+        forceVerticalDiagnostics || getVerticalDiagnosticsEnabled(api, document.uri),
       onUnauthorized: async () => {
         hoverCache.clear();
-        await clearStoredApiKey(context);
+        await clearStoredApiKey(context, apiKey);
       },
     });
+    if (returnStatus) {
+      return { stale: isStale(), diagnostics: isStale() ? [] : diagnostics };
+    }
+    return diagnostics;
   }
 
   function triggerBackgroundAudit(doc) {
@@ -1462,7 +1995,31 @@ export async function activate(context, vscodeApi = null, options = {}) {
           return;
         }
         if (event?.document?.uri) {
+          const uriKey = String(event.document.uri);
+          const changeGen = ++nextAuditGeneration;
+          auditGenerations.set(uriKey, changeGen);
+          diagnosticCollection.delete(event.document.uri);
           verificationDiagnostics.delete(event.document.uri);
+          const existingTimer = changeDebounceTimers.get(uriKey);
+          if (existingTimer) clearTimeout(existingTimer);
+          const doc = event.document;
+          const timer = setTimeout(() => {
+            changeDebounceTimers.delete(uriKey);
+            if (auditGenerations.get(uriKey) !== changeGen) {
+              return;
+            }
+            auditDocumentCitations(doc, diagnosticCollection, {
+              client: null,
+              vscodeApi: api,
+              asOfDate: formatVietnamIsoDate(),
+              isStale: () => auditGenerations.get(uriKey) !== changeGen,
+              enableVerticalDiagnostics: getVerticalDiagnosticsEnabled(api, doc.uri),
+            }).catch((err) => {
+              logSafe(`[auditDocument:change] ERROR: ${err?.message ?? err}`);
+            });
+          }, 150);
+          timer.unref?.();
+          changeDebounceTimers.set(uriKey, timer);
         }
       })
     );
@@ -1470,7 +2027,13 @@ export async function activate(context, vscodeApi = null, options = {}) {
   if (typeof api.workspace.onDidCloseTextDocument === "function") {
     context.subscriptions.push(
       api.workspace.onDidCloseTextDocument((doc) => {
-        auditGenerations.delete(String(doc.uri));
+        const uriKey = String(doc.uri);
+        const existingTimer = changeDebounceTimers.get(uriKey);
+        if (existingTimer) {
+          clearTimeout(existingTimer);
+          changeDebounceTimers.delete(uriKey);
+        }
+        auditGenerations.delete(uriKey);
         diagnosticCollection.delete(doc.uri);
         verificationDiagnostics.delete(doc.uri);
       })
@@ -1489,6 +2052,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
     diagnosticCollection,
     verificationDiagnostics,
     hoverProvider,
+    codeActionProvider,
     auditDocument,
   };
 }
