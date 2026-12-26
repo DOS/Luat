@@ -1039,7 +1039,7 @@ export const SCENARIO_PACKS = [
     seq: 9,
     name: "Scenario 9 — Vietnam Healthcare/Cosmetics DVCQG & E-Commerce Tax (Y tế/Mỹ phẩm & Thuế TMĐT)",
     description:
-      "End-to-end Vietnam Healthcare/Cosmetics DVCQG (06/2011/TT-BYT, 15/2018/NĐ-CP, 98/2021/NĐ-CP) and E-Commerce Platform Tax (Decree 117/2025/NĐ-CP) workflow: inspect DVCQG procedure 2.002043 (Enterprise Registration #545 drift — preserving exact non-swapped #545 codes 2.002043 Enterprise, 1.001193 Birth Registration, and 1.004602 International Travel), inspect cosmetics HS 33049930 & FTA tariff rates, verify Decree 117/2025/NĐ-CP platform VAT/PIT withholding citation, and run point-in-time e-invoice vendor risk audit against the 5,000,000 VND cashless threshold. Not legal advice, not medical advice, not tax advice, and not professional advice.",
+      "End-to-end Vietnam Healthcare/Cosmetics DVCQG (06/2011/TT-BYT, 15/2018/NĐ-CP, 98/2021/NĐ-CP) and E-Commerce Platform Tax (2026-07-01 cutover: Decree 252/2026/NĐ-CP Ch. III Arts. 43–46 replacing historical < 2026-07-01 Decree 117/2025/NĐ-CP per Art. 74(3)(d), alongside E-Commerce Law 122/2025/QH15 & Decree 248/2026/NĐ-CP Art. 53 transition through 2027-06-30) workflow: inspect DVCQG procedure 2.002043 (Enterprise Registration #545 drift — preserving exact non-swapped #545 codes 2.002043 Enterprise, 1.001193 Birth Registration, and 1.004602 International Travel), inspect cosmetics HS 33049930 & FTA tariff rates, verify Decree 252/2026/NĐ-CP platform tax withholding citation on 2026-07-01, and run point-in-time e-invoice vendor risk audit against the 5,000,000 VND cashless threshold. Not legal advice, not medical advice, not tax advice, and not professional advice.",
     steps: [
       {
         operationId: "getProcedure",
@@ -1070,13 +1070,13 @@ export const SCENARIO_PACKS = [
       {
         operationId: "verifyCitation",
         slug: "03-verify-ecommerce-tax-citation",
-        displayName: "03. Verify E-Commerce Platform Tax Citation (117/2025/ND-CP Art. 5)",
-        note: "Step 3/4 (Y tế/Mỹ phẩm & Thuế TMĐT): Anti-hallucination citation verification for payment-enabled e-commerce platform VAT/PIT withholding rates (1% VAT, 0.5% resident PIT for goods) on household/individual sellers under Decree 117/2025/NĐ-CP Điều 5 (vn/nd/2025/117-nd-cp, effective 2025-07-01) as of 2026-07-01.",
+        displayName: "03. Verify E-Commerce Platform Tax Citation (252/2026/ND-CP Art. 44)",
+        note: "Step 3/4 (Y tế/Mỹ phẩm & Thuế TMĐT): Anti-hallucination citation verification for payment-enabled e-commerce platform tax withholding (revenue × current VAT/PIT/CIT %, e.g. 1% VAT / 0.5% resident PIT for goods, plus Art. 44(2)(b) highest-rate fallback when supply type cannot be determined) on household/individual sellers under Decree 252/2026/NĐ-CP Chapter III Điều 44 (vn/nd/2026/252-nd-cp, issued 2026-06-30, effective 2026-07-01, replacing historical < 2026-07-01 Decree 117/2025/NĐ-CP per Art. 74(3)(d)) alongside E-Commerce Law 122/2025/QH15 & Decree 248/2026/NĐ-CP (Art. 53 transition through 2027-06-30) as of 2026-07-01.",
         bodyOverride: {
           claim_text:
-            "Tổ chức quản lý nền tảng thương mại điện tử có chức năng thanh toán thực hiện khấu trừ, nộp thuế thay thuế giá trị gia tăng và thuế thu nhập cá nhân đối với giao dịch bán hàng hóa, cung cấp dịch vụ của hộ, cá nhân kinh doanh trên nền tảng theo tỷ lệ quy định tại Điều 5 Nghị định 117/2025/NĐ-CP.",
-          cited_doc_number: "117/2025/NĐ-CP",
-          cited_article: "Điều 5",
+            "Từ ngày 01/07/2026, tổ chức quản lý nền tảng thương mại điện tử có chức năng thanh toán thực hiện khấu trừ, nộp thuế thay theo doanh thu nhân tỷ lệ phần trăm thuế GTGT và thuế TNCN hiện hành đối với giao dịch bán hàng hóa, cung cấp dịch vụ của hộ, cá nhân kinh doanh trên nền tảng theo Chương III (Điều 43–46, Điều 44) Nghị định 252/2026/NĐ-CP (thay thế Nghị định 117/2025/NĐ-CP trước ngày 01/07/2026 theo điểm d khoản 3 Điều 74; trường hợp không xác định được loại hàng hóa hoặc dịch vụ thì áp dụng mức tỷ lệ cao nhất theo điểm b khoản 2 Điều 44).",
+          cited_doc_number: "252/2026/NĐ-CP",
+          cited_article: "Điều 44",
           as_of_date: "2026-07-01",
         },
       },
@@ -1084,7 +1084,7 @@ export const SCENARIO_PACKS = [
         operationId: "checkInvoiceVendorRisk",
         slug: "04-check-ecommerce-invoice-vendor-risk",
         displayName: "04. Check E-Commerce Seller Invoice Risk (2026-07-01)",
-        note: "Step 4/4 (Y tế/Mỹ phẩm & Thuế TMĐT): Evaluate point-in-time e-invoice vendor risk for a 12,000,000 VND corporate marketplace seller VAT invoice on 2026-07-01 against adverse tax notice windows and the 5,000,000 VND cashless threshold under Law 48/2024/QH15 and Decree 117/2025/NĐ-CP corporate-seller rules (Paid tier). Not legal advice, not tax advice, and not professional advice.",
+        note: "Step 4/4 (Y tế/Mỹ phẩm & Thuế TMĐT): Evaluate point-in-time e-invoice vendor risk for a 12,000,000 VND corporate marketplace seller VAT invoice on 2026-07-01 against adverse tax notice windows and the 5,000,000 VND cashless threshold under Law 48/2024/QH15, Decree 252/2026/NĐ-CP corporate-seller rules (replacing historical < 2026-07-01 Decree 117/2025/NĐ-CP), and E-Commerce Law 122/2025/QH15 / Decree 248/2026/NĐ-CP (Paid tier). Not legal advice, not tax advice, and not professional advice.",
         bodyOverride: {
           tax_code: "0101234567",
           invoice_date: "2026-07-01",

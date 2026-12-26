@@ -516,14 +516,19 @@ describe("collections scenario packs & OpenAPI parity", () => {
     assert.equal(s8[3].path, "/risk/lookup");
     assert.match(s8[3].body.tax_code, /^(?:\d{10}|\d{10}-\d{3}|\d{12})$/);
 
-    // Scenario 9: Vietnam Healthcare/Cosmetics DVCQG (06/2011, 15/2018, 98/2021) & E-Commerce Tax (117/2025/NĐ-CP)
+    // Scenario 9: Vietnam Healthcare/Cosmetics DVCQG (06/2011, 15/2018, 98/2021) & E-Commerce Tax (252/2026/NĐ-CP on 2026-07-01, replacing < 2026-07-01 117/2025/NĐ-CP)
     assert.equal(s9[0].pathParams.codeOrSlug, "2.002043");
     assert.equal(s9[0].enabledQuery.as_of_date, "2026-07-01");
     assert.equal(s9[1].pathParams.code, "33049930");
     assert.equal(s9[1].enabledQuery.as_of, "2026-07-01");
-    assert.equal(s9[2].body.cited_doc_number, "117/2025/NĐ-CP");
-    assert.equal(s9[2].body.cited_article, "Điều 5");
+    assert.equal(s9[2].body.cited_doc_number, "252/2026/NĐ-CP");
+    assert.equal(s9[2].body.cited_article, "Điều 44");
     assert.equal(s9[2].body.as_of_date, "2026-07-01");
+    assert.ok(
+      s9[2].body.claim_text.includes("252/2026/NĐ-CP") &&
+        s9[2].body.claim_text.includes("117/2025/NĐ-CP"),
+      "Scenario 9 Step 3 claim_text must cite operative 252/2026/NĐ-CP and note historical 117/2025/NĐ-CP"
+    );
     assert.equal(s9[3].method, "POST");
     assert.equal(s9[3].path, "/risk/invoice-check");
     assert.match(s9[3].body.tax_code, /^(?:\d{10}|\d{10}-\d{3}|\d{12})$/);
@@ -646,6 +651,10 @@ describe("collections scenario packs & OpenAPI parity", () => {
         "06/2011/TT-BYT",
         "15/2018/NĐ-CP",
         "98/2021/NĐ-CP",
+        "252/2026/NĐ-CP",
+        "122/2025/QH15",
+        "248/2026/NĐ-CP",
+        "2027-06-30",
         "117/2025/NĐ-CP",
         "2.002043",
         "1.001193",

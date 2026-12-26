@@ -21,7 +21,7 @@ Thành phần đi kèm:
   - `/dos-law:luat-bds` — Kiểm tra tuân thủ Bất động sản, Luật Đất đai (`31/2024/QH15`), Luật Nhà ở (`27/2023/QH15`) & Luật Kinh doanh BĐS (`29/2023/QH15`): mốc `2024-08-01`, giới hạn thanh toán hình thành trong tương lai (`5%`/`30%`/`70%` trong nước/`50%` FDI/`95%`) và thanh toán không dùng tiền mặt Điều 48
   - `/dos-law:luat-fintech` — Kiểm tra FinTech, Thanh toán không dùng tiền mặt (`52/2024/NĐ-CP` thay thế `101/2012/NĐ-CP`), Phòng chống rửa tiền (`14/2022/QH15` & `11/2023/QĐ-TTg` ngưỡng `400M VND` LVR/STR), sinh trắc học NHNN (`2345/QĐ-NHNN` `10M/tx`, `20M/day`), báo cáo EFT (`27/2025/TT-NHNN` `500M VND` nội địa / `USD 1,000` quốc tế) & PDPA (`13/2023/NĐ-CP` -> `91/2025/QH15`)
   - `/dos-law:luat-yte` — Kiểm tra Y tế, Mỹ phẩm (`06/2011/TT-BYT`), Thực phẩm bảo vệ sức khỏe & Thực phẩm thường (`15/2018/NĐ-CP` + khuyến cáo bắt buộc Điều 27), Trang thiết bị y tế loại A–D (`98/2021/NĐ-CP` & `07/2023/NĐ-CP`), Dược (`44/2024/QH15`) và cấm quảng cáo chữa bệnh (`16/2012/QH13`)
-  - `/dos-law:luat-tmdt` — Kiểm tra Thuế sàn TMĐT & Hộ kinh doanh (`117/2025/NĐ-CP` hiệu lực `2025-07-01` khấu trừ GTGT+TNCN theo `goods`/`services`/`transport_or_attached_services` & `resident`/`non_resident`, loại trừ `corporate`, `52/2013/NĐ-CP` & `85/2021/NĐ-CP`, Bảo vệ người tiêu dùng `19/2023/QH15`, hóa đơn điện tử `70/2025/NĐ-CP` / `254/2026/NĐ-CP`)
+  - `/dos-law:luat-tmdt` — Kiểm tra Thuế sàn TMĐT & Hộ kinh doanh (`< 2026-07-01`: `117/2025/NĐ-CP` hiệu lực `2025-07-01` & `52/2013`/`85/2021`; `>= 2026-07-01`: `252/2026/NĐ-CP` Chương III Điều 43–46 & Điều 44(2)(b) áp mức cao nhất, Điều 24(2) tạm nộp TNDN ngày cuối tháng, Luật `122/2025/QH15` & NĐ `248/2026/NĐ-CP` + Điều 53 chuyển tiếp đến `2027-06-30`; loại trừ `corporate`, Bảo vệ người tiêu dùng `19/2023/QH15`, hóa đơn điện tử `70/2025`/`254/2026`)
 
 ---
 
@@ -81,7 +81,7 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 | `/dos-law:luat-bds` | Kiểm tra Bất động sản, Luật Đất đai & Nhà ở | Kiểm soát mốc `2024-08-01` (`31/2024/QH15`, `27/2023/QH15`, `29/2023/QH15`), trần thanh toán (`5%`/`30%`/`70%` nội địa/`50%` FDI/`95%`), Điều 48 không tiền mặt, `date_a <= date_b`, tách VBHN và mã DVCQG `#545` |
 | `/dos-law:luat-fintech` | Kiểm tra FinTech, Thanh toán & AML | Kiểm soát `52/2024/NĐ-CP` (thay `101/2012/NĐ-CP`), AML `14/2022/QH15` (`400M VND` LVR/STR), sinh trắc học `2345/QĐ-NHNN` (`10M/tx`, `20M/day`), EFT `27/2025/TT-NHNN` (`500M VND` / `USD 1,000`), PDPA `13/2023` -> `91/2025/QH15`, `date_a <= date_b` và tách VBHN |
 | `/dos-law:luat-yte` | Kiểm tra Y tế, Mỹ phẩm, TPBVSK, TBYT & Dược | Kiểm soát `06/2011/TT-BYT`, `15/2018/NĐ-CP` + khuyến cáo Điều 27, TBYT loại A–D (`98/2021/NĐ-CP` & `07/2023/NĐ-CP`), `44/2024/QH15`, quảng cáo `16/2012/QH13`, mã DVCQG `#545`, tách VBHN và miễn trừ y tế |
-| `/dos-law:luat-tmdt` | Kiểm tra Thuế sàn TMĐT & Người bán HKD | Kiểm soát `117/2025/NĐ-CP` (`2025-07-01`) khấu trừ GTGT+TNCN (`goods`/`services`/`transport_or_attached_services`, `resident`/`non_resident`, loại trừ `corporate`), `52/2013` & `85/2021`, `19/2023/QH15`, hóa đơn `70/2025`/`254/2026`, `date_a <= date_b` và tách VBHN |
+| `/dos-law:luat-tmdt` | Kiểm tra Thuế sàn TMĐT & Người bán HKD | Kiểm soát mốc `2026-07-01` (`< 2026-07-01`: `117/2025/NĐ-CP` & `52/2013`/`85/2021`; `>= 2026-07-01`: `252/2026/NĐ-CP` Chương III Điều 43–46, Điều 44(2)(b) mức cao nhất & Điều 24(2) TNDN, `122/2025/QH15` & `248/2026/NĐ-CP` + Điều 53 đến `2027-06-30`), loại trừ `corporate`, `19/2023/QH15`, hóa đơn `70/2025`/`254/2026`, `date_a <= date_b` và tách VBHN |
 
 ---
 

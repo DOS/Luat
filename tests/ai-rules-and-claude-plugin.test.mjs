@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { describe, it } from "node:test";
@@ -49,6 +50,21 @@ const ALLOWED_BEARER_PLACEHOLDERS = new Set([
   "dos_sk_...",
   "dos_sk_your_key_here",
 ]);
+
+function findRubyBinary() {
+  for (const candidate of ["/opt/homebrew/opt/ruby/bin/ruby", "ruby"]) {
+    try {
+      const out = execFileSync(candidate, ["-ryaml", "-e", "puts YAML.name"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      }).trim();
+      if (out === "YAML") return candidate;
+    } catch {
+      // Try next candidate
+    }
+  }
+  return null;
+}
 
 function readRepoText(relPath) {
   return readFileSync(join(REPO_ROOT, relPath), "utf8");
@@ -450,6 +466,20 @@ describe("Claude Code plugin bundle (connectors/claude-code-plugin/)", () => {
     const tmdtText = readRepoText("connectors/claude-code-plugin/commands/luat-tmdt.md");
     for (const marker of [
       "117/2025/NĐ-CP",
+      "252/2026/NĐ-CP",
+      "vn/nd/2026/252-nd-cp",
+      "Art. 74(3)(a)–(b), (d)",
+      "Art. 44(2)(b)",
+      "Art. 24(2)",
+      "Art. 24(3)(a)",
+      "126/2020/NĐ-CP",
+      "91/2022/NĐ-CP",
+      "122/2025/QH15",
+      "vn/luat/2025/122-2025-qh15",
+      "248/2026/NĐ-CP",
+      "vn/nd/2026/248-nd-cp",
+      "Art. 53",
+      "2027-06-30",
       "2025-07-01",
       "`goods`",
       "`services`",
@@ -464,16 +494,44 @@ describe("Claude Code plugin bundle (connectors/claude-code-plugin/)", () => {
       "2025-06-01",
       "254/2026/NĐ-CP",
       "108/2025/QH15",
+      "/v1/law/risk/invoice-check",
     ]) {
       assert.ok(tmdtText.includes(marker), `luat-tmdt.md missing required marker: ${marker}`);
     }
-    // Verify exact Decree 117/2025/NĐ-CP VAT + PIT withholding table rates
+    // Verify exact Decree 117/2025/NĐ-CP / 252/2026/NĐ-CP VAT + PIT withholding table rates
     assert.match(tmdtText, /\|\s*`goods`\s*\|\s*\*\*1%\*\*\s*\|\s*\*\*0\.5%\*\*\s*\|\s*\*\*1%\*\*\s*\|/);
     assert.match(tmdtText, /\|\s*`services`\s*\|\s*\*\*5%\*\*\s*\|\s*\*\*2%\*\*\s*\|\s*\*\*5%\*\*\s*\|/);
     assert.match(
       tmdtText,
       /\|\s*`transport_or_attached_services`\s*\|\s*\*\*3%\*\*\s*\|\s*\*\*1\.5%\*\*\s*\|\s*\*\*2%\*\*\s*\|/
     );
+
+    // Strict Ruby YAML.safe_load verification on all 11 Claude Code plugin command frontmatters when Ruby is available
+    const rubyBin = findRubyBinary();
+    if (rubyBin) {
+      const rubyScript = `
+        require "yaml"
+        require "json"
+        files = Dir["connectors/claude-code-plugin/commands/*.md"].sort
+        raise "Expected 11 command files, got #{files.length}" unless files.length == 11
+        parsed = files.map do |f|
+          raw = File.read(f, encoding: "UTF-8")
+          parts = raw.split(/^---\\s*$/, 3)
+          raise "Missing YAML frontmatter in #{f}" unless parts.length >= 3
+          doc = YAML.safe_load(parts[1])
+          raise "Invalid YAML mapping in #{f}" unless doc.is_a?(Hash)
+          raise "Empty description in #{f}" unless doc["description"].is_a?(String) && !doc["description"].strip.empty?
+          raise "Empty argument-hint in #{f}" unless doc["argument-hint"].is_a?(String) && !doc["argument-hint"].strip.empty?
+          f
+        end
+        puts JSON.generate(parsed)
+      `;
+      const out = execFileSync(rubyBin, ["-e", rubyScript], {
+        cwd: REPO_ROOT,
+        encoding: "utf8",
+      }).trim();
+      assert.deepEqual(JSON.parse(out), [...commandFiles].sort());
+    }
   });
 });
 
@@ -590,6 +648,13 @@ describe("AI coding rule packs (connectors/ai-rules/)", () => {
         "44/2024/QH15",
         "16/2012/QH13",
         "117/2025/NĐ-CP",
+        "252/2026/NĐ-CP",
+        "Art. 44(2)(b)",
+        "Art. 24(2)",
+        "122/2025/QH15",
+        "248/2026/NĐ-CP",
+        "Art. 53",
+        "2027-06-30",
         "19/2023/QH15",
         "254/2026/NĐ-CP",
         "Not legal advice, not tax advice, and not professional advice",
@@ -625,6 +690,10 @@ describe("Bilingual READMEs, link integrity, and boundary/secret hygiene", () =>
           "/dos-law:luat-yte",
           "/dos-law:luat-tmdt",
           "20 Agent Skills",
+          "252/2026/NĐ-CP",
+          "122/2025/QH15",
+          "248/2026/NĐ-CP",
+          "2027-06-30",
           "date_a <= date_b",
           "2.002043",
           "1.001193",
@@ -649,6 +718,10 @@ describe("Bilingual READMEs, link integrity, and boundary/secret hygiene", () =>
           ".github/copilot-instructions.md",
           "CLAUDE.md",
           "20 Agent Skills",
+          "252/2026/NĐ-CP",
+          "122/2025/QH15",
+          "248/2026/NĐ-CP",
+          "2027-06-30",
           "date_a <= date_b",
           "2.002043",
           "1.001193",

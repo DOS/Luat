@@ -119,6 +119,14 @@ describe("DOS/Luat 20 Vietnam Enterprise & Vertical Agent Skills Parity (Issue #
           `${rel} double-quoted YAML description contains unescaped quote`
         );
       }
+      if (dirName === "vn-statutory-calendar" || dirName === "vn-ecommerce-tax-117-2025") {
+        const unquotedDesc =
+          isDoubleQuoted || isSingleQuoted ? rawDescVal.slice(1, -1) : rawDescVal;
+        assert.ok(
+          unquotedDesc.length <= 1024,
+          `${rel} frontmatter description must be <= 1024 chars (got ${unquotedDesc.length})`
+        );
+      }
 
       const toolsGroupMatch = descMatch[1].match(/MCP tools \(([^)]+)\)/);
       assert.ok(toolsGroupMatch, `${rel} frontmatter description must include 'MCP tools (...)'`);
@@ -347,12 +355,27 @@ describe("DOS/Luat 20 Vietnam Enterprise & Vertical Agent Skills Parity (Issue #
     }
   });
 
-  it("verifies vn-ecommerce-tax-117-2025 covers Decree 117/2025 withholding matrix, corporate exclusion, 52/2013 & 85/2021, 19/2023, 70/2025 & 254/2026 & Law 108/2025 Art. 52", () => {
+  it("verifies vn-ecommerce-tax-117-2025 covers 2026-07-01 cutover (117/2025 -> 252/2026 Art. 74(3), Ch. III Art. 44(2)(b) & Art. 24(2), 52/2013 & 85/2021 -> 122/2025 & 248/2026 Art. 53 to 2027-06-30), withholding matrix, corporate exclusion, 19/2023, 70/2025 & 254/2026 & Law 108/2025 Art. 52", () => {
     const content = readFileSync(join(SKILLS_DIR, "vn-ecommerce-tax-117-2025/SKILL.md"), "utf8");
     for (const marker of [
       "117/2025/NĐ-CP",
+      "252/2026/NĐ-CP",
+      "vn/nd/2026/252-nd-cp",
+      "Art. 74(3)(a)–(b), (d)",
+      "Art. 44(2)(b)",
+      "Art. 24(2)",
+      "Art. 24(3)(a)",
+      "126/2020/NĐ-CP",
+      "91/2022/NĐ-CP",
+      "122/2025/QH15",
+      "vn/luat/2025/122-2025-qh15",
+      "248/2026/NĐ-CP",
+      "vn/nd/2026/248-nd-cp",
+      "Art. 53",
+      "2027-06-30",
       'doc_uri: "vn/nd/2025/117-nd-cp"',
       'doc_uri: "vn/luat/2019/38-2019-qh14"',
+      'doc_uri: "vn/nd/2013/52-nd-cp"',
       "2025-07-01",
       "goods",
       "services",
@@ -381,9 +404,44 @@ describe("DOS/Luat 20 Vietnam Enterprise & Vertical Agent Skills Parity (Issue #
       "https://thuongmaidientu.gdt.gov.vn/",
       "https://hoadondientu.gdt.gov.vn/",
       "https://online.gov.vn/",
+      "POST /risk/invoice-check",
       "examples/vn-ecommerce-platform-tax-compliance/src/cli.mjs",
+      "Note on starter scope (`>= 2026-07-01`)",
     ]) {
       assert.ok(content.includes(marker), `vn-ecommerce-tax-117-2025 missing required marker: ${marker}`);
+    }
+    assert.equal(
+      content.includes("invoice-vendor-check"),
+      false,
+      "vn-ecommerce-tax-117-2025 must use canonical REST path /risk/invoice-check, not /risk/invoice-vendor-check"
+    );
+
+    const calendarContent = readFileSync(join(SKILLS_DIR, "vn-statutory-calendar/SKILL.md"), "utf8");
+    for (const marker of [
+      "252/2026/NĐ-CP",
+      "vn/nd/2026/252-nd-cp",
+      "Art. 74(3)(a)–(b), (d)",
+      "Art. 24(2)",
+      "Art. 24(3)(a)",
+      "30/04",
+      "31/07",
+      "31/10",
+      "31/01",
+      "126/2020/NĐ-CP",
+      "91/2022/NĐ-CP",
+      "117/2025/NĐ-CP",
+      "122/2025/QH15",
+      "248/2026/NĐ-CP",
+      "Art. 53",
+      "2027-06-30",
+      "Note on starter scope (`>= 2026-07-01` quarterly provisional CIT)",
+      "2026-07-31",
+      "2026-11-02",
+    ]) {
+      assert.ok(
+        calendarContent.includes(marker),
+        `vn-statutory-calendar missing 2026-07-01 cutover marker: ${marker}`
+      );
     }
   });
 
@@ -431,6 +489,11 @@ describe("DOS/Luat 20 Vietnam Enterprise & Vertical Agent Skills Parity (Issue #
     for (const skill of NEW_4_VERTICAL_SKILLS) {
       assert.ok(llmsTxt.includes(`\`${skill}\``), `site/llms.txt missing ${skill}`);
       assert.ok(llmsFullTxt.includes(`\`${skill}\``), `site/llms-full.txt missing ${skill}`);
+    }
+    for (const cutoverMarker of ["252/2026/NĐ-CP", "122/2025/QH15", "248/2026/NĐ-CP", "2027-06-30"]) {
+      assert.ok(readmeEn.includes(cutoverMarker), `skills/README.md missing ${cutoverMarker}`);
+      assert.ok(readmeVi.includes(cutoverMarker), `skills/README.vi.md missing ${cutoverMarker}`);
+      assert.ok(llmsFullTxt.includes(cutoverMarker), `site/llms-full.txt missing ${cutoverMarker}`);
     }
   });
 });
