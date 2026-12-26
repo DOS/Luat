@@ -1761,7 +1761,13 @@ function renderComplianceResults(doc, container, data, dict, locale) {
     (p) =>
       p?.has_drift_alert === true ||
       (Array.isArray(p?.legal_bases) &&
-        p.legal_bases.some((lb) => lb?.drift_alert === true || lb?.effectiveness_status === "expired"))
+        p.legal_bases.some(
+          (lb) =>
+            lb?.drift_alert === true ||
+            lb?.effectiveness_status === "expired" ||
+            lb?.is_partially_repealed === true ||
+            Boolean(lb?.drift_severity)
+        ))
   );
 
   let rawDecision = String(data.decision ?? "HOLD").toUpperCase();
@@ -1845,15 +1851,14 @@ function renderComplianceResults(doc, container, data, dict, locale) {
     for (const proc of liveProcedures) {
       if (!proc || typeof proc !== "object") continue;
       const driftTag = proc.has_drift_alert ? " [DRIFT]" : "";
-      liveList.appendChild(
-        createEl(
-          doc,
-          "li",
-          "",
-          redactDisplayText(`TTHC ${proc.procedure_code ?? ""}: ${proc.name ?? ""}${driftTag}`)
-        )
+      const procLi = createEl(
+        doc,
+        "li",
+        "",
+        redactDisplayText(`TTHC ${proc.procedure_code ?? ""}: ${proc.name ?? ""}${driftTag}`)
       );
-      appendDvcqgSourceLink(doc, liveCard, proc.source_url, dict);
+      appendDvcqgSourceLink(doc, procLi, proc.source_url, dict);
+      liveList.appendChild(procLi);
     }
     for (const hs of liveHsCodes) {
       if (!hs || typeof hs !== "object") continue;

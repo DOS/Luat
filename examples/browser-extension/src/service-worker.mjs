@@ -357,7 +357,13 @@ async function performDefaultLookup({
         (p) =>
           p?.has_drift_alert === true ||
           (Array.isArray(p?.legal_bases) &&
-            p.legal_bases.some((lb) => lb?.drift_alert === true || lb?.effectiveness_status === "expired"))
+            p.legal_bases.some(
+              (lb) =>
+                lb?.drift_alert === true ||
+                lb?.effectiveness_status === "expired" ||
+                lb?.is_partially_repealed === true ||
+                Boolean(lb?.drift_severity)
+            ))
       );
       let escalatedDecision = scanReport.decision;
       if (liveDriftDetected) {

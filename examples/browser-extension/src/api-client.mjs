@@ -1396,6 +1396,9 @@ export function createDosLawExtensionClient({
         }
         payload.project_id = projectId.trim();
       }
+      if (Array.isArray(params?.domains) && params.domains.length > 0) {
+        payload.domains = params.domains;
+      }
       return requestJson("POST", "/compliance/impact", { body: payload });
     },
 
@@ -1469,6 +1472,10 @@ export function createDosLawExtensionClient({
           throw new Error("official_reference_url must be a valid official .gov.vn HTTPS URL.");
         }
         payload.official_reference_url = sanitized;
+      }
+      const practitionerRole = params?.practitionerRole ?? params?.practitioner_role;
+      if (practitionerRole) {
+        payload.practitioner_role = String(practitionerRole).trim();
       }
       return requestJson("POST", "/feedback", { body: payload });
     },

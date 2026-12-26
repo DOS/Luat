@@ -2466,5 +2466,54 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       "Biểu thuế nhập khẩu — Hotline hỗ trợ hải quan: 1900 63 6789"
     );
     assert.equal(hotlineCustoms.hs.length, 0);
+
+    // 63. Dot-grouped VND ("6.000.000 VND", "500.000.000 VND", "6.5M VND") & "6tr"/"6.000.000đ" shorthand MUST trigger Art. 48 & VAT 5M cash checks
+    for (const vatCashCase of [
+      "Thanh toán hóa đơn 6.000.000 VND bằng tiền mặt.",
+      "Trả 5.000.000 đồng tiền mặt cho hóa đơn văn phòng phẩm.",
+      "Pay invoice of 6.5M VND in cash.",
+      "Thanh toán hóa đơn 6tr tiền mặt.",
+      "Thanh toán hóa đơn 6.000.000đ tiền mặt.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(vatCashCase, { asOfDate: "2026-07-01" });
+      assert.ok(
+        res.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+        `Expected VAT 5M cash finding for: ${vatCashCase}`
+      );
+    }
+    for (const reDotCashCase of [
+      "Chủ đầu tư căn hộ thu 500.000.000 VND bằng tiền mặt.",
+      "Real estate developer: buyer pays 500.000.000 VND in cash.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(reDotCashCase, { asOfDate: "2026-07-01" });
+      assert.ok(
+        res.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"),
+        `Expected Art. 48 cash finding for: ${reDotCashCase}`
+      );
+      assert.ok(
+        res.findings.some((f) => f.code === "VAT_CASHLESS_5M_THRESHOLD_RISK"),
+        `Expected VAT 5M cash finding for: ${reDotCashCase}`
+      );
+    }
+
+    // 64. Standard Vietnamese E-Commerce withholding omission phrasings ("Sàn TMĐT", "Sàn thương mại điện tử", "Shopee") MUST trigger HOLD
+    for (const ecomOmitCase of [
+      "Sàn TMĐT không khấu trừ thuế cho hộ kinh doanh theo Nghị định 117/2025/NĐ-CP.",
+      "Sàn thương mại điện tử không khấu trừ thuế đối với cá nhân kinh doanh.",
+      "Shopee không khấu trừ thuế cho người bán.",
+    ]) {
+      const res = scanVietnamVerticalCompliance(ecomOmitCase, { asOfDate: "2026-07-01" });
+      assert.ok(
+        res.findings.some((f) => f.code === "ECOM_DECREE_117_WITHHOLDING_OMITTED"),
+        `Expected Decree 117 withholding omission for: ${ecomOmitCase}`
+      );
+    }
+
+    // 65. Period/semicolon punctuation in Art. 27 supplement disclaimer is accepted
+    const periodDisclaimer = scanVietnamVerticalCompliance(
+      "Thực phẩm bảo vệ sức khỏe: Thực phẩm này không phải là thuốc. Không có tác dụng thay thế thuốc chữa bệnh.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(periodDisclaimer.decision, "ALLOW");
   });
 });
