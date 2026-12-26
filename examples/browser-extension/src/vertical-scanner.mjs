@@ -975,8 +975,8 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       // Off-plan statutory caps (Art. 23(5) & Art. 25(1)-(2) Law 29/2023/QH15) apply ONLY to off-plan housing
       if (hasOffPlanContext) {
         // Off-plan deposit > 5% (Art. 23(5) Law 29/2023/QH15)
-        // Allow grouped VND numbers & "(" before percentage (e.g. "đặt cọc 300.000.000 đồng (10% giá bán)")
-        // and natural English order ("10% deposit"), while excluding "(bao gồm tiền đặt cọc): 30%" and sentence breaks
+        // Allow grouped VND numbers, "(" and equivalence commas before percentage,
+        // while excluding "(bao gồm tiền đặt cọc): 30%", "5% deposit and 25% on signing", and sentence breaks
         const depositForwardRe =
           /(?:[đd][aặ]t\s+c[oọ]c|ti[eề]n\s+c[oọ]c|off[- ]?plan\s+deposit|reservation\s+deposit|deposit)(?:[^,;.)%\n]|[.,](?=\d)|,(?=\s*(?:t[uư][oơ]ng\s+[đd][uư][oơ]ng|t[uư][oơ]ng\s+[uứ]ng|b[aằ]ng|chi[eế]m|equivalent\s+to|equal\s+to|representing))){0,75}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
         const depositBackwardRe =
@@ -985,6 +985,9 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
           /(?:bao\s+g[oồ]m(?:\s+c[aả])?|g[oồ]m(?:\s+c[aả])?|including(?:\s+the)?)\s+(?:ti[eề]n\s+)?$/iu;
         const depositBackwardRejectGapRe =
           /(?<![\p{L}\p{M}\p{N}])(?:bao\s+g[oồ]m|g[oồ]m|including|sau\s+khi|after|v[aà]|and)(?![\p{L}\p{M}\p{N}])|[-–—]/iu;
+        const depositForwardRejectGapRe =
+          /(?<![\p{L}\p{M}\p{N}])(?:v[aà]|and|then|sau\s+[đd][oó]|ti[eế]p\s+theo|khi\s+k[yý]|on\s+(?:contract\s+)?signing)(?![\p{L}\p{M}\p{N}])/iu;
+        const precedingPercentBoundRe = /\d\s*%[^,.;\n]{0,24}$/u;
         const initialPaymentCueRe =
           /(?:thanh\s+to[aá]n\s+(?:l[aầ]n|[đd][oợ]t)|[đd][oợ]t\s+\d|initial\s+payment|first\s+(?:installment|payment))/iu;
         const depositMatches = [
@@ -1003,6 +1006,9 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
             const precedingInClause = text.slice(clauseOffset >= 0 ? clauseOffset : Math.max(0, matchIdx - 48), matchIdx);
             const subClauseBefore = precedingInClause.split(",").pop() ?? "";
             if (initialPaymentCueRe.test(subClauseBefore)) continue;
+          } else {
+            if (precedingPercentBoundRe.test(beforeDeposit)) continue;
+            if (depositForwardRejectGapRe.test(m[0])) continue;
           }
           const pct = parsePercentage(m[1]);
           if (pct > REAL_ESTATE_CAPS.OFFPLAN_DEPOSIT_PCT && pct <= 100) {
@@ -1023,10 +1029,35 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
           }
         }
 
-        // Off-plan initial payment > 30% (Art. 25(1) Law 29/2023/QH15) — allow grouped numbers, forbid sentence breaks & crossing another Đợt N
-        const initialPayRe =
-          /(?:thanh\s+to[aá]n\s+(?:l[aầ]n|[đd][oợ]t)\s+[đd][aầ]u|[đd][oợ]t\s+1(?!\d)|[đd][oợ]t\s+[đd][aầ]u|initial\s+payment|first\s+(?:installment|payment))(?:(?![đd][oợ]t\s+\d|installment\s+\d|payment\s+\d)(?:[^,;.%\n]|[.,](?=\d))){0,55}?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/giu;
-        for (const m of text.matchAll(initialPayRe)) {
+        // Off-plan initial payment > 30% (Art. 25(1) Law 29/2023/QH15) — allow adverbial commas & grouped numbers, plus backward "40% initial payment"
+        const initialMilestoneBreak =
+          "(?:[đd][oợ]t\\s+(?:[2-9]|\\d{2,})|installment\\s+(?:[2-9]|\\d{2,})|payment\\s+(?:[2-9]|\\d{2,})|tr[uư][oớ]c\\s+(?:khi\\s+)?b[aà]n\\s+giao|pre[- ]?handover|before\\s+handover|sau\\s+khi\\s+b[aà]n\\s+giao|s[oổ]\\s+h[oồ]ng|s[oổ]\\s+[đd][oỏ]|pink[- ]?book|khi\\s+nh[aậ]n)";
+        const initialPayForwardRe = new RegExp(
+          `(?:thanh\\s+to[aá]n\\s+(?:l[aầ]n|[đd][oợ]t)\\s+[đd][aầ]u|[đd][oợ]t\\s+1(?!\\d)|[đd][oợ]t\\s+[đd][aầ]u|initial\\s+payment|first\\s+(?:installment|payment))(?:(?!${initialMilestoneBreak})(?:[^;.%\\n]|\\.(?=\\d))){0,65}?(\\d{1,3}(?:[.,]\\d{1,2})?)\\s*%`,
+          "giu"
+        );
+        const initialPayBackwardRe =
+          /(\d{1,3}(?:[.,]\d{1,2})?)\s*%[^,;.()%\n]{0,20}?(?:initial\s+payment|first\s+(?:installment|payment)|thanh\s+to[aá]n\s+(?:l[aầ]n|[đd][oợ]t)\s+[đd][aầ]u|[đd][oợ]t\s+1(?!\d)|[đd][oợ]t\s+[đd][aầ]u)/giu;
+        const nextMilestoneAfterPctRe =
+          /^[^,.;%\n]{0,25}?(?:tr[uư][oớ]c\s+(?:khi\s+)?(?:b[aà]n\s+giao|(?:[đd][uư][oợ]c\s+)?(?:c[aấ]p\s+)?(?:s[oổ]\s+h[oồ]ng|s[oổ]\s+[đd][oỏ]|gi[aấ]y\s+ch[uứ]ng\s+nh[aậ]n|gcnqsd[đd]))|ch[uư]a\s+(?:[đd][uư][oợ]c\s+)?(?:c[aấ]p\s+)?(?:s[oổ]\s+h[oồ]ng|s[oổ]\s+[đd][oỏ])|pre[- ]?handover|before\s+(?:handover|pink[- ]?book|lurc|certificate)|prior\s+to\s+handover|pre[- ]?pink[- ]?book|sau\s+khi\s+(?:b[aà]n\s+giao|c[aấ]p)|khi\s+nh[aậ]n)/iu;
+        const initialMatches = [
+          ...Array.from(text.matchAll(initialPayForwardRe), (m) => ({ m, backward: false })),
+          ...Array.from(text.matchAll(initialPayBackwardRe), (m) => ({ m, backward: true })),
+        ];
+        for (const { m, backward } of initialMatches) {
+          const matchIdx = m.index ?? 0;
+          if (backward) {
+            if (depositBackwardRejectGapRe.test(m[0])) continue;
+            const beforeClause = extractClauseAt(text, matchIdx);
+            const clauseOffset = text.lastIndexOf(beforeClause, matchIdx);
+            const subBefore = text.slice(clauseOffset >= 0 ? clauseOffset : Math.max(0, matchIdx - 48), matchIdx).split(",").pop() ?? "";
+            if (new RegExp(initialMilestoneBreak, "iu").test(subBefore)) continue;
+          } else {
+            const beforePhrase = text.slice(Math.max(0, matchIdx - 32), matchIdx);
+            if (precedingPercentBoundRe.test(beforePhrase)) continue;
+            const afterMatch = text.slice(matchIdx + m[0].length, matchIdx + m[0].length + 48);
+            if (nextMilestoneAfterPctRe.test(afterMatch)) continue;
+          }
           const pct = parsePercentage(m[1]);
           if (pct > REAL_ESTATE_CAPS.OFFPLAN_INITIAL_PCT && pct <= 100) {
             addFinding({
@@ -1078,6 +1109,11 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
             const clauseOffset = text.lastIndexOf(clause, matchIdx);
             const subBefore = text.slice(clauseOffset >= 0 ? clauseOffset : Math.max(0, matchIdx - 48), matchIdx).split(",").pop() ?? "";
             if (postMilestoneBeforeRe.test(subBefore)) continue;
+          } else {
+            const beforePhrase = text.slice(Math.max(0, matchIdx - 32), matchIdx);
+            if (precedingPercentBoundRe.test(beforePhrase)) continue;
+            const afterMatch = text.slice(matchIdx + m[0].length, matchIdx + m[0].length + 48);
+            if (nextMilestoneAfterPctRe.test(afterMatch)) continue;
           }
           const clauseIsFdi = REAL_ESTATE_FDI_CONTEXT_RE.test(clause);
           const clauseIsDomestic = /(?:trong\s+n[uư][oớ]c|n[oộ]i\s+[đd][iị]a|domestic)/iu.test(clause);
@@ -1153,13 +1189,21 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         ...Array.from(text.matchAll(prePinkBookForwardRe), (m) => ({ m, backward: false })),
         ...Array.from(text.matchAll(prePinkBookBackwardRe), (m) => ({ m, backward: true })),
       ];
+      const pinkBookNextMilestoneRe =
+        /^[^,.;%\n]{0,25}?(?:tr[uư][oớ]c\s+(?:khi\s+)?(?:b[aà]n\s+giao|(?:[đd][uư][oợ]c\s+)?(?:c[aấ]p\s+)?(?:s[oổ]\s+h[oồ]ng|s[oổ]\s+[đd][oỏ]|gi[aấ]y\s+ch[uứ]ng\s+nh[aậ]n|gcnqsd[đd]))|pre[- ]?handover|before\s+(?:handover|pink[- ]?book|lurc|certificate)|sau\s+khi\s+(?:b[aà]n\s+giao|c[aấ]p)|khi\s+nh[aậ]n)/iu;
+      const pinkBookPrecedingPctRe = /\d\s*%[^,.;\n]{0,24}$/u;
       for (const { m, backward } of prePinkBookMatches) {
+        const matchIdx = m.index ?? 0;
         if (backward) {
-          const matchIdx = m.index ?? 0;
           const clause = extractClauseAt(text, matchIdx);
           const clauseOffset = text.lastIndexOf(clause, matchIdx);
           const subBefore = text.slice(clauseOffset >= 0 ? clauseOffset : Math.max(0, matchIdx - 48), matchIdx).split(",").pop() ?? "";
           if (pinkBookPostBeforeRe.test(subBefore)) continue;
+        } else {
+          const beforePhrase = text.slice(Math.max(0, matchIdx - 32), matchIdx);
+          if (pinkBookPrecedingPctRe.test(beforePhrase)) continue;
+          const afterMatch = text.slice(matchIdx + m[0].length, matchIdx + m[0].length + 48);
+          if (pinkBookNextMilestoneRe.test(afterMatch)) continue;
         }
         const pct = parsePercentage(m[1]);
         if (pct > REAL_ESTATE_CAPS.PRE_PINK_BOOK_PCT && pct <= 100) {
@@ -1181,9 +1225,13 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       }
 
       // Art. 48 Law 29/2023/QH15: Mandatory non-cash bank payment for real estate business enterprises
-      // Never cross an earlier "tiền mặt" or another payment verb so preceding negated phrases never swallow a real cash clause
-      const cashRe =
-        /(?:(?:thanh\s+to[aá]n|n[oộ]p|thu|tr[aả])(?:\s+(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t|(?:(?!ti[eề]n\s+m[aặ]t|thanh\s+to[aá]n|n[oộ]p|thu|tr[aả])[^.;\n]){1,60}?b[aằ]ng\s+ti[eề]n\s+m[aặ]t)|paid\s+in\s+cash|cash\s+payments?|pay\s+in\s+cash)/giu;
+      // Wrap verbs in Unicode word boundaries so "thu" never matches inside "thuê" or "thuế"
+      const cashVerbRePart = `${UNICODE_BOUNDARY_START}(?:thanh\\s+to[aá]n|n[oộ]p|thu|tr[aả])${UNICODE_BOUNDARY_END}`;
+      const cashStopRePart = `(?:ti[eề]n\\s+m[aặ]t|${cashVerbRePart})`;
+      const cashRe = new RegExp(
+        `(?:${cashVerbRePart}(?:\\s+(?:b[aằ]ng\\s+)?ti[eề]n\\s+m[aặ]t|(?:(?!${cashStopRePart})[^.;\\n]){1,60}?b[aằ]ng\\s+ti[eề]n\\s+m[aặ]t)|${UNICODE_BOUNDARY_START}(?:paid\\s+in\\s+cash|cash\\s+payments?|pay\\s+in\\s+cash)${UNICODE_BOUNDARY_END})`,
+        "giu"
+      );
       for (const m of text.matchAll(cashRe)) {
         if (isNegatedCashPhrase(text, m.index ?? 0, m[0].length)) continue;
         addFinding({
@@ -1421,25 +1469,41 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
 
       const dailyCueAfterRe = /^\s*(?:\/\s*(?:ng[aà]y|day)|m[oỗ]i\s+ng[aà]y|trong\s+ng[aà]y|h[aà]ng\s+ng[aà]y|daily|per\s+day)/iu;
       const dailyCueBeforeRe = /(?:t[oổ]ng(?:\s+s[oố]\s+ti[eề]n)?|cumulative|daily|trong\s+ng[aà]y|h[aà]ng\s+ng[aà]y)[^.;\n]{0,24}$/iu;
+      const negatedUpperCapBeforeRe =
+        /(?:kh[oô]ng\s+(?:v[uư][oợ]t\s+)?qu[aá]|t[oố]i\s+[đd]a|<=|≤|at\s+most|up\s+to|no\s+more\s+than)\s*$/iu;
+      const exclusiveLowerBeforeRe =
+        /(?:(?<![\p{L}\p{M}\p{N}])(?:tr[eê]n|h[oơ]n|v[uư][oợ]t(?:\s+qu[aá])?|qu[aá]|over|above|more\s+than|greater\s+than|exceeding)\s*|(?<![<>=])>(?!\s*=)\s*)$/iu;
+      const exclusiveLowerAfterRe = /^\s*(?:tr[oở]\s+l[eê]n|or\s+more|and\s+above|\+)/iu;
+
+      const exceedsSbvLimit = (sourceText, amt) => {
+        const beforeAmt = sourceText.slice(Math.max(0, amt.index - 32), amt.index);
+        const afterAmt = sourceText.slice(
+          amt.index + amt.matchedText.length,
+          amt.index + amt.matchedText.length + 24
+        );
+        const isDaily = dailyCueAfterRe.test(afterAmt) || dailyCueBeforeRe.test(beforeAmt);
+        const limit = isDaily
+          ? FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_DAILY_VND
+          : FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_SINGLE_TX_VND;
+        if (amt.amountVnd > limit) {
+          return { exceeds: true, isDaily };
+        }
+        if (amt.amountVnd === limit) {
+          const hasLowerBound =
+            !negatedUpperCapBeforeRe.test(beforeAmt) &&
+            (exclusiveLowerBeforeRe.test(beforeAmt) || exclusiveLowerAfterRe.test(afterAmt));
+          return { exceeds: hasLowerBound, isDaily };
+        }
+        return { exceeds: false, isDaily };
+      };
 
       let activeBypassMatch = null;
       let bypassClauseExceedsLimit = false;
       for (const bm of text.matchAll(bypassRe)) {
         const clause = extractClauseAt(text, bm.index ?? 0);
         const clauseAmounts = extractVndAmounts(clause);
-        // Classify each amount as daily (<= 20M exempt) vs per-transaction (<= 10M exempt)
-        const clauseExceedsAnyLimit = clauseAmounts.some((amt) => {
-          const beforeAmt = clause.slice(Math.max(0, amt.index - 28), amt.index);
-          const afterAmt = clause.slice(
-            amt.index + amt.matchedText.length,
-            amt.index + amt.matchedText.length + 24
-          );
-          const isDaily = dailyCueAfterRe.test(afterAmt) || dailyCueBeforeRe.test(beforeAmt);
-          const limit = isDaily
-            ? FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_DAILY_VND
-            : FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_SINGLE_TX_VND;
-          return amt.amountVnd > limit;
-        });
+        // Classify each amount as daily (<= 20M exempt) vs per-transaction (<= 10M exempt), honoring "trên 10 triệu" / "10 triệu trở lên"
+        const clauseExceedsAnyLimit = clauseAmounts.some((amt) => exceedsSbvLimit(clause, amt).exceeds);
         if (clauseAmounts.length > 0 && !clauseExceedsAnyLimit) {
           continue;
         }
@@ -1453,15 +1517,20 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         }
       }
 
-      const bioTx =
-        maxVndAmount &&
-        maxVndAmount.amountVnd > FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_SINGLE_TX_VND
-          ? maxVndAmount
-          : null;
+      const bioTx = vndAmounts.reduce((best, cur) => {
+        const { exceeds } = exceedsSbvLimit(text, cur);
+        if (!exceeds) return best;
+        return !best || cur.amountVnd > best.amountVnd ? cur : best;
+      }, null);
       if (hasElectronicTransferContext && (bioTx || activeBypassMatch)) {
         const isCriticalBypass = Boolean(activeBypassMatch && bypassClauseExceedsLimit);
         const exceedsDaily =
-          Boolean(bioTx && bioTx.amountVnd > FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_DAILY_VND);
+          Boolean(
+            bioTx &&
+              (bioTx.amountVnd > FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_DAILY_VND ||
+                (bioTx.amountVnd === FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_DAILY_VND &&
+                  exceedsSbvLimit(text, bioTx).isDaily))
+          );
         addFinding({
           id: "fintech-sbv-biometric-gate",
           vertical: "fintech_aml",
@@ -1527,8 +1596,12 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       });
     }
 
-    const cashPaymentRe =
-      /(?:(?:thanh\s+to[aá]n|tr[aả]|n[oộ]p|thu)(?:\s+(?:b[aằ]ng\s+)?ti[eề]n\s+m[aặ]t|(?:(?!ti[eề]n\s+m[aặ]t|thanh\s+to[aá]n|n[oộ]p|thu|tr[aả])[^.;\n]){1,60}?b[aằ]ng\s+ti[eề]n\s+m[aặ]t)|h[oó]a\s+[đd][oơ]n\s+ti[eề]n\s+m[aặ]t|cod\s+ti[eề]n\s+m[aặ]t|cash\s+invoice|paid\s+in\s+cash|cash\s+payments?|cod\s+cash)/giu;
+    const vatCashVerbPart = `${UNICODE_BOUNDARY_START}(?:thanh\\s+to[aá]n|tr[aả]|n[oộ]p|thu)${UNICODE_BOUNDARY_END}`;
+    const vatCashStopPart = `(?:ti[eề]n\\s+m[aặ]t|${vatCashVerbPart})`;
+    const cashPaymentRe = new RegExp(
+      `(?:${vatCashVerbPart}(?:\\s+(?:b[aằ]ng\\s+)?ti[eề]n\\s+m[aặ]t|(?:(?!${vatCashStopPart})[^.;\\n]){1,60}?b[aằ]ng\\s+ti[eề]n\\s+m[aặ]t)|h[oó]a\\s+[đd][oơ]n\\s+ti[eề]n\\s+m[aặ]t|cod\\s+ti[eề]n\\s+m[aặ]t|${UNICODE_BOUNDARY_START}(?:cash\\s+invoice|paid\\s+in\\s+cash|cash\\s+payments?|cod\\s+cash)${UNICODE_BOUNDARY_END})`,
+      "giu"
+    );
     for (const cashPaymentMatch of text.matchAll(cashPaymentRe)) {
       if (isNegatedCashPhrase(text, cashPaymentMatch.index ?? 0, cashPaymentMatch[0].length)) continue;
       const clause = extractClauseAt(text, cashPaymentMatch.index ?? 0);

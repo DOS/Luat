@@ -952,6 +952,26 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     });
     assert.equal(badDate.response.ok, false);
     assert.match(badDate.response.error, /YYYY-MM-DD/);
+
+    // 6. DOS_LAW_LOOKUP with action="compliance_scan" also accepts as_of_date and rejects malformed dates
+    const lookupSnakeDate = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      action: "compliance_scan",
+      tab: "compliance",
+      query: "Theo Nghị định 01/2021/NĐ-CP đăng ký doanh nghiệp.",
+      as_of_date: "2024-06-01",
+    });
+    assert.equal(lookupSnakeDate.response.ok, true);
+    assert.equal(lookupSnakeDate.response.data.as_of_date, "2024-06-01");
+    const lookupBadDate = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      action: "compliance_scan",
+      tab: "compliance",
+      query: "Theo Nghị định 01/2021/NĐ-CP.",
+      asOfDate: "2026-02-30",
+    });
+    assert.equal(lookupBadDate.response.ok, false);
+    assert.match(lookupBadDate.response.error, /YYYY-MM-DD/);
   });
 
   it("escalates compliance decision fail-safe on live drift (HOLD) or live API error (WARN)", async () => {

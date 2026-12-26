@@ -2054,5 +2054,88 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       leadingZeroDecimal.map((a) => a.amountVnd),
       [500_000_000]
     );
+
+    // 42. SBV biometric bypass at exact threshold with "trên"/"trở lên" MUST trigger HOLD; daily total <=20M must NOT trigger WARN
+    const sbvOver10mBypass = scanVietnamVerticalCompliance(
+      "Giao dịch chuyển khoản trên 10 triệu đồng không cần sinh trắc học.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      sbvOver10mBypass.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION")
+    );
+    const sbv10mOrMoreBypass = scanVietnamVerticalCompliance(
+      "Chuyển khoản 10 triệu đồng trở lên chỉ dùng OTP.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      sbv10mOrMoreBypass.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION")
+    );
+    const sbvOver20mDailyBypass = scanVietnamVerticalCompliance(
+      "Tổng giao dịch chuyển khoản trên 20 triệu đồng/ngày không cần sinh trắc học.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      sbvOver20mDailyBypass.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION")
+    );
+    const sbv15mDailyOk = scanVietnamVerticalCompliance(
+      "Tổng chuyển khoản 15 triệu đồng/ngày.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      sbv15mDailyOk.findings.some((f) => f.code === "FINTECH_SBV_BIOMETRIC_REQUIRED"),
+      false
+    );
+
+    // 43. Multi-milestone compliant real estate schedules must NOT bleed percentages across milestones
+    const compliantTwoMilestonesVi = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ thu 70% trước khi bàn giao, 95% trước khi cấp Sổ hồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(compliantTwoMilestonesVi.decision, "ALLOW");
+    const compliantTwoMilestonesEn = scanVietnamVerticalCompliance(
+      "Off-plan apartment: 70% before handover, 95% before pink book.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(compliantTwoMilestonesEn.decision, "ALLOW");
+    const compliantDepositAndSigningEn = scanVietnamVerticalCompliance(
+      "Off-plan apartment: 5% deposit and 25% on contract signing.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      compliantDepositAndSigningEn.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"),
+      false
+    );
+    const compliantDepositAndSigningVi = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: 5% tiền đặt cọc và 25% khi ký hợp đồng.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      compliantDepositAndSigningVi.findings.some((f) => f.code === "RE_OFFPLAN_DEPOSIT_EXCEEDS_5_PCT"),
+      false
+    );
+
+    // 44. Initial payment with adverbial comma & backward English form ("40% initial payment") MUST be caught
+    const initAdverbialComma = scanVietnamVerticalCompliance(
+      "Hợp đồng căn hộ: Đợt 1: Khi ký hợp đồng, bên mua thanh toán 40%.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(
+      initAdverbialComma.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT")
+    );
+    const initBackwardEn = scanVietnamVerticalCompliance(
+      "Off-plan apartment requires a 40% initial payment.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.ok(initBackwardEn.findings.some((f) => f.code === "RE_OFFPLAN_INITIAL_EXCEEDS_30_PCT"));
+
+    // 45. Cash verb word boundaries: "thu" must NOT match inside "thuê mua" / "thuế"
+    const negatedLeasePurchaseCash = scanVietnamVerticalCompliance(
+      "Chủ đầu tư căn hộ không thanh toán tiền thuê mua bằng tiền mặt.",
+      { asOfDate: "2026-07-01" }
+    );
+    assert.equal(
+      negatedLeasePurchaseCash.findings.some((f) => f.code === "RE_ART48_CASH_PAYMENT_PROHIBITED"),
+      false
+    );
   });
 });

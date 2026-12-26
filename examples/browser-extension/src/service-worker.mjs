@@ -305,9 +305,14 @@ async function performDefaultLookup({
     effectiveAction === "compliance_scan";
 
   if (isCompliance) {
+    const normalizedAsOfDate =
+      typeof asOfDate === "string" && asOfDate.trim() ? asOfDate.trim() : undefined;
+    if (normalizedAsOfDate !== undefined && !isValidIsoDate(normalizedAsOfDate)) {
+      throw new Error("Invalid asOfDate/as_of_date (expected YYYY-MM-DD).");
+    }
     const scanReport = scanVietnamVerticalCompliance(query, {
       vertical: typeof vertical === "string" ? vertical : "all",
-      asOfDate,
+      asOfDate: normalizedAsOfDate,
     });
     if (liveVerify === true && typeof fetchImpl === "function") {
       const liveClient = createDosLawExtensionClient({
@@ -880,7 +885,12 @@ export function registerServiceWorker(chromeApi, deps = {}) {
           action: typeof message.action === "string" ? message.action : undefined,
           tab: typeof message.tab === "string" ? message.tab : undefined,
           taxCode: typeof message.taxCode === "string" ? message.taxCode : undefined,
-          asOfDate: typeof message.asOfDate === "string" ? message.asOfDate : undefined,
+          asOfDate:
+            typeof message.asOfDate === "string" && message.asOfDate.trim()
+              ? message.asOfDate.trim()
+              : typeof message.as_of_date === "string" && message.as_of_date.trim()
+                ? message.as_of_date.trim()
+                : undefined,
           asOf:
             typeof message.asOf === "string"
               ? message.asOf
