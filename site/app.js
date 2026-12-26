@@ -1374,16 +1374,16 @@
       statCalMetricCutover: "Mốc hiệu lực luật",
       statCalCutoversHeading: "Mốc chuyển tiếp pháp luật trọng yếu (2025–2026)",
       statCalCutoversNote2027:
-        "Năm 2027 vận hành trọn năm dưới Luật Quản lý thuế 108/2025/QH15, Nghị định 254/2026/NĐ-CP (HĐĐT), Luật BHXH 41/2024/QH15 (Điều 34(4)) và Nghị định 168/2025/NĐ-CP (#545).",
+        "Năm 2027 vận hành trọn năm dưới Luật Quản lý thuế 108/2025/QH15, Nghị định 252/2026/NĐ-CP (hướng dẫn Luật QLT), Nghị định 254/2026/NĐ-CP (HĐĐT), Luật BHXH 41/2024/QH15 (Điều 34(4)) và Nghị định 168/2025/NĐ-CP (#545).",
       statCalBhxhRuleNote:
         "Chuyển tiếp BHXH Điều 34(4) Luật 41/2024/QH15: trước 2025-07-01 đóng hạn ngày làm việc cuối tháng phát sinh (Luật 58/2014); từ 2025-07-01 đóng hạn ngày làm việc cuối tháng tiếp theo.",
       statCalTaxLawNote: (year, entityType) =>
         entityType === "hkd" && year >= 2026
-          ? "HKD từ 2026-01-01 áp dụng kê khai theo Luật Quản lý thuế 108/2025/QH15 (bãi bỏ thuế khoán theo NQ 198/2025/QH15)."
+          ? "HKD từ 2026-01-01 áp dụng kê khai theo Luật Quản lý thuế 108/2025/QH15 (bãi bỏ thuế khoán theo NQ 198/2025/QH15); Nghị định hướng dẫn chuyển từ 126/2020/NĐ-CP sang 252/2026/NĐ-CP từ 2026-07-01."
           : year === 2026
-            ? "Năm 2026 chuyển tiếp Luật Quản lý thuế: 38/2019/QH14 đến 2026-06-30 → 108/2025/QH15 từ 2026-07-01."
+            ? "Năm 2026 chuyển tiếp Quản lý thuế: Luật 38/2019/QH14 & NĐ 126/2020, 91/2022 đến 2026-06-30 → Luật 108/2025/QH15 & NĐ 252/2026/NĐ-CP từ 2026-07-01 (tạm nộp TNDN quý chuyển sang ngày cuối tháng đầu quý sau theo Điều 24(2))."
             : year >= 2027
-              ? "Áp dụng toàn bộ Luật Quản lý thuế 108/2025/QH15 & Thông tư 80/2021/TT-BTC Điều 86."
+              ? "Áp dụng toàn bộ Luật Quản lý thuế 108/2025/QH15, Nghị định 252/2026/NĐ-CP (Điều 10 & Điều 24(2)-(3)(a)) & Thông tư 80/2021/TT-BTC Điều 86."
               : "Năm 2025 áp dụng Luật Quản lý thuế 38/2019/QH14, Nghị định 126/2020/NĐ-CP & Thông tư 80/2021/TT-BTC Điều 86.",
       statCalRolloverBadgeTax: (nom, eff, days) => `Điều 86 TT 80/2021: ${nom} → ${eff} (+${days} ngày)`,
       statCalRolloverBadgeBhxh: (nom, eff, days) => `Lùi về ngày làm việc: ${nom} → ${eff} (-${days} ngày)`,
@@ -1403,7 +1403,7 @@
       statCalEventsListAria: "Danh sách các mốc nghĩa vụ pháp lý, thuế và BHXH chi tiết",
       vnIndTitle: "Sân chơi Tuân thủ Pháp lý Theo Ngành Việt Nam (#vn-industry-compliance-playground)",
       vnIndDesc:
-        "Mô phỏng 4 bộ quy tắc tuân thủ chuyên ngành Việt Nam hoàn toàn trên trình duyệt (0 kết nối mạng): Bất động sản (31/2024/QH15 & 29/2023/QH15), FinTech & AML (14/2022/QH15, 11/2023/QĐ-TTg, 52/2024/NĐ-CP, 2345/QĐ-NHNN), Y tế / Mỹ phẩm / TPBVSK (06/2011/TT-BYT, 15/2018/NĐ-CP, 98/2021/NĐ-CP, 16/2012/QH13) và Thuế Sàn Thương mại điện tử (117/2025/NĐ-CP hiệu lực 2025-07-01), kèm trích dẫn Canonical ELI/AKN URI và đoạn mã CLI / REST / MCP.",
+        "Mô phỏng 4 bộ quy tắc tuân thủ chuyên ngành Việt Nam hoàn toàn trên trình duyệt (0 kết nối mạng): Bất động sản (31/2024/QH15 & 29/2023/QH15), FinTech & AML (14/2022/QH15, 11/2023/QĐ-TTg, 52/2024/NĐ-CP, 2345/QĐ-NHNN), Y tế / Mỹ phẩm / TPBVSK (06/2011/TT-BYT, 15/2018/NĐ-CP, 98/2021/NĐ-CP, 16/2012/QH13) và Thuế & Quản lý Sàn TMĐT (117/2025/NĐ-CP, 52/2013 & 85/2021 đến 2026-06-30 → 252/2026/NĐ-CP, Luật 122/2025/QH15 & 248/2026/NĐ-CP từ 2026-07-01), kèm trích dẫn Canonical ELI/AKN URI và đoạn mã CLI / REST / MCP.",
       vnIndDisclaimerTitle: "Miễn trừ trách nhiệm pháp lý, y tế & thuế:",
       vnIndDisclaimerBody:
         "Lưu ý: Thông tin chỉ mang tính tham khảo chung, không phải tư vấn pháp lý, không phải tư vấn y tế, không phải tư vấn thuế và không thay thế tư vấn chuyên môn. Luôn đối chiếu văn bản quy phạm pháp luật chính thức trên luat.app, dichvucong.gov.vn, thuedientu.gdt.gov.vn và tham khảo luật sư, bác sĩ/dược sĩ hoặc chuyên gia thuế trước khi áp dụng thực tế.",
@@ -1411,7 +1411,7 @@
       vnIndTabRealEstate: "1. Bất động sản (31/2024 & 29/2023)",
       vnIndTabFintechAml: "2. FinTech & AML (14/2022 & 2345/QĐ-NHNN)",
       vnIndTabHealthcare: "3. Y tế, Mỹ phẩm & TPBVSK (DVCQG)",
-      vnIndTabEcommerceTax: "4. Thuế Sàn TMĐT (117/2025/NĐ-CP)",
+      vnIndTabEcommerceTax: "4. Thuế & Quản lý Sàn TMĐT (117/2025 → 252/2026 & 122/2025)",
       vnIndPresetsAria: "Kịch bản mẫu theo ngành",
       vnIndEnvLabel: "Môi trường Gateway (REST / MCP)",
       vnIndEnvProd: "Production (api.dos.ai)",
@@ -1449,21 +1449,22 @@
       vnIndHcCatMedAb: "Trang thiết bị y tế loại A, B (98/2021/NĐ-CP · Công bố TCAP)",
       vnIndHcCatMedCd: "Trang thiết bị y tế loại C, D (98/2021/NĐ-CP · Đăng ký lưu hành)",
       vnIndHcCopyLabel: "Nội dung nhãn / quảng cáo cần rà soát tuyên bố cấm (16/2012/QH13 & 15/2018/NĐ-CP)",
-      vnIndEcCatLabel: "Nhóm hàng hóa / dịch vụ / đối tượng bán (NĐ 117/2025)",
+      vnIndEcCatLabel: "Nhóm hàng hóa / dịch vụ / đối tượng bán (NĐ 117/2025 → NĐ 252/2026)",
       vnIndEcCatGoods: "Hàng hóa (GTGT 1% + TNCN 0.5% cư trú / 1% không cư trú)",
       vnIndEcCatServices: "Dịch vụ (GTGT 5% + TNCN 2% cư trú / 5% không cư trú)",
       vnIndEcCatTransport: "Vận tải / Dịch vụ gắn hàng hóa (GTGT 3% + TNCN 1.5% / 2%)",
+      vnIndEcCatUnclassified: "Không phân loại hàng hóa/dịch vụ (Áp mức cao nhất Đ.44(2)(b): GTGT 5% + TNCN 2% / 5%)",
       vnIndEcCatCorporate: "Doanh nghiệp có MST (Loại trừ khấu trừ → Cổng HĐĐT)",
       vnIndEcResLabel: "Tình trạng cư trú cá nhân kinh doanh",
       vnIndEcResResident: "Cá nhân cư trú tại Việt Nam (Resident)",
       vnIndEcResNonResident: "Cá nhân không cư trú (Non-resident)",
       vnIndEcResHint: "Áp dụng cho hộ/cá nhân kinh doanh trên sàn có chức năng thanh toán.",
-      vnIndEcResCorporateHint: "Doanh nghiệp có MST được loại trừ khỏi cơ chế sàn khấu trừ tại nguồn theo NĐ 117/2025/NĐ-CP — phải xuất HĐĐT và tự kê khai thuế.",
+      vnIndEcResCorporateHint: "Doanh nghiệp có MST được loại trừ khỏi cơ chế sàn khấu trừ tại nguồn theo NĐ 117/2025 (đến 2026-06-30) & NĐ 252/2026/NĐ-CP (từ 2026-07-01) — phải xuất HĐĐT và tự kê khai thuế.",
       vnIndEcRevLabel: "Doanh thu gộp đơn hàng (VND)",
       vnIndEcPayLabel: "Sàn có chức năng thanh toán (Payment-enabled)",
       vnIndEcPayYes: "Có chức năng thanh toán (Khấu trừ tại nguồn)",
       vnIndEcPayNo: "Không có chức năng thanh toán (Người bán tự kê khai)",
-      vnIndEcDateLabel: "Ngày giao dịch (Hiệu lực NĐ 117/2025: 2025-07-01)",
+      vnIndEcDateLabel: "Ngày giao dịch (117/2025: 2025-07-01 · 252/2026, 122/2025 & 248/2026: 2026-07-01)",
       vnIndResultHeading: "1. Kết quả Đánh giá Tuân thủ & Bảng tính Ngưỡng / Thuế",
       vnIndCitationsHeading: "2. Căn cứ Pháp lý (Canonical ELI/AKN URI) & Lưu ý Chuyển tiếp",
       vnIndSnippetsHeading: "3. Đoạn mã Tích hợp CLI / REST / MCP ($DOS_API_KEY, không gửi tenant_org_id)",
@@ -2831,16 +2832,16 @@
       statCalMetricCutover: "Law Cutovers",
       statCalCutoversHeading: "Major Statutory Regulatory Cutovers (2025–2026)",
       statCalCutoversNote2027:
-        "2027 operates full-year under Tax Administration Law 108/2025/QH15, Decree 254/2026/ND-CP (E-Invoices), Social Insurance Law 41/2024/QH15 (Art. 34(4)), and Decree 168/2025/ND-CP (#545).",
+        "2027 operates full-year under Tax Administration Law 108/2025/QH15, Decree 252/2026/ND-CP (Tax Administration), Decree 254/2026/ND-CP (E-Invoices), Social Insurance Law 41/2024/QH15 (Art. 34(4)), and Decree 168/2025/ND-CP (#545).",
       statCalBhxhRuleNote:
         "BHXH Art. 34(4) Law 41/2024/QH15 transition: < 2025-07-01 due last working day of current month (Law 58/2014); >= 2025-07-01 due last working day of following month.",
       statCalTaxLawNote: (year, entityType) =>
         entityType === "hkd" && year >= 2026
-          ? "HKD household businesses operate under Tax Administration Law 108/2025/QH15 self-declaration from 2026-01-01 (presumptive tax abolished by Resolution 198/2025/QH15)."
+          ? "HKD household businesses operate under Tax Administration Law 108/2025/QH15 self-declaration from 2026-01-01 (presumptive tax abolished by Resolution 198/2025/QH15); implementing decree transitions from 126/2020/ND-CP to 252/2026/ND-CP on 2026-07-01."
           : year === 2026
-            ? "2026 Tax Administration cutover: Law 38/2019/QH14 through 2026-06-30 → Law 108/2025/QH15 from 2026-07-01."
+            ? "2026 Tax Administration cutover: Law 38/2019/QH14 & Decrees 126/2020, 91/2022 through 2026-06-30 → Law 108/2025/QH15 & Decree 252/2026/ND-CP from 2026-07-01 (provisional CIT due last day of 1st month of next quarter per Art. 24(2))."
             : year >= 2027
-              ? "Full-year operative Tax Administration Law 108/2025/QH15 & Circular 80/2021/TT-BTC Art. 86."
+              ? "Full-year operative Tax Administration Law 108/2025/QH15, Decree 252/2026/ND-CP (Art. 10 & Art. 24(2)-(3)(a)) & Circular 80/2021/TT-BTC Art. 86."
               : "2025 operative Tax Administration Law 38/2019/QH14, Decree 126/2020/ND-CP & Circular 80/2021/TT-BTC Art. 86.",
       statCalRolloverBadgeTax: (nom, eff, days) => `Art. 86 Cir. 80/2021: ${nom} → ${eff} (+${days}d)`,
       statCalRolloverBadgeBhxh: (nom, eff, days) => `Last working day: ${nom} → ${eff} (-${days}d)`,
@@ -2860,7 +2861,7 @@
       statCalEventsListAria: "Detailed statutory legal, tax, and BHXH deadline events list",
       vnIndTitle: "Interactive Vietnam Vertical Compliance Playground (#vn-industry-compliance-playground)",
       vnIndDesc:
-        "Simulate 4 Vietnam industry compliance engines 100% client-side (zero network calls): Real Estate (Laws 31/2024/QH15 & 29/2023/QH15), FinTech & AML (14/2022/QH15, 11/2023/QĐ-TTg, 52/2024/NĐ-CP, 2345/QĐ-NHNN), Healthcare, Cosmetics & Supplements (06/2011/TT-BYT, 15/2018/NĐ-CP, 98/2021/NĐ-CP, 16/2012/QH13), and E-Commerce Platform Tax (Decree 117/2025/NĐ-CP effective 2025-07-01), with validated Canonical ELI/AKN URIs and copyable CLI / REST / MCP snippets.",
+        "Simulate 4 Vietnam industry compliance engines 100% client-side (zero network calls): Real Estate (Laws 31/2024/QH15 & 29/2023/QH15), FinTech & AML (14/2022/QH15, 11/2023/QĐ-TTg, 52/2024/NĐ-CP, 2345/QĐ-NHNN), Healthcare, Cosmetics & Supplements (06/2011/TT-BYT, 15/2018/NĐ-CP, 98/2021/NĐ-CP, 16/2012/QH13), and E-Commerce Platform Tax & Governance (Decrees 117/2025, 52/2013 & 85/2021 through 2026-06-30 → Decree 252/2026/NĐ-CP, Law 122/2025/QH15 & Decree 248/2026/NĐ-CP from 2026-07-01), with validated Canonical ELI/AKN URIs and copyable CLI / REST / MCP snippets.",
       vnIndDisclaimerTitle: "Legal, Medical & Tax Advice Disclaimer:",
       vnIndDisclaimerBody:
         "Not legal advice, not medical advice, not tax advice, and not professional advice. For general Vietnamese statutory compliance reference only — verify against official texts on luat.app, dichvucong.gov.vn, and thuedientu.gdt.gov.vn, and consult a licensed lawyer, qualified healthcare/regulatory specialist, or certified tax adviser before acting.",
@@ -2868,7 +2869,7 @@
       vnIndTabRealEstate: "1. Real Estate (31/2024 & 29/2023)",
       vnIndTabFintechAml: "2. FinTech & AML (14/2022 & 2345/QĐ-NHNN)",
       vnIndTabHealthcare: "3. Healthcare, Cosmetics & Supplements",
-      vnIndTabEcommerceTax: "4. E-Commerce Platform Tax (117/2025)",
+      vnIndTabEcommerceTax: "4. E-Commerce Tax & Governance (117/2025 → 252/2026 & 122/2025)",
       vnIndPresetsAria: "Industry compliance sample scenarios",
       vnIndEnvLabel: "Gateway Environment (REST / MCP)",
       vnIndEnvProd: "Production (api.dos.ai)",
@@ -2906,21 +2907,22 @@
       vnIndHcCatMedAb: "Medical Device Class A/B (98/2021/NĐ-CP · Applied Standards)",
       vnIndHcCatMedCd: "Medical Device Class C/D (98/2021/NĐ-CP · Marketing Authorization)",
       vnIndHcCopyLabel: "Label / Ad Copy for Prohibited Medical-Claim & Disclaimer Scanner (16/2012/QH13 & 15/2018/NĐ-CP)",
-      vnIndEcCatLabel: "Seller Category / Tax Group (Decree 117/2025/NĐ-CP)",
+      vnIndEcCatLabel: "Seller Category / Tax Group (Decree 117/2025 → Decree 252/2026)",
       vnIndEcCatGoods: "Goods (VAT 1% + PIT 0.5% resident / 1% non-resident)",
       vnIndEcCatServices: "Services (VAT 5% + PIT 2% resident / 5% non-resident)",
       vnIndEcCatTransport: "Transport / Attached Services (VAT 3% + PIT 1.5% / 2%)",
+      vnIndEcCatUnclassified: "Unclassified Goods/Services (Art. 44(2)(b) Highest Rate: VAT 5% + PIT 2% / 5%)",
       vnIndEcCatCorporate: "Corporate MST Enterprise (Excluded from withholding → E-Invoice Gate)",
       vnIndEcResLabel: "Individual Seller Residency Status",
       vnIndEcResResident: "Vietnam Tax Resident",
       vnIndEcResNonResident: "Non-Resident Individual",
       vnIndEcResHint: "Applies to household/individual sellers on payment-enabled platforms.",
-      vnIndEcResCorporateHint: "Corporate MST enterprises are excluded from Decree 117/2025/NĐ-CP platform withholding — routed to VAT e-invoice & MST risk gate.",
+      vnIndEcResCorporateHint: "Corporate MST enterprises are excluded from platform withholding under Decree 117/2025 (through 2026-06-30) & Decree 252/2026/NĐ-CP (from 2026-07-01) — routed to VAT e-invoice & MST risk gate.",
       vnIndEcRevLabel: "Gross Order Revenue (VND)",
       vnIndEcPayLabel: "Payment-Enabled Platform",
       vnIndEcPayYes: "Yes — Payment-enabled (Withhold & remit tax)",
       vnIndEcPayNo: "No — Non-payment platform (Seller self-declares)",
-      vnIndEcDateLabel: "Transaction Date (Decree 117/2025 effective 2025-07-01)",
+      vnIndEcDateLabel: "Transaction Date (117/2025: 2025-07-01 · 252/2026, 122/2025 & 248/2026: 2026-07-01)",
       vnIndResultHeading: "1. Compliance Gate Evaluation & Threshold / Tax Breakdown",
       vnIndCitationsHeading: "2. Statutory Legal Basis (Canonical ELI/AKN URIs) & Cutover Notes",
       vnIndSnippetsHeading: "3. Copyable CLI / REST / MCP Snippets ($DOS_API_KEY, zero tenant_org_id)",
@@ -16763,6 +16765,28 @@
       alarm_days: Object.freeze([30, 14, 7, 1]),
     }),
     Object.freeze({
+      id: "transition-2026-07-01-decree-252-2026-tax-administration",
+      date: "2026-07-01",
+      category: "regulatory_cutover",
+      categories: Object.freeze(["REGULATORY_CUTOVER", "TAX"]),
+      title_en: "Cutover: Decree 252/2026/ND-CP Tax Administration Decree Effective (Art. 10, Art. 24(2), Art. 74(3)(a)-(b))",
+      title_vi: "Mốc hiệu lực: Nghị định 252/2026/NĐ-CP hướng dẫn Luật Quản lý thuế (Điều 10, Điều 24(2), Điều 74(3)(a)-(b))",
+      description_en:
+        "Decree 252/2026/ND-CP takes effect on 2026-07-01 implementing Law 108/2025/QH15: Art. 74(3)(a)-(b) replaces prior implementing tax decrees, Art. 10 governs tax filing deadlines, and Art. 24(2)-(3)(a) aligns quarterly provisional CIT payment deadlines to the last day of the 1st month of the following quarter (with Arts. 43–46 & Art. 74(3)(d) governing e-commerce platform withholding).",
+      description_vi:
+        "Nghị định 252/2026/NĐ-CP có hiệu lực từ 2026-07-01 hướng dẫn Luật Quản lý thuế 108/2025/QH15: Điều 74(3)(a)-(b) thay thế các nghị định hướng dẫn trước đó, Điều 10 quy định thời hạn nộp hồ sơ khai thuế và Điều 24(2)-(3)(a) đồng bộ hạn tạm nộp thuế TNDN quý vào ngày cuối cùng của tháng đầu quý tiếp theo (cùng Điều 43–46 & Điều 74(3)(d) về khấu trừ thuế sàn TMĐT).",
+      legal_basis: Object.freeze([
+        "vn/nd/2026/252-nd-cp",
+        "vn/nd/2026/252-nd-cp/art-74/cl-3/pt-a",
+        "vn/nd/2026/252-nd-cp/art-74/cl-3/pt-b",
+        "vn/nd/2026/252-nd-cp/art-10",
+        "vn/nd/2026/252-nd-cp/art-24/cl-2",
+        "vn/luat/2025/108-2025-qh15",
+      ]),
+      official_url: "https://thuedientu.gdt.gov.vn/",
+      alarm_days: Object.freeze([30, 14, 7, 1]),
+    }),
+    Object.freeze({
       id: "transition-2026-07-01-decree-254-2026-einvoice-cutover",
       date: "2026-07-01",
       category: "regulatory_cutover",
@@ -16889,6 +16913,50 @@
     };
   }
 
+  function resolvePortalTaxImplementingDecree(asOfDate, kind = "filing") {
+    if (asOfDate >= "2026-07-01") {
+      if (kind === "provisional_cit") {
+        return {
+          isPost252: true,
+          uris: [
+            "vn/nd/2026/252-nd-cp",
+            "vn/nd/2026/252-nd-cp/art-24/cl-2",
+            "vn/nd/2026/252-nd-cp/art-24/cl-3/pt-a",
+            "vn/nd/2026/252-nd-cp/art-74/cl-3/pt-a",
+            "vn/nd/2026/252-nd-cp/art-74/cl-3/pt-b",
+          ],
+          label_en: "Decree 252/2026/ND-CP (Art. 24(2)-(3)(a), Art. 74(3)(a)-(b))",
+          label_vi: "Nghị định 252/2026/NĐ-CP (Điều 24(2)-(3)(a), Điều 74(3)(a)-(b))",
+        };
+      }
+      return {
+        isPost252: true,
+        uris: [
+          "vn/nd/2026/252-nd-cp",
+          "vn/nd/2026/252-nd-cp/art-10",
+          "vn/nd/2026/252-nd-cp/art-74/cl-3/pt-a",
+          "vn/nd/2026/252-nd-cp/art-74/cl-3/pt-b",
+        ],
+        label_en: "Decree 252/2026/ND-CP (Art. 10, Art. 74(3)(a)-(b))",
+        label_vi: "Nghị định 252/2026/NĐ-CP (Điều 10, Điều 74(3)(a)-(b))",
+      };
+    }
+    if (kind === "provisional_cit") {
+      return {
+        isPost252: false,
+        uris: ["vn/nd/2020/126-nd-cp", "vn/nd/2022/91-nd-cp"],
+        label_en: "Decree 91/2022/ND-CP",
+        label_vi: "Nghị định 91/2022/NĐ-CP",
+      };
+    }
+    return {
+      isPost252: false,
+      uris: ["vn/nd/2020/126-nd-cp"],
+      label_en: "Decree 126/2020/ND-CP",
+      label_vi: "Nghị định 126/2020/NĐ-CP",
+    };
+  }
+
   function buildPortalVietnamHolidayMap(year) {
     const map = new Map();
     for (const targetYear of [year, year + 1]) {
@@ -16999,6 +17067,7 @@
           const nominal = statCalFormatIso(year, dueMonth, 20);
           const rollover = rolloverStatutoryTaxForward(nominal, holidayMap);
           const taxLaw = resolvePortalOperativeTaxLaw(nominal, "art-44", entityType);
+          const taxDecree = resolvePortalTaxImplementingDecree(nominal, "filing");
           events.push({
             id: `vn-tax-monthly-vat-pit-${periodLabel}-due-${year}-${String(dueMonth).padStart(2, "0")}`,
             category: "tax_monthly",
@@ -17011,11 +17080,11 @@
             title_vi: isHkd
               ? `HKD kê khai & nộp thuế GTGT, TNCN tháng ${String(periodMonth).padStart(2, "0")}/${periodYear}`
               : `Kê khai & nộp thuế GTGT, TNCN tháng ${String(periodMonth).padStart(2, "0")}/${periodYear}`,
-            description_en: `Monthly VAT & PIT declaration for ${periodLabel} — due by the 20th of the following month under ${taxLaw.label_en} and Decree 126/2020/ND-CP.`,
-            description_vi: `Hạn kê khai và nộp thuế GTGT, TNCN tháng ${periodLabel} — chậm nhất ngày 20 tháng tiếp theo theo ${taxLaw.label_vi} và Nghị định 126/2020/NĐ-CP.`,
+            description_en: `Monthly VAT & PIT declaration for ${periodLabel} — due by the 20th of the following month under ${taxLaw.label_en} and ${taxDecree.label_en}.`,
+            description_vi: `Hạn kê khai và nộp thuế GTGT, TNCN tháng ${periodLabel} — chậm nhất ngày 20 tháng tiếp theo theo ${taxLaw.label_vi} và ${taxDecree.label_vi}.`,
             legal_basis: [
               taxLaw.uri,
-              "vn/nd/2020/126-nd-cp",
+              ...taxDecree.uris,
               ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc/art-86"] : []),
             ],
             official_url: "https://thuedientu.gdt.gov.vn/",
@@ -17035,6 +17104,7 @@
           const nominal = statCalLastDayOfMonth(year, dueMonth);
           const rollover = rolloverStatutoryTaxForward(nominal, holidayMap);
           const taxLaw = resolvePortalOperativeTaxLaw(nominal, "art-44", entityType);
+          const taxDecree = resolvePortalTaxImplementingDecree(nominal, "filing");
           events.push({
             id: `vn-tax-quarterly-vat-pit-${periodYear}-q${q}`,
             category: "tax_quarterly",
@@ -17047,11 +17117,11 @@
             title_vi: isHkd
               ? `HKD kê khai & nộp thuế GTGT, TNCN Quý ${q}/${periodYear}`
               : `Kê khai & nộp thuế GTGT, TNCN Quý ${q}/${periodYear}`,
-            description_en: `Quarterly VAT & PIT declaration for ${periodLabel} — due by the last day of the 1st month of the next quarter under ${taxLaw.label_en} and Decree 126/2020/ND-CP.`,
-            description_vi: `Hạn kê khai và nộp thuế GTGT, TNCN Quý ${q}/${periodYear} — chậm nhất ngày cuối tháng đầu quý tiếp theo theo ${taxLaw.label_vi} và Nghị định 126/2020/NĐ-CP.`,
+            description_en: `Quarterly VAT & PIT declaration for ${periodLabel} — due by the last day of the 1st month of the next quarter under ${taxLaw.label_en} and ${taxDecree.label_en}.`,
+            description_vi: `Hạn kê khai và nộp thuế GTGT, TNCN Quý ${q}/${periodYear} — chậm nhất ngày cuối tháng đầu quý tiếp theo theo ${taxLaw.label_vi} và ${taxDecree.label_vi}.`,
             legal_basis: [
               taxLaw.uri,
-              "vn/nd/2020/126-nd-cp",
+              ...taxDecree.uris,
               ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc/art-86"] : []),
             ],
             official_url: "https://thuedientu.gdt.gov.vn/",
@@ -17062,15 +17132,17 @@
       }
     }
 
-    // 2. Corporate Quarterly Provisional CIT (30th of 1st month of next quarter, FYE-aligned)
+    // 2. Corporate Quarterly Provisional CIT (pre-2026-07-01: 30th per Decree 91/2022; on/after 2026-07-01: last day of 1st month of following quarter per Decree 252/2026/NĐ-CP Art. 24(2), FYE-aligned)
     if (isCorporate) {
       for (let fq = 1; fq <= 4; fq += 1) {
         const qEndMonth = ((fyeMonth + fq * 3 - 1) % 12) + 1;
         const dueMonth = (qEndMonth % 12) + 1;
         const periodYear = dueMonth === 1 ? year - 1 : year;
-        const nominal = dueMonth === 2 ? statCalLastDayOfMonth(year, 2) : statCalFormatIso(year, dueMonth, 30);
+        const legacyNominal = dueMonth === 2 ? statCalLastDayOfMonth(year, 2) : statCalFormatIso(year, dueMonth, 30);
+        const nominal = legacyNominal >= "2026-07-01" ? statCalLastDayOfMonth(year, dueMonth) : legacyNominal;
         const rollover = rolloverStatutoryTaxForward(nominal, holidayMap);
         const taxLaw = resolvePortalOperativeTaxLaw(nominal, "art-55", entityType);
+        const taxDecree = resolvePortalTaxImplementingDecree(nominal, "provisional_cit");
         const isFiscalQ4 = fq === 4;
         const periodLabel =
           fyeMonth === 12
@@ -17084,12 +17156,15 @@
           period: periodLabel,
           title_en: `Quarterly Provisional CIT Payment (${periodLabel})`,
           title_vi: `Tạm nộp thuế TNDN ${fyeMonth === 12 ? `Quý ${fq}/${periodYear}` : `Quý tài chính ${fq} (${periodYear}-${String(qEndMonth).padStart(2, "0")})`}`,
-          description_en: `Provisional CIT payment for ${periodLabel} — due by the 30th under ${taxLaw.label_en} & Decree 91/2022/ND-CP.${isFiscalQ4 ? " Cumulative 4-quarter payments must reach >= 80% of annual CIT payable." : ""}`,
-          description_vi: `Hạn tạm nộp thuế TNDN kỳ ${periodLabel} — chậm nhất ngày 30 theo ${taxLaw.label_vi} & Nghị định 91/2022/NĐ-CP.${isFiscalQ4 ? " Tổng tạm nộp 4 quý tối thiểu đạt 80% thuế TNDN quyết toán năm." : ""}`,
+          description_en: taxDecree.isPost252
+            ? `Provisional CIT payment for ${periodLabel} — due by the last day of the 1st month of the following quarter under ${taxLaw.label_en} & ${taxDecree.label_en}.${isFiscalQ4 ? " Cumulative 4-quarter payments must reach >= 80% of annual CIT payable." : ""}`
+            : `Provisional CIT payment for ${periodLabel} — due by the 30th under ${taxLaw.label_en} & ${taxDecree.label_en}.${isFiscalQ4 ? " Cumulative 4-quarter payments must reach >= 80% of annual CIT payable." : ""}`,
+          description_vi: taxDecree.isPost252
+            ? `Hạn tạm nộp thuế TNDN kỳ ${periodLabel} — chậm nhất ngày cuối cùng của tháng đầu quý tiếp theo theo ${taxLaw.label_vi} & ${taxDecree.label_vi}.${isFiscalQ4 ? " Tổng tạm nộp 4 quý tối thiểu đạt 80% thuế TNDN quyết toán năm." : ""}`
+            : `Hạn tạm nộp thuế TNDN kỳ ${periodLabel} — chậm nhất ngày 30 theo ${taxLaw.label_vi} & ${taxDecree.label_vi}.${isFiscalQ4 ? " Tổng tạm nộp 4 quý tối thiểu đạt 80% thuế TNDN quyết toán năm." : ""}`,
           legal_basis: [
             taxLaw.uri,
-            "vn/nd/2020/126-nd-cp",
-            "vn/nd/2022/91-nd-cp",
+            ...taxDecree.uris,
             ...(rollover.rollover_applied ? ["vn/tt/2021/80-tt-btc/art-86"] : []),
           ],
           official_url: "https://thuedientu.gdt.gov.vn/",
@@ -17105,6 +17180,7 @@
       const pitNominal = isIndividual ? statCalFormatIso(year, 4, 30) : statCalFormatIso(year, 3, 31);
       const pitRollover = rolloverStatutoryTaxForward(pitNominal, holidayMap);
       const pitTaxLaw = resolvePortalOperativeTaxLaw(pitNominal, "art-44", entityType);
+      const pitDecree = resolvePortalTaxImplementingDecree(pitNominal, "filing");
       events.push({
         id: isIndividual
           ? `vn-tax-annual-pit-individual-finalization-cy${cy}`
@@ -17120,14 +17196,14 @@
           ? `Cá nhân tự quyết toán thuế TNCN năm ${cy}`
           : `Quyết toán thuế TNCN năm dương lịch ${cy} (tổ chức trả thu nhập)`,
         description_en: isIndividual
-          ? `Individual PIT self-finalization for CY${cy} — due by the last day of the 4th month (Apr 30) under ${pitTaxLaw.label_en}.`
-          : `Organization PIT finalization for CY${cy} — always calendar-year anchored, due Mar 31 under ${pitTaxLaw.label_en} & Decree 126/2020/ND-CP.`,
+          ? `Individual PIT self-finalization for CY${cy} — due by the last day of the 4th month (Apr 30) under ${pitTaxLaw.label_en} & ${pitDecree.label_en}.`
+          : `Organization PIT finalization for CY${cy} — always calendar-year anchored, due Mar 31 under ${pitTaxLaw.label_en} & ${pitDecree.label_en}.`,
         description_vi: isIndividual
-          ? `Hạn cá nhân tự quyết toán thuế TNCN năm ${cy} — chậm nhất ngày cuối tháng thứ 4 (30/04) theo ${pitTaxLaw.label_vi}.`
-          : `Hạn tổ chức trả thu nhập quyết toán thuế TNCN năm dương lịch ${cy} — chậm nhất 31/03 theo ${pitTaxLaw.label_vi} & Nghị định 126/2020/NĐ-CP.`,
+          ? `Hạn cá nhân tự quyết toán thuế TNCN năm ${cy} — chậm nhất ngày cuối tháng thứ 4 (30/04) theo ${pitTaxLaw.label_vi} & ${pitDecree.label_vi}.`
+          : `Hạn tổ chức trả thu nhập quyết toán thuế TNCN năm dương lịch ${cy} — chậm nhất 31/03 theo ${pitTaxLaw.label_vi} & ${pitDecree.label_vi}.`,
         legal_basis: [
           pitTaxLaw.uri,
-          "vn/nd/2020/126-nd-cp",
+          ...pitDecree.uris,
           ...(pitRollover.rollover_applied ? ["vn/tt/2021/80-tt-btc/art-86"] : []),
         ],
         official_url: "https://thuedientu.gdt.gov.vn/",
@@ -17145,6 +17221,7 @@
       const citNominal = statCalLastDayOfMonth(year, dueMonth);
       const citRollover = rolloverStatutoryTaxForward(citNominal, holidayMap);
       const citTaxLaw = resolvePortalOperativeTaxLaw(citNominal, "art-44", entityType);
+      const citDecree = resolvePortalTaxImplementingDecree(citNominal, "filing");
       events.push({
         id: `vn-tax-annual-cit-finalization-fy${fyeYear}`,
         category: "tax_annual_cit",
@@ -17153,11 +17230,11 @@
         period: `FY${fyeYear}`,
         title_en: `Annual CIT Finalization Return (${fyeLabel})`,
         title_vi: `Quyết toán thuế TNDN năm (${fyeLabel})`,
-        description_en: `Corporate annual CIT finalization for ${fyeLabel} — due by the last day of the 3rd month post-FYE under ${citTaxLaw.label_en} & Decree 126/2020/ND-CP.`,
-        description_vi: `Hạn quyết toán thuế TNDN cho ${fyeLabel} — chậm nhất ngày cuối tháng thứ 3 sau khi kết thúc năm tài chính theo ${citTaxLaw.label_vi} & Nghị định 126/2020/NĐ-CP.`,
+        description_en: `Corporate annual CIT finalization for ${fyeLabel} — due by the last day of the 3rd month post-FYE under ${citTaxLaw.label_en} & ${citDecree.label_en}.`,
+        description_vi: `Hạn quyết toán thuế TNDN cho ${fyeLabel} — chậm nhất ngày cuối tháng thứ 3 sau khi kết thúc năm tài chính theo ${citTaxLaw.label_vi} & ${citDecree.label_vi}.`,
         legal_basis: [
           citTaxLaw.uri,
-          "vn/nd/2020/126-nd-cp",
+          ...citDecree.uris,
           ...(citRollover.rollover_applied ? ["vn/tt/2021/80-tt-btc/art-86"] : []),
         ],
         official_url: "https://thuedientu.gdt.gov.vn/",
@@ -17813,6 +17890,8 @@
   const VN_IND_SBV_BIOMETRIC_DAILY_VND = 20_000_000;
   const VN_IND_VAT_CASHLESS_VND = 5_000_000;
   const VN_IND_ECOMMERCE_CUTOVER_DATE = "2025-07-01";
+  const VN_IND_ECOMMERCE_2026_CUTOVER_DATE = "2026-07-01";
+  const VN_IND_ECOMMERCE_248_TRANSITION_END_DATE = "2027-06-30";
 
   const VN_IND_HEALTHCARE_CATEGORIES = Object.freeze({
     cosmetics: Object.freeze({
@@ -17980,6 +18059,16 @@
       label_vi: "Vận tải & dịch vụ gắn với hàng hóa",
       label_en: "Transport / Attached Services",
     }),
+    unclassified: Object.freeze({
+      id: "unclassified",
+      vatRate: 0.05,
+      pitResident: 0.02,
+      pitNonResident: 0.05,
+      excluded: false,
+      isUnclassifiedFallback: true,
+      label_vi: "Không phân loại hàng hóa/dịch vụ (Áp mức cao nhất)",
+      label_en: "Unclassified Goods/Services (Highest-Rate Fallback)",
+    }),
     corporate: Object.freeze({
       id: "corporate",
       vatRate: 0,
@@ -18130,6 +18219,19 @@
         category: "corporate",
         residency: "resident",
         revenueVnd: 500_000_000,
+        paymentEnabled: "yes",
+        txDate: "2026-07-15",
+      }),
+    }),
+    ec_unclassified_2026: Object.freeze({
+      id: "ec_unclassified_2026",
+      domain: "ecommerce_tax",
+      label_vi: "2026-07-01+ · Không phân loại (NĐ 252/2026 Đ.44(2)(b) mức cao nhất)",
+      label_en: "2026-07-01+ · Unclassified (252/2026 Art. 44(2)(b) Highest Rate)",
+      values: Object.freeze({
+        category: "unclassified",
+        residency: "resident",
+        revenueVnd: 100_000_000,
         paymentEnabled: "yes",
         txDate: "2026-07-15",
       }),
@@ -18890,6 +18992,7 @@
     const dateCheck = validateIsoDate(txDate, true);
 
     if (!dateCheck.valid || !Number.isFinite(revenueVnd) || revenueVnd < 0) {
+      const invalidIsPost2026 = dateCheck.valid && txDate >= VN_IND_ECOMMERCE_2026_CUTOVER_DATE;
       return {
         domain: "ecommerce_tax",
         gate: "HOLD",
@@ -18912,16 +19015,30 @@
             title_en: "Invalid e-commerce tax calculator input",
             detail_vi: "Kiểm tra lại ngày giao dịch (YYYY-MM-DD, không để trống) và doanh thu gộp (≥ 0 VND).",
             detail_en: "Verify a real calendar transaction date (YYYY-MM-DD, required) and non-empty, non-negative gross VND revenue.",
-            uri: "vn/nd/2025/117-nd-cp",
+            uri: invalidIsPost2026 ? "vn/nd/2026/252-nd-cp" : "vn/nd/2025/117-nd-cp",
           },
         ],
-        legal_basis: ["vn/nd/2025/117-nd-cp", "vn/luat/2024/56-2024-qh15"],
-        cutover_note_vi: "Nghị định 117/2025/NĐ-CP có hiệu lực từ 2025-07-01.",
-        cutover_note_en: "Decree 117/2025/NĐ-CP takes effect on 2025-07-01.",
+        legal_basis: invalidIsPost2026
+          ? ["vn/nd/2026/252-nd-cp", "vn/luat/2025/122-2025-qh15", "vn/nd/2026/248-nd-cp"]
+          : ["vn/nd/2025/117-nd-cp", "vn/luat/2024/56-2024-qh15"],
+        cutover_note_vi:
+          "Từ 2025-07-01 đến 2026-06-30 áp dụng NĐ 117/2025/NĐ-CP & NĐ 52/2013, 85/2021; từ 2026-07-01 áp dụng NĐ 252/2026/NĐ-CP (Điều 43–46, Điều 44(2)(b), Điều 74(3)(d)), Luật TMĐT 122/2025/QH15 & NĐ 248/2026/NĐ-CP (chuyển tiếp Điều 53 đến 2027-06-30).",
+        cutover_note_en:
+          "2025-07-01 to 2026-06-30: Decree 117/2025/NĐ-CP & Decrees 52/2013, 85/2021; from 2026-07-01: Decree 252/2026/NĐ-CP (Arts. 43–46, Art. 44(2)(b), Art. 74(3)(d)), E-Commerce Law 122/2025/QH15 & Decree 248/2026/NĐ-CP (Art. 53 transition through 2027-06-30).",
       };
     }
 
     const isPostCutover = txDate >= VN_IND_ECOMMERCE_CUTOVER_DATE;
+    const isPost2026Cutover = txDate >= VN_IND_ECOMMERCE_2026_CUTOVER_DATE;
+    const inDecree248Transition =
+      isPost2026Cutover && txDate <= VN_IND_ECOMMERCE_248_TRANSITION_END_DATE;
+    const withholdingDecreeLabel = isPost2026Cutover ? "252/2026/NĐ-CP" : "117/2025/NĐ-CP";
+    const withholdingDecreeShort = isPost2026Cutover ? "252/2026" : "117/2025";
+    const withholdingDecreeUri = isPost2026Cutover
+      ? rateSpec.isUnclassifiedFallback
+        ? "vn/nd/2026/252-nd-cp/art-44/cl-2/pt-b"
+        : "vn/nd/2026/252-nd-cp/art-44"
+      : "vn/nd/2025/117-nd-cp";
     const einvoiceDecreeUri =
       txDate >= "2026-07-01"
         ? "vn/nd/2026/254-nd-cp"
@@ -18962,10 +19079,18 @@
       checks.push({
         id: "corporate_mst_excluded",
         status: "WARN",
-        title_vi: "Doanh nghiệp có MST: Loại trừ khấu trừ tại nguồn → Cổng Hóa đơn điện tử (HĐĐT)",
-        title_en: "Corporate MST Enterprise: Excluded from Platform Withholding → E-Invoice Gate",
-        detail_vi: `Theo Nghị định 117/2025/NĐ-CP, sàn TMĐT KHÔNG khấu trừ GTGT/TNCN hộ doanh nghiệp có MST. Doanh nghiệp bắt buộc xuất HĐĐT (${einvoiceDecreeLabel}) và sàn cần kiểm tra tình trạng MST qua check_business_risk.`,
-        detail_en: `Under Decree 117/2025/NĐ-CP, platforms do NOT withhold VAT/PIT for corporate MST enterprises. Route to mandatory VAT e-invoice issuance (${einvoiceDecreeLabel}) and MST status verification via check_business_risk.`,
+        title_vi: isPost2026Cutover
+          ? "Doanh nghiệp có MST: Loại trừ khấu trừ tại nguồn (NĐ 252/2026) → Cổng Hóa đơn điện tử (HĐĐT)"
+          : "Doanh nghiệp có MST: Loại trừ khấu trừ tại nguồn → Cổng Hóa đơn điện tử (HĐĐT)",
+        title_en: isPost2026Cutover
+          ? "Corporate MST Enterprise: Excluded from Platform Withholding (Decree 252/2026) → E-Invoice Gate"
+          : "Corporate MST Enterprise: Excluded from Platform Withholding → E-Invoice Gate",
+        detail_vi: isPost2026Cutover
+          ? `Theo Nghị định 252/2026/NĐ-CP (Điều 43–46; Điều 74(3)(d) thay thế NĐ 117/2025/NĐ-CP), sàn TMĐT KHÔNG khấu trừ GTGT/TNCN hộ doanh nghiệp có MST. Doanh nghiệp bắt buộc xuất HĐĐT (${einvoiceDecreeLabel}) và sàn cần kiểm tra tình trạng MST qua check_business_risk.`
+          : `Theo Nghị định 117/2025/NĐ-CP, sàn TMĐT KHÔNG khấu trừ GTGT/TNCN hộ doanh nghiệp có MST. Doanh nghiệp bắt buộc xuất HĐĐT (${einvoiceDecreeLabel}) và sàn cần kiểm tra tình trạng MST qua check_business_risk.`,
+        detail_en: isPost2026Cutover
+          ? `Under Decree 252/2026/NĐ-CP (Arts. 43–46; Art. 74(3)(d) replacing Decree 117/2025/NĐ-CP), platforms do NOT withhold VAT/PIT for corporate MST enterprises. Route to mandatory VAT e-invoice issuance (${einvoiceDecreeLabel}) and MST status verification via check_business_risk.`
+          : `Under Decree 117/2025/NĐ-CP, platforms do NOT withhold VAT/PIT for corporate MST enterprises. Route to mandatory VAT e-invoice issuance (${einvoiceDecreeLabel}) and MST status verification via check_business_risk.`,
         uri: einvoiceDecreeUri,
       });
     } else if (!isPostCutover) {
@@ -18984,19 +19109,49 @@
         status: "WARN",
         title_vi: "Sàn không có chức năng thanh toán: Khấu trừ 0 VND (Người bán tự kê khai)",
         title_en: "Non-Payment Platform: 0 VND Withholding (Seller Self-Declaration)",
-        detail_vi: "Chỉ sàn TMĐT / nền tảng số CÓ chức năng thanh toán mới thuộc diện khấu trừ, nộp thuế thay theo Nghị định 117/2025/NĐ-CP.",
-        detail_en: "Only payment-enabled e-commerce/digital platforms withhold and remit VAT + PIT under Decree 117/2025/NĐ-CP; sellers on non-payment platforms self-declare.",
-        uri: "vn/nd/2025/117-nd-cp",
+        detail_vi: isPost2026Cutover
+          ? "Chỉ sàn TMĐT / nền tảng số CÓ chức năng thanh toán mới thuộc diện khấu trừ, nộp thuế thay theo Nghị định 252/2026/NĐ-CP (Điều 43–46; Điều 74(3)(d) thay thế NĐ 117/2025/NĐ-CP); người bán trên sàn không thanh toán tự kê khai theo Luật 108/2025/QH15."
+          : "Chỉ sàn TMĐT / nền tảng số CÓ chức năng thanh toán mới thuộc diện khấu trừ, nộp thuế thay theo Nghị định 117/2025/NĐ-CP.",
+        detail_en: isPost2026Cutover
+          ? "Only payment-enabled e-commerce/digital platforms withhold and remit VAT + PIT under Decree 252/2026/NĐ-CP (Arts. 43–46; Art. 74(3)(d) replacing Decree 117/2025/NĐ-CP); sellers on non-payment platforms self-declare under Law 108/2025/QH15."
+          : "Only payment-enabled e-commerce/digital platforms withhold and remit VAT + PIT under Decree 117/2025/NĐ-CP; sellers on non-payment platforms self-declare.",
+        uri: isPost2026Cutover ? "vn/nd/2026/252-nd-cp/art-43" : "vn/nd/2025/117-nd-cp",
       });
     } else {
       checks.push({
         id: "withholding_breakdown",
         status: "ALLOW",
-        title_vi: `Khấu trừ tại nguồn NĐ 117/2025 (${rateSpec.label_vi} · ${residency === "non_resident" ? "Không cư trú" : "Cư trú"}): GTGT ${(vatRate * 100).toFixed(1)}% + TNCN ${(pitRate * 100).toFixed(1)}% = ${((vatRate + pitRate) * 100).toFixed(1)}%`,
-        title_en: `Decree 117/2025 Withholding (${rateSpec.label_en} · ${residency === "non_resident" ? "Non-Resident" : "Resident"}): VAT ${(vatRate * 100).toFixed(1)}% + PIT ${(pitRate * 100).toFixed(1)}% = ${((vatRate + pitRate) * 100).toFixed(1)}%`,
-        detail_vi: `Doanh thu gộp ${formatVnIndVnd(revenueVnd)} → Khấu trừ GTGT ${formatVnIndVnd(vatWithheldVnd)} + TNCN ${formatVnIndVnd(pitWithheldVnd)} = Tổng thuế ${formatVnIndVnd(totalWithheldVnd)} → Thực nhận người bán ${formatVnIndVnd(netSellerPayoutVnd)}.`,
-        detail_en: `Gross revenue ${formatVnIndVnd(revenueVnd)} → VAT withheld ${formatVnIndVnd(vatWithheldVnd)} + PIT withheld ${formatVnIndVnd(pitWithheldVnd)} = Total tax ${formatVnIndVnd(totalWithheldVnd)} → Net seller payout ${formatVnIndVnd(netSellerPayoutVnd)}.`,
-        uri: "vn/nd/2025/117-nd-cp",
+        title_vi: `Khấu trừ tại nguồn NĐ ${withholdingDecreeShort} (${rateSpec.label_vi} · ${residency === "non_resident" ? "Không cư trú" : "Cư trú"}): GTGT ${(vatRate * 100).toFixed(1)}% + TNCN ${(pitRate * 100).toFixed(1)}% = ${((vatRate + pitRate) * 100).toFixed(1)}%`,
+        title_en: `Decree ${withholdingDecreeShort} Withholding (${rateSpec.label_en} · ${residency === "non_resident" ? "Non-Resident" : "Resident"}): VAT ${(vatRate * 100).toFixed(1)}% + PIT ${(pitRate * 100).toFixed(1)}% = ${((vatRate + pitRate) * 100).toFixed(1)}%`,
+        detail_vi: isPost2026Cutover
+          ? `Doanh thu gộp ${formatVnIndVnd(revenueVnd)} → Khấu trừ GTGT ${formatVnIndVnd(vatWithheldVnd)} + TNCN ${formatVnIndVnd(pitWithheldVnd)} = Tổng thuế ${formatVnIndVnd(totalWithheldVnd)} → Thực nhận người bán ${formatVnIndVnd(netSellerPayoutVnd)}. Áp dụng Điều 43–46 NĐ 252/2026/NĐ-CP (Điều 74(3)(d) thay thế NĐ 117/2025/NĐ-CP); giao dịch không xác định được hàng hóa/dịch vụ áp mức cao nhất theo Điều 44(2)(b) (GTGT 5% + TNCN 2% cư trú / 5% không cư trú).`
+          : `Doanh thu gộp ${formatVnIndVnd(revenueVnd)} → Khấu trừ GTGT ${formatVnIndVnd(vatWithheldVnd)} + TNCN ${formatVnIndVnd(pitWithheldVnd)} = Tổng thuế ${formatVnIndVnd(totalWithheldVnd)} → Thực nhận người bán ${formatVnIndVnd(netSellerPayoutVnd)} (theo NĐ ${withholdingDecreeLabel}).`,
+        detail_en: isPost2026Cutover
+          ? `Gross revenue ${formatVnIndVnd(revenueVnd)} → VAT withheld ${formatVnIndVnd(vatWithheldVnd)} + PIT withheld ${formatVnIndVnd(pitWithheldVnd)} = Total tax ${formatVnIndVnd(totalWithheldVnd)} → Net seller payout ${formatVnIndVnd(netSellerPayoutVnd)}. Governed by Decree 252/2026/NĐ-CP Arts. 43–46 (Art. 74(3)(d) replacing Decree 117/2025/NĐ-CP); unclassified goods/services default to the highest rate under Art. 44(2)(b) (5% VAT + 2% resident / 5% non-resident PIT).`
+          : `Gross revenue ${formatVnIndVnd(revenueVnd)} → VAT withheld ${formatVnIndVnd(vatWithheldVnd)} + PIT withheld ${formatVnIndVnd(pitWithheldVnd)} = Total tax ${formatVnIndVnd(totalWithheldVnd)} → Net seller payout ${formatVnIndVnd(netSellerPayoutVnd)} (under Decree ${withholdingDecreeLabel}).`,
+        uri: withholdingDecreeUri,
+      });
+    }
+
+    if (isPost2026Cutover) {
+      checks.push({
+        id: "ecommerce_governance_regime",
+        status: "ALLOW",
+        title_vi: "Quản lý sàn TMĐT (từ 2026-07-01): Luật TMĐT 122/2025/QH15 & NĐ 248/2026/NĐ-CP",
+        title_en: "E-Commerce Governance (from 2026-07-01): E-Commerce Law 122/2025/QH15 & Decree 248/2026/NĐ-CP",
+        detail_vi: `Luật Thương mại điện tử 122/2025/QH15 và Nghị định 248/2026/NĐ-CP có hiệu lực từ 2026-07-01 (thay thế NĐ 52/2013/NĐ-CP & NĐ 85/2021/NĐ-CP). Lưu ý Điều 53 NĐ 248/2026/NĐ-CP quy định chuyển tiếp đến hết 2027-06-30 đối với các nền tảng đã được xác nhận trước 2026-07-01${inDecree248Transition ? " (đang trong giai đoạn chuyển tiếp Điều 53)." : " (đã kết thúc giai đoạn chuyển tiếp Điều 53)."}`,
+        detail_en: `E-Commerce Law 122/2025/QH15 and Decree 248/2026/NĐ-CP take effect on 2026-07-01 (replacing Decrees 52/2013/NĐ-CP & 85/2021/NĐ-CP). Note Decree 248/2026/NĐ-CP Art. 53 transition through 2027-06-30 for pre-2026-07-01 confirmed platforms${inDecree248Transition ? " (currently within the Art. 53 transition window)." : " (Art. 53 transition window has ended)."}`,
+        uri: "vn/nd/2026/248-nd-cp/art-53",
+      });
+    } else {
+      checks.push({
+        id: "ecommerce_governance_regime",
+        status: "ALLOW",
+        title_vi: "Quản lý sàn TMĐT (trước 2026-07-01): NĐ 52/2013/NĐ-CP & NĐ 85/2021/NĐ-CP",
+        title_en: "E-Commerce Governance (pre-2026-07-01): Decrees 52/2013/NĐ-CP & 85/2021/NĐ-CP",
+        detail_vi: "Đăng ký sàn TMĐT Bộ Công Thương (online.gov.vn) và định danh người bán áp dụng NĐ 52/2013/NĐ-CP (sửa đổi bởi NĐ 85/2021/NĐ-CP) đến hết 2026-06-30 (từ 2026-07-01 chuyển sang Luật 122/2025/QH15 & NĐ 248/2026/NĐ-CP).",
+        detail_en: "MOIT marketplace registration (online.gov.vn) and seller KYC operate under Decree 52/2013/NĐ-CP (amended by Decree 85/2021/NĐ-CP) through 2026-06-30 (superseded on 2026-07-01 by Law 122/2025/QH15 & Decree 248/2026/NĐ-CP).",
+        uri: "vn/nd/2013/52-nd-cp",
       });
     }
 
@@ -19006,6 +19161,55 @@
         ? "WARN"
         : "ALLOW";
 
+    const legalBasis = isPost2026Cutover
+      ? rateSpec.excluded
+        ? [
+            "vn/nd/2026/252-nd-cp",
+            "vn/nd/2026/252-nd-cp/art-74/cl-3/pt-d",
+            "vn/luat/2025/108-2025-qh15",
+            "vn/luat/2025/122-2025-qh15",
+            "vn/nd/2026/248-nd-cp",
+            "vn/nd/2026/248-nd-cp/art-53",
+            "vn/luat/2024/48-2024-qh15",
+            einvoiceDecreeUri,
+          ]
+        : [
+            "vn/nd/2026/252-nd-cp",
+            "vn/nd/2026/252-nd-cp/art-43",
+            "vn/nd/2026/252-nd-cp/art-44/cl-2/pt-b",
+            "vn/nd/2026/252-nd-cp/art-74/cl-3/pt-d",
+            "vn/luat/2025/108-2025-qh15",
+            "vn/luat/2025/122-2025-qh15",
+            "vn/nd/2026/248-nd-cp",
+            "vn/nd/2026/248-nd-cp/art-53",
+            "vn/luat/2024/48-2024-qh15",
+            einvoiceDecreeUri,
+          ]
+      : isPostCutover
+        ? [
+            "vn/nd/2025/117-nd-cp",
+            "vn/luat/2024/56-2024-qh15",
+            "vn/luat/2024/48-2024-qh15",
+            "vn/nd/2013/52-nd-cp",
+            "vn/nd/2021/85-nd-cp",
+            einvoiceDecreeUri,
+          ]
+        : rateSpec.excluded
+          ? [einvoiceDecreeUri, "vn/luat/2019/38-2019-qh14", "vn/nd/2013/52-nd-cp", "vn/nd/2021/85-nd-cp"]
+          : ["vn/tt/2021/40-tt-btc", einvoiceDecreeUri, "vn/nd/2013/52-nd-cp", "vn/nd/2021/85-nd-cp"];
+
+    const cutoverNoteVi = isPost2026Cutover
+      ? `Từ 2026-07-01: Khấu trừ thuế sàn áp dụng NĐ 252/2026/NĐ-CP (Điều 43–46; Điều 44(2)(b) áp mức cao nhất nếu không phân loại được; Điều 74(3)(d) thay thế NĐ 117/2025/NĐ-CP) · Quản lý TMĐT áp dụng Luật 122/2025/QH15 & NĐ 248/2026/NĐ-CP (thay thế NĐ 52/2013 & 85/2021; chuyển tiếp Điều 53 đến 2027-06-30 cho sàn đã xác nhận trước 2026-07-01) · HĐĐT áp dụng NĐ ${einvoiceDecreeLabel}.`
+      : isPostCutover
+        ? `Giai đoạn 2025-07-01 → 2026-06-30: Khấu trừ thuế sàn áp dụng NĐ 117/2025/NĐ-CP · Quản lý TMĐT áp dụng NĐ 52/2013/NĐ-CP & NĐ 85/2021/NĐ-CP · HĐĐT áp dụng NĐ ${einvoiceDecreeLabel} (từ 2026-07-01 chuyển sang NĐ 252/2026/NĐ-CP, Luật 122/2025/QH15, NĐ 248/2026/NĐ-CP & NĐ 254/2026/NĐ-CP).`
+        : `Trước 2025-07-01: Chưa áp dụng khấu trừ tại nguồn theo NĐ 117/2025/NĐ-CP · Quản lý TMĐT áp dụng NĐ 52/2013/NĐ-CP & NĐ 85/2021/NĐ-CP · HĐĐT áp dụng NĐ ${einvoiceDecreeLabel}.`;
+
+    const cutoverNoteEn = isPost2026Cutover
+      ? `Effective 2026-07-01: Platform withholding governed by Decree 252/2026/NĐ-CP (Arts. 43–46; Art. 44(2)(b) highest-rate fallback for unclassified goods/services; Art. 74(3)(d) replacing Decree 117/2025/NĐ-CP) · E-commerce governance under Law 122/2025/QH15 & Decree 248/2026/NĐ-CP (replacing Decrees 52/2013 & 85/2021; Art. 53 transition through 2027-06-30 for pre-2026-07-01 confirmed platforms) · E-invoices under Decree ${einvoiceDecreeLabel}.`
+      : isPostCutover
+        ? `Window 2025-07-01 → 2026-06-30: Platform withholding governed by Decree 117/2025/NĐ-CP · E-commerce governance under Decrees 52/2013/NĐ-CP & 85/2021/NĐ-CP · E-invoices under Decree ${einvoiceDecreeLabel} (superseded on 2026-07-01 by Decree 252/2026/NĐ-CP, Law 122/2025/QH15, Decree 248/2026/NĐ-CP & Decree 254/2026/NĐ-CP).`
+        : `Pre-2025-07-01: Decree 117/2025/NĐ-CP platform withholding not yet in force · E-commerce governance under Decrees 52/2013/NĐ-CP & 85/2021/NĐ-CP · E-invoices under Decree ${einvoiceDecreeLabel}.`;
+
     return {
       domain: "ecommerce_tax",
       gate,
@@ -19014,6 +19218,16 @@
       residency,
       payment_enabled: paymentEnabled,
       is_post_cutover: isPostCutover,
+      is_post_2026_cutover: isPost2026Cutover,
+      in_decree_248_transition: inDecree248Transition,
+      withholding_regime: isPost2026Cutover
+        ? "252/2026/NĐ-CP"
+        : isPostCutover
+          ? "117/2025/NĐ-CP"
+          : "pre_117_2025",
+      ecommerce_governance_regime: isPost2026Cutover
+        ? "122/2025/QH15 & 248/2026/NĐ-CP"
+        : "52/2013/NĐ-CP & 85/2021/NĐ-CP",
       withholding_applies: withholdingApplies,
       gross_revenue_vnd: revenueVnd,
       vat_rate: vatRate,
@@ -19026,12 +19240,12 @@
       summary_vi: rateSpec.excluded
         ? `Doanh nghiệp có MST loại trừ khấu trừ sàn TMĐT (0 VND) — chuyển sang Cổng HĐĐT (${einvoiceDecreeLabel}) & đối chiếu MST.`
         : withholdingApplies
-          ? `Khấu trừ tổng ${formatVnIndVnd(totalWithheldVnd)} (GTGT ${formatVnIndVnd(vatWithheldVnd)} + TNCN ${formatVnIndVnd(pitWithheldVnd)}) · Người bán thực nhận ${formatVnIndVnd(netSellerPayoutVnd)}.`
+          ? `Khấu trừ tổng ${formatVnIndVnd(totalWithheldVnd)} (GTGT ${formatVnIndVnd(vatWithheldVnd)} + TNCN ${formatVnIndVnd(pitWithheldVnd)}) theo NĐ ${withholdingDecreeLabel} · Người bán thực nhận ${formatVnIndVnd(netSellerPayoutVnd)}.`
           : `Không phát sinh khấu trừ tại nguồn (0 VND) — người bán tự kê khai và nộp thuế theo quy định.`,
       summary_en: rateSpec.excluded
         ? `Corporate MST seller excluded from platform withholding (0 VND) — route to E-Invoice Gate (${einvoiceDecreeLabel}) & MST status check.`
         : withholdingApplies
-          ? `Withhold ${formatVnIndVnd(totalWithheldVnd)} total (VAT ${formatVnIndVnd(vatWithheldVnd)} + PIT ${formatVnIndVnd(pitWithheldVnd)}) · Net seller payout ${formatVnIndVnd(netSellerPayoutVnd)}.`
+          ? `Withhold ${formatVnIndVnd(totalWithheldVnd)} total (VAT ${formatVnIndVnd(vatWithheldVnd)} + PIT ${formatVnIndVnd(pitWithheldVnd)}) under Decree ${withholdingDecreeLabel} · Net seller payout ${formatVnIndVnd(netSellerPayoutVnd)}.`
           : `No platform withholding applies (0 VND) — seller must self-declare and remit tax.`,
       metrics: [
         {
@@ -19060,13 +19274,9 @@
         },
       ],
       checks,
-      legal_basis: isPostCutover
-        ? ["vn/nd/2025/117-nd-cp", "vn/luat/2024/56-2024-qh15", "vn/luat/2024/48-2024-qh15", einvoiceDecreeUri]
-        : rateSpec.excluded
-          ? [einvoiceDecreeUri, "vn/luat/2019/38-2019-qh14"]
-          : ["vn/tt/2021/40-tt-btc", einvoiceDecreeUri],
-      cutover_note_vi: `Nghị định 117/2025/NĐ-CP hiệu lực từ 2025-07-01 · Hóa đơn điện tử áp dụng NĐ ${einvoiceDecreeLabel} (254/2026 thay thế 70/2025 từ 2026-07-01).`,
-      cutover_note_en: `Decree 117/2025/NĐ-CP effective 2025-07-01 · E-invoices governed by Decree ${einvoiceDecreeLabel} (254/2026 supersedes 70/2025 on 2026-07-01).`,
+      legal_basis: legalBasis,
+      cutover_note_vi: cutoverNoteVi,
+      cutover_note_en: cutoverNoteEn,
     };
   }
 
@@ -19129,7 +19339,10 @@
       },
       ecommerce_tax: {
         asOfDate: activeAsOf,
-        query: "sàn thương mại điện tử khấu trừ nộp thuế thay 117/2025/NĐ-CP",
+        query:
+          activeAsOf >= VN_IND_ECOMMERCE_2026_CUTOVER_DATE
+            ? "sàn thương mại điện tử khấu trừ nộp thuế thay 252/2026/NĐ-CP 122/2025/QH15 248/2026/NĐ-CP"
+            : "sàn thương mại điện tử khấu trừ nộp thuế thay 117/2025/NĐ-CP 52/2013/NĐ-CP",
         domains: ["tax", "e-commerce", "e-invoices"],
         mcpTool: evalResult?.category === "corporate" ? "check_business_risk" : "check_effectiveness",
         mcpArgs:
@@ -19231,6 +19444,21 @@
     };
   }
 
+  function ensureVnIndEcUnclassifiedOption(ecCatEl) {
+    if (!ecCatEl) return;
+    let opt = ecCatEl.querySelector('option[value="unclassified"]');
+    if (!opt) {
+      opt = el(
+        "option",
+        { value: "unclassified", "data-i18n": "vnIndEcCatUnclassified" },
+        t("vnIndEcCatUnclassified")
+      );
+      ecCatEl.append(opt);
+    } else {
+      opt.textContent = t("vnIndEcCatUnclassified");
+    }
+  }
+
   function applyVnIndustryPreset(presetId, shouldRender = true) {
     const preset = VN_IND_PRESETS[presetId];
     if (!preset) return;
@@ -19242,6 +19470,9 @@
       const node = document.getElementById(id);
       if (node && val !== undefined) node.value = String(val);
     };
+    if (preset.domain === "ecommerce_tax") {
+      ensureVnIndEcUnclassifiedOption(document.getElementById("vn-ind-ec-category"));
+    }
     if (preset.domain === "real_estate") {
       setVal("vn-ind-re-contract-date", v.contractDate);
       setVal("vn-ind-re-developer-type", v.developerType);
@@ -19315,6 +19546,7 @@
     const ecResEl = document.getElementById("vn-ind-ec-residency");
     const ecResHintEl = document.getElementById("vn-ind-ec-res-hint");
     if (ecCatEl && ecResEl) {
+      ensureVnIndEcUnclassifiedOption(ecCatEl);
       const isCorp = ecCatEl.value === "corporate";
       ecResEl.disabled = isCorp;
       if (ecResHintEl) {
@@ -26156,6 +26388,8 @@
     STAT_CAL_TRANSITIONS,
     STAT_CAL_PRESETS,
     buildPortalVietnamHolidayMap,
+    resolvePortalOperativeTaxLaw,
+    resolvePortalTaxImplementingDecree,
     rolloverStatutoryTaxForward,
     resolveStatutoryLastWorkingDay,
     generatePortalStatutorySchedule,

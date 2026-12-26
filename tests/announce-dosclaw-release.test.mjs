@@ -8,13 +8,17 @@ import { fileURLToPath } from "node:url";
 
 import {
   DEFAULT_BASE_URL,
+  DEFAULT_TIMEOUT_MS,
   LINKS,
   MAX_CHANGELOG_CHARS,
+  MAX_TIMEOUT_MS,
+  MIN_TIMEOUT_MS,
   SESSION_USER,
   announceRelease,
   buildAnnouncementPrompt,
   buildDefaultIdempotencyKey,
   extractChangelogSection,
+  getUsageText,
   parseArgs,
   redactSecrets,
   validateAgentId,
@@ -23,6 +27,7 @@ import {
   validateIdempotencyKey,
   validateMode,
   validateReleaseTag,
+  validateTimeoutMs,
 } from "../scripts/announce-dosclaw-release.mjs";
 import { parseSimpleYaml } from "../scripts/build-docs-site.mjs";
 
@@ -266,6 +271,19 @@ describe("Strict validation & HTTPS pinning", () => {
     assert.equal(validateMode(""), "auto");
     assert.equal(validateMode(undefined), "auto");
     assert.throws(() => validateMode("publish"), /Invalid mode/);
+  });
+
+  it("uses 300_000 ms default timeout and 600_000 ms max timeout for multi-channel synchronous turns", () => {
+    assert.equal(DEFAULT_TIMEOUT_MS, 300_000);
+    assert.equal(MAX_TIMEOUT_MS, 600_000);
+    assert.equal(parseArgs([]).timeoutMs, 300_000);
+    assert.equal(validateTimeoutMs(undefined), 300_000);
+    assert.equal(validateTimeoutMs(""), 300_000);
+    assert.equal(validateTimeoutMs(300_000), 300_000);
+    assert.equal(validateTimeoutMs(600_000), 600_000);
+    assert.throws(() => validateTimeoutMs(MIN_TIMEOUT_MS - 1), /--timeout-ms/);
+    assert.throws(() => validateTimeoutMs(MAX_TIMEOUT_MS + 1), /--timeout-ms/);
+    assert.match(getUsageText(), /default:\s*300000/);
   });
 
   it("pins --base-url strictly to https://api.dos.ai unless --allow-loopback-for-test is set", () => {
@@ -911,6 +929,12 @@ describe("GitHub Actions workflow contract & security for DOS Claw release annou
       /if:\s*always\(\)\s*&&\s*!cancelled\(\)\s*&&\s*needs\.github-release\.result == 'success'\s*&&\s*\(needs\.publish-npm\.result == 'success' \|\| needs\.publish-npm\.result == 'skipped'\)\s*&&\s*\(needs\.publish-pypi\.result == 'success' \|\| needs\.publish-pypi\.result == 'skipped'\)\s*&&\s*vars\.ENABLE_DOSCLAW_RELEASE_ANNOUNCE == 'true'/
     );
     assert.match(block, /continue-on-error:\s*true/);
+    const timeoutMatch = block.match(/timeout-minutes:\s*(\d+)/);
+    assert.ok(timeoutMatch, "announce-dosclaw job in release.yml must set timeout-minutes");
+    assert.ok(
+      Number(timeoutMatch[1]) >= 8,
+      `Expected release.yml announce-dosclaw timeout-minutes >= 8 for 300s request, got ${timeoutMatch[1]}`
+    );
     assert.match(block, /contents:\s*read/);
     assert.doesNotMatch(block, /contents:\s*write/);
     assert.doesNotMatch(block, /id-token:\s*write/);
@@ -944,6 +968,10 @@ describe("GitHub Actions workflow contract & security for DOS Claw release annou
 
     const job = wf.jobs?.["announce-dosclaw"];
     assert.ok(job, "announce-dosclaw job must exist");
+    assert.ok(
+      Number(job["timeout-minutes"]) >= 8,
+      `Expected announce-dosclaw-release.yml timeout-minutes >= 8 for 300s request, got ${job["timeout-minutes"]}`
+    );
     assert.deepEqual(job.permissions, { contents: "read" });
 
     for (const step of job.steps ?? []) {
