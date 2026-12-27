@@ -613,6 +613,13 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     );
     assert.equal(warnReport.invoice_results[0].cashless_gate.cashless_proof_required, "mandatory");
 
+    // The taskpane runs samples at today's date, so the [WARN] sample must stay WARN after 2026-07-01.
+    const warnAfterCutover = await auditEmailCompliance(SAMPLE_EMAILS.warn_cashless_5m, {
+      offline: true,
+      asOfDate: "2026-07-01",
+    });
+    assert.equal(warnAfterCutover.overall_verdict, "WARN");
+
     const allowReport = await auditEmailCompliance(SAMPLE_EMAILS.allow_compliant_contract, {
       offline: true,
       asOfDate: "2026-02-01",

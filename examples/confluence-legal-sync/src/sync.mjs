@@ -169,6 +169,7 @@ const OFFLINE_EINVOICE_STATUTES = Object.freeze([
   }),
   Object.freeze({
     docNumber: "01/VBHN-BTC",
+    consolidates: "123/2020/NĐ-CP",
     uris: Object.freeze(["vn/vbhn/2024/01-vbhn-btc"]),
     validRange: Object.freeze(["2024-01-01", DECREE_254_2026_EFFECTIVE_DATE]),
   }),
@@ -189,7 +190,7 @@ function resolveOfflineEinvoiceStatute(uri, asOfDate) {
   );
   if (!statute) return null;
 
-  const { docNumber, validRange, amendedFrom } = statute;
+  const { docNumber, consolidates, validRange, amendedFrom } = statute;
   const [start, end] = validRange;
   if (asOfDate < start) {
     return {
@@ -199,11 +200,12 @@ function resolveOfflineEinvoiceStatute(uri, asOfDate) {
     };
   }
   if (end && asOfDate >= end) {
+    const subject = consolidates ? `underlying decree ${consolidates} ` : "";
     return {
       status: "expired",
       validRange,
       driftSummary:
-        `[expired] ${docNumber}: Offline dry-run sample — expired (Hết hiệu lực), replaced by 254/2026/NĐ-CP ` +
+        `[expired] ${docNumber}: Offline dry-run sample — ${subject}expired (Hết hiệu lực), replaced by 254/2026/NĐ-CP ` +
         `(vn/nd/2026/254-nd-cp) effective ${end}; Art. 44(2) paper-receipt transitional exception applies through 2026-12-31.`,
     };
   }
