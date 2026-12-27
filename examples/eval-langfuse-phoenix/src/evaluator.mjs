@@ -661,10 +661,21 @@ export function verifyCitationOffline(request) {
     }
     const primary = OFFLINE_PRIMARY_STATUTES[knownVbhn.primary_key];
     const primaryEval = evaluatePrimaryStatuteAtDate(primary, asOf);
+    const vbhnNotYet = primaryEval.isNotYet || asOf < "2024-01-01";
+    const vbhnEffectiveOnDate = !vbhnNotYet && !primaryEval.isExpired;
+    const vbhnEffStatus = vbhnNotYet
+      ? "not_yet_effective"
+      : primaryEval.isExpired
+        ? "expired"
+        : "effective";
+    const vbhnWarnings = [VBHN_WARNING_TEXT.vi, ...primaryEval.warnings];
+    if (vbhnNotYet && !primaryEval.isNotYet) {
+      vbhnWarnings.push(`${knownVbhn.doc_number} chưa có hiệu lực trước ngày 2024-01-01.`);
+    }
     return {
-      verdict: primaryEval.isEffectiveOnDate ? "supported" : "expired",
+      verdict: vbhnEffectiveOnDate ? "supported" : "expired",
       citation_exists: true,
-      effective_on_date: primaryEval.isEffectiveOnDate,
+      effective_on_date: vbhnEffectiveOnDate,
       evidence_pack: {
         query_as_of_date: asOf,
         answer_mode: "knowledge",
@@ -677,7 +688,7 @@ export function verifyCitationOffline(request) {
             doc_type: "vbhn",
             quality_tier: "silver",
             title: knownVbhn.title,
-            effectiveness_at_date: primaryEval.isExpired ? "expired" : "effective",
+            effectiveness_at_date: vbhnEffStatus,
             valid_range: ["2024-01-01", primary.superseded_from || null],
             excerpt: knownVbhn.title,
             official_url: knownVbhn.official_url,
@@ -688,7 +699,7 @@ export function verifyCitationOffline(request) {
           primaryEval.evidenceItem,
         ],
         wiki_context: [],
-        warnings: [VBHN_WARNING_TEXT.vi, ...primaryEval.warnings],
+        warnings: vbhnWarnings,
       },
     };
   }

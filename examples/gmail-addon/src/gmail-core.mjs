@@ -1080,10 +1080,11 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
 
     if (upper === "01/VBHN-BTC") {
       const primaryNotYet = asOf < DECREE_123_2020_EFFECTIVE_DATE;
+      const vbhnNotYet = primaryNotYet || asOf < "2024-01-01";
       const primaryExpired = asOf >= DECREE_254_2026_EFFECTIVE_DATE;
       const primaryAmended =
         !primaryNotYet && !primaryExpired && asOf >= DECREE_70_2025_EFFECTIVE_DATE;
-      const primaryEffective = !primaryNotYet && !primaryExpired;
+      const vbhnEffective = !vbhnNotYet && !primaryExpired;
       const primaryEffStatus = primaryNotYet
         ? "not_yet_effective"
         : primaryExpired
@@ -1091,6 +1092,11 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
           : primaryAmended
             ? "amended"
             : "effective";
+      const vbhnEffStatus = vbhnNotYet
+        ? "not_yet_effective"
+        : primaryExpired
+          ? "expired"
+          : "effective";
       const warnings = [VBHN_WARNING_TEXT.vi];
       if (primaryExpired) {
         warnings.push(
@@ -1098,14 +1104,16 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
         );
       } else if (primaryNotYet) {
         warnings.push("Văn bản gốc Nghị định 123/2020/NĐ-CP chưa có hiệu lực trước ngày 2022-07-01.");
+      } else if (vbhnNotYet) {
+        warnings.push("01/VBHN-BTC chưa có hiệu lực trước ngày 2024-01-01.");
       }
       return {
         ok: true,
         status: 200,
         data: {
-          verdict: primaryEffective ? "supported" : "expired",
+          verdict: vbhnEffective ? "supported" : "expired",
           citation_exists: true,
-          effective_on_date: primaryEffective,
+          effective_on_date: vbhnEffective,
           evidence_pack: {
             query_as_of_date: asOf,
             answer_mode: "knowledge",
@@ -1116,7 +1124,7 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
                 doc_type: "vbhn",
                 node_uri: "vn/vbhn/2024/01-vbhn-btc",
                 title: `Văn bản hợp nhất ${docNum} (tài liệu biên tập tham khảo)`,
-                effectiveness_at_date: primaryExpired ? "expired" : "effective",
+                effectiveness_at_date: vbhnEffStatus,
                 official_url: "https://luat.app/vn/vbhn/2024/01-vbhn-btc",
               },
               {
@@ -1477,6 +1485,7 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
       uri === "vn/vbhn/2024/01-vbhn-btc" ||
       uri.startsWith("vn/vbhn/2024/01-vbhn-btc/")
     ) {
+      const notYet = asOf < "2024-01-01";
       const expired = asOf >= DECREE_254_2026_EFFECTIVE_DATE;
       return {
         ok: true,
@@ -1484,7 +1493,11 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
         data: {
           uri,
           as_of_date: asOf,
-          effectiveness_status: expired ? "expired" : "effective",
+          effectiveness_status: notYet
+            ? "not_yet_effective"
+            : expired
+              ? "expired"
+              : "effective",
           valid_range: ["2024-01-01", DECREE_254_2026_EFFECTIVE_DATE],
           modifying_edges: expired
             ? [
@@ -1496,12 +1509,14 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
                 },
               ]
             : [],
-          warnings: expired
-            ? [
-                VBHN_WARNING_TEXT.vi,
-                "Văn bản gốc Nghị định 123/2020/NĐ-CP đã hết hiệu lực từ 2026-07-01 (thay thế bởi Nghị định 254/2026/NĐ-CP; ngoại lệ chuyển tiếp biên lai giấy tại Điều 44(2) đến hết 2026-12-31).",
-              ]
-            : [VBHN_WARNING_TEXT.vi],
+          warnings: notYet
+            ? [VBHN_WARNING_TEXT.vi, "01/VBHN-BTC chưa có hiệu lực trước ngày 2024-01-01."]
+            : expired
+              ? [
+                  VBHN_WARNING_TEXT.vi,
+                  "Văn bản gốc Nghị định 123/2020/NĐ-CP đã hết hiệu lực từ 2026-07-01 (thay thế bởi Nghị định 254/2026/NĐ-CP; ngoại lệ chuyển tiếp biên lai giấy tại Điều 44(2) đến hết 2026-12-31).",
+                ]
+              : [VBHN_WARNING_TEXT.vi],
         },
       };
     }
