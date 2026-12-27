@@ -492,6 +492,78 @@ describe("Fail-Closed HOLD/WARN Classification & #545 Offline Parity", () => {
     assert.equal(beforeReport.procedure_results[0].has_drift_alert, false);
   });
 
+  it("enforces 2026-06-30 vs 2026-07-01 Decree 123/2020 & 70/2025 -> 254/2026/NĐ-CP cutover boundary", async () => {
+    const einvoiceEmail = {
+      body: [
+        "Căn cứ Nghị định 123/2020/NĐ-CP (vn/nd/2020/123-nd-cp), Nghị định 70/2025/NĐ-CP (vn/nd/2025/70-nd-cp)",
+        "và Nghị định 254/2026/NĐ-CP (vn/nd/2026/254-nd-cp). Thủ tục DVCQG: 1.004602.",
+      ].join("\n"),
+    };
+
+    const preCutover = await inspectEmailCompliance(einvoiceEmail, {
+      offline: true,
+      asOfDate: "2026-06-30",
+    });
+    const cite123Pre = preCutover.citation_results.find((c) => c.citedDocNumber === "123/2020/NĐ-CP");
+    assert.equal(cite123Pre.verdict, "supported");
+    assert.equal(cite123Pre.effective_on_date, true);
+    assert.equal(cite123Pre.operative_evidence[0].effectiveness_at_date, "amended");
+
+    const cite70Pre = preCutover.citation_results.find((c) => c.citedDocNumber === "70/2025/NĐ-CP");
+    assert.equal(cite70Pre.verdict, "supported");
+    assert.equal(cite70Pre.effective_on_date, true);
+
+    const eff123Pre = preCutover.effectiveness_results.find((e) => e.uri === "vn/nd/2020/123-nd-cp");
+    assert.equal(eff123Pre.effectiveness_status, "amended");
+    assert.equal(eff123Pre.decision, "WARN");
+
+    const eff254Pre = preCutover.effectiveness_results.find((e) => e.uri === "vn/nd/2026/254-nd-cp");
+    assert.equal(eff254Pre.effectiveness_status, "not_yet_effective");
+
+    const proc1004602Pre = preCutover.procedure_results.find((p) => p.procedure_code === "1.004602");
+    assert.equal(proc1004602Pre.has_drift_alert, false);
+
+    const postCutover = await inspectEmailCompliance(einvoiceEmail, {
+      offline: true,
+      asOfDate: "2026-07-01",
+    });
+    const cite123Post = postCutover.citation_results.find((c) => c.citedDocNumber === "123/2020/NĐ-CP");
+    assert.equal(cite123Post.verdict, "expired");
+    assert.equal(cite123Post.effective_on_date, false);
+    assert.equal(cite123Post.decision, "HOLD");
+    assert.ok(cite123Post.warnings.some((w) => w.includes("254/2026/NĐ-CP") && w.includes("44(2)")));
+
+    const cite70Post = postCutover.citation_results.find((c) => c.citedDocNumber === "70/2025/NĐ-CP");
+    assert.equal(cite70Post.verdict, "expired");
+    assert.equal(cite70Post.effective_on_date, false);
+    assert.equal(cite70Post.decision, "HOLD");
+    assert.ok(cite70Post.warnings.some((w) => w.includes("254/2026/NĐ-CP")));
+
+    const cite254Post = postCutover.citation_results.find((c) => c.citedDocNumber === "254/2026/NĐ-CP");
+    assert.equal(cite254Post.verdict, "supported");
+    assert.equal(cite254Post.effective_on_date, true);
+    assert.equal(cite254Post.decision, "ALLOW");
+
+    const eff123Post = postCutover.effectiveness_results.find((e) => e.uri === "vn/nd/2020/123-nd-cp");
+    assert.equal(eff123Post.effectiveness_status, "expired");
+    assert.equal(eff123Post.decision, "HOLD");
+    assert.ok(eff123Post.replaced_by.includes("vn/nd/2026/254-nd-cp"));
+
+    const eff70Post = postCutover.effectiveness_results.find((e) => e.uri === "vn/nd/2025/70-nd-cp");
+    assert.equal(eff70Post.effectiveness_status, "expired");
+    assert.equal(eff70Post.decision, "HOLD");
+    assert.ok(eff70Post.replaced_by.includes("vn/nd/2026/254-nd-cp"));
+
+    const eff254Post = postCutover.effectiveness_results.find((e) => e.uri === "vn/nd/2026/254-nd-cp");
+    assert.equal(eff254Post.effectiveness_status, "effective");
+    assert.equal(eff254Post.decision, "ALLOW");
+
+    const proc1004602Post = postCutover.procedure_results.find((p) => p.procedure_code === "1.004602");
+    assert.equal(proc1004602Post.has_drift_alert, true);
+    assert.equal(proc1004602Post.decision, "HOLD");
+    assert.ok(proc1004602Post.drifted_bases[0].drift_message.includes("254/2026/NĐ-CP"));
+  });
+
   it("classifies fail-closed citation & procedure edge cases", () => {
     assert.equal(classifyCitationVerification(null).decision, "HOLD");
     assert.equal(classifyCitationVerification({ citation_exists: false, verdict: "not_found" }).decision, "HOLD");

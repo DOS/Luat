@@ -621,6 +621,57 @@ describe("Obsidian citation parser, unclosed markers, temporal offline fixtures,
       post2025.citations.find((c) => c.procedureCode === "2.002043").status,
       "DRIFT_ALERT"
     );
+
+    // Boundary-date cutover for Decree 123/2020 & 70/2025 -> 254/2026/NĐ-CP (2026-06-30 vs 2026-07-01)
+    const einvoiceNote =
+      "Refs: `vn/nd/2020/123-nd-cp`, `vn/nd/2020/123-nd-cp/art-10`, `vn/nd/2025/70-nd-cp`, `vn/nd/2026/254-nd-cp`.";
+    const preCutover = await auditMarkdownNote({
+      relPath: "Einvoice.md",
+      content: einvoiceNote,
+      asOfDate: "2026-06-30",
+      offline: true,
+    });
+    const d123Pre = preCutover.citations.find((c) => c.canonicalUri === "vn/nd/2020/123-nd-cp");
+    assert.equal(d123Pre.status, "AMENDED");
+    assert.equal(d123Pre.effectivenessStatus, "amended");
+    assert.equal(d123Pre.superseded, false);
+    assert.equal(
+      preCutover.citations.find((c) => c.canonicalUri === "vn/nd/2020/123-nd-cp/art-10").status,
+      "AMENDED"
+    );
+    assert.equal(
+      preCutover.citations.find((c) => c.canonicalUri === "vn/nd/2025/70-nd-cp").status,
+      "VALID"
+    );
+    assert.equal(
+      preCutover.citations.find((c) => c.canonicalUri === "vn/nd/2026/254-nd-cp").status,
+      "NOT_YET_EFFECTIVE"
+    );
+
+    const postCutover = await auditMarkdownNote({
+      relPath: "Einvoice.md",
+      content: einvoiceNote,
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    const d123Post = postCutover.citations.find((c) => c.canonicalUri === "vn/nd/2020/123-nd-cp");
+    assert.equal(d123Post.status, "SUPERSEDED");
+    assert.equal(d123Post.effectivenessStatus, "expired");
+    assert.equal(d123Post.superseded, true);
+    assert.equal(d123Post.replacementDocNumber, "254/2026/NĐ-CP");
+    assert.equal(d123Post.replacementUri, "vn/nd/2026/254-nd-cp");
+    assert.ok(d123Post.warnings.some((w) => /Art\. 44\(2\)/.test(w) && /2026-12-31/.test(w)));
+
+    const d70Post = postCutover.citations.find((c) => c.canonicalUri === "vn/nd/2025/70-nd-cp");
+    assert.equal(d70Post.status, "SUPERSEDED");
+    assert.equal(d70Post.effectivenessStatus, "expired");
+    assert.equal(d70Post.replacementDocNumber, "254/2026/NĐ-CP");
+    assert.equal(d70Post.replacementUri, "vn/nd/2026/254-nd-cp");
+
+    assert.equal(
+      postCutover.citations.find((c) => c.canonicalUri === "vn/nd/2026/254-nd-cp").status,
+      "VALID"
+    );
   });
 });
 

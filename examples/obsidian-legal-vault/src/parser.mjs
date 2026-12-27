@@ -51,6 +51,36 @@ export const SUPERSEDED_DECREES = Object.freeze([
     messageVi:
       "Nghị định 01/2021/NĐ-CP đã hết hiệu lực và được thay thế bởi Nghị định 168/2025/NĐ-CP về đăng ký doanh nghiệp (hiệu lực từ 2025-07-01).",
   }),
+  Object.freeze({
+    docNumber: "123/2020/NĐ-CP",
+    canonicalUri: "vn/nd/2020/123-nd-cp",
+    uriAliases: Object.freeze(["vn/nd/2020/123-nd-cp", "vn/nd/2020/123-2020-nd-cp"]),
+    pattern: /123\/2020\/N[ĐD]-CP/giu,
+    replacementDocNumber: "254/2026/NĐ-CP",
+    replacementUri: "vn/nd/2026/254-nd-cp",
+    effectiveStartDate: "2022-07-01",
+    supersededEffectiveDate: "2026-07-01",
+    driftSeverity: "expired",
+    messageEn:
+      "Decree 123/2020/NĐ-CP expired and was replaced by Decree 254/2026/NĐ-CP on e-invoices and e-vouchers (effective 2026-07-01; Art. 44(2) paper-receipt transitional exception applies through 2026-12-31).",
+    messageVi:
+      "Nghị định 123/2020/NĐ-CP đã hết hiệu lực và được thay thế bởi Nghị định 254/2026/NĐ-CP về hóa đơn, chứng từ điện tử (hiệu lực từ 2026-07-01; ngoại lệ chuyển tiếp biên lai giấy tại Điều 44(2) đến hết 2026-12-31).",
+  }),
+  Object.freeze({
+    docNumber: "70/2025/NĐ-CP",
+    canonicalUri: "vn/nd/2025/70-nd-cp",
+    uriAliases: Object.freeze(["vn/nd/2025/70-nd-cp", "vn/nd/2025/70-2025-nd-cp"]),
+    pattern: /70\/2025\/N[ĐD]-CP/giu,
+    replacementDocNumber: "254/2026/NĐ-CP",
+    replacementUri: "vn/nd/2026/254-nd-cp",
+    effectiveStartDate: "2025-06-01",
+    supersededEffectiveDate: "2026-07-01",
+    driftSeverity: "expired",
+    messageEn:
+      "Decree 70/2025/NĐ-CP expired and was replaced by Decree 254/2026/NĐ-CP on e-invoices and e-vouchers (effective 2026-07-01; Art. 44(2) paper-receipt transitional exception applies through 2026-12-31).",
+    messageVi:
+      "Nghị định 70/2025/NĐ-CP đã hết hiệu lực và được thay thế bởi Nghị định 254/2026/NĐ-CP về hóa đơn, chứng từ điện tử (hiệu lực từ 2026-07-01; ngoại lệ chuyển tiếp biên lai giấy tại Điều 44(2) đến hết 2026-12-31).",
+  }),
 ]);
 
 const URI_CANDIDATE_RE =

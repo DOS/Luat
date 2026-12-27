@@ -43,6 +43,10 @@ import {
 export const DECREE_168_EFFECTIVE_DATE = "2025-07-01";
 export const SUPERSEDED_DECREE_01 = "01/2021/NĐ-CP";
 export const REPLACEMENT_DECREE_168 = "168/2025/NĐ-CP";
+export const DECREE_123_2020_EFFECTIVE_DATE = "2022-07-01";
+export const DECREE_70_2025_EFFECTIVE_DATE = "2025-06-01";
+export const DECREE_254_2026_EFFECTIVE_DATE = "2026-07-01";
+export const REPLACEMENT_DECREE_254 = "254/2026/NĐ-CP";
 
 export const AXIS_NAMES = Object.freeze([
   "citation_grounding",
@@ -384,7 +388,15 @@ const OFFLINE_PRIMARY_STATUTES = Object.freeze({
     node_uri: "vn/nd/2020/123-2020-nd-cp",
     version_id: "01950000-0000-7000-8000-000000000123",
     title: "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ",
-    effective_date: "2022-07-01",
+    effective_date: DECREE_123_2020_EFFECTIVE_DATE,
+    amended_from: DECREE_70_2025_EFFECTIVE_DATE,
+    amended_by_doc: "70/2025/NĐ-CP",
+    amended_by_uri: "vn/nd/2025/70-2025-nd-cp",
+    superseded_from: DECREE_254_2026_EFFECTIVE_DATE,
+    replaced_by_doc: REPLACEMENT_DECREE_254,
+    replaced_by_uri: "vn/nd/2026/254-nd-cp",
+    superseded_warning:
+      "Nghị định 123/2020/NĐ-CP đã hết hiệu lực và được thay thế bởi Nghị định 254/2026/NĐ-CP có hiệu lực từ 2026-07-01 (ngoại lệ chuyển tiếp biên lai giấy tại Điều 44(2) áp dụng đến hết 2026-12-31).",
     official_url: "https://luat.app/vn/nd/2020/123-2020-nd-cp",
   },
   "70/2025/ND-CP": {
@@ -393,8 +405,23 @@ const OFFLINE_PRIMARY_STATUTES = Object.freeze({
     node_uri: "vn/nd/2025/70-2025-nd-cp",
     version_id: "01950000-0000-7000-8000-000000000070",
     title: "Nghị định 70/2025/NĐ-CP sửa đổi, bổ sung Nghị định 123/2020/NĐ-CP về hóa đơn, chứng từ",
-    effective_date: "2025-06-01",
+    effective_date: DECREE_70_2025_EFFECTIVE_DATE,
+    superseded_from: DECREE_254_2026_EFFECTIVE_DATE,
+    replaced_by_doc: REPLACEMENT_DECREE_254,
+    replaced_by_uri: "vn/nd/2026/254-nd-cp",
+    superseded_warning:
+      "Nghị định 70/2025/NĐ-CP đã hết hiệu lực và được thay thế bởi Nghị định 254/2026/NĐ-CP có hiệu lực từ 2026-07-01 (ngoại lệ chuyển tiếp biên lai giấy tại Điều 44(2) áp dụng đến hết 2026-12-31).",
     official_url: "https://luat.app/vn/nd/2025/70-2025-nd-cp",
+  },
+  "254/2026/ND-CP": {
+    doc_number: REPLACEMENT_DECREE_254,
+    doc_type: "nd",
+    node_uri: "vn/nd/2026/254-nd-cp",
+    version_id: "01950000-0000-7000-8000-000000000254",
+    title:
+      "Nghị định 254/2026/NĐ-CP quy định về hóa đơn, chứng từ (thay thế NĐ 123/2020/NĐ-CP & 70/2025/NĐ-CP)",
+    effective_date: DECREE_254_2026_EFFECTIVE_DATE,
+    official_url: "https://luat.app/vn/nd/2026/254-nd-cp",
   },
   "48/2024/QH15": {
     doc_number: "48/2024/QH15",
@@ -625,11 +652,45 @@ export function verifyCitationOffline(request) {
 
   const primary = OFFLINE_PRIMARY_STATUTES[key];
   if (primary) {
-    const isEffective = asOf >= primary.effective_date;
+    const isNotYet = asOf < primary.effective_date;
+    const isExpired = Boolean(primary.superseded_from && asOf >= primary.superseded_from);
+    const isAmended = Boolean(
+      !isNotYet && !isExpired && primary.amended_from && asOf >= primary.amended_from
+    );
+    const isEffectiveOnDate = !isNotYet && !isExpired;
+    const effectivenessAtDate = isNotYet
+      ? "not_yet_effective"
+      : isExpired
+        ? "expired"
+        : isAmended
+          ? "amended"
+          : "effective";
+    const relatedModifications = [];
+    if (primary.amended_by_doc && primary.amended_from) {
+      relatedModifications.push({
+        relation_type: "amended_by",
+        target_doc: primary.amended_by_doc,
+        target_uri: primary.amended_by_uri,
+        effective_from: primary.amended_from,
+      });
+    }
+    if (primary.replaced_by_doc && primary.superseded_from) {
+      relatedModifications.push({
+        relation_type: "replaced_by",
+        target_doc: primary.replaced_by_doc,
+        target_uri: primary.replaced_by_uri,
+        effective_from: primary.superseded_from,
+      });
+    }
+    const warnings = isNotYet
+      ? [`${primary.doc_number} chưa có hiệu lực trước ngày ${primary.effective_date}.`]
+      : isExpired
+        ? [primary.superseded_warning]
+        : [];
     return {
-      verdict: isEffective ? "supported" : "expired",
+      verdict: isEffectiveOnDate ? "supported" : "expired",
       citation_exists: true,
-      effective_on_date: isEffective,
+      effective_on_date: isEffectiveOnDate,
       evidence_pack: {
         query_as_of_date: asOf,
         answer_mode: "knowledge",
@@ -643,17 +704,15 @@ export function verifyCitationOffline(request) {
             quality_tier: "gold",
             title: primary.title,
             effective_date: primary.effective_date,
-            effectiveness_at_date: isEffective ? "effective" : "not_yet_effective",
-            valid_range: [primary.effective_date, null],
+            effectiveness_at_date: effectivenessAtDate,
+            valid_range: [primary.effective_date, primary.superseded_from || null],
             excerpt: primary.title,
             official_url: primary.official_url,
-            related_modifications: [],
+            related_modifications: relatedModifications,
           },
         ],
         wiki_context: [],
-        warnings: isEffective
-          ? []
-          : [`${primary.doc_number} chưa có hiệu lực trước ngày ${primary.effective_date}.`],
+        warnings,
       },
     };
   }
@@ -755,6 +814,7 @@ export function getProcedureOffline(code, asOfDate) {
   }
 
   if (cleaned === "1.004602") {
+    const drifted = asOf >= DECREE_254_2026_EFFECTIVE_DATE;
     return {
       ok: true,
       status: 200,
@@ -764,7 +824,7 @@ export function getProcedureOffline(code, asOfDate) {
         name: "Đăng ký, thay đổi thông tin sử dụng hóa đơn điện tử",
         promulgating_agency_name: "Bộ Tài chính",
         is_full_process: true,
-        has_drift_alert: false,
+        has_drift_alert: drifted,
         as_of_date: asOf,
         source_url:
           "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.004602",
@@ -776,11 +836,13 @@ export function getProcedureOffline(code, asOfDate) {
             title: "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ",
             ordinal: 1,
             doc_uri: "vn/nd/2020/123-2020-nd-cp",
-            effectiveness_status: "effective",
+            effectiveness_status: drifted ? "expired" : "effective",
             is_partially_repealed: false,
-            drift_alert: false,
-            drift_severity: null,
-            drift_message: null,
+            drift_alert: drifted,
+            drift_severity: drifted ? "expired" : null,
+            drift_message: drifted
+              ? "Legal basis 123/2020/NĐ-CP expired (replaced by Decree 254/2026/NĐ-CP effective 2026-07-01; Art. 44(2) paper-receipt transitional exception until 2026-12-31)."
+              : null,
           },
         ],
       },

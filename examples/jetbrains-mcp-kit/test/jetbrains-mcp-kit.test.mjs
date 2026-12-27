@@ -361,7 +361,7 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
     const blankAsOfArgs = parseCliArgs(["--file", "doc.md", "--as-of", "", "--offline"]);
     assert.equal(blankAsOfArgs.asOfDate, null);
 
-    // 6. Unknown sub-article of an amended decree stays unverified offline (never verified: true)
+    // 6. Unknown sub-article of an amended decree stays unverified offline before 2026-07-01 cutover (never verified: true)
     const unknownAmendedSub = evaluateCitationOffline(
       {
         key: "uri:vn/nd/2020/123-nd-cp/art-999",
@@ -370,7 +370,7 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
         invalid: false,
         warnings: [],
       },
-      "2026-07-01"
+      "2026-06-30"
     );
     assert.equal(unknownAmendedSub.status, "OFFLINE_SYNTAX_OK");
     assert.equal(unknownAmendedSub.verified, false);
@@ -552,16 +552,80 @@ describe("JetBrains MCP Kit — Parser & Offline Audit (#545 parity)", () => {
     assert.equal(upperUriParsed.citations[0].status, "INVALID_URI");
     assert.equal(upperUriParsed.citations[0].invalid, true);
 
-    // 11. Console summary prints expired and amended counts explicitly
+    // 11. Console summary prints expired and amended counts explicitly (2026-06-30 amended vs 2026-07-01 superseded by 254/2026)
     const amendedSummaryOut = formatJetBrainsOutput(
       await auditText({
         content: "vn/nd/2020/123-nd-cp/art-10",
         filePath: "amended.md",
-        asOfDate: "2026-07-01",
+        asOfDate: "2026-06-30",
         offline: true,
       })
     );
     assert.match(amendedSummaryOut, /expired=0 amended=1/);
+
+    const superseded123SummaryOut = formatJetBrainsOutput(
+      await auditText({
+        content: "vn/nd/2020/123-nd-cp/art-10",
+        filePath: "superseded.md",
+        asOfDate: "2026-07-01",
+        offline: true,
+      })
+    );
+    assert.match(superseded123SummaryOut, /superseded=1 expired=0 amended=0/);
+  });
+
+  it("enforces 2026-06-30 vs 2026-07-01 Decree 123/2020 & 70/2025 -> 254/2026/NĐ-CP cutover boundary", () => {
+    const preCutover123 = evaluateCitationOffline(
+      { key: "uri:vn/nd/2020/123-nd-cp", kind: "canonical_uri", canonicalUri: "vn/nd/2020/123-nd-cp", invalid: false, warnings: [] },
+      "2026-06-30"
+    );
+    assert.equal(preCutover123.status, "AMENDED");
+    assert.equal(preCutover123.effectivenessStatus, "amended");
+    assert.equal(preCutover123.superseded, false);
+    assert.equal(preCutover123.verified, true);
+
+    const postCutover123 = evaluateCitationOffline(
+      { key: "uri:vn/nd/2020/123-nd-cp", kind: "canonical_uri", canonicalUri: "vn/nd/2020/123-nd-cp", invalid: false, warnings: [] },
+      "2026-07-01"
+    );
+    assert.equal(postCutover123.status, "SUPERSEDED");
+    assert.equal(postCutover123.effectivenessStatus, "expired");
+    assert.equal(postCutover123.superseded, true);
+    assert.equal(postCutover123.replacementDocNumber, "254/2026/NĐ-CP");
+    assert.equal(postCutover123.replacementUri, "vn/nd/2026/254-nd-cp");
+    assert.ok(postCutover123.warnings.some((w) => /Art\. 44\(2\)/.test(w) && /2026-12-31/.test(w)));
+
+    const preCutover70 = evaluateCitationOffline(
+      { key: "uri:vn/nd/2025/70-nd-cp", kind: "canonical_uri", canonicalUri: "vn/nd/2025/70-nd-cp", invalid: false, warnings: [] },
+      "2026-06-30"
+    );
+    assert.equal(preCutover70.status, "VALID");
+    assert.equal(preCutover70.effectivenessStatus, "effective");
+    assert.equal(preCutover70.superseded, false);
+
+    const postCutover70 = evaluateCitationOffline(
+      { key: "uri:vn/nd/2025/70-nd-cp", kind: "canonical_uri", canonicalUri: "vn/nd/2025/70-nd-cp", invalid: false, warnings: [] },
+      "2026-07-01"
+    );
+    assert.equal(postCutover70.status, "SUPERSEDED");
+    assert.equal(postCutover70.effectivenessStatus, "expired");
+    assert.equal(postCutover70.superseded, true);
+    assert.equal(postCutover70.replacementDocNumber, "254/2026/NĐ-CP");
+    assert.equal(postCutover70.replacementUri, "vn/nd/2026/254-nd-cp");
+
+    const preCutover254 = evaluateCitationOffline(
+      { key: "uri:vn/nd/2026/254-nd-cp", kind: "canonical_uri", canonicalUri: "vn/nd/2026/254-nd-cp", invalid: false, warnings: [] },
+      "2026-06-30"
+    );
+    assert.equal(preCutover254.status, "NOT_YET_EFFECTIVE");
+    assert.equal(preCutover254.effectivenessStatus, "not_yet_effective");
+
+    const postCutover254 = evaluateCitationOffline(
+      { key: "uri:vn/nd/2026/254-nd-cp", kind: "canonical_uri", canonicalUri: "vn/nd/2026/254-nd-cp", invalid: false, warnings: [] },
+      "2026-07-01"
+    );
+    assert.equal(postCutover254.status, "VALID");
+    assert.equal(postCutover254.effectivenessStatus, "effective");
   });
 });
 

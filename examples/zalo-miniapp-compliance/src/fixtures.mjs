@@ -752,11 +752,18 @@ export function getOfflineInvoiceRisk({
         doc_number: "48/2024/QH15",
         heading: "Luật Thuế giá trị gia tăng 2024 (hiệu lực 2025-07-01 — ngưỡng chứng từ thanh toán không dùng tiền mặt 5.000.000 VNĐ)",
       },
-      {
-        node_uri: "vn/nd/2020/123-nd-cp",
-        doc_number: "123/2020/NĐ-CP",
-        heading: "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ",
-      },
+      invoiceDate >= "2026-07-01"
+        ? {
+            node_uri: "vn/nd/2026/254-nd-cp",
+            doc_number: "254/2026/NĐ-CP",
+            heading:
+              "Nghị định 254/2026/NĐ-CP quy định về hóa đơn, chứng từ (thay thế NĐ 123/2020/NĐ-CP & 70/2025/NĐ-CP từ 2026-07-01; ngoại lệ chuyển tiếp biên lai giấy Điều 44(2) đến 2026-12-31)",
+          }
+        : {
+            node_uri: "vn/nd/2020/123-nd-cp",
+            doc_number: "123/2020/NĐ-CP",
+            heading: "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ",
+          },
       {
         node_uri: "vn/nd/2020/125-nd-cp",
         doc_number: "125/2020/NĐ-CP",

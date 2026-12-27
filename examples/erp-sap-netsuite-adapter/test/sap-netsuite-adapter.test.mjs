@@ -1303,6 +1303,46 @@ describe("Offline dry-run pipeline & CLI (#545 Decree 168/2025/NĐ-CP + DVCQG 1.
     );
     assert.equal(report.webhook_results[1].erp_action.action, "HOLD_VENDOR");
     assert.equal(report.webhook_results[1].erp_action.block_posting, true);
+
+    // Boundary-date e-invoice statutory citation cutover: 2026-06-30 (123/2020 & 70/2025) vs 2026-07-01 (254/2026)
+    const cutoverReport = await runCompliancePipeline({
+      manifest: {
+        sap_b1_records: [
+          {
+            ObjectType: "PurchaseInvoices",
+            DocEntry: 901,
+            DocNum: 901,
+            CardCode: "V-PRE",
+            CardName: "Pre Cutover Vendor",
+            FederalTaxID: "0312345678",
+            DocDate: "2026-06-30",
+            DocCurrency: "VND",
+            DocTotal: 10000000,
+          },
+          {
+            ObjectType: "PurchaseInvoices",
+            DocEntry: 902,
+            DocNum: 902,
+            CardCode: "V-POST",
+            CardName: "Post Cutover Vendor",
+            FederalTaxID: "0312345678",
+            DocDate: "2026-07-01",
+            DocCurrency: "VND",
+            DocTotal: 10000000,
+          },
+        ],
+      },
+      offline: true,
+      asOfDate: "2026-07-01",
+    });
+    const preCitations = cutoverReport.sap_b1_results[0].gate.statutory_citations;
+    assert.ok(preCitations.some((c) => c.doc_number === "123/2020/NĐ-CP"));
+    assert.ok(preCitations.some((c) => c.doc_number === "70/2025/NĐ-CP"));
+    assert.ok(!preCitations.some((c) => c.doc_number === "254/2026/NĐ-CP"));
+
+    const postCitations = cutoverReport.sap_b1_results[1].gate.statutory_citations;
+    assert.ok(postCitations.some((c) => c.doc_number === "254/2026/NĐ-CP" && c.node_uri === "vn/nd/2026/254-nd-cp"));
+    assert.ok(!postCitations.some((c) => c.doc_number === "123/2020/NĐ-CP"));
   });
 
   it("parses CLI args, rejects invalid --as-of, and runs `node src/cli.mjs --offline --json` cleanly", () => {
