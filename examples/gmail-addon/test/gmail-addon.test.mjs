@@ -565,20 +565,35 @@ describe("Fail-Closed HOLD/WARN Classification & #545 Offline Parity", () => {
 
     // 01/VBHN-BTC also transitions from WARN (VBHN reference only) on 2026-06-30 to HOLD (EXPIRED) on 2026-07-01
     const vbhnPre = await inspectEmailCompliance(
-      { body: "Tham khảo 01/VBHN-BTC về hóa đơn." },
+      { body: "Tham khảo 01/VBHN-BTC (vn/vbhn/2024/01-vbhn-btc) về hóa đơn." },
       { offline: true, asOfDate: "2026-06-30" }
     );
     assert.equal(vbhnPre.citation_results[0].decision, "WARN");
     assert.equal(vbhnPre.citation_results[0].effective_on_date, true);
+    assert.equal(vbhnPre.effectiveness_results[0].effectiveness_status, "effective");
+    assert.equal(vbhnPre.effectiveness_results[0].decision, "WARN");
 
     const vbhnPost = await inspectEmailCompliance(
-      { body: "Tham khảo 01/VBHN-BTC về hóa đơn." },
+      { body: "Tham khảo 01/VBHN-BTC (vn/vbhn/2024/01-vbhn-btc) về hóa đơn." },
       { offline: true, asOfDate: "2026-07-01" }
     );
     assert.equal(vbhnPost.citation_results[0].decision, "HOLD");
     assert.equal(vbhnPost.citation_results[0].label, "EXPIRED");
     assert.equal(vbhnPost.citation_results[0].effective_on_date, false);
     assert.ok(vbhnPost.citation_results[0].warnings.some((w) => w.includes("254/2026/NĐ-CP")));
+    assert.equal(vbhnPost.effectiveness_results[0].effectiveness_status, "expired");
+    assert.equal(vbhnPost.effectiveness_results[0].decision, "HOLD");
+    assert.ok(vbhnPost.effectiveness_results[0].replaced_by.includes("vn/nd/2026/254-nd-cp"));
+
+    // Unrelated VBHN (e.g., 17/VBHN-VPQH Labor Code) MUST NOT inherit 123/2020 -> 254/2026 expiry
+    const otherVbhnPost = await inspectEmailCompliance(
+      { body: "Tham khảo 17/VBHN-VPQH về Bộ luật Lao động." },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(otherVbhnPost.citation_results[0].decision, "WARN");
+    assert.equal(otherVbhnPost.citation_results[0].label, "VBHN REFERENCE ONLY");
+    assert.equal(otherVbhnPost.citation_results[0].effective_on_date, true);
+    assert.ok(!otherVbhnPost.citation_results[0].warnings.some((w) => w.includes("254/2026")));
   });
 
   it("classifies fail-closed citation & procedure edge cases", () => {

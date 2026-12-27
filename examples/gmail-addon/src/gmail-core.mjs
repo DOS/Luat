@@ -1078,7 +1078,7 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
       };
     }
 
-    if (isConsolidatedVbhn(docNum)) {
+    if (upper === "01/VBHN-BTC") {
       const primaryNotYet = asOf < DECREE_123_2020_EFFECTIVE_DATE;
       const primaryExpired = asOf >= DECREE_254_2026_EFFECTIVE_DATE;
       const primaryAmended =
@@ -1131,6 +1131,34 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
             ],
             wiki_context: [],
             warnings,
+          },
+        },
+      };
+    }
+
+    if (isConsolidatedVbhn(docNum)) {
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          verdict: "supported",
+          citation_exists: true,
+          effective_on_date: true,
+          evidence_pack: {
+            query_as_of_date: asOf,
+            answer_mode: "knowledge",
+            confidence: "medium",
+            evidence: [
+              {
+                doc_number: docNum,
+                doc_type: "vbhn",
+                node_uri: `vn/vbhn/${docNum.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+                title: `Văn bản hợp nhất ${docNum} (tài liệu biên tập tham khảo)`,
+                effectiveness_at_date: "effective",
+              },
+            ],
+            wiki_context: [],
+            warnings: [VBHN_WARNING_TEXT.vi],
           },
         },
       };
@@ -1442,6 +1470,38 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
           warnings: isEff
             ? []
             : ["Nghị định 254/2026/NĐ-CP chưa có hiệu lực (hiệu lực từ 2026-07-01)."],
+        },
+      };
+    }
+    if (
+      uri === "vn/vbhn/2024/01-vbhn-btc" ||
+      uri.startsWith("vn/vbhn/2024/01-vbhn-btc/")
+    ) {
+      const expired = asOf >= DECREE_254_2026_EFFECTIVE_DATE;
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          uri,
+          as_of_date: asOf,
+          effectiveness_status: expired ? "expired" : "effective",
+          valid_range: ["2024-01-01", DECREE_254_2026_EFFECTIVE_DATE],
+          modifying_edges: expired
+            ? [
+                {
+                  edge_id: "01950000-0000-7000-8000-000000001001",
+                  relation_type: "replaced_by",
+                  source_node_uri: "vn/nd/2026/254-nd-cp",
+                  effective_from: DECREE_254_2026_EFFECTIVE_DATE,
+                },
+              ]
+            : [],
+          warnings: expired
+            ? [
+                VBHN_WARNING_TEXT.vi,
+                "Văn bản gốc Nghị định 123/2020/NĐ-CP đã hết hiệu lực từ 2026-07-01 (thay thế bởi Nghị định 254/2026/NĐ-CP; ngoại lệ chuyển tiếp biên lai giấy tại Điều 44(2) đến hết 2026-12-31).",
+              ]
+            : [VBHN_WARNING_TEXT.vi],
         },
       };
     }
