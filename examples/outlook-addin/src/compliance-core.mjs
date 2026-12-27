@@ -26,6 +26,8 @@ import {
   BILINGUAL_DISCLAIMER,
   buildLuatAppUriUrl,
   DECREE_168_2025_EFFECTIVE_DATE,
+  DECREE_254_2026_EFFECTIVE_DATE,
+  DECREE_70_2025_EFFECTIVE_DATE,
   DEFAULT_AUDIT_DEADLINE_MS,
   DEFAULT_DOS_LAW_BASE_URL,
   DEFAULT_MAX_RESPONSE_BYTES,
@@ -2235,6 +2237,126 @@ export function classifyVendorRisk(payload) {
   };
 }
 
+const ART_44_2_NOTE_VI =
+  "ngoại lệ chuyển tiếp biên lai giấy tại Điều 44(2) áp dụng đến hết 2026-12-31";
+
+/**
+ * E-invoice decree lifecycle for the offline fixtures (parity with `#703` / PR #705):
+ * 123/2020/NĐ-CP and 70/2025/NĐ-CP stay in force through 2026-06-30 and are replaced by
+ * 254/2026/NĐ-CP from 2026-07-01. `01/VBHN-BTC` consolidates 123/2020 and follows its cutover.
+ */
+const OFFLINE_EINVOICE_STATUTES = Object.freeze([
+  Object.freeze({
+    docNumber: "123/2020/NĐ-CP",
+    docType: "nd",
+    nodeUri: "vn/nd/2020/123-2020-nd-cp",
+    uris: Object.freeze(["vn/nd/2020/123-2020-nd-cp", "vn/nd/2020/123-nd-cp"]),
+    title: "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ",
+    start: MODERN_EINVOICE_START_DATE,
+    end: DECREE_254_2026_EFFECTIVE_DATE,
+    amendedFrom: DECREE_70_2025_EFFECTIVE_DATE,
+  }),
+  Object.freeze({
+    docNumber: "70/2025/NĐ-CP",
+    docType: "nd",
+    nodeUri: "vn/nd/2025/70-2025-nd-cp",
+    uris: Object.freeze(["vn/nd/2025/70-2025-nd-cp", "vn/nd/2025/70-nd-cp"]),
+    title: "Nghị định 70/2025/NĐ-CP sửa đổi Nghị định 123/2020/NĐ-CP về hóa đơn, chứng từ",
+    start: DECREE_70_2025_EFFECTIVE_DATE,
+    end: DECREE_254_2026_EFFECTIVE_DATE,
+  }),
+  Object.freeze({
+    docNumber: "254/2026/NĐ-CP",
+    docType: "nd",
+    nodeUri: "vn/nd/2026/254-nd-cp",
+    uris: Object.freeze(["vn/nd/2026/254-nd-cp", "vn/nd/2026/254-2026-nd-cp"]),
+    title:
+      "Nghị định 254/2026/NĐ-CP quy định về hóa đơn, chứng từ (thay thế NĐ 123/2020/NĐ-CP & 70/2025/NĐ-CP)",
+    start: DECREE_254_2026_EFFECTIVE_DATE,
+    end: null,
+  }),
+  Object.freeze({
+    docNumber: "01/VBHN-BTC",
+    docType: "vbhn",
+    nodeUri: "vn/vbhn/2024/01-vbhn-btc",
+    uris: Object.freeze(["vn/vbhn/2024/01-vbhn-btc"]),
+    title: "Văn bản hợp nhất 01/VBHN-BTC (tài liệu biên tập tham khảo — không thay thế văn bản gốc)",
+    start: "2024-01-01",
+    end: DECREE_254_2026_EFFECTIVE_DATE,
+  }),
+]);
+
+function findOfflineEinvoiceStatuteByDocNumber(upperDocNumber) {
+  const normalized = upperDocNumber.replace(/ND-CP$/, "NĐ-CP");
+  return OFFLINE_EINVOICE_STATUTES.find((statute) => statute.docNumber === normalized) || null;
+}
+
+function findOfflineEinvoiceStatuteByUri(uri) {
+  return (
+    OFFLINE_EINVOICE_STATUTES.find((statute) =>
+      statute.uris.some((base) => uri === base || uri.startsWith(`${base}/`))
+    ) || null
+  );
+}
+
+function evaluateOfflineEinvoiceStatute(statute, asOf) {
+  const { docNumber, start, end, amendedFrom } = statute;
+  const warnings = statute.docType === "vbhn" ? [VBHN_WARNING_TEXT.vi] : [];
+  if (asOf < start) {
+    warnings.push(`${docNumber} chưa có hiệu lực tại ngày tra cứu (hiệu lực từ ${start}).`);
+    return { status: "not_yet_effective", inForce: false, modifyingEdges: [], warnings };
+  }
+  if (end && asOf >= end) {
+    warnings.push(
+      statute.docType === "vbhn"
+        ? `Văn bản gốc Nghị định 123/2020/NĐ-CP đã hết hiệu lực và được thay thế bởi Nghị định 254/2026/NĐ-CP có hiệu lực từ ${end} (${ART_44_2_NOTE_VI}).`
+        : `Nghị định ${docNumber} đã hết hiệu lực và được thay thế bởi Nghị định 254/2026/NĐ-CP có hiệu lực từ ${end} (${ART_44_2_NOTE_VI}).`
+    );
+    return {
+      status: "expired",
+      inForce: false,
+      modifyingEdges: [
+        {
+          relation_type: "replaced_by",
+          source_node_uri: "vn/nd/2026/254-nd-cp",
+          effective_from: end,
+        },
+      ],
+      warnings,
+    };
+  }
+  if (amendedFrom && asOf >= amendedFrom) {
+    warnings.push(`Nghị định ${docNumber} được sửa đổi, bổ sung bởi Nghị định 70/2025/NĐ-CP từ ${amendedFrom}.`);
+    return {
+      status: "amended",
+      inForce: true,
+      modifyingEdges: [
+        {
+          relation_type: "amended_by",
+          source_node_uri: "vn/nd/2025/70-2025-nd-cp",
+          effective_from: amendedFrom,
+        },
+      ],
+      warnings,
+    };
+  }
+  return { status: "effective", inForce: true, modifyingEdges: [], warnings };
+}
+
+function buildOfflineEinvoiceEvidence(statute, asOf) {
+  const { status } = evaluateOfflineEinvoiceStatute(statute, asOf);
+  return {
+    doc_number: statute.docNumber,
+    doc_type: statute.docType,
+    node_uri: statute.nodeUri,
+    title: statute.title,
+    effective_date: statute.start,
+    effectiveness_at_date: status,
+    ...(status === "expired" ? { replaced_by: "254/2026/NĐ-CP" } : {}),
+    official_url: `https://luat.app/law/${statute.nodeUri}`,
+  };
+}
+
 /**
  * Evaluates point-in-time e-invoice risk + Law 48/2024/QH15 5,000,000 VND cashless payment gate.
  * Always emits canonical `decision`: `"HOLD" | "WARN" | "ALLOW"`.
@@ -2541,6 +2663,9 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
       );
     }
 
+    const einvoiceDecree = findOfflineEinvoiceStatuteByDocNumber(
+      invoiceDate >= DECREE_254_2026_EFFECTIVE_DATE ? "254/2026/NĐ-CP" : "123/2020/NĐ-CP"
+    );
     const isLaw48 = invoiceDate >= LAW_48_2024_EFFECTIVE_DATE;
     const thresholdVnd = isLaw48 ? LAW_48_2024_CASHLESS_THRESHOLD_VND : PRE_2025_CASHLESS_THRESHOLD_VND;
     const effectiveAmount = Math.max(
@@ -2598,10 +2723,10 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
             heading: "Luật Thuế GTGT 2024 (ngưỡng không dùng tiền mặt 5.000.000 VNĐ từ 01/07/2025)",
           },
           {
-            node_uri: "vn/nd/2020/123-2020-nd-cp",
-            doc_number: "123/2020/NĐ-CP",
-            luat_url: "https://luat.app/law/vn/nd/2020/123-2020-nd-cp",
-            heading: "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ",
+            node_uri: einvoiceDecree.nodeUri,
+            doc_number: einvoiceDecree.docNumber,
+            luat_url: `https://luat.app/law/${einvoiceDecree.nodeUri}`,
+            heading: einvoiceDecree.title,
           },
         ],
         explanatory_dossier_checklist: [
@@ -2760,6 +2885,36 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
       };
     }
 
+    const einvoiceStatute = findOfflineEinvoiceStatuteByDocNumber(upper);
+    if (einvoiceStatute) {
+      const evaluation = evaluateOfflineEinvoiceStatute(einvoiceStatute, asOf);
+      const isVbhn = einvoiceStatute.docType === "vbhn";
+      const evidence = [buildOfflineEinvoiceEvidence(einvoiceStatute, asOf)];
+      if (isVbhn) {
+        evidence.push(
+          buildOfflineEinvoiceEvidence(findOfflineEinvoiceStatuteByDocNumber("123/2020/NĐ-CP"), asOf)
+        );
+      }
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          verdict: evaluation.inForce ? "supported" : evaluation.status,
+          citation_exists: true,
+          effective_on_date: evaluation.inForce,
+          evidence_pack: {
+            query_as_of_date: asOf,
+            answer_mode: "knowledge",
+            confidence: isVbhn ? "medium" : "high",
+            evidence,
+            wiki_context: [],
+            warnings: evaluation.warnings,
+          },
+        },
+      };
+    }
+
+    // Other VBHN references do not inherit the 123/2020 -> 254/2026 cutover.
     if (isConsolidatedVbhn(docNum)) {
       return {
         ok: true,
@@ -2776,59 +2931,11 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
               {
                 doc_number: docNum,
                 doc_type: "vbhn",
-                node_uri: "vn/vbhn/2024/01-vbhn-btc",
                 title: `Văn bản hợp nhất ${docNum} (tài liệu biên tập tham khảo — không thay thế văn bản gốc)`,
-                official_url: "https://luat.app/law/vn/vbhn/2024/01-vbhn-btc",
-              },
-              {
-                doc_number: "123/2020/NĐ-CP",
-                doc_type: "nd",
-                node_uri: "vn/nd/2020/123-2020-nd-cp",
-                title: "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ (văn bản gốc)",
-                official_url: "https://luat.app/law/vn/nd/2020/123-2020-nd-cp",
               },
             ],
             wiki_context: [],
             warnings: [VBHN_WARNING_TEXT.vi],
-          },
-        },
-      };
-    }
-
-    if (
-      upper === "123/2020/NĐ-CP" ||
-      upper === "123/2020/ND-CP" ||
-      upper === "70/2025/NĐ-CP" ||
-      upper === "70/2025/ND-CP"
-    ) {
-      return {
-        ok: true,
-        status: 200,
-        data: {
-          verdict: "supported",
-          citation_exists: true,
-          effective_on_date: true,
-          evidence_pack: {
-            query_as_of_date: asOf,
-            answer_mode: "knowledge",
-            confidence: "high",
-            evidence: [
-              {
-                doc_number: docNum,
-                doc_type: "nd",
-                node_uri: upper.startsWith("70/")
-                  ? "vn/nd/2025/70-2025-nd-cp"
-                  : "vn/nd/2020/123-2020-nd-cp",
-                title: upper.startsWith("70/")
-                  ? "Nghị định 70/2025/NĐ-CP sửa đổi Nghị định 123/2020/NĐ-CP về hóa đơn, chứng từ"
-                  : "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ",
-                official_url: upper.startsWith("70/")
-                  ? "https://luat.app/law/vn/nd/2025/70-2025-nd-cp"
-                  : "https://luat.app/law/vn/nd/2020/123-2020-nd-cp",
-              },
-            ],
-            wiki_context: [],
-            warnings: [],
           },
         },
       };
@@ -2900,6 +3007,23 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
       };
     }
 
+    const einvoiceStatute = findOfflineEinvoiceStatuteByUri(uri);
+    if (einvoiceStatute) {
+      const evaluation = evaluateOfflineEinvoiceStatute(einvoiceStatute, asOf);
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          uri,
+          as_of_date: asOf,
+          effectiveness_status: evaluation.status,
+          valid_range: [einvoiceStatute.start, einvoiceStatute.end],
+          modifying_edges: evaluation.modifyingEdges,
+          warnings: evaluation.warnings,
+        },
+      };
+    }
+
     if (isConsolidatedVbhn(uri)) {
       return {
         ok: true,
@@ -2918,9 +3042,6 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
     const knownEffectiveDates = {
       "vn/luat/2020/59-2020-qh14": "2021-01-01",
       "vn/luat/2024/48-2024-qh15": LAW_48_2024_EFFECTIVE_DATE,
-      "vn/nd/2020/123-2020-nd-cp": "2022-07-01",
-      "vn/nd/2020/123-nd-cp": "2022-07-01",
-      "vn/nd/2025/70-2025-nd-cp": "2025-06-01",
       "vn/nd/2023/26-2023-nd-cp": "2023-07-15",
     };
 
@@ -3036,6 +3157,7 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
     }
 
     if (code === "1.004602") {
+      const postDecree254 = asOf >= DECREE_254_2026_EFFECTIVE_DATE;
       return {
         ok: true,
         status: 200,
@@ -3046,7 +3168,7 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
           promulgating_agency_name: "Bộ Tài chính",
           executing_agencies: "Cơ quan thuế quản lý trực tiếp",
           is_full_process: true,
-          has_drift_alert: false,
+          has_drift_alert: postDecree254,
           legal_basis_count: 1,
           linked_legal_basis_count: 1,
           as_of_date: asOf,
@@ -3055,9 +3177,18 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
             {
               doc_number: "123/2020/NĐ-CP",
               doc_uri: "vn/nd/2020/123-2020-nd-cp",
-              drift_alert: false,
-              drift_severity: null,
-              drift_message: "",
+              drift_alert: postDecree254,
+              drift_severity: postDecree254 ? "expired" : null,
+              drift_message: postDecree254
+                ? "Legal basis 123/2020/NĐ-CP expired (replaced by Decree 254/2026/NĐ-CP effective 2026-07-01; Art. 44(2) paper-receipt transitional exception until 2026-12-31)."
+                : "",
+              superseded_by: postDecree254
+                ? {
+                    doc_number: "254/2026/NĐ-CP",
+                    doc_uri: "vn/nd/2026/254-nd-cp",
+                    effective_date: DECREE_254_2026_EFFECTIVE_DATE,
+                  }
+                : null,
             },
           ],
         },

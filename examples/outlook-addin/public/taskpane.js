@@ -37,7 +37,7 @@ export const SAMPLE_EMAILS = Object.freeze({
       "Chào Anh/Chị,",
       "Căn cứ Điều 10 Luật Doanh nghiệp 59/2020/QH14 và Luật Thuế GTGT 48/2024/QH15,",
       "Công ty TNHH Công nghệ Minh Anh (MST: 0101234567) gửi hóa đơn dịch vụ tháng này trị giá 6.500.000 VNĐ.",
-      "Mã TTHC đăng ký hóa đơn điện tử tham chiếu: 1.004602.",
+      "Mã TTHC đăng ký thuế lần đầu tham chiếu: 1.001193.",
     ].join("\n"),
     invoiceAmountVnd: "6500000",
   },

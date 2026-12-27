@@ -32,6 +32,8 @@ export const LAW_48_2024_EFFECTIVE_DATE = "2025-07-01";
 export const LAW_48_2024_CASHLESS_THRESHOLD_VND = 5_000_000;
 export const PRE_2025_CASHLESS_THRESHOLD_VND = 20_000_000;
 export const DECREE_168_2025_EFFECTIVE_DATE = "2025-07-01";
+export const DECREE_70_2025_EFFECTIVE_DATE = "2025-06-01";
+export const DECREE_254_2026_EFFECTIVE_DATE = "2026-07-01";
 
 export const ALLOWED_DOS_HOSTS = Object.freeze(new Set(["api.dos.ai"]));
 export const ALLOWED_LUAT_APP_HOSTS = Object.freeze(new Set(["luat.app"]));
