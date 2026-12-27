@@ -562,6 +562,23 @@ describe("Fail-Closed HOLD/WARN Classification & #545 Offline Parity", () => {
     assert.equal(proc1004602Post.has_drift_alert, true);
     assert.equal(proc1004602Post.decision, "HOLD");
     assert.ok(proc1004602Post.drifted_bases[0].drift_message.includes("254/2026/NĐ-CP"));
+
+    // 01/VBHN-BTC also transitions from WARN (VBHN reference only) on 2026-06-30 to HOLD (EXPIRED) on 2026-07-01
+    const vbhnPre = await inspectEmailCompliance(
+      { body: "Tham khảo 01/VBHN-BTC về hóa đơn." },
+      { offline: true, asOfDate: "2026-06-30" }
+    );
+    assert.equal(vbhnPre.citation_results[0].decision, "WARN");
+    assert.equal(vbhnPre.citation_results[0].effective_on_date, true);
+
+    const vbhnPost = await inspectEmailCompliance(
+      { body: "Tham khảo 01/VBHN-BTC về hóa đơn." },
+      { offline: true, asOfDate: "2026-07-01" }
+    );
+    assert.equal(vbhnPost.citation_results[0].decision, "HOLD");
+    assert.equal(vbhnPost.citation_results[0].label, "EXPIRED");
+    assert.equal(vbhnPost.citation_results[0].effective_on_date, false);
+    assert.ok(vbhnPost.citation_results[0].warnings.some((w) => w.includes("254/2026/NĐ-CP")));
   });
 
   it("classifies fail-closed citation & procedure edge cases", () => {

@@ -496,6 +496,59 @@ const OFFLINE_KNOWN_VBHN = Object.freeze({
   },
 });
 
+function evaluatePrimaryStatuteAtDate(primary, asOf) {
+  const isNotYet = asOf < primary.effective_date;
+  const isExpired = Boolean(primary.superseded_from && asOf >= primary.superseded_from);
+  const isAmended = Boolean(
+    !isNotYet && !isExpired && primary.amended_from && asOf >= primary.amended_from
+  );
+  const isEffectiveOnDate = !isNotYet && !isExpired;
+  const effectivenessAtDate = isNotYet
+    ? "not_yet_effective"
+    : isExpired
+      ? "expired"
+      : isAmended
+        ? "amended"
+        : "effective";
+  const relatedModifications = [];
+  if (primary.amended_by_doc && primary.amended_from) {
+    relatedModifications.push({
+      relation_type: "amended_by",
+      target_doc: primary.amended_by_doc,
+      target_uri: primary.amended_by_uri,
+      effective_from: primary.amended_from,
+    });
+  }
+  if (primary.replaced_by_doc && primary.superseded_from) {
+    relatedModifications.push({
+      relation_type: "replaced_by",
+      target_doc: primary.replaced_by_doc,
+      target_uri: primary.replaced_by_uri,
+      effective_from: primary.superseded_from,
+    });
+  }
+  const warnings = isNotYet
+    ? [`${primary.doc_number} chưa có hiệu lực trước ngày ${primary.effective_date}.`]
+    : isExpired
+      ? [primary.superseded_warning]
+      : [];
+  const evidenceItem = {
+    node_uri: primary.node_uri,
+    version_id: primary.version_id,
+    doc_number: primary.doc_number,
+    doc_type: primary.doc_type,
+    quality_tier: "gold",
+    title: primary.title,
+    effective_date: primary.effective_date,
+    effectiveness_at_date: effectivenessAtDate,
+    valid_range: [primary.effective_date, primary.superseded_from || null],
+    excerpt: primary.title,
+    official_url: primary.official_url,
+    related_modifications: relatedModifications,
+  };
+  return { isNotYet, isExpired, isAmended, isEffectiveOnDate, effectivenessAtDate, warnings, evidenceItem };
+}
+
 /**
  * Deterministic offline citation verification matching `POST /v1/law/citations/verify`
  * (`VerifyCitationResponse` & `EvidenceItem` in `docs/openapi-v1.yaml`).
@@ -607,10 +660,11 @@ export function verifyCitationOffline(request) {
       };
     }
     const primary = OFFLINE_PRIMARY_STATUTES[knownVbhn.primary_key];
+    const primaryEval = evaluatePrimaryStatuteAtDate(primary, asOf);
     return {
-      verdict: "supported",
+      verdict: primaryEval.isEffectiveOnDate ? "supported" : "expired",
       citation_exists: true,
-      effective_on_date: true,
+      effective_on_date: primaryEval.isEffectiveOnDate,
       evidence_pack: {
         query_as_of_date: asOf,
         answer_mode: "knowledge",
@@ -623,96 +677,36 @@ export function verifyCitationOffline(request) {
             doc_type: "vbhn",
             quality_tier: "silver",
             title: knownVbhn.title,
-            effectiveness_at_date: "effective",
-            valid_range: ["2024-01-01", null],
+            effectiveness_at_date: primaryEval.isExpired ? "expired" : "effective",
+            valid_range: ["2024-01-01", primary.superseded_from || null],
             excerpt: knownVbhn.title,
             official_url: knownVbhn.official_url,
-            related_modifications: [],
+            related_modifications: primaryEval.isExpired
+              ? primaryEval.evidenceItem.related_modifications
+              : [],
           },
-          {
-            node_uri: primary.node_uri,
-            version_id: primary.version_id,
-            doc_number: primary.doc_number,
-            doc_type: primary.doc_type,
-            quality_tier: "gold",
-            title: primary.title,
-            effective_date: primary.effective_date,
-            effectiveness_at_date: "effective",
-            valid_range: [primary.effective_date, null],
-            excerpt: primary.title,
-            official_url: primary.official_url,
-            related_modifications: [],
-          },
+          primaryEval.evidenceItem,
         ],
         wiki_context: [],
-        warnings: [VBHN_WARNING_TEXT.vi],
+        warnings: [VBHN_WARNING_TEXT.vi, ...primaryEval.warnings],
       },
     };
   }
 
   const primary = OFFLINE_PRIMARY_STATUTES[key];
   if (primary) {
-    const isNotYet = asOf < primary.effective_date;
-    const isExpired = Boolean(primary.superseded_from && asOf >= primary.superseded_from);
-    const isAmended = Boolean(
-      !isNotYet && !isExpired && primary.amended_from && asOf >= primary.amended_from
-    );
-    const isEffectiveOnDate = !isNotYet && !isExpired;
-    const effectivenessAtDate = isNotYet
-      ? "not_yet_effective"
-      : isExpired
-        ? "expired"
-        : isAmended
-          ? "amended"
-          : "effective";
-    const relatedModifications = [];
-    if (primary.amended_by_doc && primary.amended_from) {
-      relatedModifications.push({
-        relation_type: "amended_by",
-        target_doc: primary.amended_by_doc,
-        target_uri: primary.amended_by_uri,
-        effective_from: primary.amended_from,
-      });
-    }
-    if (primary.replaced_by_doc && primary.superseded_from) {
-      relatedModifications.push({
-        relation_type: "replaced_by",
-        target_doc: primary.replaced_by_doc,
-        target_uri: primary.replaced_by_uri,
-        effective_from: primary.superseded_from,
-      });
-    }
-    const warnings = isNotYet
-      ? [`${primary.doc_number} chưa có hiệu lực trước ngày ${primary.effective_date}.`]
-      : isExpired
-        ? [primary.superseded_warning]
-        : [];
+    const primaryEval = evaluatePrimaryStatuteAtDate(primary, asOf);
     return {
-      verdict: isEffectiveOnDate ? "supported" : "expired",
+      verdict: primaryEval.isEffectiveOnDate ? "supported" : "expired",
       citation_exists: true,
-      effective_on_date: isEffectiveOnDate,
+      effective_on_date: primaryEval.isEffectiveOnDate,
       evidence_pack: {
         query_as_of_date: asOf,
         answer_mode: "knowledge",
         confidence: "high",
-        evidence: [
-          {
-            node_uri: primary.node_uri,
-            version_id: primary.version_id,
-            doc_number: primary.doc_number,
-            doc_type: primary.doc_type,
-            quality_tier: "gold",
-            title: primary.title,
-            effective_date: primary.effective_date,
-            effectiveness_at_date: effectivenessAtDate,
-            valid_range: [primary.effective_date, primary.superseded_from || null],
-            excerpt: primary.title,
-            official_url: primary.official_url,
-            related_modifications: relatedModifications,
-          },
-        ],
+        evidence: [primaryEval.evidenceItem],
         wiki_context: [],
-        warnings,
+        warnings: primaryEval.warnings,
       },
     };
   }

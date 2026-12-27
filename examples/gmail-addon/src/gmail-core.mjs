@@ -1079,13 +1079,33 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
     }
 
     if (isConsolidatedVbhn(docNum)) {
+      const primaryNotYet = asOf < DECREE_123_2020_EFFECTIVE_DATE;
+      const primaryExpired = asOf >= DECREE_254_2026_EFFECTIVE_DATE;
+      const primaryAmended =
+        !primaryNotYet && !primaryExpired && asOf >= DECREE_70_2025_EFFECTIVE_DATE;
+      const primaryEffective = !primaryNotYet && !primaryExpired;
+      const primaryEffStatus = primaryNotYet
+        ? "not_yet_effective"
+        : primaryExpired
+          ? "expired"
+          : primaryAmended
+            ? "amended"
+            : "effective";
+      const warnings = [VBHN_WARNING_TEXT.vi];
+      if (primaryExpired) {
+        warnings.push(
+          "Văn bản gốc Nghị định 123/2020/NĐ-CP đã hết hiệu lực và được thay thế bởi Nghị định 254/2026/NĐ-CP có hiệu lực từ 2026-07-01 (ngoại lệ chuyển tiếp biên lai giấy tại Điều 44(2) áp dụng đến hết 2026-12-31)."
+        );
+      } else if (primaryNotYet) {
+        warnings.push("Văn bản gốc Nghị định 123/2020/NĐ-CP chưa có hiệu lực trước ngày 2022-07-01.");
+      }
       return {
         ok: true,
         status: 200,
         data: {
-          verdict: "supported",
+          verdict: primaryEffective ? "supported" : "expired",
           citation_exists: true,
-          effective_on_date: true,
+          effective_on_date: primaryEffective,
           evidence_pack: {
             query_as_of_date: asOf,
             answer_mode: "knowledge",
@@ -1096,6 +1116,7 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
                 doc_type: "vbhn",
                 node_uri: "vn/vbhn/2024/01-vbhn-btc",
                 title: `Văn bản hợp nhất ${docNum} (tài liệu biên tập tham khảo)`,
+                effectiveness_at_date: primaryExpired ? "expired" : "effective",
                 official_url: "https://luat.app/vn/vbhn/2024/01-vbhn-btc",
               },
               {
@@ -1103,11 +1124,13 @@ export function getOfflineFixtureResponse(method, path, body = null, queryParams
                 doc_type: "nd",
                 node_uri: "vn/nd/2020/123-2020-nd-cp",
                 title: "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ (văn bản gốc)",
+                effectiveness_at_date: primaryEffStatus,
+                replaced_by: "254/2026/NĐ-CP",
                 official_url: "https://luat.app/vn/nd/2020/123-2020-nd-cp",
               },
             ],
             wiki_context: [],
-            warnings: [VBHN_WARNING_TEXT.vi],
+            warnings,
           },
         },
       };

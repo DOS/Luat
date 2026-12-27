@@ -776,12 +776,16 @@ export class DosLawClient {
         );
         const apiWarnings = Array.isArray(data.warnings) ? data.warnings.map(String) : [];
         const supersededMatch = matchSupersededDecreeByUri(uri);
+        const activeSupersededMatch =
+          supersededMatch && validDate >= supersededMatch.supersededEffectiveDate
+            ? supersededMatch
+            : null;
         const isExpired = eff === "expired";
         const isNotYet = eff === "not_yet_effective";
         const isAmended = eff === "amended";
         const isReplaced = Boolean(
           isExpired &&
-            (supersededMatch ||
+            (activeSupersededMatch ||
               activeEdges.some(
                 (e) => e?.relation_type === "replaces" || e?.relation_type === "repeals"
               ))
@@ -793,8 +797,8 @@ export class DosLawClient {
             "Consolidated VBHN text (Văn bản hợp nhất): reference consolidation only — cite operative statutory enactments alongside VBHN references."
           );
         }
-        if (isReplaced && supersededMatch && validDate >= supersededMatch.supersededEffectiveDate) {
-          warnings.unshift(supersededMatch.messageEn);
+        if (isReplaced && activeSupersededMatch) {
+          warnings.unshift(activeSupersededMatch.messageEn);
         } else if (activeEdges.length > 0) {
           warnings.push(
             `Modifying edges: ${activeEdges
@@ -829,12 +833,16 @@ export class DosLawClient {
           hasDriftAlert: eff !== "effective" || activeEdges.length > 0,
           superseded: isReplaced,
           replacementDocNumber:
-            isReplaced && supersededMatch ? supersededMatch.replacementDocNumber : undefined,
+            isReplaced && activeSupersededMatch
+              ? activeSupersededMatch.replacementDocNumber
+              : undefined,
           replacementUri:
-            isReplaced && supersededMatch ? supersededMatch.replacementUri : undefined,
+            isReplaced && activeSupersededMatch
+              ? activeSupersededMatch.replacementUri
+              : undefined,
           replacementUrl:
-            isReplaced && supersededMatch
-              ? buildLuatAppUriUrl(supersededMatch.replacementUri)
+            isReplaced && activeSupersededMatch
+              ? buildLuatAppUriUrl(activeSupersededMatch.replacementUri)
               : undefined,
           resolvedUrl:
             sanitizeOfficialLegalUrl(data.source_url) || buildLuatAppUriUrl(uri),

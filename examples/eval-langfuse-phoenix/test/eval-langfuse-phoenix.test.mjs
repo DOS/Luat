@@ -436,6 +436,27 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     assert.equal(proc1004602Post.has_drift_alert, true);
     assert.ok(proc1004602Post.legal_bases[0].drift_message.includes("254/2026/NĐ-CP"));
 
+    // 01/VBHN-BTC inherits primary 123/2020/NĐ-CP cutover on 2026-07-01
+    const preVbhn = verifyCitationOffline({
+      claim_text: "01/VBHN-BTC",
+      cited_doc_number: "01/VBHN-BTC",
+      as_of_date: "2026-06-30",
+    });
+    assert.equal(preVbhn.verdict, "supported");
+    assert.equal(preVbhn.effective_on_date, true);
+    assert.equal(preVbhn.evidence_pack.evidence[1].effectiveness_at_date, "amended");
+
+    const postVbhn = verifyCitationOffline({
+      claim_text: "01/VBHN-BTC",
+      cited_doc_number: "01/VBHN-BTC",
+      as_of_date: "2026-07-01",
+    });
+    assert.equal(postVbhn.verdict, "expired");
+    assert.equal(postVbhn.effective_on_date, false);
+    assert.equal(postVbhn.evidence_pack.evidence[0].effectiveness_at_date, "expired");
+    assert.equal(postVbhn.evidence_pack.evidence[1].effectiveness_at_date, "expired");
+    assert.ok(postVbhn.evidence_pack.warnings.some((w) => w.includes("254/2026/NĐ-CP")));
+
     const unflaggedDrift = await evaluateAnswer(
       {
         id: "tthc-2002043-unflagged",

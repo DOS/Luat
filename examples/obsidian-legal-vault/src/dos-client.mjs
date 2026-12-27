@@ -749,18 +749,22 @@ export class DosLawClient {
         const edges = Array.isArray(data.modifying_edges) ? data.modifying_edges : [];
         const apiWarnings = Array.isArray(data.warnings) ? data.warnings.map(String) : [];
         const supersededMatch = matchSupersededDecreeByUri(uri);
+        const activeSupersededMatch =
+          supersededMatch && validDate >= supersededMatch.supersededEffectiveDate
+            ? supersededMatch
+            : null;
         const isExpired = eff === "expired";
         const isNotYet = eff === "not_yet_effective";
         const isAmended = eff === "amended";
         const isReplaced = Boolean(
           isExpired &&
-            (supersededMatch ||
+            (activeSupersededMatch ||
               edges.some((e) => e?.relation_type === "replaces" || e?.relation_type === "repeals"))
         );
 
         const warnings = [...apiWarnings];
-        if (isReplaced && supersededMatch && validDate >= supersededMatch.supersededEffectiveDate) {
-          warnings.unshift(supersededMatch.messageEn);
+        if (isReplaced && activeSupersededMatch) {
+          warnings.unshift(activeSupersededMatch.messageEn);
         } else if (edges.length > 0) {
           warnings.push(
             `Modifying edges: ${edges
@@ -786,12 +790,16 @@ export class DosLawClient {
           hasDriftAlert: eff !== "effective" || edges.length > 0,
           superseded: isReplaced,
           replacementDocNumber:
-            isReplaced && supersededMatch ? supersededMatch.replacementDocNumber : undefined,
+            isReplaced && activeSupersededMatch
+              ? activeSupersededMatch.replacementDocNumber
+              : undefined,
           replacementUri:
-            isReplaced && supersededMatch ? supersededMatch.replacementUri : undefined,
+            isReplaced && activeSupersededMatch
+              ? activeSupersededMatch.replacementUri
+              : undefined,
           replacementUrl:
-            isReplaced && supersededMatch
-              ? buildLuatAppUriUrl(supersededMatch.replacementUri)
+            isReplaced && activeSupersededMatch
+              ? buildLuatAppUriUrl(activeSupersededMatch.replacementUri)
               : undefined,
           resolvedUrl:
             sanitizeOfficialLegalUrl(data.source_url) || buildLuatAppUriUrl(uri),
