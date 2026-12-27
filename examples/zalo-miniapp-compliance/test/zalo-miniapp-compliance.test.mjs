@@ -26,6 +26,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { createBffServer, evaluateSellerInvoiceGate } from "../src/bff-server.mjs";
+import { getOfflineInvoiceRisk } from "../src/fixtures.mjs";
 import {
   MiniAppApiError,
   MiniAppSecurityError,
@@ -880,6 +881,27 @@ describe("4. Offline BFF Mode & CLI Preview (--offline / --json)", () => {
       });
       assert.equal(sameDaySplit.decision, "VERIFY_CASHLESS_AND_GDT");
       assert.equal(sameDaySplit.cashless_gate.cashless_proof_required, "mandatory");
+
+      // Boundary-date e-invoice citation cutover: 2026-06-30 (123/2020) vs 2026-07-01 (254/2026)
+      const preCutoverRisk = getOfflineInvoiceRisk({
+        tax_code: "0101234567",
+        invoice_date: "2026-06-30",
+        invoice_amount_vnd: 6_000_000,
+      });
+      assert.ok(preCutoverRisk.statutory_citations.some((c) => c.doc_number === "123/2020/NĐ-CP"));
+      assert.ok(!preCutoverRisk.statutory_citations.some((c) => c.doc_number === "254/2026/NĐ-CP"));
+
+      const postCutoverRisk = getOfflineInvoiceRisk({
+        tax_code: "0101234567",
+        invoice_date: "2026-07-01",
+        invoice_amount_vnd: 6_000_000,
+      });
+      assert.ok(
+        postCutoverRisk.statutory_citations.some(
+          (c) => c.doc_number === "254/2026/NĐ-CP" && c.node_uri === "vn/nd/2026/254-nd-cp"
+        )
+      );
+      assert.ok(!postCutoverRisk.statutory_citations.some((c) => c.doc_number === "123/2020/NĐ-CP"));
     } finally {
       await bff.close();
     }

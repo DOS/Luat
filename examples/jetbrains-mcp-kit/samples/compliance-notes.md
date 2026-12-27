@@ -3,7 +3,7 @@
 ## 1. Enterprise Registration & Superseded Decree Check (#545)
 
 - Legacy checklist reference: Decree `01/2021/NĐ-CP` (`vn/nd/2021/01-nd-cp`) — replaced by `168/2025/NĐ-CP` (`vn/nd/2025/168-nd-cp`) effective `2025-07-01`.
-- Active e-invoice basis: `vn/nd/2020/123-nd-cp/art-10` (amended by Decree 70/2025/NĐ-CP).
+- Historical e-invoice basis (through `2026-06-30`): `vn/nd/2020/123-nd-cp/art-10` (amended by Decree `70/2025/NĐ-CP`, replaced by `254/2026/NĐ-CP` / `vn/nd/2026/254-nd-cp` effective `2026-07-01`).
 - Active labor contract basis: `vn/bl/2019/45-2019-qh14/art-20`.
 
 ## 2. DVCQG Administrative Procedures (TTHC)

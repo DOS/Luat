@@ -11,7 +11,8 @@ tags:
 ## Governing Decrees
 
 - Preferential Export/Import Tariff Schedule: `vn/nd/2023/26-2023-nd-cp`
-- Electronic Invoices (Article 10): `vn/nd/2020/123-nd-cp/art-10`
+- Electronic Invoices (active from `2026-07-01`): `vn/nd/2026/254-nd-cp`
+- Electronic Invoices (historical through `2026-06-30`, Article 10): `vn/nd/2020/123-nd-cp/art-10`
 
 ## Watched HS Codes (Vietnam Nomenclature)
 

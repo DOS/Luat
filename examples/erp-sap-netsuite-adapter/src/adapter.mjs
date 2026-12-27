@@ -309,6 +309,46 @@ function resolveOfflineCashlessRequirement(amountVnd) {
   return amountVnd >= 5_000_000 ? "mandatory" : "conditional_on_same_day_total";
 }
 
+const DECREE_254_2026_EFFECTIVE_DATE = "2026-07-01";
+const DECREE_70_2025_EFFECTIVE_DATE = "2025-06-01";
+
+function buildOfflineEinvoiceCitations(invoiceDate, detailed = false) {
+  if (typeof invoiceDate === "string" && invoiceDate >= DECREE_254_2026_EFFECTIVE_DATE) {
+    return [
+      {
+        node_uri: "vn/nd/2026/254-nd-cp",
+        doc_number: "254/2026/NĐ-CP",
+        heading:
+          "Nghị định 254/2026/NĐ-CP quy định về hóa đơn, chứng từ (thay thế NĐ 123/2020/NĐ-CP & 70/2025/NĐ-CP từ 2026-07-01; ngoại lệ chuyển tiếp biên lai giấy Điều 44(2) đến 2026-12-31)",
+      },
+    ];
+  }
+  if (detailed) {
+    const citations = [
+      {
+        node_uri: "vn/nd/2020/123-nd-cp/art-10",
+        doc_number: "123/2020/NĐ-CP",
+        heading: "Điều 10 — Nội dung của hóa đơn",
+      },
+    ];
+    if (typeof invoiceDate !== "string" || invoiceDate >= DECREE_70_2025_EFFECTIVE_DATE) {
+      citations.push({
+        node_uri: "vn/nd/2025/70-nd-cp",
+        doc_number: "70/2025/NĐ-CP",
+        heading: "Nghị định sửa đổi, bổ sung Nghị định 123/2020/NĐ-CP về hóa đơn, chứng từ",
+      });
+    }
+    return citations;
+  }
+  return [
+    {
+      node_uri: "vn/nd/2020/123-nd-cp",
+      doc_number: "123/2020/NĐ-CP",
+      heading: "Nghị định quy định về hóa đơn, chứng từ",
+    },
+  ];
+}
+
 function buildOfflineInvoiceRiskFixture(request) {
   const cashlessReq = resolveOfflineCashlessRequirement(request.invoice_amount_vnd);
   if (request.tax_code === "0312345678") {
@@ -349,18 +389,7 @@ function buildOfflineInvoiceRiskFixture(request) {
           notes_vi: "Chứng minh giao dịch mua bán hàng hóa/dịch vụ phát sinh có thật.",
         },
       ],
-      statutory_citations: [
-        {
-          node_uri: "vn/nd/2020/123-nd-cp/art-10",
-          doc_number: "123/2020/NĐ-CP",
-          heading: "Điều 10 — Nội dung của hóa đơn",
-        },
-        {
-          node_uri: "vn/nd/2025/70-nd-cp",
-          doc_number: "70/2025/NĐ-CP",
-          heading: "Nghị định sửa đổi, bổ sung Nghị định 123/2020/NĐ-CP về hóa đơn, chứng từ",
-        },
-      ],
+      statutory_citations: buildOfflineEinvoiceCitations(request.invoice_date, true),
     };
   }
   if (request.tax_code === "0309999999") {
@@ -388,13 +417,7 @@ function buildOfflineInvoiceRiskFixture(request) {
         entity_profile: { degraded: false },
       },
       explanatory_dossier_checklist: [],
-      statutory_citations: [
-        {
-          node_uri: "vn/nd/2020/123-nd-cp",
-          doc_number: "123/2020/NĐ-CP",
-          heading: "Nghị định quy định về hóa đơn, chứng từ",
-        },
-      ],
+      statutory_citations: buildOfflineEinvoiceCitations(request.invoice_date, false),
     };
   }
   return {
@@ -415,13 +438,7 @@ function buildOfflineInvoiceRiskFixture(request) {
       entity_profile: { degraded: false },
     },
     explanatory_dossier_checklist: [],
-    statutory_citations: [
-      {
-        node_uri: "vn/nd/2020/123-nd-cp",
-        doc_number: "123/2020/NĐ-CP",
-        heading: "Nghị định quy định về hóa đơn, chứng từ",
-      },
-    ],
+    statutory_citations: buildOfflineEinvoiceCitations(request.invoice_date, false),
   };
 }
 

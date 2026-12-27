@@ -70,13 +70,20 @@ export const OFFLINE_LAW_FIXTURES = Object.freeze({
     uri: "vn/nd/2020/123-nd-cp",
     doc_number: "123/2020/NĐ-CP",
     title: "Nghị định quy định về hóa đơn, chứng từ",
-    effectiveness_status: "amended",
-    valid_range: ["2022-07-01", null],
+    effectiveness_status: "expired",
+    valid_range: ["2022-07-01", "2026-07-01"],
+    replaced_by_doc_number: "254/2026/NĐ-CP",
+    replaced_by_uri: "vn/nd/2026/254-nd-cp",
     modifying_edges: [
       {
         relation_type: "amends",
         source_node_uri: "vn/nd/2025/70-nd-cp",
         effective_from: "2025-06-01",
+      },
+      {
+        relation_type: "replaces",
+        source_node_uri: "vn/nd/2026/254-nd-cp",
+        effective_from: "2026-07-01",
       },
     ],
   }),
@@ -84,15 +91,47 @@ export const OFFLINE_LAW_FIXTURES = Object.freeze({
     uri: "vn/nd/2020/123-nd-cp/art-10",
     doc_number: "123/2020/NĐ-CP",
     title: "Nghị định 123/2020/NĐ-CP — Điều 10 (Nội dung của hóa đơn)",
-    effectiveness_status: "amended",
-    valid_range: ["2022-07-01", null],
+    effectiveness_status: "expired",
+    valid_range: ["2022-07-01", "2026-07-01"],
+    replaced_by_doc_number: "254/2026/NĐ-CP",
+    replaced_by_uri: "vn/nd/2026/254-nd-cp",
     modifying_edges: [
       {
         relation_type: "amends",
         source_node_uri: "vn/nd/2025/70-nd-cp",
         effective_from: "2025-06-01",
       },
+      {
+        relation_type: "replaces",
+        source_node_uri: "vn/nd/2026/254-nd-cp",
+        effective_from: "2026-07-01",
+      },
     ],
+  }),
+  "vn/nd/2025/70-nd-cp": Object.freeze({
+    uri: "vn/nd/2025/70-nd-cp",
+    doc_number: "70/2025/NĐ-CP",
+    title: "Nghị định sửa đổi, bổ sung Nghị định 123/2020/NĐ-CP về hóa đơn, chứng từ",
+    effectiveness_status: "expired",
+    valid_range: ["2025-06-01", "2026-07-01"],
+    replaced_by_doc_number: "254/2026/NĐ-CP",
+    replaced_by_uri: "vn/nd/2026/254-nd-cp",
+    modifying_edges: [
+      {
+        relation_type: "replaces",
+        source_node_uri: "vn/nd/2026/254-nd-cp",
+        effective_from: "2026-07-01",
+      },
+    ],
+  }),
+  "vn/nd/2026/254-nd-cp": Object.freeze({
+    uri: "vn/nd/2026/254-nd-cp",
+    doc_number: "254/2026/NĐ-CP",
+    title:
+      "Nghị định quy định về hóa đơn, chứng từ (thay thế NĐ 123/2020/NĐ-CP và NĐ 70/2025/NĐ-CP)",
+    effectiveness_status: "effective",
+    valid_range: ["2026-07-01", null],
+    modifying_edges: [],
   }),
   "vn/bl/2019/45-2019-qh14": Object.freeze({
     uri: "vn/bl/2019/45-2019-qh14",
@@ -247,6 +286,8 @@ const OFFLINE_LAW_URI_ALIASES = Object.freeze({
   "vn/nd/2021/01-2021-nd-cp": "vn/nd/2021/01-nd-cp",
   "vn/nd/2025/168-2025-nd-cp": "vn/nd/2025/168-nd-cp",
   "vn/nd/2020/123-2020-nd-cp": "vn/nd/2020/123-nd-cp",
+  "vn/nd/2025/70-2025-nd-cp": "vn/nd/2025/70-nd-cp",
+  "vn/nd/2026/254-2026-nd-cp": "vn/nd/2026/254-nd-cp",
   "vn/nd/2023/26-nd-cp": "vn/nd/2023/26-2023-nd-cp",
 });
 
@@ -347,6 +388,16 @@ export function evaluateCitationOffline(item, asOfDate) {
         };
       }
 
+      const activeAmendEdges = (fixture?.modifying_edges || []).filter(
+        (e) =>
+          e.relation_type === "amends" &&
+          (!e.effective_from || validDate >= e.effective_from)
+      );
+      const isAmendedAtDate = activeAmendEdges.length > 0;
+      const amendEdgesText = activeAmendEdges
+        .map((e) => `${e.relation_type} by ${e.source_node_uri} (${e.effective_from})`)
+        .join("; ");
+
       if (!isExactFixture) {
         return {
           ...item,
@@ -358,12 +409,36 @@ export function evaluateCitationOffline(item, asOfDate) {
           effectivenessStatus: null,
           validRange: fixture ? formatValidRange(fixture.valid_range) : "N/A",
           superseded: false,
-          hasDriftAlert: false,
+          hasDriftAlert: isAmendedAtDate,
           resolvedUrl: luatUrl,
           verified: false,
           unverified: true,
           warnings: [
-            `Offline syntax check only: parent decree ${supersededMatch.docNumber} was effective on ${validDate} (later replaced by ${supersededMatch.replacementDocNumber} on ${supersededMatch.supersededEffectiveDate}), but this sub-article is not in offline fixtures.`,
+            isAmendedAtDate
+              ? `Offline syntax check only: parent decree ${supersededMatch.docNumber} was amended (${amendEdgesText}) on ${validDate} (later replaced by ${supersededMatch.replacementDocNumber} on ${supersededMatch.supersededEffectiveDate}), but this specific sub-article is not in offline fixtures — run live mode to verify.`
+              : `Offline syntax check only: parent decree ${supersededMatch.docNumber} was effective on ${validDate} (later replaced by ${supersededMatch.replacementDocNumber} on ${supersededMatch.supersededEffectiveDate}), but this sub-article is not in offline fixtures.`,
+          ],
+        };
+      }
+
+      if (isAmendedAtDate) {
+        return {
+          ...item,
+          mode: "offline",
+          asOfDate: validDate,
+          docNumber: item.docNumber || supersededMatch.docNumber,
+          title: fixture?.title,
+          status: "AMENDED",
+          effectivenessStatus: "amended",
+          effectivenessStatusVi: EFFECTIVENESS_LABELS_VI.amended,
+          validRange: fixture ? formatValidRange(fixture.valid_range) : "N/A",
+          superseded: false,
+          hasDriftAlert: true,
+          resolvedUrl: luatUrl,
+          verified: true,
+          warnings: [
+            `Statute amended (${amendEdgesText}); verify clause text on https://luat.app/.`,
+            `Note: ${supersededMatch.docNumber} was amended on ${validDate}, and was later replaced by ${supersededMatch.replacementDocNumber} on ${supersededMatch.supersededEffectiveDate}.`,
           ],
         };
       }
@@ -674,18 +749,22 @@ export class DosLawClient {
         const edges = Array.isArray(data.modifying_edges) ? data.modifying_edges : [];
         const apiWarnings = Array.isArray(data.warnings) ? data.warnings.map(String) : [];
         const supersededMatch = matchSupersededDecreeByUri(uri);
+        const activeSupersededMatch =
+          supersededMatch && validDate >= supersededMatch.supersededEffectiveDate
+            ? supersededMatch
+            : null;
         const isExpired = eff === "expired";
         const isNotYet = eff === "not_yet_effective";
         const isAmended = eff === "amended";
         const isReplaced = Boolean(
           isExpired &&
-            (supersededMatch ||
+            (activeSupersededMatch ||
               edges.some((e) => e?.relation_type === "replaces" || e?.relation_type === "repeals"))
         );
 
         const warnings = [...apiWarnings];
-        if (isReplaced && supersededMatch && validDate >= supersededMatch.supersededEffectiveDate) {
-          warnings.unshift(supersededMatch.messageEn);
+        if (isReplaced && activeSupersededMatch) {
+          warnings.unshift(activeSupersededMatch.messageEn);
         } else if (edges.length > 0) {
           warnings.push(
             `Modifying edges: ${edges
@@ -711,12 +790,16 @@ export class DosLawClient {
           hasDriftAlert: eff !== "effective" || edges.length > 0,
           superseded: isReplaced,
           replacementDocNumber:
-            isReplaced && supersededMatch ? supersededMatch.replacementDocNumber : undefined,
+            isReplaced && activeSupersededMatch
+              ? activeSupersededMatch.replacementDocNumber
+              : undefined,
           replacementUri:
-            isReplaced && supersededMatch ? supersededMatch.replacementUri : undefined,
+            isReplaced && activeSupersededMatch
+              ? activeSupersededMatch.replacementUri
+              : undefined,
           replacementUrl:
-            isReplaced && supersededMatch
-              ? buildLuatAppUriUrl(supersededMatch.replacementUri)
+            isReplaced && activeSupersededMatch
+              ? buildLuatAppUriUrl(activeSupersededMatch.replacementUri)
               : undefined,
           resolvedUrl:
             sanitizeOfficialLegalUrl(data.source_url) || buildLuatAppUriUrl(uri),

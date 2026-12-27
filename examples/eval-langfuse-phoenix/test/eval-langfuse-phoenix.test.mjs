@@ -17,11 +17,14 @@ import { fileURLToPath } from "node:url";
 
 import {
   DECREE_168_EFFECTIVE_DATE,
+  DECREE_254_2026_EFFECTIVE_DATE,
   EvalInfrastructureError,
   evaluateAnswer,
   evaluateDataset,
   evaluateDisclaimerAxis,
   extractLegalEntities,
+  getProcedureOffline,
+  verifyCitationOffline,
 } from "../src/evaluator.mjs";
 import {
   LangfuseExporter,
@@ -369,6 +372,90 @@ describe("5-Axis Deterministic Vietnamese Legal AI Evaluator (Offline)", () => {
     assert.equal(cleanProcs.verdict, "PASS");
     assert.equal(cleanProcs.axes.tthc_drift.score, 1);
     assert.equal(cleanProcs.axes.tthc_drift.procedures_checked, 2);
+
+    // Boundary-date cutover for Decree 123/2020 & 70/2025 -> 254/2026/NĐ-CP (2026-06-30 vs 2026-07-01)
+    assert.equal(DECREE_254_2026_EFFECTIVE_DATE, "2026-07-01");
+    const pre123 = verifyCitationOffline({
+      claim_text: "Nghị định 123/2020/NĐ-CP",
+      cited_doc_number: "123/2020/NĐ-CP",
+      as_of_date: "2026-06-30",
+    });
+    assert.equal(pre123.verdict, "supported");
+    assert.equal(pre123.effective_on_date, true);
+    assert.equal(pre123.evidence_pack.evidence[0].effectiveness_at_date, "amended");
+
+    const post123 = verifyCitationOffline({
+      claim_text: "Nghị định 123/2020/NĐ-CP",
+      cited_doc_number: "123/2020/NĐ-CP",
+      as_of_date: "2026-07-01",
+    });
+    assert.equal(post123.verdict, "expired");
+    assert.equal(post123.effective_on_date, false);
+    assert.equal(post123.evidence_pack.evidence[0].effectiveness_at_date, "expired");
+    assert.ok(
+      post123.evidence_pack.evidence[0].related_modifications.some(
+        (m) => m.relation_type === "replaced_by" && m.target_doc === "254/2026/NĐ-CP"
+      )
+    );
+    assert.ok(post123.evidence_pack.warnings.some((w) => w.includes("254/2026/NĐ-CP") && w.includes("44(2)")));
+
+    const pre70 = verifyCitationOffline({
+      claim_text: "Nghị định 70/2025/NĐ-CP",
+      cited_doc_number: "70/2025/NĐ-CP",
+      as_of_date: "2026-06-30",
+    });
+    assert.equal(pre70.verdict, "supported");
+    assert.equal(pre70.effective_on_date, true);
+
+    const post70 = verifyCitationOffline({
+      claim_text: "Nghị định 70/2025/NĐ-CP",
+      cited_doc_number: "70/2025/NĐ-CP",
+      as_of_date: "2026-07-01",
+    });
+    assert.equal(post70.verdict, "expired");
+    assert.equal(post70.effective_on_date, false);
+
+    const pre254 = verifyCitationOffline({
+      claim_text: "Nghị định 254/2026/NĐ-CP",
+      cited_doc_number: "254/2026/NĐ-CP",
+      as_of_date: "2026-06-30",
+    });
+    assert.equal(pre254.verdict, "expired");
+    assert.equal(pre254.effective_on_date, false);
+
+    const post254 = verifyCitationOffline({
+      claim_text: "Nghị định 254/2026/NĐ-CP",
+      cited_doc_number: "254/2026/NĐ-CP",
+      as_of_date: "2026-07-01",
+    });
+    assert.equal(post254.verdict, "supported");
+    assert.equal(post254.effective_on_date, true);
+
+    assert.equal(getProcedureOffline("1.004602", "2026-06-30").data.has_drift_alert, false);
+    const proc1004602Post = getProcedureOffline("1.004602", "2026-07-01").data;
+    assert.equal(proc1004602Post.has_drift_alert, true);
+    assert.ok(proc1004602Post.legal_bases[0].drift_message.includes("254/2026/NĐ-CP"));
+
+    // 01/VBHN-BTC inherits primary 123/2020/NĐ-CP cutover on 2026-07-01
+    const preVbhn = verifyCitationOffline({
+      claim_text: "01/VBHN-BTC",
+      cited_doc_number: "01/VBHN-BTC",
+      as_of_date: "2026-06-30",
+    });
+    assert.equal(preVbhn.verdict, "supported");
+    assert.equal(preVbhn.effective_on_date, true);
+    assert.equal(preVbhn.evidence_pack.evidence[1].effectiveness_at_date, "amended");
+
+    const postVbhn = verifyCitationOffline({
+      claim_text: "01/VBHN-BTC",
+      cited_doc_number: "01/VBHN-BTC",
+      as_of_date: "2026-07-01",
+    });
+    assert.equal(postVbhn.verdict, "expired");
+    assert.equal(postVbhn.effective_on_date, false);
+    assert.equal(postVbhn.evidence_pack.evidence[0].effectiveness_at_date, "expired");
+    assert.equal(postVbhn.evidence_pack.evidence[1].effectiveness_at_date, "expired");
+    assert.ok(postVbhn.evidence_pack.warnings.some((w) => w.includes("254/2026/NĐ-CP")));
 
     const unflaggedDrift = await evaluateAnswer(
       {
