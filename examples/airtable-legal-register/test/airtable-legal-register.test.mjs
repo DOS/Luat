@@ -1187,3 +1187,86 @@ describe("CLI offline dry-run, validation, edge cases, and Airtable Scripting Ex
     );
   });
 });
+
+describe("Offline e-invoice decree cutover (123/2020 & 70/2025 -> 254/2026/NĐ-CP)", () => {
+  const LAW_URIS = [
+    "vn/nd/2020/123-nd-cp/art-10",
+    "vn/nd/2020/123-2020-nd-cp",
+    "vn/nd/2025/70-nd-cp",
+    "vn/nd/2026/254-nd-cp",
+    "vn/vbhn/2024/01-vbhn-btc",
+    "vn/nd/2015/123-nd-cp",
+  ];
+
+  async function runOffline(asOfDate) {
+    const run = await syncWatchlistToAirtable({
+      watchlist: { laws: LAW_URIS.map((uri) => ({ uri })) },
+      asOfDate,
+      offline: true,
+    });
+    assert.equal(run.counts.errors, 0);
+    return new Map(
+      run.results.map((r) => [
+        r.externalKey.replace(/^law:/, ""),
+        {
+          status: r.payload.fields["Compliance Status"],
+          drift: r.payload.fields["Drift Alert"],
+          summary: r.payload.fields["Drift Summary"],
+          validRange: r.payload.fields["Valid Range"],
+        },
+      ])
+    );
+  }
+
+  it("keeps 123/2020 amended and 70/2025 effective on 2026-06-30", async () => {
+    const laws = await runOffline("2026-06-30");
+    for (const uri of ["vn/nd/2020/123-nd-cp/art-10", "vn/nd/2020/123-2020-nd-cp"]) {
+      assert.equal(laws.get(uri).status, "Amended", uri);
+      assert.equal(laws.get(uri).drift, true, uri);
+      assert.ok(laws.get(uri).summary.includes("70/2025/NĐ-CP"), uri);
+      assert.ok(!laws.get(uri).summary.includes("254/2026"), uri);
+    }
+    for (const uri of ["vn/nd/2025/70-nd-cp", "vn/vbhn/2024/01-vbhn-btc"]) {
+      assert.equal(laws.get(uri).status, "Effective", uri);
+      assert.equal(laws.get(uri).drift, false, uri);
+    }
+    assert.equal(laws.get("vn/nd/2026/254-nd-cp").status, "Not Yet Effective");
+    assert.equal(laws.get("vn/nd/2026/254-nd-cp").drift, true);
+  });
+
+  it("expires 123/2020 and 70/2025 in favour of 254/2026 from 2026-07-01", async () => {
+    const laws = await runOffline("2026-07-01");
+    for (const uri of [
+      "vn/nd/2020/123-nd-cp/art-10",
+      "vn/nd/2020/123-2020-nd-cp",
+      "vn/nd/2025/70-nd-cp",
+      "vn/vbhn/2024/01-vbhn-btc",
+    ]) {
+      const law = laws.get(uri);
+      assert.equal(law.status, "Expired", uri);
+      assert.equal(law.drift, true, uri);
+      assert.match(law.validRange, /-> 2026-07-01$/, uri);
+      assert.ok(law.summary.includes("254/2026/NĐ-CP"), uri);
+      assert.ok(law.summary.includes("vn/nd/2026/254-nd-cp"), uri);
+      assert.match(law.summary, /Art\. 44\(2\).*2026-12-31/, uri);
+    }
+    const replacement = laws.get("vn/nd/2026/254-nd-cp");
+    assert.equal(replacement.status, "Effective");
+    assert.equal(replacement.drift, false);
+    assert.equal(replacement.validRange, "2026-07-01 -> present");
+  });
+
+  it("marks statutes not yet effective before their start date and ignores other years' No. 123", async () => {
+    const early = await runOffline("2022-06-30");
+    assert.equal(early.get("vn/nd/2020/123-nd-cp/art-10").status, "Not Yet Effective");
+    assert.equal(early.get("vn/nd/2025/70-nd-cp").status, "Not Yet Effective");
+
+    const beforeAmendment = await runOffline("2025-05-31");
+    assert.equal(beforeAmendment.get("vn/nd/2020/123-nd-cp/art-10").status, "Effective");
+
+    // Decree 123/2015/NĐ-CP (civil status) shares the "123-nd-cp" slug but is unrelated.
+    const unrelated = (await runOffline("2026-07-01")).get("vn/nd/2015/123-nd-cp");
+    assert.equal(unrelated.status, "Effective");
+    assert.equal(unrelated.drift, false);
+  });
+});

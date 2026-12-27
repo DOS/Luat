@@ -511,6 +511,68 @@ describe("examples/outlook-addin — Compliance Core Extraction & Offline #545 +
     assert.ok(compoundTotals.invoiceAmountsVnd.includes(12_000_000));
   });
 
+  it("enforces the 2026-06-30 vs 2026-07-01 Decree 123/2020 & 70/2025 -> 254/2026/NĐ-CP cutover", async () => {
+    const auditAt = (body, asOfDate) => auditEmailCompliance({ subject: "", body }, { offline: true, asOfDate });
+    const einvoiceBody = [
+      "Căn cứ Nghị định 123/2020/NĐ-CP (vn/nd/2020/123-nd-cp), Nghị định 70/2025/NĐ-CP (vn/nd/2025/70-nd-cp)",
+      "và Nghị định 254/2026/NĐ-CP (vn/nd/2026/254-nd-cp). Thủ tục DVCQG: 1.004602.",
+    ].join("\n");
+    const cite = (report, doc) => report.citation_results.find((c) => c.citedDocNumber === doc);
+    const byUri = (report, uri) => report.uri_results.find((u) => u.uri === uri);
+
+    const pre = await auditAt(einvoiceBody, "2026-06-30");
+    assert.equal(cite(pre, "123/2020/NĐ-CP").label, "AMENDED");
+    assert.equal(cite(pre, "123/2020/NĐ-CP").decision, "WARN");
+    assert.equal(cite(pre, "123/2020/NĐ-CP").replaced_by, null);
+    assert.equal(cite(pre, "70/2025/NĐ-CP").label, "VERIFIED");
+    assert.equal(cite(pre, "254/2026/NĐ-CP").label, "NOT EFFECTIVE");
+    assert.equal(byUri(pre, "vn/nd/2020/123-nd-cp").effectiveness_status, "amended");
+    assert.equal(byUri(pre, "vn/nd/2025/70-nd-cp").effectiveness_status, "effective");
+    assert.equal(byUri(pre, "vn/nd/2026/254-nd-cp").effectiveness_status, "not_yet_effective");
+    assert.equal(pre.procedure_results[0].has_drift_alert, false);
+
+    const post = await auditAt(einvoiceBody, "2026-07-01");
+    for (const doc of ["123/2020/NĐ-CP", "70/2025/NĐ-CP"]) {
+      assert.equal(cite(post, doc).label, "EXPIRED", doc);
+      assert.equal(cite(post, doc).decision, "HOLD", doc);
+      assert.equal(cite(post, doc).replaced_by, "254/2026/NĐ-CP", doc);
+      assert.ok(cite(post, doc).warnings.some((w) => w.includes("44(2)") && w.includes("2026-12-31")), doc);
+    }
+    assert.equal(cite(post, "254/2026/NĐ-CP").label, "VERIFIED");
+    for (const uri of ["vn/nd/2020/123-nd-cp", "vn/nd/2025/70-nd-cp"]) {
+      assert.equal(byUri(post, uri).effectiveness_status, "expired", uri);
+      assert.equal(byUri(post, uri).decision, "HOLD", uri);
+      assert.ok(byUri(post, uri).replaced_by.includes("vn/nd/2026/254-nd-cp"), uri);
+    }
+    assert.equal(byUri(post, "vn/nd/2026/254-nd-cp").decision, "ALLOW");
+    assert.equal(post.procedure_results[0].decision, "HOLD");
+    assert.equal(post.procedure_results[0].drift_alerts[0].superseded_by.doc_number, "254/2026/NĐ-CP");
+
+    // 01/VBHN-BTC consolidates 123/2020 and follows it; unrelated VBHN references do not.
+    const vbhnBody = "Tham khảo 01/VBHN-BTC (vn/vbhn/2024/01-vbhn-btc) và 17/VBHN-VPQH.";
+    const vbhnPre = await auditAt(vbhnBody, "2026-06-30");
+    assert.equal(cite(vbhnPre, "01/VBHN-BTC").label, "VBHN REFERENCE ONLY");
+    assert.equal(byUri(vbhnPre, "vn/vbhn/2024/01-vbhn-btc").decision, "WARN");
+    const vbhnPost = await auditAt(vbhnBody, "2026-07-01");
+    assert.equal(cite(vbhnPost, "01/VBHN-BTC").label, "EXPIRED");
+    assert.equal(byUri(vbhnPost, "vn/vbhn/2024/01-vbhn-btc").decision, "HOLD");
+    assert.equal(cite(vbhnPost, "17/VBHN-VPQH").label, "VBHN REFERENCE ONLY");
+    assert.ok(!cite(vbhnPost, "17/VBHN-VPQH").warnings.some((w) => w.includes("254/2026")));
+
+    // The invoice fixture cites the decree in force on the invoice date.
+    for (const [invoiceDate, doc] of [
+      ["2026-06-30", "123/2020/NĐ-CP"],
+      ["2026-07-01", "254/2026/NĐ-CP"],
+    ]) {
+      const report = await auditEmailCompliance(
+        { subject: "", body: "Hóa đơn GTGT, MST 0312345678, tổng tiền thanh toán: 6.000.000 VNĐ" },
+        { offline: true, asOfDate: "2026-07-01", invoiceDate }
+      );
+      const cited = report.invoice_results[0].statutory_citations.map((c) => c.doc_number);
+      assert.deepEqual(cited, ["48/2024/QH15", doc]);
+    }
+  });
+
   it("enforces #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP temporal boundary (2025-07-01)", async () => {
     const postCutoff = await auditEmailCompliance(SAMPLE_EMAILS.hold_superseded_vendor, {
       offline: true,

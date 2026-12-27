@@ -142,12 +142,85 @@ export function validateWatchlist(watchlist, overrideAsOfDate = null, now = new 
 }
 
 /**
+ * E-invoice decree lifecycle used by the offline fixtures (parity with `#703` / PR #705):
+ * Decrees 123/2020/NĐ-CP and 70/2025/NĐ-CP stay in force through 2026-06-30 and are replaced
+ * by Decree 254/2026/NĐ-CP from 2026-07-01.
+ */
+const DECREE_254_2026_EFFECTIVE_DATE = "2026-07-01";
+const DECREE_70_2025_EFFECTIVE_DATE = "2025-06-01";
+const OFFLINE_EINVOICE_STATUTES = Object.freeze([
+  Object.freeze({
+    docNumber: "123/2020/NĐ-CP",
+    uris: Object.freeze(["vn/nd/2020/123-nd-cp", "vn/nd/2020/123-2020-nd-cp"]),
+    validRange: Object.freeze(["2022-07-01", DECREE_254_2026_EFFECTIVE_DATE]),
+    amendedFrom: DECREE_70_2025_EFFECTIVE_DATE,
+  }),
+  Object.freeze({
+    docNumber: "70/2025/NĐ-CP",
+    uris: Object.freeze(["vn/nd/2025/70-nd-cp", "vn/nd/2025/70-2025-nd-cp"]),
+    validRange: Object.freeze([DECREE_70_2025_EFFECTIVE_DATE, DECREE_254_2026_EFFECTIVE_DATE]),
+  }),
+  Object.freeze({
+    docNumber: "01/VBHN-BTC",
+    uris: Object.freeze(["vn/vbhn/2024/01-vbhn-btc"]),
+    validRange: Object.freeze(["2024-01-01", DECREE_254_2026_EFFECTIVE_DATE]),
+  }),
+  Object.freeze({
+    docNumber: "254/2026/NĐ-CP",
+    uris: Object.freeze(["vn/nd/2026/254-nd-cp", "vn/nd/2026/254-2026-nd-cp"]),
+    validRange: Object.freeze([DECREE_254_2026_EFFECTIVE_DATE, null]),
+  }),
+]);
+
+/**
+ * Resolves the offline status of an e-invoice decree (or one of its articles) at `asOfDate`.
+ * Returns null when the URI is not one of the e-invoice statutes above.
+ */
+function resolveOfflineEinvoiceStatute(uri, asOfDate) {
+  const statute = OFFLINE_EINVOICE_STATUTES.find((entry) =>
+    entry.uris.some((base) => uri === base || uri.startsWith(`${base}/`))
+  );
+  if (!statute) return null;
+
+  const { docNumber, validRange, amendedFrom } = statute;
+  const [start, end] = validRange;
+  if (asOfDate < start) {
+    return {
+      status: "not_yet_effective",
+      validRange,
+      driftSummary: `Offline dry-run sample: ${docNumber} not yet effective (Chưa có hiệu lực) — takes effect ${start}.`,
+    };
+  }
+  if (end && asOfDate >= end) {
+    return {
+      status: "expired",
+      validRange,
+      driftSummary:
+        `[expired] ${docNumber}: Offline dry-run sample — expired (Hết hiệu lực), replaced by 254/2026/NĐ-CP ` +
+        `(vn/nd/2026/254-nd-cp) effective ${end}; Art. 44(2) paper-receipt transitional exception applies through 2026-12-31.`,
+    };
+  }
+  if (amendedFrom && asOfDate >= amendedFrom) {
+    return {
+      status: "amended",
+      validRange,
+      driftSummary: `Offline dry-run sample: Status amended (Sửa đổi một phần) by 70/2025/NĐ-CP effective ${amendedFrom} — verify amended clauses via live sync.`,
+    };
+  }
+  return {
+    status: "effective",
+    validRange,
+    driftSummary: "Offline dry-run sample: Effective at as_of_date.",
+  };
+}
+
+/**
  * Generates deterministic offline fixture records aligned with #545 so users and CI
  * can preview full Lark Base (Bitable) batch upsert payloads without API keys or internet access.
  */
 function buildOfflineLawRecord(item, asOfDate) {
-  const isAmendedSample = item.uri.includes("123-nd-cp");
-  const status = isAmendedSample ? "amended" : "effective";
+  const einvoiceStatute = resolveOfflineEinvoiceStatute(item.uri, asOfDate);
+  const status = einvoiceStatute?.status ?? "effective";
   return {
     itemType: "Law",
     externalKey: `law:${item.uri}`,
@@ -157,11 +230,9 @@ function buildOfflineLawRecord(item, asOfDate) {
     asOfDate,
     effectivenessStatus: status,
     effectivenessStatusVi: EFFECTIVENESS_LABELS_VI[status],
-    validRange: formatValidRange(["2022-07-01", null]),
-    hasDriftAlert: isAmendedSample,
-    driftSummary: isAmendedSample
-      ? "Offline dry-run sample: Status amended (Sửa đổi một phần) — verify amending decrees via live sync."
-      : "Offline dry-run sample: Effective at as_of_date.",
+    validRange: formatValidRange(einvoiceStatute?.validRange ?? ["2022-07-01", null]),
+    hasDriftAlert: status !== "effective",
+    driftSummary: einvoiceStatute?.driftSummary ?? "Offline dry-run sample: Effective at as_of_date.",
     tariffSummary: "",
     sourceUrl: null,
     disclaimer: BILINGUAL_DISCLAIMER,
