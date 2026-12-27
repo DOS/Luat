@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- **Visible Alerts for Failed DOS Claw Release Announcements (`scripts/announce-dosclaw-release.mjs`, `.github/workflows/`, `#704`):** Added `--github-alerts` (redacted `::error::` annotation and job summary) and an owner alert issue when the non-blocking `announce-dosclaw` job fails, and corrected the docs: `Idempotency-Key` does not prevent duplicate posts across separate runs.
+
 ## [0.56.0] - 2026-12-26
 
 ### Added

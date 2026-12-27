@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -908,6 +909,62 @@ describe("CLI behavior (--dry-run, --if-configured, secret redaction)", () => {
     );
   });
 
+  it("--github-alerts turns a simulated 502 into an ::error:: annotation and job summary without leaking secrets", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "announce-alert-"));
+    const summaryPath = join(dir, "summary.md");
+    try {
+      await withLoopbackServer(
+        (req, res) => {
+          if (req.url === `/v1/agent/${VALID_UUID}/sessions`) {
+            res.writeHead(201, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ id: VALID_SESSION_ID, agent_id: VALID_UUID }));
+            return;
+          }
+          res.writeHead(502, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              error: { type: "agent_error", detail: `100% ${VALID_API_KEY} ${VALID_SESSION_ID}` },
+            })
+          );
+        },
+        async (baseUrl) => {
+          const args = ["--base-url", baseUrl, "--allow-loopback-for-test", "--timeout-ms", "5000"];
+          const env = {
+            ...process.env,
+            RELEASE_TAG: "v0.56.0",
+            GITHUB_STEP_SUMMARY: summaryPath,
+            DOSCLAW_LUAT_AGENT_ID: VALID_UUID,
+            DOSCLAW_LUAT_API_KEY: VALID_API_KEY,
+          };
+          const res = await runCliAsync([...args, "--github-alerts"], { env });
+          assert.equal(res.status, 1);
+          assert.match(
+            res.stdout,
+            /^::error title=DOS Claw release announcement failed::v0\.56\.0: .*HTTP 502.*agent_error.*100%25.*\n$/
+          );
+          const summary = readFileSync(summaryPath, "utf8");
+          assert.match(summary, /announcement failed: v0\.56\.0/);
+          assert.match(summary, /^ {4}DOS Claw send-message failed with HTTP 502/m);
+          assert.match(summary, /Check every channel before re-sending/);
+          for (const text of [res.stdout, res.stderr, summary]) {
+            assert.ok(!text.includes(VALID_API_KEY), "leaked API key");
+            assert.ok(!text.includes(VALID_SESSION_ID), "leaked session_id");
+          }
+
+          // An unwritable summary must not change the outcome.
+          const bad = await runCliAsync([...args, "--github-alerts"], {
+            env: { ...env, GITHUB_STEP_SUMMARY: dir },
+          });
+          assert.equal(bad.status, 1);
+          assert.match(bad.stdout, /^::error /);
+          assert.match(bad.stderr, /HTTP 502[\s\S]*could not write job summary/);
+        }
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("rejects unknown CLI flags with exit code 2", () => {
     assert.throws(() => parseArgs(["--unknown-flag"]), /Unknown argument/);
     const res = spawnSync(process.execPath, [SCRIPT_PATH, "--unknown-flag"], {
@@ -943,8 +1000,54 @@ describe("GitHub Actions workflow contract & security for DOS Claw release annou
     assert.match(block, /DOSCLAW_LUAT_API_KEY:\s*\$\{\{\s*secrets\.DOSCLAW_LUAT_API_KEY\s*\}\}/);
     assert.match(block, /DOSCLAW_ANNOUNCE_MODE:\s*\$\{\{\s*vars\.DOSCLAW_ANNOUNCE_MODE \|\| 'auto'\s*\}\}/);
     assert.match(block, /RELEASE_TAG:\s*\$\{\{\s*github\.ref_name\s*\}\}/);
-    assert.match(block, /run:\s*node scripts\/announce-dosclaw-release\.mjs --if-configured/);
+    assert.match(block, /run:\s*node scripts\/announce-dosclaw-release\.mjs --if-configured --github-alerts/);
+    assert.match(block, /issues:\s*write/);
     assert.doesNotMatch(block, /if:.*\bsecrets\./);
+  });
+
+  it("alert step opens one tracking issue per tag and comments on an existing one", () => {
+    const raw = readFileSync(join(REPO_ROOT, ".github/workflows/release.yml"), "utf8");
+    const step = extractJobBlock(raw, "announce-dosclaw")
+      .split("      - name: Alert owner about failed announcement\n")[1];
+    assert.ok(step, "alert step must exist");
+    assert.match(step, /^        if: failure\(\)$/m);
+    const script = step
+      .split("        run: |\n")[1]
+      .replace(/^ {10}/gm, "");
+    assert.ok(!script.includes("${{"), "Never interpolate ${{ inside run:");
+
+    const dir = mkdtempSync(join(tmpdir(), "announce-issue-"));
+    try {
+      const log = join(dir, "calls.log");
+      writeFileSync(
+        join(dir, "gh"),
+        '#!/bin/sh\nif [ "$2" = list ]; then printf "%s" "$FAKE_EXISTING"; else printf "%s\\n" "$*" >> "$GH_LOG"; fi\n'
+      );
+      chmodSync(join(dir, "gh"), 0o755);
+      for (const [existing, expected] of [
+        ["", /^issue create --title DOS Claw release announcement failed: v0\.56\.0 --label line:law /],
+        ["812", /^issue comment 812 /],
+      ]) {
+        writeFileSync(log, "");
+        const res = spawnSync("bash", ["-c", script], {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            PATH: `${dir}:${process.env.PATH}`,
+            GH_LOG: log,
+            FAKE_EXISTING: existing,
+            RELEASE_TAG: "v0.56.0",
+            RUN_URL: "https://github.com/DOS/Luat/actions/runs/1",
+          },
+        });
+        assert.equal(res.status, 0, res.stderr);
+        const calls = readFileSync(log, "utf8");
+        assert.match(calls, expected);
+        assert.match(calls, /^Run: https:\/\/github\.com\/DOS\/Luat\/actions\/runs\/1$/m);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("verifies manual .github/workflows/announce-dosclaw-release.yml workflow", () => {

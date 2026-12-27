@@ -436,6 +436,7 @@ jobs:
     timeout-minutes: 12
     permissions:
       contents: read
+      issues: write # owner-visible alert issue when the announcement fails
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -449,4 +450,27 @@ jobs:
           DOSCLAW_LUAT_API_KEY: ${{ secrets.DOSCLAW_LUAT_API_KEY }}
           DOSCLAW_ANNOUNCE_MODE: ${{ vars.DOSCLAW_ANNOUNCE_MODE || 'auto' }}
           RELEASE_TAG: ${{ github.ref_name }}
-        run: node scripts/announce-dosclaw-release.mjs --if-configured
+        run: node scripts/announce-dosclaw-release.mjs --if-configured --github-alerts
+      # The job is continue-on-error, so the Release run stays green. Open (or
+      # comment on) a tracking issue so a failed announcement is still noticed.
+      - name: Alert owner about failed announcement
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="DOS Claw release announcement failed: ${RELEASE_TAG}"
+          body="The DOS Claw announcement for ${RELEASE_TAG} failed. Package publishing is not affected.
+
+          Run: ${RUN_URL}
+
+          Some channels may already have received it. Check every channel before re-sending, because a new run can post duplicates. Close this issue once ${RELEASE_TAG} is confirmed announced or deliberately skipped."
+          existing="$(TITLE="${title}" gh issue list --state open --label "line:law" --limit 200 --json number,title --jq '[.[] | select(.title == env.TITLE) | .number][0] // empty')"
+          if [ -n "${existing}" ]; then
+            gh issue comment "${existing}" --body "${body}"
+          else
+            gh issue create --title "${title}" --label "line:law" --label "bug" --body "${body}"
+          fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -831,6 +831,8 @@ export function parseArgs(argv, env = process.env) {
       args.dryRun = true;
     } else if (arg === "--if-configured") {
       args.ifConfigured = true;
+    } else if (arg === "--github-alerts") {
+      // Failure-only flag: runCli reads it from argv so parse errors alert too.
     } else if (arg === "--allow-loopback-for-test") {
       args.allowLoopbackForTest = true;
     } else {
@@ -854,6 +856,7 @@ export function getUsageText() {
     "  --idempotency-key <key>     Override Idempotency-Key header (default: dos-luat-release-<tag> or dos-luat-release-draft-<tag>)",
     "  --dry-run                   Print redacted request payload; make zero HTTP calls",
     "  --if-configured             Exit 0 with notice if DOSCLAW_LUAT_* credentials are unset",
+    "  --github-alerts             On failure, emit a GitHub Actions ::error:: annotation and job summary",
     "  --base-url <url>            API base URL (default: https://api.dos.ai)",
     "  --allow-loopback-for-test   Allow http/https loopback --base-url for unit tests only",
     "  --timeout-ms <ms>           Per-request timeout in ms (default: 300000)",
@@ -866,6 +869,50 @@ export function getUsageText() {
     "  DOSCLAW_IDEMPOTENCY_KEY     Optional override for Idempotency-Key header",
     "  RELEASE_TAG                 Default release tag (e.g. v0.56.0)",
   ].join("\n");
+}
+
+function escapeAnnotationData(text) {
+  return text
+    .replaceAll("%", "%25")
+    .replaceAll("\r", "%0D")
+    .replaceAll("\n", "%0A");
+}
+
+/**
+ * Surfaces a failed announcement on the GitHub Actions run page. `message` must
+ * already be redacted. Never throws: an alerting problem must not hide the
+ * original error or change the exit code.
+ */
+function reportGithubFailure({ message, tag, summaryPath, stdout, stderr }) {
+  // The tag is unvalidated here (validation may be what failed).
+  const safeTag = STRICT_TAG_RE.test(String(tag ?? "").trim())
+    ? String(tag).trim()
+    : "unknown tag";
+  stdout.write(
+    `::error title=DOS Claw release announcement failed::${escapeAnnotationData(
+      `${safeTag}: ${message}`
+    )}\n`
+  );
+  if (!summaryPath) return;
+  try {
+    // Indented code block: message content cannot close it or render as Markdown.
+    const indented = message.replace(/^/gm, "    ");
+    appendFileSync(
+      summaryPath,
+      [
+        `### DOS Claw release announcement failed: ${safeTag}`,
+        "",
+        indented,
+        "",
+        "Some channels may already have received this announcement. Check every channel before re-sending: each run opens a new session, so `Idempotency-Key` does not prevent duplicate posts across runs.",
+        "",
+      ].join("\n")
+    );
+  } catch (err) {
+    stderr.write(
+      `Warning: could not write job summary (${err?.code ?? "unknown error"})\n`
+    );
+  }
 }
 
 export async function runCli(
@@ -914,6 +961,15 @@ export async function runCli(
       activeSecrets
     );
     stderr.write(`Error: ${message}\n`);
+    if (argv.includes("--github-alerts")) {
+      reportGithubFailure({
+        message,
+        tag: env?.RELEASE_TAG,
+        summaryPath: env?.GITHUB_STEP_SUMMARY,
+        stdout,
+        stderr,
+      });
+    }
     return typeof err?.exitCode === "number" ? err.exitCode : 1;
   }
 }
