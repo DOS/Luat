@@ -50,5 +50,5 @@ jobs:
           if [ "${DRY_RUN}" = "true" ]; then
             node scripts/announce-dosclaw-release.mjs --dry-run
           else
-            node scripts/announce-dosclaw-release.mjs
+            node scripts/announce-dosclaw-release.mjs --github-alerts
           fi
