@@ -74,6 +74,7 @@ export const CUTOVER_DATES = Object.freeze({
   DECREE_248_2026: "2026-07-01",
   DECREE_252_2026: "2026-07-01",
   DECREE_254_2026: "2026-07-01",
+  DECREE_254_2026_RECEIPT_TRANSITION_END: "2026-12-31",
   DECREE_248_2026_TRANSITION_END: "2027-06-30",
 });
 
@@ -1163,7 +1164,94 @@ const HISTORICAL_STATUTE_CUE_RE =
   /(?:(?<![\p{L}\p{M}\p{N}])(?:tr[uư][oớ]c\s+[đd][aâ]y|c[uũ])(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously)\b)/iu;
 
 const ACTIVE_OLD_STATUTE_USE_RE =
-  /(?<![\p{L}\p{M}\p{N}])(?:v[aẫ]n|ti[eế]p\s+t[uụ]c|thay\s+v[iì]|still|continue\s+to|continues\s+to|instead\s+of|rather\s+than)(?![\p{L}\p{M}\p{N}])/iu;
+  /(?<![\p{L}\p{M}\p{N}])(?:v[aẫ]n|ti[eế]p\s+t[uụ]c|thay\s+v[iì]|still|continue(?:s|d)?\s+to|instead\s+of|rather\s+than)(?![\p{L}\p{M}\p{N}])/iu;
+
+const OPERATIVE_CONNECTOR_SRC =
+  "(?:v[aà]o|c[uủ]a|to|the|of|(?:c[aá]c\\s+)?quy\\s+[đd][iị]nh\\s+(?:t[aạ]i|c[uủ]a)|provisions?\\s+of|[đd]i[eể]m\\s+[a-zđ]|point\\s+[a-z]|kho[aả]n\\s+\\d+[a-zđ]?|[đd]i[eề]u\\s+\\d+[a-zđ]?(?:\\s*\\(\\s*\\d+\\s*\\))?|art(?:icle)?\\.?\\s*\\d+[a-z]?(?:\\s*\\(\\s*\\d+\\s*\\))?(?:\\s+of)?|clause\\s+\\d+(?:\\s+of)?)";
+
+const PINPOINT_COMMA_RE = new RegExp(
+  `((?:kho[aả]n|clause|[đd]i[eề]u|art(?:icle)?\\.?|[đd]i[eể]m|point)\\s+[a-zđ0-9()]+),\\s+(?=(?:kho[aả]n|clause|[đd]i[eề]u|art(?:icle)?\\.?|[đd]i[eể]m|point|${STATUTE_TYPE_PREFIX_SRC})\\b)`,
+  "giu"
+);
+
+const NON_USE_VERB_SRC =
+  "(?:(?:(?:ti[eế]p\\s+t[uụ]c\\s+)?(?:[aá]p\\s+d[uụ]ng|s[uử]\\s+d[uụ]ng|tu[aâ]n\\s+th[uủ]|th[uự]c\\s+hi[eệ]n)(?:\\s+theo)?|(?:l[aậ]p|xu[aấ]t)(?:\\s+(?!(?:v[aà]|nh[uư]ng|c[oò]n|theo)\\b)[\\p{L}\\p{M}\\p{N}-]+){0,4}\\s+theo|theo|c[aă]n\\s+c[uứ]|(?:issuing|filing|declaring|withholding)(?:\\s+(?!(?:and|but|while|under)\\b)[\\p{L}\\p{M}\\p{N}-]+){0,4}\\s+under|under|applying|using|following|relying\\s+on)\\s+)?";
+
+const NON_USE_BEFORE_RE = new RegExp(
+  `(?<![\\p{L}\\p{M}\\p{N}])(?:thay\\s+v[iì]|instead\\s+of|rather\\s+than)(?![\\p{L}\\p{M}\\p{N}])\\s+${NON_USE_VERB_SRC}(?:${OPERATIVE_CONNECTOR_SRC}\\s+){0,5}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?$`,
+  "iu"
+);
+
+const OPERATIVE_RELIANCE_BEFORE_RE = new RegExp(
+  `(?<![\\p{L}\\p{M}\\p{N}])(?:theo|c[aă]n\\s+c[uứ]|[aá]p\\s+d[uụ]ng|tu[aâ]n\\s+th[uủ]|th[uự]c\\s+hi[eệ]n\\s+theo|under|pursuant\\s+to|appl(?:y|ies|ying)|in\\s+accordance\\s+with|in\\s+compliance\\s+with|based\\s+on)(?![\\p{L}\\p{M}\\p{N}])\\s+(?:${OPERATIVE_CONNECTOR_SRC}\\s+){0,6}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?$`,
+  "iu"
+);
+
+const NEGATION_PREFIX_SRC =
+  "(?:kh[oô]ng\\s+(?!ch[iỉ](?![\\p{L}\\p{M}\\p{N}]))(?:(?:c[oò]n|[đd][uư][oợ]c|th[eể]|n[eê]n|h[eề]|bao\\s+gi[oờ])\\s+){0,2}|ch[uư]a\\s+(?:t[uừ]ng\\s+|bao\\s+gi[oờ]\\s+)?|no\\s+longer\\s+|cannot\\s+|(?:do|does|did|is|are|was|were|will|shall|should|may|could|would|must|can)\\s+not\\s+|(?:don|doesn|didn|isn|aren|wasn|weren|shouldn|couldn|wouldn|can|won)['’]?t\\s+|never\\s+)";
+
+const NEG_BEFORE_DIRECT_VERB_RE = new RegExp(`${NEGATION_PREFIX_SRC}$`, "iu");
+const NEG_BEFORE_RELIANCE_PHRASE_RE = new RegExp(
+  `${NEGATION_PREFIX_SRC}(?:(?:ti[eế]p\\s+t[uụ]c|continue\\s+to|be)\\s+)?(?:(?:l[aậ]p|xu[aấ]t|[aá]p\\s+d[uụ]ng|s[uử]\\s+d[uụ]ng|th[uự]c\\s+hi[eệ]n|tu[aâ]n\\s+th[uủ]|k[eê]\\s+khai|kh[aấ]u\\s+tr[uừ]|issue[ds]?|appl(?:y|ied)|use[ds]?|file[ds]?|declared?|comply|follow|rely|report|withhold|withheld)(?:\\s+(?!(?:v[aà]|nh[uư]ng|c[oò]n|and|but|while|whereas|still|continue|v[aẫ]n|ti[eế]p\\s+t[uụ]c)\\b)[\\p{L}\\p{M}\\p{N}-]+){0,8}\\s+)?$`,
+  "iu"
+);
+
+const BEFORE_CLAUSE_SPLIT_RE =
+  /(?<![\p{L}\p{M}\p{N}])(?:while|whereas|but|however|because|since|(?<!(?:kh[oô]ng|ch[uư]a)\s+)c[oò]n|nh[uư]ng|trong\s+khi|b[oở]i\s+v[iì]|(?<!thay\s+)v[iì]|v[aà]|and)(?![\p{L}\p{M}\p{N}])/giu;
+
+const AFTER_SUBCLAUSE_BREAK_RE =
+  /[,;]|\s+(?:n[eê]n|do\s+[đd][oó]|v[iì]\s+v[aậ]y|nh[uư]ng|c[oò]n|tuy\s+nhi[eê]n|v[aà]|so|therefore|thus|hence|but|however|while|whereas|and)(?![\p{L}\p{M}\p{N}])/iu;
+
+const AFTER_FOLLOWUP_SPLIT_RE =
+  /(?<![\p{L}\p{M}\p{N}])(?:nh[uư]ng|tuy\s+nhi[eê]n|v[aà]|but|however|and)(?![\p{L}\p{M}\p{N}])/iu;
+
+const FLEX_STATUTE_REF_SRC =
+  `(?:${STATUTE_REF_TOKEN_SRC}|${STATUTE_TYPE_PREFIX_SRC}\\s+\\d{1,4}\\/\\d{4}(?:\\/[a-zđ0-9-]+)?)`;
+
+const NON_USE_STATUTE_REF_RE = new RegExp(
+  `(?<![\\p{L}\\p{M}\\p{N}])(?:thay\\s+v[iì]|instead\\s+of|rather\\s+than)(?![\\p{L}\\p{M}\\p{N}])\\s+${NON_USE_VERB_SRC}(?:${OPERATIVE_CONNECTOR_SRC}\\s+){0,5}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?(?:${STATUTE_REF_TOKEN_SRC}|\\d{1,4}\\/\\d{4})`,
+  "giu"
+);
+
+const OTHER_STATUTE_REF_RE = new RegExp(FLEX_STATUTE_REF_SRC, "iu");
+
+function segmentHasActiveUseOfOldStatute(segment, selfRefKey = null) {
+  const activeRe = new RegExp(ACTIVE_OLD_STATUTE_USE_RE.source, "giu");
+  let foundUnnegated = false;
+  for (const m of segment.matchAll(activeRe)) {
+    if (!NEG_BEFORE_DIRECT_VERB_RE.test(segment.slice(0, m.index ?? 0))) {
+      foundUnnegated = true;
+      break;
+    }
+  }
+  if (!foundUnnegated) {
+    return false;
+  }
+  let cleaned = segment.replace(NON_USE_STATUTE_REF_RE, "");
+  if (selfRefKey) {
+    const escapedSelf = selfRefKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    cleaned = cleaned.replace(
+      new RegExp(`\\b${escapedSelf}(?:\\/[a-zđ0-9-]+)?\\b`, "giu"),
+      ""
+    );
+  }
+  return !OTHER_STATUTE_REF_RE.test(cleaned);
+}
+
+const NEGATED_ART44_TRANSITION_RE =
+  /(?:kh[oô]ng\s+(?:thu[oộ]c\s+(?:di[eệ]n|tr[uư][oờ]ng\s+h[oợ]p)|[đd][uư][oợ]c\s+(?:h[uư][oở]ng|[aá]p\s+d[uụ]ng|s[uử]\s+d[uụ]ng)|[aá]p\s+d[uụ]ng)\s+(?:quy\s+[đd][iị]nh\s+)?chuy[eể]n\s+ti[eế]p|(?<![đd][eế]n\s+)h[eế]t\s+th[oờ]i\s+h[aạ]n\s+chuy[eể]n\s+ti[eế]p|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*44(?:\(2\))?\s+)?transition(?:al)?\b)/iu;
+
+const ART44_DECREE_254_RE = /\b254\/2026(?:\/n[đd]-cp)?\b/i;
+const ART44_2_RE =
+  /(?:(?:kho[aả]n\s*2\s+[đd]i[eề]u\s*44|[đd]i[eề]u\s*44\s*(?:\(\s*2\s*\)|\.2\b|\s+kho[aả]n\s*2\b))|\b(?:art(?:icle)?\.?\s*44\s*(?:\(\s*2\s*\)|\.2\b)|clause\s*2\s+(?:of\s+)?art(?:icle)?\.?\s*44\b))/iu;
+const ART44_ATTACHED_TO_OLD_DECREE_RE =
+  /(?:[đd]i[eề]u\s*44(?:\s*\(\s*2\s*\)|\.2\b)?|\bart(?:icle)?\.?\s*44(?:\s*\(\s*2\s*\)|\.2\b)?)\s+(?:(?:c[uủ]a|of)\s+)?(?:(?:ngh[iị]\s+[đd][iị]nh|decree)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:123\/2020|70\/2025)/iu;
+const PAPER_RECEIPT_CUE_RE =
+  /(?:bi[eê]n\s+lai\s+(?:gi[aấ]y|thu\s+ph[ií][^.;\n]{0,20}(?:[đd][aặ]t\s+in|t[uự]\s+in))|\b(?:paper|pre-?printed)\s+receipts?\b)/iu;
+const DECREE_INVOICE_TITLE_RE =
+  /(?:v[eề]\s+h[oó]a\s+[đd][oơ]n\s*,?\s*ch[uứ]ng\s+t[uừ]|\bon\s+(?:e-?|electronic\s+)?invoices?\s+and\s+documents\b)/giu;
+const ANY_INVOICE_CUE_RE =
+  /(?:h[oó]a\s+[đd][oơ]n|\b(?:e-?|electronic\s+)?invoices?\b)/iu;
 
 const NEGATED_ART53_TRANSITION_RE =
   /(?:kh[oô]ng\s+(?:thu[oộ]c\s+(?:di[eệ]n|tr[uư][oờ]ng\s+h[oợ]p)|[đd][uư][oợ]c\s+(?:h[uư][oở]ng|[aá]p\s+d[uụ]ng)|[aá]p\s+d[uụ]ng)\s+(?:quy\s+[đd][iị]nh\s+)?chuy[eể]n\s+ti[eế]p|h[eế]t\s+th[oờ]i\s+h[aạ]n\s+chuy[eể]n\s+ti[eế]p|(?:ch[uư]a|kh[oô]ng)\s+(?:[đd][uư][oợ]c\s+)?(?:x[aá]c\s+nh[aậ]n|[đd][aă]ng\s+k[yý])|(?:(?:\b(?:not|never)|n't)\s+(?:yet\s+)?(?:been\s+)?(?:confirmed|registered)\b)|\b(?:unregistered|unconfirmed)\b|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*53\s+)?transition(?:al)?\b)/iu;
@@ -1191,15 +1279,54 @@ function isHistoricalStatuteReference(
   matchIndex,
   matchLength,
   replacementTokens,
-  { supportsArt53Transition = false, asOfDate = null } = {}
+  {
+    supportsArt53Transition = false,
+    supportsArt44ReceiptTransition = false,
+    asOfDate = null,
+  } = {}
 ) {
   const { clause, start: clauseStart } = extractClauseBoundsAt(text, matchIndex);
   const relStart = Math.max(0, matchIndex - clauseStart);
   const relEnd = Math.min(clause.length, relStart + matchLength);
   const before = normalizeInlineDelimiters(clause.slice(0, relStart));
   const after = normalizeInlineDelimiters(clause.slice(relEnd));
-  if (REPEAL_BEFORE_DIRECT_OBJ_RE.test(before) || REPEAL_AFTER_SUBJECT_RE.test(after)) {
+  if (REPEAL_BEFORE_DIRECT_OBJ_RE.test(before)) {
     return true;
+  }
+  if (REPEAL_AFTER_SUBJECT_RE.test(after)) {
+    const beforeNormalized = before.replace(PINPOINT_COMMA_RE, "$1 ");
+    if (NON_USE_BEFORE_RE.test(beforeNormalized)) {
+      return true;
+    }
+    const beforeSameSubclause = beforeNormalized.split(",").at(-1) ?? "";
+    const beforeActiveSlice = beforeSameSubclause.split(BEFORE_CLAUSE_SPLIT_RE).at(-1) ?? "";
+    const activeBeforeMatch = ACTIVE_OLD_STATUTE_USE_RE.exec(beforeActiveSlice);
+    const hasUnnegatedActiveBefore = Boolean(
+      activeBeforeMatch &&
+        !NEG_BEFORE_DIRECT_VERB_RE.test(beforeActiveSlice.slice(0, activeBeforeMatch.index))
+    );
+    const relianceBeforeMatch = OPERATIVE_RELIANCE_BEFORE_RE.exec(beforeActiveSlice);
+    const hasUnnegatedRelianceBefore = Boolean(
+      relianceBeforeMatch &&
+        !NEG_BEFORE_RELIANCE_PHRASE_RE.test(beforeActiveSlice.slice(0, relianceBeforeMatch.index)) &&
+        !HISTORICAL_STATUTE_CUE_RE.test(beforeActiveSlice) &&
+        !HISTORICAL_STATUTE_CUE_RE.test(after.split(AFTER_SUBCLAUSE_BREAK_RE, 1)[0])
+    );
+    const selfRefKey = clause.slice(relStart, relEnd).match(/\d{1,4}\/\d{4}/)?.[0] ?? null;
+    const afterSameSubclause = after.split(AFTER_SUBCLAUSE_BREAK_RE, 1)[0];
+    const hasActiveAfterSame = segmentHasActiveUseOfOldStatute(afterSameSubclause, selfRefKey);
+    const afterFollowupParts = after.split(AFTER_FOLLOWUP_SPLIT_RE);
+    const hasActiveAfterFollowup = afterFollowupParts
+      .slice(1)
+      .some((part) => segmentHasActiveUseOfOldStatute(part, selfRefKey));
+    if (
+      !hasUnnegatedActiveBefore &&
+      !hasUnnegatedRelianceBefore &&
+      !hasActiveAfterSame &&
+      !hasActiveAfterFollowup
+    ) {
+      return true;
+    }
   }
   // Post-2027-06-30 expired Art. 53 transition clauses without an explicit repeal verb must
   // escalate to HOLD (matching VS Code), even if "cũ" + "248/2026" appear in the clause.
@@ -1208,6 +1335,16 @@ function isHistoricalStatuteReference(
     typeof asOfDate === "string" &&
     asOfDate > CUTOVER_DATES.DECREE_248_2026_TRANSITION_END &&
     isArt53TransitionContext(clause)
+  ) {
+    return false;
+  }
+  // Post-2026-12-31 expired Art. 44(2) paper-receipt transition clauses without an explicit
+  // repeal verb must escalate to HOLD, even if "cũ" + "254/2026" appear in the clause.
+  if (
+    supportsArt44ReceiptTransition &&
+    typeof asOfDate === "string" &&
+    asOfDate > CUTOVER_DATES.DECREE_254_2026_RECEIPT_TRANSITION_END &&
+    isArt44PaperReceiptTransitionContext(clause, relStart, relEnd)
   ) {
     return false;
   }
@@ -1220,6 +1357,57 @@ function isHistoricalStatuteReference(
     HISTORICAL_STATUTE_CUE_RE.test(clause) &&
     !ACTIVE_OLD_STATUTE_USE_RE.test(clause)
   );
+}
+
+function extractContrastScopedSubclause(clause, relStart, relEnd) {
+  let cStart = 0;
+  let cEnd = clause.length;
+  CONTRAST_SPLIT_RE.lastIndex = 0;
+  let cm;
+  while ((cm = CONTRAST_SPLIT_RE.exec(clause)) !== null) {
+    if (cm.index + cm[0].length <= relStart) {
+      cStart = cm.index + cm[0].length;
+    } else if (cm.index >= relEnd) {
+      cEnd = cm.index;
+      break;
+    }
+  }
+  const contrastChunk = clause.slice(cStart, cEnd);
+  const subStart = Math.max(cStart, clause.lastIndexOf(",", relStart) + 1);
+  const nextComma = clause.indexOf(",", relEnd);
+  const subEnd = nextComma !== -1 && nextComma < cEnd ? nextComma : cEnd;
+  return {
+    contrastChunk,
+    subclause: clause.slice(subStart, subEnd),
+  };
+}
+
+function isArt44PaperReceiptTransitionContext(clause, relStart = 0, relEnd = clause.length) {
+  const { contrastChunk, subclause } = extractContrastScopedSubclause(clause, relStart, relEnd);
+  if (NEGATED_ART44_TRANSITION_RE.test(contrastChunk)) {
+    return false;
+  }
+  if (ANY_INVOICE_CUE_RE.test(contrastChunk.replace(DECREE_INVOICE_TITLE_RE, ""))) {
+    return false;
+  }
+  const mentions254 = ART44_DECREE_254_RE.test(contrastChunk);
+  const hasNonLegacyArt44_2 =
+    ART44_2_RE.test(contrastChunk) && !ART44_ATTACHED_TO_OLD_DECREE_RE.test(contrastChunk);
+  return mentions254 && hasNonLegacyArt44_2 && PAPER_RECEIPT_CUE_RE.test(subclause);
+}
+
+function isArt44PaperReceiptTransitionReference(text, matchIndex, matchLength, asOfDate) {
+  if (
+    typeof asOfDate !== "string" ||
+    asOfDate < CUTOVER_DATES.DECREE_254_2026 ||
+    asOfDate > CUTOVER_DATES.DECREE_254_2026_RECEIPT_TRANSITION_END
+  ) {
+    return false;
+  }
+  const { clause, start: clauseStart } = extractClauseBoundsAt(text, matchIndex);
+  const relStart = Math.max(0, matchIndex - clauseStart);
+  const relEnd = Math.min(clause.length, relStart + matchLength);
+  return isArt44PaperReceiptTransitionContext(clause, relStart, relEnd);
 }
 
 function isArt53TransitionContext(clause) {
@@ -2800,57 +2988,133 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       }
     }
 
-    // Legacy e-invoice decrees (51/2010/NĐ-CP, 119/2018/NĐ-CP) & unamended 123/2020/NĐ-CP vs 70/2025 & 254/2026
-    const legacyEinvoiceMatch = /\b(?:51\/2010\/N[ĐD]-CP|119\/2018\/N[ĐD]-CP)\b/i.exec(text);
-    if (legacyEinvoiceMatch && asOfDate >= CUTOVER_DATES.DECREE_123_2020_FULL) {
-      addFinding({
-        id: "ecom-legacy-einvoice-decree",
-        vertical: "ecommerce_tax",
-        severity: "high",
-        decision: "HOLD",
-        code: "ECOM_LEGACY_EINVOICE_DECREE",
-        statute: `${legacyEinvoiceMatch[0]} -> 123/2020/NĐ-CP, 70/2025/NĐ-CP, 254/2026/NĐ-CP`,
-        title_vi: `Nghị định hóa đơn điện tử đã hết hiệu lực (${legacyEinvoiceMatch[0]})`,
-        title_en: `Superseded e-invoice decree cited (${legacyEinvoiceMatch[0]})`,
-        detail_vi:
-          "Văn bản hóa đơn điện tử cũ đã hết hiệu lực; cần cập nhật theo Nghị định 123/2020/NĐ-CP được sửa đổi bởi Nghị định 70/2025/NĐ-CP (từ 01/06/2025) và Nghị định 254/2026/NĐ-CP (từ 01/07/2026).",
-        detail_en:
-          "Legacy e-invoice decree expired; update references to Decree 123/2020/NĐ-CP as amended by Decree 70/2025/NĐ-CP (eff. 2025-06-01) and Decree 254/2026/NĐ-CP (eff. 2026-07-01).",
-        matched_text: legacyEinvoiceMatch[0],
-        recommended_endpoint: "POST /v1/law/effectiveness",
-      });
+    // Legacy e-invoice decrees (51/2010/NĐ-CP, 119/2018/NĐ-CP) & 123/2020 / 70/2025 cutover to 254/2026 (eff. 2026-07-01)
+    const isPost254Cutover = asOfDate >= CUTOVER_DATES.DECREE_254_2026;
+    if (asOfDate >= CUTOVER_DATES.DECREE_123_2020_FULL) {
+      const legacyReplacements = isPost254Cutover
+        ? ["254/2026/NĐ-CP", "254/2026", "123/2020/NĐ-CP", "123/2020"]
+        : ["123/2020/NĐ-CP", "123/2020"];
+      for (const legacyEinvoiceMatch of text.matchAll(/\b(?:51\/2010\/N[ĐD]-CP|119\/2018\/N[ĐD]-CP)\b/gi)) {
+        const mIdx = legacyEinvoiceMatch.index ?? 0;
+        if (
+          isHistoricalStatuteReference(
+            text,
+            mIdx,
+            legacyEinvoiceMatch[0].length,
+            legacyReplacements,
+            { asOfDate }
+          )
+        ) {
+          continue;
+        }
+        addFinding({
+          id: "ecom-legacy-einvoice-decree",
+          vertical: "ecommerce_tax",
+          severity: "high",
+          decision: "HOLD",
+          code: "ECOM_LEGACY_EINVOICE_DECREE",
+          statute: isPost254Cutover
+            ? `${legacyEinvoiceMatch[0]} -> 254/2026/NĐ-CP (eff. 2026-07-01)`
+            : `${legacyEinvoiceMatch[0]} -> 123/2020/NĐ-CP, 70/2025/NĐ-CP, 254/2026/NĐ-CP`,
+          title_vi: `Nghị định hóa đơn điện tử đã hết hiệu lực (${legacyEinvoiceMatch[0]})`,
+          title_en: `Superseded e-invoice decree cited (${legacyEinvoiceMatch[0]})`,
+          detail_vi: isPost254Cutover
+            ? "Văn bản hóa đơn điện tử cũ đã hết hiệu lực; cần cập nhật theo Nghị định 254/2026/NĐ-CP (hiệu lực từ 01/07/2026, thay thế Nghị định 123/2020/NĐ-CP và 70/2025/NĐ-CP; ngoại lệ chuyển tiếp biên lai giấy tại Điều 44(2) áp dụng đến hết 2026-12-31)."
+            : "Văn bản hóa đơn điện tử cũ đã hết hiệu lực; cần cập nhật theo Nghị định 123/2020/NĐ-CP được sửa đổi bởi Nghị định 70/2025/NĐ-CP (từ 01/06/2025) và Nghị định 254/2026/NĐ-CP (từ 01/07/2026).",
+          detail_en: isPost254Cutover
+            ? "Legacy e-invoice decree expired; update references to Decree 254/2026/NĐ-CP (eff. 2026-07-01, replacing Decrees 123/2020/NĐ-CP and 70/2025/NĐ-CP; Art. 44(2) paper-receipt transitional exception applies through 2026-12-31)."
+            : "Legacy e-invoice decree expired; update references to Decree 123/2020/NĐ-CP as amended by Decree 70/2025/NĐ-CP (eff. 2025-06-01) and Decree 254/2026/NĐ-CP (eff. 2026-07-01).",
+          matched_text: legacyEinvoiceMatch[0],
+          recommended_endpoint: "POST /v1/law/effectiveness",
+        });
+        break;
+      }
     }
 
-    const decree123Match = /\b123\/2020\/N[ĐD]-CP\b/i.exec(text);
-    const mentions70 = /\b70\/2025(?:\/N[ĐD]-CP)?\b/i.test(text);
-    const mentions254 = /\b254\/2026(?:\/N[ĐD]-CP)?\b/i.test(text);
-    const hasRequiredAmendments =
-      asOfDate >= CUTOVER_DATES.DECREE_254_2026
-        ? mentions254
-        : mentions70 || mentions254;
-    if (
-      decree123Match &&
-      !hasRequiredAmendments &&
-      asOfDate >= CUTOVER_DATES.DECREE_70_2025
-    ) {
-      const targetAmendment =
-        asOfDate >= CUTOVER_DATES.DECREE_254_2026
-          ? "70/2025/NĐ-CP & 254/2026/NĐ-CP"
-          : "70/2025/NĐ-CP";
-      addFinding({
-        id: "ecom-decree-123-amendment-drift",
-        vertical: "ecommerce_tax",
-        severity: "medium",
-        decision: "WARN",
-        code: "ECOM_EINVOICE_AMENDMENT_UPDATE",
-        statute: `123/2020/NĐ-CP amended by ${targetAmendment}`,
-        title_vi: `Nghị định 123/2020/NĐ-CP cần cập nhật sửa đổi (${targetAmendment})`,
-        title_en: `Decree 123/2020/NĐ-CP amended — verify ${targetAmendment} updates`,
-        detail_vi: `Nghị định 123/2020/NĐ-CP đã được sửa đổi, bổ sung bởi ${targetAmendment} (hóa đơn điện tử từ máy tính tiền, sàn TMĐT ủy nhiệm lập hóa đơn).`,
-        detail_en: `Decree 123/2020/NĐ-CP was amended by ${targetAmendment} (POS e-invoices, e-commerce platform invoice delegation).`,
-        matched_text: decree123Match[0],
-        recommended_endpoint: "POST /v1/law/effectiveness",
-      });
+    if (isPost254Cutover) {
+      const replacedEinvoiceDecrees = [
+        {
+          id: "ecom-decree-123-2020-superseded",
+          code: "ECOM_DECREE_123_2020_SUPERSEDED",
+          re: /\b123\/2020\/N[ĐD]-CP\b/gi,
+          statute: "123/2020/NĐ-CP -> 254/2026/NĐ-CP (eff. 2026-07-01)",
+          title_vi: "Nghị định 123/2020/NĐ-CP đã được thay thế bởi Nghị định 254/2026/NĐ-CP (từ 01/07/2026)",
+          title_en: "Decree 123/2020/NĐ-CP replaced by Decree 254/2026/NĐ-CP effective 2026-07-01",
+          detail_vi:
+            "Từ 01/07/2026, Nghị định 123/2020/NĐ-CP đã hết hiệu lực và bị thay thế bởi Nghị định 254/2026/NĐ-CP về hóa đơn, chứng từ (ngoại lệ chuyển tiếp biên lai giấy tại Điều 44(2) áp dụng đến hết 2026-12-31).",
+          detail_en:
+            "Effective 2026-07-01, Decree 123/2020/NĐ-CP expired and was replaced by Decree 254/2026/NĐ-CP on e-invoices and documents (Art. 44(2) paper-receipt transitional exception applies through 2026-12-31).",
+        },
+        {
+          id: "ecom-decree-70-2025-superseded",
+          code: "ECOM_DECREE_70_2025_SUPERSEDED",
+          re: /\b70\/2025\/N[ĐD]-CP\b/gi,
+          statute: "70/2025/NĐ-CP -> 254/2026/NĐ-CP (eff. 2026-07-01)",
+          title_vi: "Nghị định 70/2025/NĐ-CP đã được thay thế bởi Nghị định 254/2026/NĐ-CP (từ 01/07/2026)",
+          title_en: "Decree 70/2025/NĐ-CP replaced by Decree 254/2026/NĐ-CP effective 2026-07-01",
+          detail_vi:
+            "Từ 01/07/2026, Nghị định 70/2025/NĐ-CP (sửa đổi NĐ 123/2020/NĐ-CP) đã hết hiệu lực và bị thay thế bởi Nghị định 254/2026/NĐ-CP về hóa đơn, chứng từ (ngoại lệ chuyển tiếp biên lai giấy tại Điều 44(2) áp dụng đến hết 2026-12-31).",
+          detail_en:
+            "Effective 2026-07-01, Decree 70/2025/NĐ-CP (which amended Decree 123/2020/NĐ-CP) expired and was replaced by Decree 254/2026/NĐ-CP on e-invoices and documents (Art. 44(2) paper-receipt transitional exception applies through 2026-12-31).",
+        },
+      ];
+
+      for (const item of replacedEinvoiceDecrees) {
+        for (const m of text.matchAll(item.re)) {
+          const mIdx = m.index ?? 0;
+          if (
+            isHistoricalStatuteReference(text, mIdx, m[0].length, ["254/2026/NĐ-CP", "254/2026"], {
+              supportsArt44ReceiptTransition: true,
+              asOfDate,
+            })
+          ) {
+            continue;
+          }
+          if (isArt44PaperReceiptTransitionReference(text, mIdx, m[0].length, asOfDate)) {
+            continue;
+          }
+          addFinding({
+            id: item.id,
+            vertical: "ecommerce_tax",
+            severity: "high",
+            decision: "HOLD",
+            code: item.code,
+            statute: item.statute,
+            title_vi: item.title_vi,
+            title_en: item.title_en,
+            detail_vi: item.detail_vi,
+            detail_en: item.detail_en,
+            matched_text: m[0],
+            recommended_endpoint: "POST /v1/law/effectiveness",
+          });
+          break;
+        }
+      }
+    } else {
+      const decree123Match = /\b123\/2020\/N[ĐD]-CP\b/i.exec(text);
+      const mentions70 = /\b70\/2025(?:\/N[ĐD]-CP)?\b/i.test(text);
+      const mentions254 = /\b254\/2026(?:\/N[ĐD]-CP)?\b/i.test(text);
+      if (
+        decree123Match &&
+        !(mentions70 || mentions254) &&
+        asOfDate >= CUTOVER_DATES.DECREE_70_2025
+      ) {
+        const targetAmendment = "70/2025/NĐ-CP";
+        addFinding({
+          id: "ecom-decree-123-amendment-drift",
+          vertical: "ecommerce_tax",
+          severity: "medium",
+          decision: "WARN",
+          code: "ECOM_EINVOICE_AMENDMENT_UPDATE",
+          statute: `123/2020/NĐ-CP amended by ${targetAmendment}`,
+          title_vi: `Nghị định 123/2020/NĐ-CP cần cập nhật sửa đổi (${targetAmendment})`,
+          title_en: `Decree 123/2020/NĐ-CP amended - verify ${targetAmendment} updates`,
+          detail_vi: `Nghị định 123/2020/NĐ-CP đã được sửa đổi, bổ sung bởi ${targetAmendment} (hóa đơn điện tử từ máy tính tiền, sàn TMĐT ủy nhiệm lập hóa đơn).`,
+          detail_en: `Decree 123/2020/NĐ-CP was amended by ${targetAmendment} (POS e-invoices, e-commerce platform invoice delegation).`,
+          matched_text: decree123Match[0],
+          recommended_endpoint: "POST /v1/law/effectiveness",
+        });
+      }
     }
 
     // Superseded Consumer Protection Law 59/2010/QH12 -> 19/2023/QH15 (do not match 59/2010/NĐ-CP)
