@@ -1501,7 +1501,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     assert.ok(risky.ecommerce_rate_schedule);
     const codes = new Set(risky.findings.map((f) => f.code));
     assert.ok(codes.has("ECOM_DECREE_117_WITHHOLDING_OMITTED"));
-    assert.ok(codes.has("ECOM_EINVOICE_AMENDMENT_UPDATE"));
+    assert.ok(codes.has("ECOM_DECREE_123_2020_SUPERSEDED"));
     assert.ok(codes.has("ECOM_CONSUMER_LAW_59_2010_SUPERSEDED"));
     assert.ok(codes.has("VAT_CASHLESS_5M_THRESHOLD_RISK"));
 
@@ -1517,7 +1517,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
 
     // Post-2026-07-01: 122/2025/QH15 + 248/2026/NĐ-CP + 252/2026/NĐ-CP + 108/2025/QH15 + 254/2026/NĐ-CP are operative (ALLOW)
     const compliantPostCutover = scanVietnamVerticalCompliance(
-      "Sàn TMĐT hoạt động theo Luật Thương mại điện tử 122/2025/QH15 và Nghị định 248/2026/NĐ-CP; thực hiện khấu trừ và nộp thuế thay hộ kinh doanh theo Luật Quản lý thuế 108/2025/QH15 và Nghị định 252/2026/NĐ-CP; lập hóa đơn điện tử theo Nghị định 123/2020/NĐ-CP sửa đổi bởi Nghị định 70/2025/NĐ-CP và 254/2026/NĐ-CP.",
+      "Sàn TMĐT hoạt động theo Luật Thương mại điện tử 122/2025/QH15 và Nghị định 248/2026/NĐ-CP; thực hiện khấu trừ và nộp thuế thay hộ kinh doanh theo Luật Quản lý thuế 108/2025/QH15 và Nghị định 252/2026/NĐ-CP; lập hóa đơn điện tử theo Nghị định 254/2026/NĐ-CP.",
       { vertical: "ecommerce_tax", asOfDate: "2026-07-01" }
     );
     assert.equal(compliantPostCutover.decision, "ALLOW");
@@ -2630,20 +2630,132 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       conjPrePinkBookBreach.findings.some((f) => f.code === "RE_PRE_PINK_BOOK_EXCEEDS_95_PCT")
     );
 
-    // 47. Decree 123/2020 with only 70/2025 from 2026-07-01 onward must still warn about 254/2026
-    const eInvMissing254 = scanVietnamVerticalCompliance(
-      "Sàn TMĐT lập hóa đơn điện tử theo 123/2020/NĐ-CP và 70/2025/NĐ-CP.",
-      { vertical: "ecommerce_tax", asOfDate: "2026-07-01" }
+    // 47. Decree 254/2026/NĐ-CP replaces 123/2020/NĐ-CP and 70/2025/NĐ-CP from 2026-07-01 (DOS/Luat#709)
+    // Boundary: 2026-06-30 preserves pre-cutover amendment behavior
+    const eInv123Pre = scanVietnamVerticalCompliance(
+      "Sàn TMĐT lập hóa đơn điện tử theo 123/2020/NĐ-CP.",
+      { vertical: "ecommerce_tax", asOfDate: "2026-06-30" }
     );
-    assert.ok(eInvMissing254.findings.some((f) => f.code === "ECOM_EINVOICE_AMENDMENT_UPDATE"));
-    const eInvWith254 = scanVietnamVerticalCompliance(
+    assert.equal(eInv123Pre.decision, "WARN");
+    assert.ok(eInv123Pre.findings.some((f) => f.code === "ECOM_EINVOICE_AMENDMENT_UPDATE"));
+    assert.equal(eInv123Pre.findings[0].severity, "medium");
+    assert.match(eInv123Pre.findings[0].detail_en, /70\/2025\/NĐ-CP/);
+    assert.doesNotMatch(eInv123Pre.findings[0].title_en, /\u2014/);
+
+    const eInv70Pre = scanVietnamVerticalCompliance(
+      "Sàn TMĐT lập hóa đơn điện tử theo Nghị định 70/2025/NĐ-CP.",
+      { vertical: "ecommerce_tax", asOfDate: "2026-06-30" }
+    );
+    assert.equal(eInv70Pre.decision, "ALLOW");
+    assert.equal(eInv70Pre.findings.length, 0);
+
+    const eInv123AmendedPre = scanVietnamVerticalCompliance(
       "Sàn TMĐT lập hóa đơn điện tử theo 123/2020/NĐ-CP, 70/2025/NĐ-CP và 254/2026/NĐ-CP.",
-      { vertical: "ecommerce_tax", asOfDate: "2026-07-01" }
+      { vertical: "ecommerce_tax", asOfDate: "2026-06-30" }
     );
-    assert.equal(
-      eInvWith254.findings.some((f) => f.code === "ECOM_EINVOICE_AMENDMENT_UPDATE"),
-      false
-    );
+    assert.equal(eInv123AmendedPre.decision, "ALLOW");
+    assert.equal(eInv123AmendedPre.findings.length, 0);
+
+    for (const legacyDoc of ["119/2018/NĐ-CP", "51/2010/NĐ-CP"]) {
+      const legacyPre = scanVietnamVerticalCompliance(
+        `Sàn TMĐT lập hóa đơn theo Nghị định ${legacyDoc}.`,
+        { vertical: "ecommerce_tax", asOfDate: "2026-06-30" }
+      );
+      assert.equal(legacyPre.decision, "HOLD");
+      const legacyPreFinding = legacyPre.findings.find((f) => f.code === "ECOM_LEGACY_EINVOICE_DECREE");
+      assert.ok(legacyPreFinding);
+      assert.match(legacyPreFinding.detail_en, /123\/2020\/NĐ-CP/);
+      assert.match(legacyPreFinding.detail_en, /70\/2025\/NĐ-CP/);
+    }
+
+    // Boundary: 2026-07-01 onward treats 123/2020 and 70/2025 as replaced by 254/2026 (HOLD, not merely amended)
+    const assertPost254Finding = (finding, expectedDecree) => {
+      assert.equal(finding.severity, "high");
+      assert.equal(finding.decision, "HOLD");
+      assert.match(finding.statute, /254\/2026\/NĐ-CP/);
+      assert.match(finding.detail_en, /254\/2026\/NĐ-CP/);
+      assert.match(finding.detail_en, /Art\. 44\(2\)/);
+      assert.match(finding.detail_en, /2026-12-31/);
+      assert.match(finding.detail_vi, /Điều 44\(2\)/);
+      assert.match(finding.detail_vi, /2026-12-31/);
+      for (const field of [finding.statute, finding.title_vi, finding.title_en, finding.detail_vi, finding.detail_en]) {
+        assert.doesNotMatch(field, /\u2014/);
+        assert.doesNotMatch(
+          field,
+          /(?:amended(?:\s+and\s+supplemented)?\s+by|sửa\s+đổi(?:\s*,?\s*bổ\s+sung)?\s+bởi)[^.;()]*254\/2026|254\/2026[^.;()]{0,40}(?:amends?|amending|sửa\s+đổi)/i
+        );
+      }
+      if (expectedDecree) {
+        assert.equal(finding.matched_text, expectedDecree);
+      }
+    };
+
+    for (const postDate of ["2026-07-01", "2026-12-29"]) {
+      const eInv123Post = scanVietnamVerticalCompliance(
+        "Sàn TMĐT lập hóa đơn điện tử theo 123/2020/NĐ-CP.",
+        { vertical: "ecommerce_tax", asOfDate: postDate }
+      );
+      assert.equal(eInv123Post.decision, "HOLD");
+      const f123 = eInv123Post.findings.find((f) => f.code === "ECOM_DECREE_123_2020_SUPERSEDED");
+      assert.ok(f123);
+      assert.equal(eInv123Post.findings.some((f) => f.code === "ECOM_EINVOICE_AMENDMENT_UPDATE"), false);
+      assertPost254Finding(f123, "123/2020/NĐ-CP");
+
+      const eInv70Post = scanVietnamVerticalCompliance(
+        "Sàn TMĐT lập hóa đơn điện tử theo Nghị định 70/2025/NĐ-CP.",
+        { vertical: "ecommerce_tax", asOfDate: postDate }
+      );
+      assert.equal(eInv70Post.decision, "HOLD");
+      const f70 = eInv70Post.findings.find((f) => f.code === "ECOM_DECREE_70_2025_SUPERSEDED");
+      assert.ok(f70);
+      assertPost254Finding(f70, "70/2025/NĐ-CP");
+
+      const eInvWith254 = scanVietnamVerticalCompliance(
+        "Sàn TMĐT lập hóa đơn điện tử theo 123/2020/NĐ-CP, 70/2025/NĐ-CP và 254/2026/NĐ-CP.",
+        { vertical: "ecommerce_tax", asOfDate: postDate }
+      );
+      assert.equal(eInvWith254.decision, "HOLD");
+      assert.ok(eInvWith254.findings.some((f) => f.code === "ECOM_DECREE_123_2020_SUPERSEDED"));
+      assert.ok(eInvWith254.findings.some((f) => f.code === "ECOM_DECREE_70_2025_SUPERSEDED"));
+
+      for (const legacyDoc of ["119/2018/NĐ-CP", "51/2010/NĐ-CP"]) {
+        const legacyPost = scanVietnamVerticalCompliance(
+          `Sàn TMĐT lập hóa đơn theo Nghị định ${legacyDoc}.`,
+          { vertical: "ecommerce_tax", asOfDate: postDate }
+        );
+        assert.equal(legacyPost.decision, "HOLD");
+        const legacyPostFinding = legacyPost.findings.find((f) => f.code === "ECOM_LEGACY_EINVOICE_DECREE");
+        assert.ok(legacyPostFinding);
+        assertPost254Finding(legacyPostFinding, legacyDoc);
+        assert.equal(legacyPostFinding.statute, `${legacyDoc} -> 254/2026/NĐ-CP (eff. 2026-07-01)`);
+        assert.doesNotMatch(legacyPostFinding.detail_en, /update references to Decree 123\/2020/i);
+        assert.doesNotMatch(legacyPostFinding.detail_vi, /cập nhật theo Nghị định 123\/2020/i);
+      }
+
+      // Historical / repealed predecessor citations must ALLOW (not false-positive HOLD)
+      for (const historicalText of [
+        "Nghị định 254/2026/NĐ-CP thay thế Nghị định 123/2020/NĐ-CP và Nghị định 70/2025/NĐ-CP từ ngày 01/07/2026.",
+        "Sàn TMĐT lập hóa đơn điện tử theo Nghị định 254/2026/NĐ-CP (thay thế Nghị định 123/2020/NĐ-CP được sửa đổi bởi Nghị định 70/2025/NĐ-CP).",
+        "Decree 254/2026/NĐ-CP replaced Decree 123/2020/NĐ-CP and Decree 70/2025/NĐ-CP effective 2026-07-01.",
+        "Nghị định 123/2020/NĐ-CP đã hết hiệu lực và được thay thế bởi Nghị định 254/2026/NĐ-CP.",
+        "Decree 123/2020/NĐ-CP (as amended by Decree 70/2025/NĐ-CP) was replaced by Decree 254/2026/NĐ-CP.",
+      ]) {
+        const histRes = scanVietnamVerticalCompliance(historicalText, {
+          vertical: "ecommerce_tax",
+          asOfDate: postDate,
+        });
+        assert.equal(histRes.decision, "ALLOW", `Expected ALLOW on ${postDate} for: ${historicalText}`);
+        assert.equal(histRes.findings.length, 0);
+      }
+
+      // Mixed text: historical mention first + active operative citation later must still HOLD
+      const mixedEinvoice = scanVietnamVerticalCompliance(
+        "Nghị định 254/2026/NĐ-CP thay thế Nghị định 123/2020/NĐ-CP. Tuy nhiên sàn vẫn áp dụng Nghị định 123/2020/NĐ-CP khi xuất hóa đơn.",
+        { vertical: "ecommerce_tax", asOfDate: postDate }
+      );
+      assert.equal(mixedEinvoice.decision, "HOLD");
+      assert.ok(mixedEinvoice.findings.some((f) => f.code === "ECOM_DECREE_123_2020_SUPERSEDED"));
+    }
 
     // 48. Explicit real_estate-only scan before 2024-08-01 emits WARN notice rather than silent ALLOW
     const pre2024ReOnly = scanVietnamVerticalCompliance(

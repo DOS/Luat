@@ -2800,7 +2800,8 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
       }
     }
 
-    // Legacy e-invoice decrees (51/2010/NĐ-CP, 119/2018/NĐ-CP) & unamended 123/2020/NĐ-CP vs 70/2025 & 254/2026
+    // Legacy e-invoice decrees (51/2010/NĐ-CP, 119/2018/NĐ-CP) & 123/2020 / 70/2025 cutover to 254/2026 (eff. 2026-07-01)
+    const isPost254Cutover = asOfDate >= CUTOVER_DATES.DECREE_254_2026;
     const legacyEinvoiceMatch = /\b(?:51\/2010\/N[ĐD]-CP|119\/2018\/N[ĐD]-CP)\b/i.exec(text);
     if (legacyEinvoiceMatch && asOfDate >= CUTOVER_DATES.DECREE_123_2020_FULL) {
       addFinding({
@@ -2809,48 +2810,100 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         severity: "high",
         decision: "HOLD",
         code: "ECOM_LEGACY_EINVOICE_DECREE",
-        statute: `${legacyEinvoiceMatch[0]} -> 123/2020/NĐ-CP, 70/2025/NĐ-CP, 254/2026/NĐ-CP`,
+        statute: isPost254Cutover
+          ? `${legacyEinvoiceMatch[0]} -> 254/2026/NĐ-CP (eff. 2026-07-01)`
+          : `${legacyEinvoiceMatch[0]} -> 123/2020/NĐ-CP, 70/2025/NĐ-CP, 254/2026/NĐ-CP`,
         title_vi: `Nghị định hóa đơn điện tử đã hết hiệu lực (${legacyEinvoiceMatch[0]})`,
         title_en: `Superseded e-invoice decree cited (${legacyEinvoiceMatch[0]})`,
-        detail_vi:
-          "Văn bản hóa đơn điện tử cũ đã hết hiệu lực; cần cập nhật theo Nghị định 123/2020/NĐ-CP được sửa đổi bởi Nghị định 70/2025/NĐ-CP (từ 01/06/2025) và Nghị định 254/2026/NĐ-CP (từ 01/07/2026).",
-        detail_en:
-          "Legacy e-invoice decree expired; update references to Decree 123/2020/NĐ-CP as amended by Decree 70/2025/NĐ-CP (eff. 2025-06-01) and Decree 254/2026/NĐ-CP (eff. 2026-07-01).",
+        detail_vi: isPost254Cutover
+          ? "Văn bản hóa đơn điện tử cũ đã hết hiệu lực; cần cập nhật theo Nghị định 254/2026/NĐ-CP (hiệu lực từ 01/07/2026, thay thế Nghị định 123/2020/NĐ-CP và 70/2025/NĐ-CP; ngoại lệ chuyển tiếp biên lai giấy tại Điều 44(2) áp dụng đến hết 2026-12-31)."
+          : "Văn bản hóa đơn điện tử cũ đã hết hiệu lực; cần cập nhật theo Nghị định 123/2020/NĐ-CP được sửa đổi bởi Nghị định 70/2025/NĐ-CP (từ 01/06/2025) và Nghị định 254/2026/NĐ-CP (từ 01/07/2026).",
+        detail_en: isPost254Cutover
+          ? "Legacy e-invoice decree expired; update references to Decree 254/2026/NĐ-CP (eff. 2026-07-01, replacing Decrees 123/2020/NĐ-CP and 70/2025/NĐ-CP; Art. 44(2) paper-receipt transitional exception applies through 2026-12-31)."
+          : "Legacy e-invoice decree expired; update references to Decree 123/2020/NĐ-CP as amended by Decree 70/2025/NĐ-CP (eff. 2025-06-01) and Decree 254/2026/NĐ-CP (eff. 2026-07-01).",
         matched_text: legacyEinvoiceMatch[0],
         recommended_endpoint: "POST /v1/law/effectiveness",
       });
     }
 
-    const decree123Match = /\b123\/2020\/N[ĐD]-CP\b/i.exec(text);
-    const mentions70 = /\b70\/2025(?:\/N[ĐD]-CP)?\b/i.test(text);
-    const mentions254 = /\b254\/2026(?:\/N[ĐD]-CP)?\b/i.test(text);
-    const hasRequiredAmendments =
-      asOfDate >= CUTOVER_DATES.DECREE_254_2026
-        ? mentions254
-        : mentions70 || mentions254;
-    if (
-      decree123Match &&
-      !hasRequiredAmendments &&
-      asOfDate >= CUTOVER_DATES.DECREE_70_2025
-    ) {
-      const targetAmendment =
-        asOfDate >= CUTOVER_DATES.DECREE_254_2026
-          ? "70/2025/NĐ-CP & 254/2026/NĐ-CP"
-          : "70/2025/NĐ-CP";
-      addFinding({
-        id: "ecom-decree-123-amendment-drift",
-        vertical: "ecommerce_tax",
-        severity: "medium",
-        decision: "WARN",
-        code: "ECOM_EINVOICE_AMENDMENT_UPDATE",
-        statute: `123/2020/NĐ-CP amended by ${targetAmendment}`,
-        title_vi: `Nghị định 123/2020/NĐ-CP cần cập nhật sửa đổi (${targetAmendment})`,
-        title_en: `Decree 123/2020/NĐ-CP amended — verify ${targetAmendment} updates`,
-        detail_vi: `Nghị định 123/2020/NĐ-CP đã được sửa đổi, bổ sung bởi ${targetAmendment} (hóa đơn điện tử từ máy tính tiền, sàn TMĐT ủy nhiệm lập hóa đơn).`,
-        detail_en: `Decree 123/2020/NĐ-CP was amended by ${targetAmendment} (POS e-invoices, e-commerce platform invoice delegation).`,
-        matched_text: decree123Match[0],
-        recommended_endpoint: "POST /v1/law/effectiveness",
-      });
+    if (isPost254Cutover) {
+      const replacedEinvoiceDecrees = [
+        {
+          id: "ecom-decree-123-2020-superseded",
+          code: "ECOM_DECREE_123_2020_SUPERSEDED",
+          re: /\b123\/2020\/N[ĐD]-CP\b/gi,
+          statute: "123/2020/NĐ-CP -> 254/2026/NĐ-CP (eff. 2026-07-01)",
+          title_vi: "Nghị định 123/2020/NĐ-CP đã được thay thế bởi Nghị định 254/2026/NĐ-CP (từ 01/07/2026)",
+          title_en: "Decree 123/2020/NĐ-CP replaced by Decree 254/2026/NĐ-CP effective 2026-07-01",
+          detail_vi:
+            "Từ 01/07/2026, Nghị định 123/2020/NĐ-CP đã hết hiệu lực và bị thay thế bởi Nghị định 254/2026/NĐ-CP về hóa đơn, chứng từ (ngoại lệ chuyển tiếp biên lai giấy tại Điều 44(2) áp dụng đến hết 2026-12-31).",
+          detail_en:
+            "Effective 2026-07-01, Decree 123/2020/NĐ-CP expired and was replaced by Decree 254/2026/NĐ-CP on e-invoices and documents (Art. 44(2) paper-receipt transitional exception applies through 2026-12-31).",
+        },
+        {
+          id: "ecom-decree-70-2025-superseded",
+          code: "ECOM_DECREE_70_2025_SUPERSEDED",
+          re: /\b70\/2025\/N[ĐD]-CP\b/gi,
+          statute: "70/2025/NĐ-CP -> 254/2026/NĐ-CP (eff. 2026-07-01)",
+          title_vi: "Nghị định 70/2025/NĐ-CP đã được thay thế bởi Nghị định 254/2026/NĐ-CP (từ 01/07/2026)",
+          title_en: "Decree 70/2025/NĐ-CP replaced by Decree 254/2026/NĐ-CP effective 2026-07-01",
+          detail_vi:
+            "Từ 01/07/2026, Nghị định 70/2025/NĐ-CP (sửa đổi NĐ 123/2020/NĐ-CP) đã hết hiệu lực và bị thay thế bởi Nghị định 254/2026/NĐ-CP về hóa đơn, chứng từ (ngoại lệ chuyển tiếp biên lai giấy tại Điều 44(2) áp dụng đến hết 2026-12-31).",
+          detail_en:
+            "Effective 2026-07-01, Decree 70/2025/NĐ-CP (which amended Decree 123/2020/NĐ-CP) expired and was replaced by Decree 254/2026/NĐ-CP on e-invoices and documents (Art. 44(2) paper-receipt transitional exception applies through 2026-12-31).",
+        },
+      ];
+
+      for (const item of replacedEinvoiceDecrees) {
+        for (const m of text.matchAll(item.re)) {
+          const mIdx = m.index ?? 0;
+          if (
+            isHistoricalStatuteReference(text, mIdx, m[0].length, ["254/2026/NĐ-CP", "254/2026"])
+          ) {
+            continue;
+          }
+          addFinding({
+            id: item.id,
+            vertical: "ecommerce_tax",
+            severity: "high",
+            decision: "HOLD",
+            code: item.code,
+            statute: item.statute,
+            title_vi: item.title_vi,
+            title_en: item.title_en,
+            detail_vi: item.detail_vi,
+            detail_en: item.detail_en,
+            matched_text: m[0],
+            recommended_endpoint: "POST /v1/law/effectiveness",
+          });
+          break;
+        }
+      }
+    } else {
+      const decree123Match = /\b123\/2020\/N[ĐD]-CP\b/i.exec(text);
+      const mentions70 = /\b70\/2025(?:\/N[ĐD]-CP)?\b/i.test(text);
+      const mentions254 = /\b254\/2026(?:\/N[ĐD]-CP)?\b/i.test(text);
+      if (
+        decree123Match &&
+        !(mentions70 || mentions254) &&
+        asOfDate >= CUTOVER_DATES.DECREE_70_2025
+      ) {
+        const targetAmendment = "70/2025/NĐ-CP";
+        addFinding({
+          id: "ecom-decree-123-amendment-drift",
+          vertical: "ecommerce_tax",
+          severity: "medium",
+          decision: "WARN",
+          code: "ECOM_EINVOICE_AMENDMENT_UPDATE",
+          statute: `123/2020/NĐ-CP amended by ${targetAmendment}`,
+          title_vi: `Nghị định 123/2020/NĐ-CP cần cập nhật sửa đổi (${targetAmendment})`,
+          title_en: `Decree 123/2020/NĐ-CP amended - verify ${targetAmendment} updates`,
+          detail_vi: `Nghị định 123/2020/NĐ-CP đã được sửa đổi, bổ sung bởi ${targetAmendment} (hóa đơn điện tử từ máy tính tiền, sàn TMĐT ủy nhiệm lập hóa đơn).`,
+          detail_en: `Decree 123/2020/NĐ-CP was amended by ${targetAmendment} (POS e-invoices, e-commerce platform invoice delegation).`,
+          matched_text: decree123Match[0],
+          recommended_endpoint: "POST /v1/law/effectiveness",
+        });
+      }
     }
 
     // Superseded Consumer Protection Law 59/2010/QH12 -> 19/2023/QH15 (do not match 59/2010/NĐ-CP)
