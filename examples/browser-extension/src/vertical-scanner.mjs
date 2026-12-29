@@ -74,6 +74,7 @@ export const CUTOVER_DATES = Object.freeze({
   DECREE_248_2026: "2026-07-01",
   DECREE_252_2026: "2026-07-01",
   DECREE_254_2026: "2026-07-01",
+  DECREE_254_2026_RECEIPT_TRANSITION_END: "2026-12-31",
   DECREE_248_2026_TRANSITION_END: "2027-06-30",
 });
 
@@ -1163,7 +1164,21 @@ const HISTORICAL_STATUTE_CUE_RE =
   /(?:(?<![\p{L}\p{M}\p{N}])(?:tr[uư][oớ]c\s+[đd][aâ]y|c[uũ])(?![\p{L}\p{M}\p{N}])|\b(?:formerly|previously)\b)/iu;
 
 const ACTIVE_OLD_STATUTE_USE_RE =
-  /(?<![\p{L}\p{M}\p{N}])(?:v[aẫ]n|ti[eế]p\s+t[uụ]c|thay\s+v[iì]|still|continue\s+to|continues\s+to|instead\s+of|rather\s+than)(?![\p{L}\p{M}\p{N}])/iu;
+  /(?<![\p{L}\p{M}\p{N}])(?:v[aẫ]n|ti[eế]p\s+t[uụ]c|thay\s+v[iì]|still|continue(?:s|d)?\s+to|instead\s+of|rather\s+than)(?![\p{L}\p{M}\p{N}])/iu;
+
+const OPERATIVE_RELIANCE_BEFORE_RE =
+  /(?<![\p{L}\p{M}\p{N}])(?:theo|under|pursuant\s+to)(?![\p{L}\p{M}\p{N}])/iu;
+
+const NEGATED_ART44_TRANSITION_RE =
+  /(?:kh[oô]ng\s+(?:thu[oộ]c\s+(?:di[eệ]n|tr[uư][oờ]ng\s+h[oợ]p)|[đd][uư][oợ]c\s+(?:h[uư][oở]ng|[aá]p\s+d[uụ]ng|s[uử]\s+d[uụ]ng)|[aá]p\s+d[uụ]ng)\s+(?:quy\s+[đd][iị]nh\s+)?chuy[eể]n\s+ti[eế]p|h[eế]t\s+th[oờ]i\s+h[aạ]n\s+chuy[eể]n\s+ti[eế]p|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*44(?:\(2\))?\s+)?transition(?:al)?\b)/iu;
+
+const ART44_DECREE_254_RE = /\b254\/2026(?:\/n[đd]-cp)?\b/i;
+const ART44_2_RE =
+  /(?:(?:kho[aả]n\s*2\s+[đd]i[eề]u\s*44|[đd]i[eề]u\s*44\s*(?:\(\s*2\s*\)|\.2\b|\s+kho[aả]n\s*2\b))|\b(?:art(?:icle)?\.?\s*44\s*(?:\(\s*2\s*\)|\.2\b)|clause\s*2\s+(?:of\s+)?art(?:icle)?\.?\s*44\b))/iu;
+const ART44_ATTACHED_TO_OLD_DECREE_RE =
+  /(?:[đd]i[eề]u\s*44(?:\s*\(\s*2\s*\)|\.2\b)?|\bart(?:icle)?\.?\s*44(?:\s*\(\s*2\s*\)|\.2\b)?)\s+(?:(?:c[uủ]a|of)\s+)?(?:(?:ngh[iị]\s+[đd][iị]nh|decree)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:123\/2020|70\/2025)/iu;
+const PAPER_RECEIPT_CUE_RE =
+  /(?:bi[eê]n\s+lai\s+(?:gi[aấ]y|thu\s+ph[ií][^.;\n]{0,20}(?:[đd][aặ]t\s+in|t[uự]\s+in))|\b(?:paper|pre-?printed)\s+receipts?\b)/iu;
 
 const NEGATED_ART53_TRANSITION_RE =
   /(?:kh[oô]ng\s+(?:thu[oộ]c\s+(?:di[eệ]n|tr[uư][oờ]ng\s+h[oợ]p)|[đd][uư][oợ]c\s+(?:h[uư][oở]ng|[aá]p\s+d[uụ]ng)|[aá]p\s+d[uụ]ng)\s+(?:quy\s+[đd][iị]nh\s+)?chuy[eể]n\s+ti[eế]p|h[eế]t\s+th[oờ]i\s+h[aạ]n\s+chuy[eể]n\s+ti[eế]p|(?:ch[uư]a|kh[oô]ng)\s+(?:[đd][uư][oợ]c\s+)?(?:x[aá]c\s+nh[aậ]n|[đd][aă]ng\s+k[yý])|(?:(?:\b(?:not|never)|n't)\s+(?:yet\s+)?(?:been\s+)?(?:confirmed|registered)\b)|\b(?:unregistered|unconfirmed)\b|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*53\s+)?transition(?:al)?\b)/iu;
@@ -1191,15 +1206,32 @@ function isHistoricalStatuteReference(
   matchIndex,
   matchLength,
   replacementTokens,
-  { supportsArt53Transition = false, asOfDate = null } = {}
+  {
+    supportsArt53Transition = false,
+    supportsArt44ReceiptTransition = false,
+    asOfDate = null,
+  } = {}
 ) {
   const { clause, start: clauseStart } = extractClauseBoundsAt(text, matchIndex);
   const relStart = Math.max(0, matchIndex - clauseStart);
   const relEnd = Math.min(clause.length, relStart + matchLength);
   const before = normalizeInlineDelimiters(clause.slice(0, relStart));
   const after = normalizeInlineDelimiters(clause.slice(relEnd));
-  if (REPEAL_BEFORE_DIRECT_OBJ_RE.test(before) || REPEAL_AFTER_SUBJECT_RE.test(after)) {
+  if (REPEAL_BEFORE_DIRECT_OBJ_RE.test(before)) {
     return true;
+  }
+  if (REPEAL_AFTER_SUBJECT_RE.test(after)) {
+    const afterSameSubclause = after.split(/[,;]/, 1)[0];
+    const hasExplicitActiveCue =
+      ACTIVE_OLD_STATUTE_USE_RE.test(before) ||
+      ACTIVE_OLD_STATUTE_USE_RE.test(afterSameSubclause);
+    const hasOperativePrepositionWithoutHistory =
+      OPERATIVE_RELIANCE_BEFORE_RE.test(before) &&
+      !HISTORICAL_STATUTE_CUE_RE.test(before) &&
+      !HISTORICAL_STATUTE_CUE_RE.test(afterSameSubclause);
+    if (!hasExplicitActiveCue && !hasOperativePrepositionWithoutHistory) {
+      return true;
+    }
   }
   // Post-2027-06-30 expired Art. 53 transition clauses without an explicit repeal verb must
   // escalate to HOLD (matching VS Code), even if "cũ" + "248/2026" appear in the clause.
@@ -1208,6 +1240,16 @@ function isHistoricalStatuteReference(
     typeof asOfDate === "string" &&
     asOfDate > CUTOVER_DATES.DECREE_248_2026_TRANSITION_END &&
     isArt53TransitionContext(clause)
+  ) {
+    return false;
+  }
+  // Post-2026-12-31 expired Art. 44(2) paper-receipt transition clauses without an explicit
+  // repeal verb must escalate to HOLD, even if "cũ" + "254/2026" appear in the clause.
+  if (
+    supportsArt44ReceiptTransition &&
+    typeof asOfDate === "string" &&
+    asOfDate > CUTOVER_DATES.DECREE_254_2026_RECEIPT_TRANSITION_END &&
+    isArt44PaperReceiptTransitionContext(clause)
   ) {
     return false;
   }
@@ -1220,6 +1262,28 @@ function isHistoricalStatuteReference(
     HISTORICAL_STATUTE_CUE_RE.test(clause) &&
     !ACTIVE_OLD_STATUTE_USE_RE.test(clause)
   );
+}
+
+function isArt44PaperReceiptTransitionContext(clause) {
+  if (NEGATED_ART44_TRANSITION_RE.test(clause)) {
+    return false;
+  }
+  const mentions254 = ART44_DECREE_254_RE.test(clause);
+  const hasNonLegacyArt44_2 =
+    ART44_2_RE.test(clause) && !ART44_ATTACHED_TO_OLD_DECREE_RE.test(clause);
+  return mentions254 && hasNonLegacyArt44_2 && PAPER_RECEIPT_CUE_RE.test(clause);
+}
+
+function isArt44PaperReceiptTransitionReference(text, matchIndex, asOfDate) {
+  if (
+    typeof asOfDate !== "string" ||
+    asOfDate < CUTOVER_DATES.DECREE_254_2026 ||
+    asOfDate > CUTOVER_DATES.DECREE_254_2026_RECEIPT_TRANSITION_END
+  ) {
+    return false;
+  }
+  const { clause } = extractClauseBoundsAt(text, matchIndex);
+  return isArt44PaperReceiptTransitionContext(clause);
 }
 
 function isArt53TransitionContext(clause) {
@@ -2858,8 +2922,14 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
         for (const m of text.matchAll(item.re)) {
           const mIdx = m.index ?? 0;
           if (
-            isHistoricalStatuteReference(text, mIdx, m[0].length, ["254/2026/NĐ-CP", "254/2026"])
+            isHistoricalStatuteReference(text, mIdx, m[0].length, ["254/2026/NĐ-CP", "254/2026"], {
+              supportsArt44ReceiptTransition: true,
+              asOfDate,
+            })
           ) {
+            continue;
+          }
+          if (isArt44PaperReceiptTransitionReference(text, mIdx, asOfDate)) {
             continue;
           }
           addFinding({

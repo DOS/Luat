@@ -2755,6 +2755,75 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       );
       assert.equal(mixedEinvoice.decision, "HOLD");
       assert.ok(mixedEinvoice.findings.some((f) => f.code === "ECOM_DECREE_123_2020_SUPERSEDED"));
+
+      // Operative reliance acknowledging expiry/replacement in a parenthetical must still HOLD (PR #710 P2)
+      for (const operativeWithExpiry of [
+        "We still issue invoices under Decree 123/2020/NĐ-CP (expired).",
+        "We continue to issue invoices under Decree 123/2020/NĐ-CP (replaced by Decree 254/2026/NĐ-CP).",
+        "We issue invoices under Decree 123/2020/NĐ-CP (expired).",
+        "Sàn vẫn lập hóa đơn theo Nghị định 123/2020/NĐ-CP (đã hết hiệu lực).",
+        "Sàn lập hóa đơn theo Nghị định 123/2020/NĐ-CP (đã hết hiệu lực).",
+        "Nghị định 123/2020/NĐ-CP (đã hết hiệu lực) vẫn được áp dụng khi xuất hóa đơn.",
+      ]) {
+        const opRes = scanVietnamVerticalCompliance(operativeWithExpiry, {
+          vertical: "ecommerce_tax",
+          asOfDate: postDate,
+        });
+        assert.equal(opRes.decision, "HOLD", `Expected HOLD on ${postDate} for: ${operativeWithExpiry}`);
+        assert.ok(opRes.findings.some((f) => f.code === "ECOM_DECREE_123_2020_SUPERSEDED"));
+      }
+
+      // Purely historical phrasing mentioning "theo"/"under" + expired/replaced must still ALLOW
+      for (const pastWithPreposition of [
+        "Trước đây sàn lập hóa đơn theo Nghị định 123/2020/NĐ-CP (đã hết hiệu lực).",
+        "Previously we issued invoices under Decree 123/2020/NĐ-CP (replaced by Decree 254/2026/NĐ-CP).",
+        "Nghị định 123/2020/NĐ-CP (đã hết hiệu lực), nên sàn vẫn xuất hóa đơn theo Nghị định 254/2026/NĐ-CP.",
+      ]) {
+        const pastRes = scanVietnamVerticalCompliance(pastWithPreposition, {
+          vertical: "ecommerce_tax",
+          asOfDate: postDate,
+        });
+        assert.equal(pastRes.decision, "ALLOW", `Expected ALLOW on ${postDate} for: ${pastWithPreposition}`);
+        assert.equal(pastRes.findings.length, 0);
+      }
+    }
+
+    // Art. 44(2) paper-receipt transitional exception: ALLOW through 2026-12-31, HOLD from 2027-01-01 (PR #710 P2)
+    const art44ReceiptVi =
+      "Biên lai giấy đã đặt in theo Nghị định 123/2020/NĐ-CP tiếp tục được sử dụng đến hết 2026-12-31 theo quy định chuyển tiếp tại Điều 44(2) Nghị định 254/2026/NĐ-CP.";
+    const art44ReceiptEn =
+      "Pre-printed paper receipts under Decree 123/2020/NĐ-CP may continue to be used through 2026-12-31 under Art. 44(2) of Decree 254/2026/NĐ-CP.";
+    for (const allowedDate of ["2026-07-01", "2026-12-29", "2026-12-31"]) {
+      for (const transitionText of [art44ReceiptVi, art44ReceiptEn]) {
+        const allowedRes = scanVietnamVerticalCompliance(transitionText, {
+          vertical: "ecommerce_tax",
+          asOfDate: allowedDate,
+        });
+        assert.equal(allowedRes.decision, "ALLOW", `Expected ALLOW on ${allowedDate} for: ${transitionText}`);
+        assert.equal(allowedRes.findings.length, 0);
+      }
+    }
+    for (const transitionText of [art44ReceiptVi, art44ReceiptEn]) {
+      const expiredTransRes = scanVietnamVerticalCompliance(transitionText, {
+        vertical: "ecommerce_tax",
+        asOfDate: "2027-01-01",
+      });
+      assert.equal(expiredTransRes.decision, "HOLD", `Expected HOLD on 2027-01-01 for: ${transitionText}`);
+      assert.ok(expiredTransRes.findings.some((f) => f.code === "ECOM_DECREE_123_2020_SUPERSEDED"));
+    }
+    // Non-paper-receipt, missing Art. 44(2), or negated transition must STILL HOLD during 2026
+    for (const nonExemptArt44 of [
+      "Hóa đơn điện tử theo Nghị định 123/2020/NĐ-CP tiếp tục áp dụng theo Điều 44(2) Nghị định 254/2026/NĐ-CP.",
+      "Biên lai giấy theo Nghị định 123/2020/NĐ-CP tiếp tục sử dụng đến hết 2026-12-31.",
+      "Biên lai giấy theo Nghị định 123/2020/NĐ-CP không thuộc diện chuyển tiếp Điều 44(2) Nghị định 254/2026/NĐ-CP.",
+      "Biên lai giấy theo Điều 44(2) Nghị định 123/2020/NĐ-CP và Nghị định 254/2026/NĐ-CP.",
+    ]) {
+      const nonExemptRes = scanVietnamVerticalCompliance(nonExemptArt44, {
+        vertical: "ecommerce_tax",
+        asOfDate: "2026-12-29",
+      });
+      assert.equal(nonExemptRes.decision, "HOLD", `Expected HOLD on 2026-12-29 for: ${nonExemptArt44}`);
+      assert.ok(nonExemptRes.findings.some((f) => f.code === "ECOM_DECREE_123_2020_SUPERSEDED"));
     }
 
     // 48. Explicit real_estate-only scan before 2024-08-01 emits WARN notice rather than silent ALLOW
