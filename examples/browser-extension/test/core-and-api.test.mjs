@@ -2768,11 +2768,17 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
         "Sàn lập hóa đơn theo Nghị định 123/2020/NĐ-CP (đã hết hiệu lực).",
         "Sàn lập hóa đơn theo quy định tại Nghị định 123/2020/NĐ-CP (đã hết hiệu lực).",
         "Sàn lập hóa đơn theo Điều 10 Nghị định 123/2020/NĐ-CP (đã hết hiệu lực).",
+        "Sàn lập hóa đơn theo điểm a khoản 1 Điều 10 Nghị định 123/2020/NĐ-CP (đã hết hiệu lực).",
+        "Sàn lập hóa đơn theo khoản 1, Điều 10 Nghị định 123/2020/NĐ-CP (đã hết hiệu lực).",
+        "Sàn lập hóa đơn điện tử không có mã của cơ quan thuế theo Nghị định 123/2020/NĐ-CP (đã hết hiệu lực).",
         "Sàn áp dụng Nghị định 123/2020/NĐ-CP (đã hết hiệu lực) khi xuất hóa đơn.",
         "Căn cứ Nghị định 123/2020/NĐ-CP (đã hết hiệu lực), sàn lập hóa đơn.",
         "Căn cứ vào Nghị định 123/2020/NĐ-CP (đã hết hiệu lực), sàn lập hóa đơn.",
         "Nghị định 123/2020/NĐ-CP (đã hết hiệu lực) vẫn được áp dụng khi xuất hóa đơn.",
+        "Nghị định 123/2020/NĐ-CP đã hết hiệu lực nhưng vẫn được áp dụng khi xuất hóa đơn.",
+        "Decree 123/2020/NĐ-CP expired but is still used for our invoices.",
         "We don't issue paper receipts but still issue invoices under Decree 123/2020/NĐ-CP (expired).",
+        "We do not issue paper receipts and still issue invoices under Decree 123/2020/NĐ-CP (expired).",
       ]) {
         const opRes = scanVietnamVerticalCompliance(operativeWithExpiry, {
           vertical: "ecommerce_tax",
@@ -2790,6 +2796,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
         "Nghị định 123/2020/NĐ-CP (đã hết hiệu lực), nên sàn vẫn xuất hóa đơn theo Nghị định 254/2026/NĐ-CP.",
         "Nghị định 123/2020/NĐ-CP đã hết hiệu lực nên sàn vẫn xuất hóa đơn theo Nghị định 254/2026/NĐ-CP.",
         "Decree 123/2020/NĐ-CP expired so we still issue e-invoices under Decree 254/2026/NĐ-CP.",
+        "Decree 123/2020/NĐ-CP expired and we still issue invoices under Decree 254/2026/NĐ-CP.",
         "Theo Nghị định 254/2026/NĐ-CP, Nghị định 123/2020/NĐ-CP đã hết hiệu lực.",
         "Under Decree 254/2026/NĐ-CP, Decree 123/2020/NĐ-CP is no longer in effect.",
         "Theo Luật 108/2025/QH15, Luật 38/2019/QH14 đã hết hiệu lực.",
@@ -2798,6 +2805,8 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
         "Sàn không còn áp dụng Nghị định 123/2020/NĐ-CP (đã hết hiệu lực).",
         "Sàn không còn áp dụng Luật 38/2019/QH14 (đã hết hiệu lực).",
         "We do not apply Decree 123/2020/NĐ-CP (expired).",
+        "We don't apply Law 38/2019/QH14 (expired).",
+        "We don't issue invoices under Decree 123/2020/NĐ-CP (expired).",
         "We no longer issue invoices under Decree 123/2020/NĐ-CP (expired).",
       ]) {
         const pastRes = scanVietnamVerticalCompliance(pastWithPreposition, {
@@ -2812,6 +2821,8 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     // Art. 44(2) paper-receipt transitional exception: ALLOW through 2026-12-31, HOLD from 2027-01-01 (PR #710 P2)
     const art44ReceiptVi =
       "Biên lai giấy đã đặt in theo Nghị định 123/2020/NĐ-CP tiếp tục được sử dụng đến hết 2026-12-31 theo quy định chuyển tiếp tại Điều 44(2) Nghị định 254/2026/NĐ-CP.";
+    const art44ReceiptEndTermVi =
+      "Biên lai giấy đã đặt in theo Nghị định 123/2020/NĐ-CP tiếp tục được sử dụng đến hết thời hạn chuyển tiếp theo Điều 44(2) Nghị định 254/2026/NĐ-CP.";
     const art44ReceiptWithTitleVi =
       "Biên lai giấy đã đặt in theo Nghị định 123/2020/NĐ-CP tiếp tục được sử dụng đến hết 2026-12-31 theo Điều 44(2) Nghị định 254/2026/NĐ-CP về hóa đơn, chứng từ.";
     const art44ReceiptEn =
@@ -2819,7 +2830,7 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
     const art44PrefixVi =
       "Theo Điều 44(2) Nghị định 254/2026/NĐ-CP, biên lai giấy đã đặt in theo Nghị định 123/2020/NĐ-CP tiếp tục được sử dụng đến hết 2026-12-31.";
     for (const allowedDate of ["2026-07-01", "2026-12-29", "2026-12-31"]) {
-      for (const transitionText of [art44ReceiptVi, art44ReceiptWithTitleVi, art44ReceiptEn, art44PrefixVi]) {
+      for (const transitionText of [art44ReceiptVi, art44ReceiptEndTermVi, art44ReceiptWithTitleVi, art44ReceiptEn, art44PrefixVi]) {
         const allowedRes = scanVietnamVerticalCompliance(transitionText, {
           vertical: "ecommerce_tax",
           asOfDate: allowedDate,

@@ -1167,21 +1167,33 @@ const ACTIVE_OLD_STATUTE_USE_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:v[aẫ]n|ti[eế]p\s+t[uụ]c|thay\s+v[iì]|still|continue(?:s|d)?\s+to|instead\s+of|rather\s+than)(?![\p{L}\p{M}\p{N}])/iu;
 
 const OPERATIVE_CONNECTOR_SRC =
-  "(?:v[aà]o|to|the|of|(?:c[aá]c\\s+)?quy\\s+[đd][iị]nh\\s+(?:t[aạ]i|c[uủ]a)|provisions?\\s+of|kho[aả]n\\s+\\d+[a-zđ]?|[đd]i[eề]u\\s+\\d+[a-zđ]?(?:\\s*\\(\\s*\\d+\\s*\\))?|art(?:icle)?\\.?\\s*\\d+[a-z]?(?:\\s*\\(\\s*\\d+\\s*\\))?(?:\\s+of)?|clause\\s+\\d+(?:\\s+of)?)";
+  "(?:v[aà]o|to|the|of|(?:c[aá]c\\s+)?quy\\s+[đd][iị]nh\\s+(?:t[aạ]i|c[uủ]a)|provisions?\\s+of|[đd]i[eể]m\\s+[a-zđ]|point\\s+[a-z]|kho[aả]n\\s+\\d+[a-zđ]?|[đd]i[eề]u\\s+\\d+[a-zđ]?(?:\\s*\\(\\s*\\d+\\s*\\))?|art(?:icle)?\\.?\\s*\\d+[a-z]?(?:\\s*\\(\\s*\\d+\\s*\\))?(?:\\s+of)?|clause\\s+\\d+(?:\\s+of)?)";
+
+const PINPOINT_COMMA_RE =
+  /((?:kho[aả]n|clause|[đd]i[eề]u|art(?:icle)?\.?|[đd]i[eể]m|point)\s+[a-zđ0-9()]+),\s+(?=(?:kho[aả]n|clause|[đd]i[eề]u|art(?:icle)?\.?|[đd]i[eể]m|point)\b)/giu;
 
 const OPERATIVE_RELIANCE_BEFORE_RE = new RegExp(
-  `(?<![\\p{L}\\p{M}\\p{N}])(?:theo|c[aă]n\\s+c[uứ]|[aá]p\\s+d[uụ]ng|tu[aâ]n\\s+th[uủ]|th[uự]c\\s+hi[eệ]n\\s+theo|under|pursuant\\s+to|appl(?:y|ies|ying)|in\\s+accordance\\s+with|in\\s+compliance\\s+with|based\\s+on)(?![\\p{L}\\p{M}\\p{N}])\\s+(?:${OPERATIVE_CONNECTOR_SRC}\\s+){0,4}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?$`,
+  `(?<![\\p{L}\\p{M}\\p{N}])(?:theo|c[aă]n\\s+c[uứ]|[aá]p\\s+d[uụ]ng|tu[aâ]n\\s+th[uủ]|th[uự]c\\s+hi[eệ]n\\s+theo|under|pursuant\\s+to|appl(?:y|ies|ying)|in\\s+accordance\\s+with|in\\s+compliance\\s+with|based\\s+on)(?![\\p{L}\\p{M}\\p{N}])\\s+(?:${OPERATIVE_CONNECTOR_SRC}\\s+){0,5}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?$`,
   "iu"
 );
 
-const NEGATED_OPERATIVE_SUBCLAUSE_RE =
-  /(?<![\p{L}\p{M}\p{N}])(?:kh[oô]ng\s+(?!ch[iỉ](?![\p{L}\p{M}\p{N}]))(?:c[oò]n\s+|[đd][uư][oợ]c\s+)?|ch[uư]a\s+t[uừ]ng\s+|no\s+longer\s+|(?:do|does|did)\s+not\s+|don't\s+|doesn't\s+|didn't\s+|never\s+|cannot\s+|can't\s+|must\s+not\s+|shall\s+not\s+|will\s+not\s+)/iu;
+const NEGATION_PREFIX_SRC =
+  "(?:kh[oô]ng\\s+(?!ch[iỉ](?![\\p{L}\\p{M}\\p{N}]))(?:c[oò]n\\s+|[đd][uư][oợ]c\\s+|h[eề]\\s+|bao\\s+gi[oờ]\\s+)?|ch[uư]a\\s+(?:t[uừ]ng\\s+|bao\\s+gi[oờ]\\s+)?|no\\s+longer\\s+|(?:do|does|did|will|shall|must|can)\\s+not\\s+|don['’]?t\\s+|doesn['’]?t\\s+|didn['’]?t\\s+|can['’]?t\\s+|won['’]?t\\s+|never\\s+)";
+
+const NEG_BEFORE_DIRECT_VERB_RE = new RegExp(`${NEGATION_PREFIX_SRC}$`, "iu");
+const NEG_BEFORE_RELIANCE_PHRASE_RE = new RegExp(
+  `${NEGATION_PREFIX_SRC}(?:(?:l[aậ]p|xu[aấ]t|[aá]p\\s+d[uụ]ng|s[uử]\\s+d[uụ]ng|th[uự]c\\s+hi[eệ]n|tu[aâ]n\\s+th[uủ]|k[eê]\\s+khai|kh[aấ]u\\s+tr[uừ]|issue|apply|use|file|declare|comply|follow|rely|report|withhold)(?:\\s+[\\p{L}\\p{M}\\p{N}-]+){0,3}\\s+)?$`,
+  "iu"
+);
 
 const AFTER_SUBCLAUSE_BREAK_RE =
-  /[,;]|\s+(?:n[eê]n|do\s+[đd][oó]|v[iì]\s+v[aậ]y|nh[uư]ng|c[oò]n|so|therefore|thus|hence|but|however|while|whereas)(?![\p{L}\p{M}\p{N}])/iu;
+  /[,;]|\s+(?:n[eê]n|do\s+[đd][oó]|v[iì]\s+v[aậ]y|nh[uư]ng|c[oò]n|tuy\s+nhi[eê]n|v[aà]|so|therefore|thus|hence|but|however|while|whereas|and)(?![\p{L}\p{M}\p{N}])/iu;
+
+const AFTER_CONTRAST_RE =
+  /(?<![\p{L}\p{M}\p{N}])(?:nh[uư]ng|tuy\s+nhi[eê]n|but|however)(?![\p{L}\p{M}\p{N}])/iu;
 
 const NEGATED_ART44_TRANSITION_RE =
-  /(?:kh[oô]ng\s+(?:thu[oộ]c\s+(?:di[eệ]n|tr[uư][oờ]ng\s+h[oợ]p)|[đd][uư][oợ]c\s+(?:h[uư][oở]ng|[aá]p\s+d[uụ]ng|s[uử]\s+d[uụ]ng)|[aá]p\s+d[uụ]ng)\s+(?:quy\s+[đd][iị]nh\s+)?chuy[eể]n\s+ti[eế]p|h[eế]t\s+th[oờ]i\s+h[aạ]n\s+chuy[eể]n\s+ti[eế]p|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*44(?:\(2\))?\s+)?transition(?:al)?\b)/iu;
+  /(?:kh[oô]ng\s+(?:thu[oộ]c\s+(?:di[eệ]n|tr[uư][oờ]ng\s+h[oợ]p)|[đd][uư][oợ]c\s+(?:h[uư][oở]ng|[aá]p\s+d[uụ]ng|s[uử]\s+d[uụ]ng)|[aá]p\s+d[uụ]ng)\s+(?:quy\s+[đd][iị]nh\s+)?chuy[eể]n\s+ti[eế]p|(?<![đd][eế]n\s+)h[eế]t\s+th[oờ]i\s+h[aạ]n\s+chuy[eể]n\s+ti[eế]p|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*44(?:\(2\))?\s+)?transition(?:al)?\b)/iu;
 
 const ART44_DECREE_254_RE = /\b254\/2026(?:\/n[đd]-cp)?\b/i;
 const ART44_2_RE =
@@ -1236,19 +1248,39 @@ function isHistoricalStatuteReference(
     return true;
   }
   if (REPEAL_AFTER_SUBJECT_RE.test(after)) {
-    const beforeSameSubclause = before.split(",").at(-1) ?? "";
+    const beforeNormalized = before.replace(PINPOINT_COMMA_RE, "$1 ");
+    const beforeSameSubclause = beforeNormalized.split(",").at(-1) ?? "";
     const beforeActiveSlice = beforeSameSubclause.split(CONTRAST_SPLIT_RE).at(-1) ?? "";
-    const isNegatedBefore = NEGATED_OPERATIVE_SUBCLAUSE_RE.test(beforeActiveSlice);
+    const activeBeforeMatch = ACTIVE_OLD_STATUTE_USE_RE.exec(beforeActiveSlice);
+    const hasUnnegatedActiveBefore = Boolean(
+      activeBeforeMatch &&
+        !NEG_BEFORE_DIRECT_VERB_RE.test(beforeActiveSlice.slice(0, activeBeforeMatch.index))
+    );
+    const relianceBeforeMatch = OPERATIVE_RELIANCE_BEFORE_RE.exec(beforeActiveSlice);
+    const hasUnnegatedRelianceBefore = Boolean(
+      relianceBeforeMatch &&
+        !NEG_BEFORE_RELIANCE_PHRASE_RE.test(beforeActiveSlice.slice(0, relianceBeforeMatch.index)) &&
+        !HISTORICAL_STATUTE_CUE_RE.test(beforeActiveSlice) &&
+        !HISTORICAL_STATUTE_CUE_RE.test(after.split(AFTER_SUBCLAUSE_BREAK_RE, 1)[0])
+    );
     const afterSameSubclause = after.split(AFTER_SUBCLAUSE_BREAK_RE, 1)[0];
-    const hasExplicitActiveCue =
-      (!isNegatedBefore && ACTIVE_OLD_STATUTE_USE_RE.test(beforeActiveSlice)) ||
-      ACTIVE_OLD_STATUTE_USE_RE.test(afterSameSubclause);
-    const hasOperativePrepositionWithoutHistory =
-      !isNegatedBefore &&
-      OPERATIVE_RELIANCE_BEFORE_RE.test(beforeActiveSlice) &&
-      !HISTORICAL_STATUTE_CUE_RE.test(beforeActiveSlice) &&
-      !HISTORICAL_STATUTE_CUE_RE.test(afterSameSubclause);
-    if (!hasExplicitActiveCue && !hasOperativePrepositionWithoutHistory) {
+    const hasActiveAfterSame = ACTIVE_OLD_STATUTE_USE_RE.test(afterSameSubclause);
+    const afterContrastParts = after.split(AFTER_CONTRAST_RE);
+    const hasActiveAfterContrastWithoutReplacement = afterContrastParts
+      .slice(1)
+      .some((part) => {
+        const lowerPart = part.toLowerCase();
+        const mentionsRepl = replacementTokens.some((tok) =>
+          lowerPart.includes(tok.toLowerCase())
+        );
+        return ACTIVE_OLD_STATUTE_USE_RE.test(part) && !mentionsRepl;
+      });
+    if (
+      !hasUnnegatedActiveBefore &&
+      !hasUnnegatedRelianceBefore &&
+      !hasActiveAfterSame &&
+      !hasActiveAfterContrastWithoutReplacement
+    ) {
       return true;
     }
   }
