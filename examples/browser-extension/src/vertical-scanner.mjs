@@ -1166,10 +1166,19 @@ const HISTORICAL_STATUTE_CUE_RE =
 const ACTIVE_OLD_STATUTE_USE_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:v[aẫ]n|ti[eế]p\s+t[uụ]c|thay\s+v[iì]|still|continue(?:s|d)?\s+to|instead\s+of|rather\s+than)(?![\p{L}\p{M}\p{N}])/iu;
 
+const OPERATIVE_CONNECTOR_SRC =
+  "(?:v[aà]o|to|the|of|(?:c[aá]c\\s+)?quy\\s+[đd][iị]nh\\s+(?:t[aạ]i|c[uủ]a)|provisions?\\s+of|kho[aả]n\\s+\\d+[a-zđ]?|[đd]i[eề]u\\s+\\d+[a-zđ]?(?:\\s*\\(\\s*\\d+\\s*\\))?|art(?:icle)?\\.?\\s*\\d+[a-z]?(?:\\s*\\(\\s*\\d+\\s*\\))?(?:\\s+of)?|clause\\s+\\d+(?:\\s+of)?)";
+
 const OPERATIVE_RELIANCE_BEFORE_RE = new RegExp(
-  `(?<!(?:kh[oô]ng|ch[uư]a|\\bnot|\\bnever|\\bno\\s+longer|n't)\\s+)(?:(?<![\\p{L}\\p{M}\\p{N}])(?:theo|c[aă]n\\s+c[uứ]|[aá]p\\s+d[uụ]ng|tu[aâ]n\\s+th[uủ]|th[uự]c\\s+hi[eệ]n\\s+theo|under|pursuant\\s+to|appl(?:y|ies|ying)|in\\s+accordance\\s+with|in\\s+compliance\\s+with|based\\s+on)(?![\\p{L}\\p{M}\\p{N}]))\\s+(?:(?:the|to)\\s+)?(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?$`,
+  `(?<![\\p{L}\\p{M}\\p{N}])(?:theo|c[aă]n\\s+c[uứ]|[aá]p\\s+d[uụ]ng|tu[aâ]n\\s+th[uủ]|th[uự]c\\s+hi[eệ]n\\s+theo|under|pursuant\\s+to|appl(?:y|ies|ying)|in\\s+accordance\\s+with|in\\s+compliance\\s+with|based\\s+on)(?![\\p{L}\\p{M}\\p{N}])\\s+(?:${OPERATIVE_CONNECTOR_SRC}\\s+){0,4}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?$`,
   "iu"
 );
+
+const NEGATED_OPERATIVE_SUBCLAUSE_RE =
+  /(?<![\p{L}\p{M}\p{N}])(?:kh[oô]ng\s+(?!ch[iỉ](?![\p{L}\p{M}\p{N}]))(?:c[oò]n\s+|[đd][uư][oợ]c\s+)?|ch[uư]a\s+t[uừ]ng\s+|no\s+longer\s+|(?:do|does|did)\s+not\s+|don't\s+|doesn't\s+|didn't\s+|never\s+|cannot\s+|can't\s+|must\s+not\s+|shall\s+not\s+|will\s+not\s+)/iu;
+
+const AFTER_SUBCLAUSE_BREAK_RE =
+  /[,;]|\s+(?:n[eê]n|do\s+[đd][oó]|v[iì]\s+v[aậ]y|nh[uư]ng|c[oò]n|so|therefore|thus|hence|but|however|while|whereas)(?![\p{L}\p{M}\p{N}])/iu;
 
 const NEGATED_ART44_TRANSITION_RE =
   /(?:kh[oô]ng\s+(?:thu[oộ]c\s+(?:di[eệ]n|tr[uư][oờ]ng\s+h[oợ]p)|[đd][uư][oợ]c\s+(?:h[uư][oở]ng|[aá]p\s+d[uụ]ng|s[uử]\s+d[uụ]ng)|[aá]p\s+d[uụ]ng)\s+(?:quy\s+[đd][iị]nh\s+)?chuy[eể]n\s+ti[eế]p|h[eế]t\s+th[oờ]i\s+h[aạ]n\s+chuy[eể]n\s+ti[eế]p|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*44(?:\(2\))?\s+)?transition(?:al)?\b)/iu;
@@ -1181,8 +1190,10 @@ const ART44_ATTACHED_TO_OLD_DECREE_RE =
   /(?:[đd]i[eề]u\s*44(?:\s*\(\s*2\s*\)|\.2\b)?|\bart(?:icle)?\.?\s*44(?:\s*\(\s*2\s*\)|\.2\b)?)\s+(?:(?:c[uủ]a|of)\s+)?(?:(?:ngh[iị]\s+[đd][iị]nh|decree)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:123\/2020|70\/2025)/iu;
 const PAPER_RECEIPT_CUE_RE =
   /(?:bi[eê]n\s+lai\s+(?:gi[aấ]y|thu\s+ph[ií][^.;\n]{0,20}(?:[đd][aặ]t\s+in|t[uự]\s+in))|\b(?:paper|pre-?printed)\s+receipts?\b)/iu;
-const ELECTRONIC_INVOICE_CUE_RE =
-  /(?:h[oó]a\s+[đd][oơ]n\s+[đd]i[eệ]n\s+t[uử]|\be-?invoices?\b|\belectronic\s+invoices?\b)/iu;
+const DECREE_INVOICE_TITLE_RE =
+  /(?:v[eề]\s+h[oó]a\s+[đd][oơ]n\s*,?\s*ch[uứ]ng\s+t[uừ]|\bon\s+(?:e-?|electronic\s+)?invoices?\s+and\s+documents\b)/giu;
+const ANY_INVOICE_CUE_RE =
+  /(?:h[oó]a\s+[đd][oơ]n|\b(?:e-?|electronic\s+)?invoices?\b)/iu;
 
 const NEGATED_ART53_TRANSITION_RE =
   /(?:kh[oô]ng\s+(?:thu[oộ]c\s+(?:di[eệ]n|tr[uư][oờ]ng\s+h[oợ]p)|[đd][uư][oợ]c\s+(?:h[uư][oở]ng|[aá]p\s+d[uụ]ng)|[aá]p\s+d[uụ]ng)\s+(?:quy\s+[đd][iị]nh\s+)?chuy[eể]n\s+ti[eế]p|h[eế]t\s+th[oờ]i\s+h[aạ]n\s+chuy[eể]n\s+ti[eế]p|(?:ch[uư]a|kh[oô]ng)\s+(?:[đd][uư][oợ]c\s+)?(?:x[aá]c\s+nh[aậ]n|[đd][aă]ng\s+k[yý])|(?:(?:\b(?:not|never)|n't)\s+(?:yet\s+)?(?:been\s+)?(?:confirmed|registered)\b)|\b(?:unregistered|unconfirmed)\b|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*53\s+)?transition(?:al)?\b)/iu;
@@ -1226,13 +1237,16 @@ function isHistoricalStatuteReference(
   }
   if (REPEAL_AFTER_SUBJECT_RE.test(after)) {
     const beforeSameSubclause = before.split(",").at(-1) ?? "";
-    const afterSameSubclause = after.split(/[,;]/, 1)[0];
+    const beforeActiveSlice = beforeSameSubclause.split(CONTRAST_SPLIT_RE).at(-1) ?? "";
+    const isNegatedBefore = NEGATED_OPERATIVE_SUBCLAUSE_RE.test(beforeActiveSlice);
+    const afterSameSubclause = after.split(AFTER_SUBCLAUSE_BREAK_RE, 1)[0];
     const hasExplicitActiveCue =
-      ACTIVE_OLD_STATUTE_USE_RE.test(beforeSameSubclause) ||
+      (!isNegatedBefore && ACTIVE_OLD_STATUTE_USE_RE.test(beforeActiveSlice)) ||
       ACTIVE_OLD_STATUTE_USE_RE.test(afterSameSubclause);
     const hasOperativePrepositionWithoutHistory =
-      OPERATIVE_RELIANCE_BEFORE_RE.test(beforeSameSubclause) &&
-      !HISTORICAL_STATUTE_CUE_RE.test(beforeSameSubclause) &&
+      !isNegatedBefore &&
+      OPERATIVE_RELIANCE_BEFORE_RE.test(beforeActiveSlice) &&
+      !HISTORICAL_STATUTE_CUE_RE.test(beforeActiveSlice) &&
       !HISTORICAL_STATUTE_CUE_RE.test(afterSameSubclause);
     if (!hasExplicitActiveCue && !hasOperativePrepositionWithoutHistory) {
       return true;
@@ -1297,7 +1311,7 @@ function isArt44PaperReceiptTransitionContext(clause, relStart = 0, relEnd = cla
   if (NEGATED_ART44_TRANSITION_RE.test(contrastChunk)) {
     return false;
   }
-  if (ELECTRONIC_INVOICE_CUE_RE.test(contrastChunk)) {
+  if (ANY_INVOICE_CUE_RE.test(contrastChunk.replace(DECREE_INVOICE_TITLE_RE, ""))) {
     return false;
   }
   const mentions254 = ART44_DECREE_254_RE.test(contrastChunk);
