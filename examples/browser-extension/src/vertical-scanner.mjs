@@ -1174,8 +1174,11 @@ const PINPOINT_COMMA_RE = new RegExp(
   "giu"
 );
 
+const NON_USE_VERB_SRC =
+  "(?:(?:(?:ti[eế]p\\s+t[uụ]c\\s+)?(?:[aá]p\\s+d[uụ]ng|s[uử]\\s+d[uụ]ng|tu[aâ]n\\s+th[uủ]|th[uự]c\\s+hi[eệ]n)(?:\\s+theo)?|(?:l[aậ]p|xu[aấ]t)(?:\\s+(?!(?:v[aà]|nh[uư]ng|c[oò]n|theo)\\b)[\\p{L}\\p{M}\\p{N}-]+){0,4}\\s+theo|theo|c[aă]n\\s+c[uứ]|(?:issuing|filing|declaring|withholding)(?:\\s+(?!(?:and|but|while|under)\\b)[\\p{L}\\p{M}\\p{N}-]+){0,4}\\s+under|under|applying|using|following|relying\\s+on)\\s+)?";
+
 const NON_USE_BEFORE_RE = new RegExp(
-  `(?<![\\p{L}\\p{M}\\p{N}])(?:thay\\s+v[iì]|instead\\s+of|rather\\s+than)(?![\\p{L}\\p{M}\\p{N}])\\s+(?:(?:(?:ti[eế]p\\s+t[uụ]c\\s+)?(?:[aá]p\\s+d[uụ]ng|s[uử]\\s+d[uụ]ng|tu[aâ]n\\s+th[uủ]|th[uự]c\\s+hi[eệ]n)(?:\\s+theo)?|theo|c[aă]n\\s+c[uứ]|under|applying|using|following|relying\\s+on)\\s+)?(?:${OPERATIVE_CONNECTOR_SRC}\\s+){0,5}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?$`,
+  `(?<![\\p{L}\\p{M}\\p{N}])(?:thay\\s+v[iì]|instead\\s+of|rather\\s+than)(?![\\p{L}\\p{M}\\p{N}])\\s+${NON_USE_VERB_SRC}(?:${OPERATIVE_CONNECTOR_SRC}\\s+){0,5}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?$`,
   "iu"
 );
 
@@ -1185,7 +1188,7 @@ const OPERATIVE_RELIANCE_BEFORE_RE = new RegExp(
 );
 
 const NEGATION_PREFIX_SRC =
-  "(?:kh[oô]ng\\s+(?!ch[iỉ](?![\\p{L}\\p{M}\\p{N}]))(?:(?:c[oò]n|[đd][uư][oợ]c|h[eề]|bao\\s+gi[oờ])\\s+){0,2}|ch[uư]a\\s+(?:t[uừ]ng\\s+|bao\\s+gi[oờ]\\s+)?|no\\s+longer\\s+|cannot\\s+|(?:do|does|did|is|are|was|were|will|shall|must|can)\\s+not\\s+|(?:don|doesn|didn|isn|aren|wasn|weren|can|won)['’]?t\\s+|never\\s+)";
+  "(?:kh[oô]ng\\s+(?!ch[iỉ](?![\\p{L}\\p{M}\\p{N}]))(?:(?:c[oò]n|[đd][uư][oợ]c|th[eể]|n[eê]n|h[eề]|bao\\s+gi[oờ])\\s+){0,2}|ch[uư]a\\s+(?:t[uừ]ng\\s+|bao\\s+gi[oờ]\\s+)?|no\\s+longer\\s+|cannot\\s+|(?:do|does|did|is|are|was|were|will|shall|should|may|could|would|must|can)\\s+not\\s+|(?:don|doesn|didn|isn|aren|wasn|weren|shouldn|couldn|wouldn|can|won)['’]?t\\s+|never\\s+)";
 
 const NEG_BEFORE_DIRECT_VERB_RE = new RegExp(`${NEGATION_PREFIX_SRC}$`, "iu");
 const NEG_BEFORE_RELIANCE_PHRASE_RE = new RegExp(
@@ -1206,13 +1209,13 @@ const FLEX_STATUTE_REF_SRC =
   `(?:${STATUTE_REF_TOKEN_SRC}|${STATUTE_TYPE_PREFIX_SRC}\\s+\\d{1,4}\\/\\d{4}(?:\\/[a-zđ0-9-]+)?)`;
 
 const NON_USE_STATUTE_REF_RE = new RegExp(
-  `(?<![\\p{L}\\p{M}\\p{N}])(?:thay\\s+v[iì]|instead\\s+of|rather\\s+than)(?![\\p{L}\\p{M}\\p{N}])\\s+(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?(?:${STATUTE_REF_TOKEN_SRC}|\\d{1,4}\\/\\d{4})`,
+  `(?<![\\p{L}\\p{M}\\p{N}])(?:thay\\s+v[iì]|instead\\s+of|rather\\s+than)(?![\\p{L}\\p{M}\\p{N}])\\s+${NON_USE_VERB_SRC}(?:${OPERATIVE_CONNECTOR_SRC}\\s+){0,5}(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?(?:${STATUTE_REF_TOKEN_SRC}|\\d{1,4}\\/\\d{4})`,
   "giu"
 );
 
 const OTHER_STATUTE_REF_RE = new RegExp(FLEX_STATUTE_REF_SRC, "iu");
 
-function segmentHasActiveUseOfOldStatute(segment) {
+function segmentHasActiveUseOfOldStatute(segment, selfRefKey = null) {
   const activeRe = new RegExp(ACTIVE_OLD_STATUTE_USE_RE.source, "giu");
   let foundUnnegated = false;
   for (const m of segment.matchAll(activeRe)) {
@@ -1224,8 +1227,15 @@ function segmentHasActiveUseOfOldStatute(segment) {
   if (!foundUnnegated) {
     return false;
   }
-  const withoutExcludedStatutes = segment.replace(NON_USE_STATUTE_REF_RE, "");
-  return !OTHER_STATUTE_REF_RE.test(withoutExcludedStatutes);
+  let cleaned = segment.replace(NON_USE_STATUTE_REF_RE, "");
+  if (selfRefKey) {
+    const escapedSelf = selfRefKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    cleaned = cleaned.replace(
+      new RegExp(`\\b${escapedSelf}(?:\\/[a-zđ0-9-]+)?\\b`, "giu"),
+      ""
+    );
+  }
+  return !OTHER_STATUTE_REF_RE.test(cleaned);
 }
 
 const NEGATED_ART44_TRANSITION_RE =
@@ -1302,12 +1312,13 @@ function isHistoricalStatuteReference(
         !HISTORICAL_STATUTE_CUE_RE.test(beforeActiveSlice) &&
         !HISTORICAL_STATUTE_CUE_RE.test(after.split(AFTER_SUBCLAUSE_BREAK_RE, 1)[0])
     );
+    const selfRefKey = clause.slice(relStart, relEnd).match(/\d{1,4}\/\d{4}/)?.[0] ?? null;
     const afterSameSubclause = after.split(AFTER_SUBCLAUSE_BREAK_RE, 1)[0];
-    const hasActiveAfterSame = segmentHasActiveUseOfOldStatute(afterSameSubclause);
+    const hasActiveAfterSame = segmentHasActiveUseOfOldStatute(afterSameSubclause, selfRefKey);
     const afterFollowupParts = after.split(AFTER_FOLLOWUP_SPLIT_RE);
     const hasActiveAfterFollowup = afterFollowupParts
       .slice(1)
-      .some((part) => segmentHasActiveUseOfOldStatute(part));
+      .some((part) => segmentHasActiveUseOfOldStatute(part, selfRefKey));
     if (
       !hasUnnegatedActiveBefore &&
       !hasUnnegatedRelianceBefore &&
