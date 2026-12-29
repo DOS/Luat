@@ -1166,8 +1166,10 @@ const HISTORICAL_STATUTE_CUE_RE =
 const ACTIVE_OLD_STATUTE_USE_RE =
   /(?<![\p{L}\p{M}\p{N}])(?:v[aẫ]n|ti[eế]p\s+t[uụ]c|thay\s+v[iì]|still|continue(?:s|d)?\s+to|instead\s+of|rather\s+than)(?![\p{L}\p{M}\p{N}])/iu;
 
-const OPERATIVE_RELIANCE_BEFORE_RE =
-  /(?<![\p{L}\p{M}\p{N}])(?:theo|under|pursuant\s+to)(?![\p{L}\p{M}\p{N}])/iu;
+const OPERATIVE_RELIANCE_BEFORE_RE = new RegExp(
+  `(?<!(?:kh[oô]ng|ch[uư]a|\\bnot|\\bnever|\\bno\\s+longer|n't)\\s+)(?:(?<![\\p{L}\\p{M}\\p{N}])(?:theo|c[aă]n\\s+c[uứ]|[aá]p\\s+d[uụ]ng|tu[aâ]n\\s+th[uủ]|th[uự]c\\s+hi[eệ]n\\s+theo|under|pursuant\\s+to|appl(?:y|ies|ying)|in\\s+accordance\\s+with|in\\s+compliance\\s+with|based\\s+on)(?![\\p{L}\\p{M}\\p{N}]))\\s+(?:(?:the|to)\\s+)?(?:${STATUTE_TYPE_PREFIX_SRC}\\s+)?$`,
+  "iu"
+);
 
 const NEGATED_ART44_TRANSITION_RE =
   /(?:kh[oô]ng\s+(?:thu[oộ]c\s+(?:di[eệ]n|tr[uư][oờ]ng\s+h[oợ]p)|[đd][uư][oợ]c\s+(?:h[uư][oở]ng|[aá]p\s+d[uụ]ng|s[uử]\s+d[uụ]ng)|[aá]p\s+d[uụ]ng)\s+(?:quy\s+[đd][iị]nh\s+)?chuy[eể]n\s+ti[eế]p|h[eế]t\s+th[oờ]i\s+h[aạ]n\s+chuy[eể]n\s+ti[eế]p|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*44(?:\(2\))?\s+)?transition(?:al)?\b)/iu;
@@ -1179,6 +1181,8 @@ const ART44_ATTACHED_TO_OLD_DECREE_RE =
   /(?:[đd]i[eề]u\s*44(?:\s*\(\s*2\s*\)|\.2\b)?|\bart(?:icle)?\.?\s*44(?:\s*\(\s*2\s*\)|\.2\b)?)\s+(?:(?:c[uủ]a|of)\s+)?(?:(?:ngh[iị]\s+[đd][iị]nh|decree)(?:\s+s[oố]|\s+no\.?)?\s+)?(?:123\/2020|70\/2025)/iu;
 const PAPER_RECEIPT_CUE_RE =
   /(?:bi[eê]n\s+lai\s+(?:gi[aấ]y|thu\s+ph[ií][^.;\n]{0,20}(?:[đd][aặ]t\s+in|t[uự]\s+in))|\b(?:paper|pre-?printed)\s+receipts?\b)/iu;
+const ELECTRONIC_INVOICE_CUE_RE =
+  /(?:h[oó]a\s+[đd][oơ]n\s+[đd]i[eệ]n\s+t[uử]|\be-?invoices?\b|\belectronic\s+invoices?\b)/iu;
 
 const NEGATED_ART53_TRANSITION_RE =
   /(?:kh[oô]ng\s+(?:thu[oộ]c\s+(?:di[eệ]n|tr[uư][oờ]ng\s+h[oợ]p)|[đd][uư][oợ]c\s+(?:h[uư][oở]ng|[aá]p\s+d[uụ]ng)|[aá]p\s+d[uụ]ng)\s+(?:quy\s+[đd][iị]nh\s+)?chuy[eể]n\s+ti[eế]p|h[eế]t\s+th[oờ]i\s+h[aạ]n\s+chuy[eể]n\s+ti[eế]p|(?:ch[uư]a|kh[oô]ng)\s+(?:[đd][uư][oợ]c\s+)?(?:x[aá]c\s+nh[aậ]n|[đd][aă]ng\s+k[yý])|(?:(?:\b(?:not|never)|n't)\s+(?:yet\s+)?(?:been\s+)?(?:confirmed|registered)\b)|\b(?:unregistered|unconfirmed)\b|\b(?:not\s+(?:eligible\s+for|subject\s+to|covered\s+by)|no\s+longer\s+(?:under|in)|outside\s+(?:the\s+)?|excluded\s+from\s+(?:the\s+)?)(?:art(?:icle)?\.?\s*53\s+)?transition(?:al)?\b)/iu;
@@ -1221,13 +1225,14 @@ function isHistoricalStatuteReference(
     return true;
   }
   if (REPEAL_AFTER_SUBJECT_RE.test(after)) {
+    const beforeSameSubclause = before.split(",").at(-1) ?? "";
     const afterSameSubclause = after.split(/[,;]/, 1)[0];
     const hasExplicitActiveCue =
-      ACTIVE_OLD_STATUTE_USE_RE.test(before) ||
+      ACTIVE_OLD_STATUTE_USE_RE.test(beforeSameSubclause) ||
       ACTIVE_OLD_STATUTE_USE_RE.test(afterSameSubclause);
     const hasOperativePrepositionWithoutHistory =
-      OPERATIVE_RELIANCE_BEFORE_RE.test(before) &&
-      !HISTORICAL_STATUTE_CUE_RE.test(before) &&
+      OPERATIVE_RELIANCE_BEFORE_RE.test(beforeSameSubclause) &&
+      !HISTORICAL_STATUTE_CUE_RE.test(beforeSameSubclause) &&
       !HISTORICAL_STATUTE_CUE_RE.test(afterSameSubclause);
     if (!hasExplicitActiveCue && !hasOperativePrepositionWithoutHistory) {
       return true;
@@ -1249,7 +1254,7 @@ function isHistoricalStatuteReference(
     supportsArt44ReceiptTransition &&
     typeof asOfDate === "string" &&
     asOfDate > CUTOVER_DATES.DECREE_254_2026_RECEIPT_TRANSITION_END &&
-    isArt44PaperReceiptTransitionContext(clause)
+    isArt44PaperReceiptTransitionContext(clause, relStart, relEnd)
   ) {
     return false;
   }
@@ -1264,17 +1269,44 @@ function isHistoricalStatuteReference(
   );
 }
 
-function isArt44PaperReceiptTransitionContext(clause) {
-  if (NEGATED_ART44_TRANSITION_RE.test(clause)) {
-    return false;
+function extractContrastScopedSubclause(clause, relStart, relEnd) {
+  let cStart = 0;
+  let cEnd = clause.length;
+  CONTRAST_SPLIT_RE.lastIndex = 0;
+  let cm;
+  while ((cm = CONTRAST_SPLIT_RE.exec(clause)) !== null) {
+    if (cm.index + cm[0].length <= relStart) {
+      cStart = cm.index + cm[0].length;
+    } else if (cm.index >= relEnd) {
+      cEnd = cm.index;
+      break;
+    }
   }
-  const mentions254 = ART44_DECREE_254_RE.test(clause);
-  const hasNonLegacyArt44_2 =
-    ART44_2_RE.test(clause) && !ART44_ATTACHED_TO_OLD_DECREE_RE.test(clause);
-  return mentions254 && hasNonLegacyArt44_2 && PAPER_RECEIPT_CUE_RE.test(clause);
+  const contrastChunk = clause.slice(cStart, cEnd);
+  const subStart = Math.max(cStart, clause.lastIndexOf(",", relStart) + 1);
+  const nextComma = clause.indexOf(",", relEnd);
+  const subEnd = nextComma !== -1 && nextComma < cEnd ? nextComma : cEnd;
+  return {
+    contrastChunk,
+    subclause: clause.slice(subStart, subEnd),
+  };
 }
 
-function isArt44PaperReceiptTransitionReference(text, matchIndex, asOfDate) {
+function isArt44PaperReceiptTransitionContext(clause, relStart = 0, relEnd = clause.length) {
+  const { contrastChunk, subclause } = extractContrastScopedSubclause(clause, relStart, relEnd);
+  if (NEGATED_ART44_TRANSITION_RE.test(contrastChunk)) {
+    return false;
+  }
+  if (ELECTRONIC_INVOICE_CUE_RE.test(contrastChunk)) {
+    return false;
+  }
+  const mentions254 = ART44_DECREE_254_RE.test(contrastChunk);
+  const hasNonLegacyArt44_2 =
+    ART44_2_RE.test(contrastChunk) && !ART44_ATTACHED_TO_OLD_DECREE_RE.test(contrastChunk);
+  return mentions254 && hasNonLegacyArt44_2 && PAPER_RECEIPT_CUE_RE.test(subclause);
+}
+
+function isArt44PaperReceiptTransitionReference(text, matchIndex, matchLength, asOfDate) {
   if (
     typeof asOfDate !== "string" ||
     asOfDate < CUTOVER_DATES.DECREE_254_2026 ||
@@ -1282,8 +1314,10 @@ function isArt44PaperReceiptTransitionReference(text, matchIndex, asOfDate) {
   ) {
     return false;
   }
-  const { clause } = extractClauseBoundsAt(text, matchIndex);
-  return isArt44PaperReceiptTransitionContext(clause);
+  const { clause, start: clauseStart } = extractClauseBoundsAt(text, matchIndex);
+  const relStart = Math.max(0, matchIndex - clauseStart);
+  const relEnd = Math.min(clause.length, relStart + matchLength);
+  return isArt44PaperReceiptTransitionContext(clause, relStart, relEnd);
 }
 
 function isArt53TransitionContext(clause) {
@@ -2929,7 +2963,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
           ) {
             continue;
           }
-          if (isArt44PaperReceiptTransitionReference(text, mIdx, asOfDate)) {
+          if (isArt44PaperReceiptTransitionReference(text, mIdx, m[0].length, asOfDate)) {
             continue;
           }
           addFinding({
