@@ -3209,5 +3209,123 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       { asOfDate: "2026-07-01" }
     );
     assert.equal(periodDisclaimer.decision, "ALLOW");
+
+    // 66. Follow-up regex edge cases from PR #710 (DOS/Luat#711)
+    // Case 1 (PRRT_kwDOWNI2KM7KI3Bz): scope operative-use cues across comma to governed decree
+    const under252Replaced117 = scanVietnamVerticalCompliance(
+      "Under Decree 252/2026/NĐ-CP, Decree 117/2025/NĐ-CP was replaced.",
+      { vertical: "ecommerce_tax", asOfDate: "2026-12-29" }
+    );
+    assert.equal(under252Replaced117.decision, "ALLOW");
+    assert.equal(under252Replaced117.findings.length, 0);
+    const active123Replaced119 = scanVietnamVerticalCompliance(
+      "Decree 123/2020/NĐ-CP replaced Decree 119/2018/NĐ-CP.",
+      { vertical: "ecommerce_tax", asOfDate: "2026-12-29" }
+    );
+    assert.equal(active123Replaced119.decision, "HOLD");
+    assert.ok(active123Replaced119.findings.some((f) => f.code === "ECOM_DECREE_123_2020_SUPERSEDED"));
+
+    // Case 2 (PRRT_kwDOWNI2KM7KI3B7): comma-separated amendment chain as historical
+    const commaAmendedChain = scanVietnamVerticalCompliance(
+      "Decree 254/2026/NĐ-CP replaced Decree 123/2020/NĐ-CP, as amended by Decree 70/2025/NĐ-CP.",
+      { vertical: "ecommerce_tax", asOfDate: "2026-12-29" }
+    );
+    assert.equal(commaAmendedChain.decision, "ALLOW");
+    assert.equal(commaAmendedChain.findings.length, 0);
+
+    // Case 3 (PRRT_kwDOWNI2KM7KJKQx): comma-separated follow-up with "yet" or no conjunction
+    for (const commaFollowup of [
+      "Decree 123/2020/NĐ-CP expired, yet we still use it for invoicing.",
+      "Decree 123/2020/NĐ-CP expired, we still use it for invoicing.",
+    ]) {
+      const followupRes = scanVietnamVerticalCompliance(commaFollowup, {
+        vertical: "ecommerce_tax",
+        asOfDate: "2026-12-29",
+      });
+      assert.equal(followupRes.decision, "HOLD", `Expected HOLD for: ${commaFollowup}`);
+      assert.ok(followupRes.findings.some((f) => f.code === "ECOM_DECREE_123_2020_SUPERSEDED"));
+    }
+
+    // Case 4 (PRRT_kwDOWNI2KM7KJKQ6): preserve receipt context across parenthetical commas
+    const parentheticalReceipt =
+      "Pre-printed paper receipts, issued under Decree 123/2020/NĐ-CP, may continue to be used through 2026-12-31 under Art. 44(2) of Decree 254/2026/NĐ-CP.";
+    const parentheticalReceipt2026 = scanVietnamVerticalCompliance(parentheticalReceipt, {
+      vertical: "ecommerce_tax",
+      asOfDate: "2026-12-29",
+    });
+    assert.equal(parentheticalReceipt2026.decision, "ALLOW");
+    assert.equal(parentheticalReceipt2026.findings.length, 0);
+    const parentheticalReceipt2027 = scanVietnamVerticalCompliance(parentheticalReceipt, {
+      vertical: "ecommerce_tax",
+      asOfDate: "2027-01-01",
+    });
+    assert.equal(parentheticalReceipt2027.decision, "HOLD");
+    assert.ok(
+      parentheticalReceipt2027.findings.some((f) => f.code === "ECOM_DECREE_123_2020_SUPERSEDED")
+    );
+    const mixedParentheticalInvoice = scanVietnamVerticalCompliance(
+      "Pre-printed paper receipts, issued under Decree 123/2020/NĐ-CP, and invoices may continue to be used through 2026-12-31 under Art. 44(2) of Decree 254/2026/NĐ-CP.",
+      { vertical: "ecommerce_tax", asOfDate: "2026-12-29" }
+    );
+    assert.equal(mixedParentheticalInvoice.decision, "HOLD");
+    assert.ok(
+      mixedParentheticalInvoice.findings.some((f) => f.code === "ECOM_DECREE_123_2020_SUPERSEDED")
+    );
+
+    // Case 5 (PRRT_kwDOWNI2KM7KJKRB): historical tense with continued-use cues
+    for (const historicalContinuedUse of [
+      "Previously we continued to withhold tax under Decree 117/2025/NĐ-CP (replaced by Decree 252/2026/NĐ-CP).",
+      "Trước đây sàn vẫn khấu trừ thuế theo Nghị định 117/2025/NĐ-CP (đã hết hiệu lực).",
+    ]) {
+      const histContRes = scanVietnamVerticalCompliance(historicalContinuedUse, {
+        vertical: "ecommerce_tax",
+        asOfDate: "2026-12-29",
+      });
+      assert.equal(histContRes.decision, "ALLOW", `Expected ALLOW for: ${historicalContinuedUse}`);
+      assert.equal(histContRes.findings.length, 0);
+    }
+    const presentOldDecreeHold = scanVietnamVerticalCompliance(
+      "Sàn vẫn áp dụng Nghị định cũ 123/2020/NĐ-CP (đã hết hiệu lực).",
+      { vertical: "ecommerce_tax", asOfDate: "2026-12-29" }
+    );
+    assert.equal(presentOldDecreeHold.decision, "HOLD");
+    assert.ok(
+      presentOldDecreeHold.findings.some((f) => f.code === "ECOM_DECREE_123_2020_SUPERSEDED")
+    );
+
+    // Case 6 (PRRT_kwDOWNI2KM7KJShi): check continued-use clauses before exempting legacy direct objects
+    const legacyDirectObjStillUsed = scanVietnamVerticalCompliance(
+      "Decree 254/2026/NĐ-CP replaced Decree 119/2018/NĐ-CP but we still use the old decree for invoicing.",
+      { vertical: "ecommerce_tax", asOfDate: "2026-12-29" }
+    );
+    assert.equal(legacyDirectObjStillUsed.decision, "HOLD");
+    assert.ok(
+      legacyDirectObjStillUsed.findings.some((f) => f.code === "ECOM_LEGACY_EINVOICE_DECREE")
+    );
+
+    // Opus minor notes included in #711: negation span across so/nên/mà, NĐ abbreviation, continuing to apply
+    for (const negSpanViolation of [
+      "We don't issue paper receipts so we issue invoices under Decree 123/2020/NĐ-CP (expired).",
+      "Sàn không xuất biên lai nên lập hóa đơn theo Nghị định 123/2020/NĐ-CP (đã hết hiệu lực).",
+      "Sàn không dùng hóa đơn giấy mà lập hóa đơn theo Nghị định 123/2020/NĐ-CP (đã hết hiệu lực).",
+    ]) {
+      const negSpanRes = scanVietnamVerticalCompliance(negSpanViolation, {
+        vertical: "ecommerce_tax",
+        asOfDate: "2026-12-29",
+      });
+      assert.equal(negSpanRes.decision, "HOLD", `Expected HOLD for: ${negSpanViolation}`);
+      assert.ok(negSpanRes.findings.some((f) => f.code === "ECOM_DECREE_123_2020_SUPERSEDED"));
+    }
+    for (const opusAllow of [
+      "Nghị định 123/2020/NĐ-CP đã hết hiệu lực, nên sàn vẫn xuất hóa đơn theo NĐ 254/2026.",
+      "We issue invoices under Decree 254/2026/NĐ-CP instead of continuing to apply Decree 123/2020/NĐ-CP (expired).",
+    ]) {
+      const opusAllowRes = scanVietnamVerticalCompliance(opusAllow, {
+        vertical: "ecommerce_tax",
+        asOfDate: "2026-12-29",
+      });
+      assert.equal(opusAllowRes.decision, "ALLOW", `Expected ALLOW for: ${opusAllow}`);
+      assert.equal(opusAllowRes.findings.length, 0);
+    }
   });
 });
