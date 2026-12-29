@@ -2735,6 +2735,8 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       // Historical / repealed predecessor citations must ALLOW (not false-positive HOLD)
       for (const historicalText of [
         "Nghị định 254/2026/NĐ-CP thay thế Nghị định 123/2020/NĐ-CP và Nghị định 70/2025/NĐ-CP từ ngày 01/07/2026.",
+        "Nghị định 254/2026/NĐ-CP thay thế Nghị định 119/2018/NĐ-CP từ ngày 01/07/2026.",
+        "Nghị định 254/2026/NĐ-CP đã thay thế Nghị định 51/2010/NĐ-CP.",
         "Sàn TMĐT lập hóa đơn điện tử theo Nghị định 254/2026/NĐ-CP (thay thế Nghị định 123/2020/NĐ-CP được sửa đổi bởi Nghị định 70/2025/NĐ-CP).",
         "Decree 254/2026/NĐ-CP replaced Decree 123/2020/NĐ-CP and Decree 70/2025/NĐ-CP effective 2026-07-01.",
         "Nghị định 123/2020/NĐ-CP đã hết hiệu lực và được thay thế bởi Nghị định 254/2026/NĐ-CP.",
@@ -2747,6 +2749,14 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
         assert.equal(histRes.decision, "ALLOW", `Expected ALLOW on ${postDate} for: ${historicalText}`);
         assert.equal(histRes.findings.length, 0);
       }
+
+      // Mixed legacy text: historical mention first + active operative citation later must still HOLD
+      const mixedLegacy = scanVietnamVerticalCompliance(
+        "Nghị định 254/2026/NĐ-CP thay thế Nghị định 119/2018/NĐ-CP. Tuy nhiên sàn vẫn áp dụng Nghị định 119/2018/NĐ-CP.",
+        { vertical: "ecommerce_tax", asOfDate: postDate }
+      );
+      assert.equal(mixedLegacy.decision, "HOLD");
+      assert.ok(mixedLegacy.findings.some((f) => f.code === "ECOM_LEGACY_EINVOICE_DECREE"));
 
       // Mixed text: historical mention first + active operative citation later must still HOLD
       const mixedEinvoice = scanVietnamVerticalCompliance(
