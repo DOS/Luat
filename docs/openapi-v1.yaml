@@ -1272,8 +1272,10 @@ paths:
         synchronized from the National Public Service Portal (Cổng Dịch vụ công Quốc gia —
         https://dichvucong.gov.vn/) by keyword, implementation level (ministry, province, ward),
         promulgating agency code, domain category, or full-process online service availability,
-        including linked VBQPPL legal-basis counts and drift-alert indicators.
-        Free-read tier (AccessFreeRead).
+        including linked VBQPPL legal-basis counts and drift-alert indicators. Free-read tier (AccessFreeRead).
+        Production activation on https://api.dos.ai/v1/law/procedures awaits the
+        line:api-gateway release train (DOS/DOS.AI#12627, fix merged in DOS/DOS.AI#12634
+        at 2e4d1554; tracked in DOS/Luat#714).
       parameters:
         - name: q
           in: query
@@ -1323,11 +1325,11 @@ paths:
         - name: page_size
           in: query
           required: false
-          description: Maximum items per page (1..50, default 20).
+          description: Maximum items per page (1..100, default 20; MCP search_procedures caps at 50).
           schema:
             type: integer
             minimum: 1
-            maximum: 50
+            maximum: 100
             default: 20
       responses:
         "200":
@@ -1355,6 +1357,9 @@ paths:
         execution methods, processing timelines, statutory fees, step-by-step workflow, dossier
         profile components, downloadable attachment metadata, and deterministic point-in-time
         legal-basis drift alerts against linked VBQPPL documents. Free-read tier (AccessFreeRead).
+        Production activation on https://api.dos.ai/v1/law/procedures/:codeOrSlug awaits
+        the line:api-gateway release train (DOS/DOS.AI#12627, fix merged in DOS/DOS.AI#12634
+        at 2e4d1554; tracked in DOS/Luat#714).
       parameters:
         - name: codeOrSlug
           in: path
@@ -1364,7 +1369,7 @@ paths:
             type: string
             minLength: 1
             maxLength: 200
-            pattern: "^(?!.*\\.\\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$"
+            pattern: "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
         - name: as_of_date
           in: query
           required: false

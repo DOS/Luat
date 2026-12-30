@@ -199,7 +199,7 @@ describe("ChatGPT Custom GPT Actions & Gemini Function-Calling Connectors (HS/FT
     );
     assert.deepEqual(procSearchParams.get("level")?.schema?.enum, EXPECTED_PROCEDURE_LEVELS);
     assert.equal(procSearchParams.get("full_process")?.schema?.type, "boolean");
-    assert.equal(procSearchParams.get("page_size")?.schema?.maximum, 50);
+    assert.equal(procSearchParams.get("page_size")?.schema?.maximum, 100);
 
     const procDetailOp = customGpt.paths?.["/procedures/{codeOrSlug}"]?.get;
     assert.equal(procDetailOp?.operationId, "getProcedure");
