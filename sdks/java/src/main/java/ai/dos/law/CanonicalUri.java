@@ -506,8 +506,8 @@ public final class CanonicalUri {
 
     /**
      * Reports whether {@code raw} is a valid Administrative Procedure (TTHC) code or slug
-     * (trimmed ASCII {@code [A-Za-z0-9._-]{1,200}}, containing at least one ASCII alphanumeric
-     * character, with no control characters, non-ASCII characters, slashes, or {@code ..} sequences).
+     * (trimmed ASCII {@code [A-Za-z0-9][A-Za-z0-9._-]{0,199}}, with no control characters,
+     * non-ASCII characters, slashes, or {@code ..} sequences).
      *
      * @param raw candidate procedure code or slug (may be {@code null})
      * @return {@code true} if valid; otherwise {@code false}
@@ -526,16 +526,18 @@ public final class CanonicalUri {
         if (trimmed.isEmpty() || trimmed.length() > 200 || trimmed.contains("..")) {
             return false;
         }
-        boolean hasAlnum = false;
-        for (int i = 0; i < trimmed.length(); i++) {
+        char first = trimmed.charAt(0);
+        if (!((first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z') || (first >= '0' && first <= '9'))) {
+            return false;
+        }
+        for (int i = 1; i < trimmed.length(); i++) {
             char ch = trimmed.charAt(i);
-            if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
-                hasAlnum = true;
-            } else if (ch != '.' && ch != '_' && ch != '-') {
+            if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')
+                    || ch == '.' || ch == '_' || ch == '-')) {
                 return false;
             }
         }
-        return hasAlnum;
+        return true;
     }
 
     /**

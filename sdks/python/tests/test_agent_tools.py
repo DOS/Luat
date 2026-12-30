@@ -28,6 +28,10 @@ class AgentToolAdaptersTests(unittest.TestCase):
         self.assertEqual(all_tools[15]["name"], "get_template")
         self.assertEqual(all_tools[20]["name"], "search_procedures")
         self.assertEqual(all_tools[21]["name"], "get_procedure")
+        self.assertEqual(
+            all_tools[21]["input_schema"]["properties"]["code_or_slug"]["pattern"],
+            r"^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]{0,199}$",
+        )
         self.assertEqual(all_tools[22]["name"], "screen_decree_141")
         self.assertEqual(all_tools[23]["name"], "screen_decree_441")
         self.assertEqual(all_tools[24]["name"], "check_vat_2027")

@@ -25,6 +25,14 @@ describe("AI Agent tool adapters", () => {
     assert.equal(all[19]!.name, "get_hs_tariff");
     assert.equal(all[20]!.name, "search_procedures");
     assert.equal(all[21]!.name, "get_procedure");
+    const getProcProps = all[21]!.inputSchema["properties"] as Record<
+      string,
+      Record<string, unknown>
+    >;
+    assert.equal(
+      getProcProps["code_or_slug"]!["pattern"],
+      "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
+    );
     assert.equal(all[22]!.name, "screen_decree_141");
     assert.equal(all[23]!.name, "screen_decree_441");
     assert.equal(all[24]!.name, "check_vat_2027");

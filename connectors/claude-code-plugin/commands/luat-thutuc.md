@@ -15,7 +15,7 @@ Search and verify Vietnam's **7,145 official Administrative Procedures** (*Thủ
 
 1. **Pin `as_of_date` (`YYYY-MM-DD`):** Extract `--as-of YYYY-MM-DD` from `$ARGUMENTS`; if omitted, resolve today's `YYYY-MM-DD` (`Asia/Ho_Chi_Minh`, UTC+7) and pass it to `get_procedure` for deterministic legal-basis drift evaluation.
 2. **Validate Inputs Before Any Tool/HTTP Call:**
-   - `code_or_slug` MUST match `^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$` (reject `..`, slashes, or whitespace).
+   - `code_or_slug` MUST match `^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]{0,199}$` (reject `..`, slashes, or whitespace).
    - `level` (when provided) MUST be in `{"ministry", "province", "ward"}`.
 3. **Strict `https://dichvucong.gov.vn/` Provenance:**
    - Every procedure returned by `search_procedures` or `get_procedure` MUST carry an official `source_url` strictly prefixed with `https://dichvucong.gov.vn/`, together with `procedure_code` (e.g., `2.002043.H26`) and `dvcqg_id`. Display `decision_number` and `promulgating_agency_name` when present, or report them as `"not published"` when `null`.

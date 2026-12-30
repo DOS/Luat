@@ -1385,6 +1385,10 @@ public final class TestRunner {
         assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("..."), "triple dot rejected");
         assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("---"), "hyphens-only rejected");
         assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("___"), "underscores-only rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug(".leading"), "leading dot rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("_leading"), "leading underscore rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("-leading"), "leading hyphen rejected");
+        assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("1..2"), "double dot rejected");
         assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("1..002044"), "embedded double dot rejected");
         assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("2.002043/extra"), "slash rejected");
         assertTrue(!CanonicalUri.isValidProcedureCodeOrSlug("2.002043\\extra"), "backslash rejected");
