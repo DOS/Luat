@@ -1360,7 +1360,7 @@ function validateProcedureCodeOrSlug(
 ): string {
   if (typeof raw !== "string" || !isValidProcedureCodeOrSlug(raw)) {
     throw new RangeError(
-      `${fieldName} must be a valid procedure code or slug (1..200 ASCII alphanumeric/dot/underscore/hyphen characters, rejecting '..' and slashes).`
+      `${fieldName} must be a valid procedure code or slug (1..200 ASCII alphanumeric/dot/underscore/hyphen characters starting with an ASCII letter or digit, rejecting '..' and slashes).`
     );
   }
   return raw.trim();

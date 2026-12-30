@@ -85,7 +85,7 @@ _HS_CODE_SEP_RE = re.compile(r"[. ]+", re.ASCII)
 _HS_CHAPTER_RE = re.compile(r"\A[0-9]{2}\Z", re.ASCII)
 DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/"
 _PROCEDURE_CODE_OR_SLUG_RE = re.compile(
-    r"\A(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}\Z", re.ASCII
+    r"\A(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]{0,199}\Z", re.ASCII
 )
 
 
@@ -362,7 +362,7 @@ def is_safe_hs_source_url(raw: str) -> bool:
 
 
 def is_valid_procedure_code_or_slug(raw: str) -> bool:
-    """Validate an Administrative Procedure (TTHC) code or slug (1..200 ASCII chars, >=1 alnum, no path traversal)."""
+    """Validate an Administrative Procedure (TTHC) code or slug (1..200 ASCII chars, starts with alnum, no path traversal)."""
     if not isinstance(raw, str):
         return False
     if _ASCII_CONTROL_RE.search(raw):

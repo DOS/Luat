@@ -784,7 +784,7 @@ export async function runProceduresCommand(
     const valid = isValidProcedureCodeOrSlug(rawCode);
     if (!valid) {
       const reason =
-        "Procedure code or slug must be 1..200 ASCII alphanumeric, '.', '_', or '-' characters (with at least one alphanumeric), rejecting '..' and slashes.";
+        "Procedure code or slug must be 1..200 ASCII alphanumeric, '.', '_', or '-' characters starting with an ASCII letter or digit, rejecting '..' and slashes.";
       if (asJson) {
         stdout(
           JSON.stringify(
@@ -1016,7 +1016,7 @@ export async function runProceduresCommand(
     const rawCode = parsed.positional[1]!;
     if (!isValidProcedureCodeOrSlug(rawCode)) {
       stderr(
-        `Error: invalid procedure code or slug "${rawCode}". Must be 1..200 ASCII alphanumeric/dot/underscore/hyphen characters (no '..' or slashes).`
+        `Error: invalid procedure code or slug "${rawCode}". Must be 1..200 ASCII alphanumeric/dot/underscore/hyphen characters starting with an ASCII letter or digit (no '..' or slashes).`
       );
       return 1;
     }

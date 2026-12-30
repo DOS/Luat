@@ -458,13 +458,13 @@ export function isSafeHsSourceUrl(raw: string): boolean {
 
 export const DVCQG_SOURCE_URL_PREFIX = "https://dichvucong.gov.vn/";
 export const PROCEDURE_CODE_OR_SLUG_RE =
-  /^(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$/;
+  /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 
 /**
  * Returns `true` when `raw` is a valid Vietnamese Administrative Procedure (TTHC)
  * code (e.g. `2.002043`) or canonical slug (e.g. `2-002043-dang-ky-thanh-lap-cong-ty-co-phan`).
- * Strictly allows 1..200 ASCII alphanumeric, `.`, `_`, or `-` characters with at least one
- * alphanumeric character, and rejects `..`, slashes, whitespace, and ASCII control chars.
+ * Strictly allows 1..200 ASCII alphanumeric, `.`, `_`, or `-` characters starting with an
+ * ASCII alphanumeric character, and rejects `..`, slashes, whitespace, and ASCII control chars.
  */
 export function isValidProcedureCodeOrSlug(raw: string): boolean {
   if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {

@@ -587,8 +587,8 @@ public static partial class CanonicalUri
 
     /// <summary>
     /// Reports whether <paramref name="raw"/> is a valid Administrative Procedure (TTHC) code or slug
-    /// (trimmed ASCII <c>[A-Za-z0-9._-]{1,200}</c>, containing at least one ASCII alphanumeric character,
-    /// with no control characters, non-ASCII characters, slashes, or <c>..</c> traversal sequences).
+    /// (trimmed ASCII <c>[A-Za-z0-9][A-Za-z0-9._-]{0,199}</c>, with no control characters,
+    /// non-ASCII characters, slashes, or <c>..</c> traversal sequences).
     /// </summary>
     /// <param name="raw">Candidate procedure code or slug (may be <see langword="null"/>).</param>
     /// <returns><see langword="true"/> if valid; otherwise <see langword="false"/>.</returns>
@@ -618,20 +618,21 @@ public static partial class CanonicalUri
             return false;
         }
 
-        var hasAlnum = false;
-        foreach (var ch in trimmed)
+        if (trimmed[0] is not ((>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9')))
         {
-            if (ch is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9'))
-            {
-                hasAlnum = true;
-            }
-            else if (ch is not ('.' or '_' or '-'))
+            return false;
+        }
+
+        for (var i = 1; i < trimmed.Length; i++)
+        {
+            var ch = trimmed[i];
+            if (ch is not ((>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9') or '.' or '_' or '-'))
             {
                 return false;
             }
         }
 
-        return hasAlnum;
+        return true;
     }
 
     /// <summary>

@@ -3329,6 +3329,10 @@ static async Task TestProceduresRestMcpAndValidationAsync()
     Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("..."), "triple dot rejected");
     Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("---"), "hyphens-only rejected");
     Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("___"), "underscores-only rejected");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug(".leading"), "leading dot rejected");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("_leading"), "leading underscore rejected");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("-leading"), "leading hyphen rejected");
+    Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("1..2"), "double dot rejected");
     Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("1..002044"), "embedded double dot rejected");
     Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("2.002043/extra"), "slash rejected");
     Assert.False(CanonicalUri.IsValidProcedureCodeOrSlug("2.002043\\extra"), "backslash rejected");

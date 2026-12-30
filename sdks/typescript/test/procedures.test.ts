@@ -172,6 +172,10 @@ describe("Administrative Procedures (TTHC) constants & validators", () => {
       "get_procedure",
     ]);
     assert.ok(PROCEDURE_CODE_OR_SLUG_RE.test("2.002043"));
+    assert.equal(PROCEDURE_CODE_OR_SLUG_RE.test(".leading"), false);
+    assert.equal(PROCEDURE_CODE_OR_SLUG_RE.test("_leading"), false);
+    assert.equal(PROCEDURE_CODE_OR_SLUG_RE.test("-leading"), false);
+    assert.equal(PROCEDURE_CODE_OR_SLUG_RE.test("1..2"), false);
   });
 
   it("validates procedure codes and slugs strictly", () => {
@@ -200,6 +204,10 @@ describe("Administrative Procedures (TTHC) constants & validators", () => {
       "...",
       "---",
       "___",
+      ".leading",
+      "_leading",
+      "-leading",
+      "1..2",
       "2..002043",
       "../etc/passwd",
       "2.002043/extra",

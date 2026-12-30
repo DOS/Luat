@@ -535,7 +535,7 @@ def _validate_procedure_code_or_slug(
         code_or_slug
     ):
         raise ValueError(
-            f"{field_name} must be a valid procedure code or slug (1..200 ASCII characters [A-Za-z0-9._-], containing at least one alphanumeric character and no '..')."
+            f"{field_name} must be a valid procedure code or slug (1..200 ASCII characters matching [A-Za-z0-9][A-Za-z0-9._-]{{0,199}}, starting with an ASCII letter or digit and with no '..')."
         )
     return code_or_slug.strip()
 

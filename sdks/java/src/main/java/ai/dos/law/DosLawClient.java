@@ -1597,7 +1597,7 @@ public final class DosLawClient {
     static String validateProcedureCodeOrSlug(String raw) {
         if (!CanonicalUri.isValidProcedureCodeOrSlug(raw)) {
             throw new IllegalArgumentException(
-                "doslaw: invalid procedure code or slug (must be 1..200 ASCII [A-Za-z0-9._-] with at least one alphanumeric character and no '..')."
+                "doslaw: invalid procedure code or slug (must be 1..200 ASCII matching [A-Za-z0-9][A-Za-z0-9._-]{0,199}, starting with an ASCII letter or digit and with no '..')."
             );
         }
         return raw.strip();

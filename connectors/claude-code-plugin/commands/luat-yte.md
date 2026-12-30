@@ -23,7 +23,7 @@ Execute a fail-closed, point-in-time Vietnamese Ministry of Health (MOH) & DVCQG
    - 15 canonical `doc_type` codes: `hp`, `bl`, `luat`, `nq`, `pl`, `l`, `nd`, `qd`, `tt`, `ttlt`, `ct`, `vbhn`, `cv`, `tb`, `khac`; strictly increasing depth (`part`/`app` < `ch` < `sec` < `art` < `cl` < `pt`).
 4. **VBHN Primary-Source Separation:** *Văn bản hợp nhất* (`VBHN`, `doc_type: "vbhn"`, e.g., `07/VBHN-BYT` / `vn/vbhn/2023/07-vbhn-byt`, `04/VBHN-BYT` / `vn/vbhn/2021/04-vbhn-byt`, or `get_law_as_of` `consolidation_type: "official_consolidated"` / `"synthesized"`) is a non-operative editorial reference only — **never** an independent primary source of law. Always surface `consolidation_type` and `official_source_disclaimer`, then verify the underlying primary statutes via `get_related_laws`, `check_effectiveness`, and `verify_citation`.
 5. **Exact Non-Swapped Canonical `#545` DVCQG TTHC Codes (`https://dichvucong.gov.vn/`):**
-   - Validate `code_or_slug` against `^(?!.*\.\.)(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,200}$` before calling `get_procedure` and require `source_url` strictly prefixed with `https://dichvucong.gov.vn/`.
+   - Validate `code_or_slug` against `^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]{0,199}$` before calling `get_procedure` and require `source_url` strictly prefixed with `https://dichvucong.gov.vn/`.
    - Preserve exact non-swapped `#545` canonical DVCQG codes and titles (never swap codes across procedures):
      - `2.002043` = Enterprise Registration (*Đăng ký thành lập doanh nghiệp*; flags Decree `01/2021/NĐ-CP` `vn/nd/2021/01-nd-cp` -> Decree `168/2025/NĐ-CP` `vn/nd/2025/168-nd-cp` drift on/after `2025-07-01`)
      - `1.001193` = Birth Registration (*Đăng ký khai sinh*)

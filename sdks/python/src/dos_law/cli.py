@@ -4280,8 +4280,9 @@ def _handle_procedures(args: argparse.Namespace, runtime: CliRuntime) -> int:
         raw_code = str(args.validate_code)
         if not is_valid_procedure_code_or_slug(raw_code):
             reason = (
-                "Procedure code or slug must be 1..200 ASCII characters [A-Za-z0-9._-], "
-                "contain at least one alphanumeric character, and not contain '..' or control characters."
+                "Procedure code or slug must be 1..200 ASCII characters matching "
+                "[A-Za-z0-9][A-Za-z0-9._-]{0,199} (must start with an ASCII letter or digit) "
+                "and not contain '..' or control characters."
             )
             if as_json:
                 _emit_json(
@@ -4456,7 +4457,7 @@ def _handle_procedures(args: argparse.Namespace, runtime: CliRuntime) -> int:
         if not is_valid_procedure_code_or_slug(raw_code):
             _emit_line(
                 runtime.stderr,
-                f'Error: invalid procedure code or slug "{raw_code}". Expected 1..200 ASCII characters [A-Za-z0-9._-] with at least one alphanumeric character and no \'..\'.',
+                f'Error: invalid procedure code or slug "{raw_code}". Expected 1..200 ASCII characters matching [A-Za-z0-9][A-Za-z0-9._-]{{0,199}} (must start with an ASCII letter or digit) and no \'..\'.',
                 redact,
             )
             return 1
