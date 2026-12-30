@@ -77,6 +77,8 @@
 | `GET` | `/procedures` | Miễn phí | Tìm kiếm 7.145 Thủ tục hành chính (TTHC) từ DVCQG theo từ khóa, cấp thực hiện, cơ quan, lĩnh vực & trực tuyến toàn trình |
 | `GET` | `/procedures/{codeOrSlug}` | Miễn phí | Lấy đầy đủ thành phần hồ sơ, lệ phí, thời hạn giải quyết, tệp mẫu & cảnh báo độ trễ căn cứ pháp lý theo `as_of_date` |
 
+> **Lưu ý triển khai Production (`DOS/Luat#714`):** Hai tuyến REST `GET /v1/law/procedures` và `GET /v1/law/procedures/{codeOrSlug}` (REST `page_size` tối đa `100`; MCP `search_procedures` giới hạn `50`) đã được merge tại `DOS/DOS.AI#12634` (`2e4d1554`, Refs `DOS/DOS.AI#12627`). Việc kích hoạt trực tiếp trên `https://api.dos.ai/v1/law` đang chờ đợt phát hành của `line:api-gateway`.
+
 ---
 
 ## 2. Bộ sưu tập Postman, Insomnia & Bruno

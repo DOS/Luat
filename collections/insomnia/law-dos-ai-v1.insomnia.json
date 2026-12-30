@@ -1830,7 +1830,7 @@
       "created": 1765584000000,
       "url": "{{ _.base_url }}/procedures",
       "name": "Search Administrative Procedures (TTHC)",
-      "description": "Search Vietnamese Administrative Procedures (Thủ tục hành chính — TTHC) from DVCQG\n\nSearch Vietnam's 7,145 official Administrative Procedures (Thủ tục hành chính / TTHC) synchronized from the National Public Service Portal (Cổng Dịch vụ công Quốc gia — https://dichvucong.gov.vn/) by keyword, implementation level (ministry, province, ward), promulgating agency code, domain category, or full-process online service availability, including linked VBQPPL legal-basis counts and drift-alert indicators. Free-read tier (AccessFreeRead).\n\nOperation ID: searchProcedures\nAccess: Free & Paid tiers",
+      "description": "Search Vietnamese Administrative Procedures (Thủ tục hành chính — TTHC) from DVCQG\n\nSearch Vietnam's 7,145 official Administrative Procedures (Thủ tục hành chính / TTHC) synchronized from the National Public Service Portal (Cổng Dịch vụ công Quốc gia — https://dichvucong.gov.vn/) by keyword, implementation level (ministry, province, ward), promulgating agency code, domain category, or full-process online service availability, including linked VBQPPL legal-basis counts and drift-alert indicators. Free-read tier (AccessFreeRead). Production activation on https://api.dos.ai/v1/law/procedures awaits the line:api-gateway release train (DOS/DOS.AI#12627, fix merged in DOS/DOS.AI#12634 at 2e4d1554; tracked in DOS/Luat#714).\n\nOperation ID: searchProcedures\nAccess: Free & Paid tiers",
       "method": "GET",
       "body": {},
       "parameters": [
@@ -1874,7 +1874,7 @@
           "name": "page_size",
           "value": "20",
           "disabled": false,
-          "description": "Maximum items per page (1..50, default 20)."
+          "description": "Maximum items per page (1..100, default 20; MCP search_procedures caps at 50)."
         }
       ],
       "pathParameters": [],
@@ -1905,7 +1905,7 @@
       "created": 1765584000000,
       "url": "{{ _.base_url }}/procedures/:codeOrSlug",
       "name": "Get Administrative Procedure Detail (TTHC)",
-      "description": "Fetch full Vietnamese Administrative Procedure (TTHC) detail with dossier checklist, fees, and legal-basis drift alerts\n\nRetrieve complete Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG procedure code (e.g., 1.000123 or 2.002043.H26) or slug, including executing agencies, execution methods, processing timelines, statutory fees, step-by-step workflow, dossier profile components, downloadable attachment metadata, and deterministic point-in-time legal-basis drift alerts against linked VBQPPL documents. Free-read tier (AccessFreeRead).\n\nOperation ID: getProcedure\nAccess: Free & Paid tiers",
+      "description": "Fetch full Vietnamese Administrative Procedure (TTHC) detail with dossier checklist, fees, and legal-basis drift alerts\n\nRetrieve complete Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG procedure code (e.g., 1.000123 or 2.002043.H26) or slug, including executing agencies, execution methods, processing timelines, statutory fees, step-by-step workflow, dossier profile components, downloadable attachment metadata, and deterministic point-in-time legal-basis drift alerts against linked VBQPPL documents. Free-read tier (AccessFreeRead). Production activation on https://api.dos.ai/v1/law/procedures/:codeOrSlug awaits the line:api-gateway release train (DOS/DOS.AI#12627, fix merged in DOS/DOS.AI#12634 at 2e4d1554; tracked in DOS/Luat#714).\n\nOperation ID: getProcedure\nAccess: Free & Paid tiers",
       "method": "GET",
       "body": {},
       "parameters": [
@@ -2946,7 +2946,7 @@
       "created": 1765584000000,
       "url": "{{ _.base_url }}/procedures",
       "name": "01. Search Administrative Procedures (Business Registration — Province)",
-      "description": "Step 1/4 (Thủ tục hành chính TTHC): Search Vietnam DVCQG administrative procedures for enterprise registration at provincial level (https://dichvucong.gov.vn/) to identify candidate procedure codes and drift-alert indicators.\n\nSearch Vietnamese Administrative Procedures (Thủ tục hành chính — TTHC) from DVCQG\n\nSearch Vietnam's 7,145 official Administrative Procedures (Thủ tục hành chính / TTHC) synchronized from the National Public Service Portal (Cổng Dịch vụ công Quốc gia — https://dichvucong.gov.vn/) by keyword, implementation level (ministry, province, ward), promulgating agency code, domain category, or full-process online service availability, including linked VBQPPL legal-basis counts and drift-alert indicators. Free-read tier (AccessFreeRead).\n\nOperation ID: searchProcedures\nAccess: Free & Paid tiers",
+      "description": "Step 1/4 (Thủ tục hành chính TTHC): Search Vietnam DVCQG administrative procedures for enterprise registration at provincial level (https://dichvucong.gov.vn/) to identify candidate procedure codes and drift-alert indicators.\n\nSearch Vietnamese Administrative Procedures (Thủ tục hành chính — TTHC) from DVCQG\n\nSearch Vietnam's 7,145 official Administrative Procedures (Thủ tục hành chính / TTHC) synchronized from the National Public Service Portal (Cổng Dịch vụ công Quốc gia — https://dichvucong.gov.vn/) by keyword, implementation level (ministry, province, ward), promulgating agency code, domain category, or full-process online service availability, including linked VBQPPL legal-basis counts and drift-alert indicators. Free-read tier (AccessFreeRead). Production activation on https://api.dos.ai/v1/law/procedures awaits the line:api-gateway release train (DOS/DOS.AI#12627, fix merged in DOS/DOS.AI#12634 at 2e4d1554; tracked in DOS/Luat#714).\n\nOperation ID: searchProcedures\nAccess: Free & Paid tiers",
       "method": "GET",
       "body": {},
       "parameters": [
@@ -2990,7 +2990,7 @@
           "name": "page_size",
           "value": "10",
           "disabled": false,
-          "description": "Maximum items per page (1..50, default 20)."
+          "description": "Maximum items per page (1..100, default 20; MCP search_procedures caps at 50)."
         }
       ],
       "pathParameters": [],
@@ -3021,7 +3021,7 @@
       "created": 1765584000000,
       "url": "{{ _.base_url }}/procedures/:codeOrSlug",
       "name": "02. Get Procedure Detail & Legal-Basis Drift Audit (1.000123)",
-      "description": "Step 2/4 (Thủ tục hành chính TTHC): Fetch full DVCQG procedure detail (dossier profile components, execution methods, fees, attachments, and point-in-time legal-basis drift alerts) as of 2026-01-01. Not legal advice, not tax advice, and not professional advice.\n\nFetch full Vietnamese Administrative Procedure (TTHC) detail with dossier checklist, fees, and legal-basis drift alerts\n\nRetrieve complete Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG procedure code (e.g., 1.000123 or 2.002043.H26) or slug, including executing agencies, execution methods, processing timelines, statutory fees, step-by-step workflow, dossier profile components, downloadable attachment metadata, and deterministic point-in-time legal-basis drift alerts against linked VBQPPL documents. Free-read tier (AccessFreeRead).\n\nOperation ID: getProcedure\nAccess: Free & Paid tiers",
+      "description": "Step 2/4 (Thủ tục hành chính TTHC): Fetch full DVCQG procedure detail (dossier profile components, execution methods, fees, attachments, and point-in-time legal-basis drift alerts) as of 2026-01-01. Not legal advice, not tax advice, and not professional advice.\n\nFetch full Vietnamese Administrative Procedure (TTHC) detail with dossier checklist, fees, and legal-basis drift alerts\n\nRetrieve complete Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG procedure code (e.g., 1.000123 or 2.002043.H26) or slug, including executing agencies, execution methods, processing timelines, statutory fees, step-by-step workflow, dossier profile components, downloadable attachment metadata, and deterministic point-in-time legal-basis drift alerts against linked VBQPPL documents. Free-read tier (AccessFreeRead). Production activation on https://api.dos.ai/v1/law/procedures/:codeOrSlug awaits the line:api-gateway release train (DOS/DOS.AI#12627, fix merged in DOS/DOS.AI#12634 at 2e4d1554; tracked in DOS/Luat#714).\n\nOperation ID: getProcedure\nAccess: Free & Paid tiers",
       "method": "GET",
       "body": {},
       "parameters": [
@@ -3299,7 +3299,7 @@
       "created": 1765584000000,
       "url": "{{ _.base_url }}/procedures/:codeOrSlug",
       "name": "01. Get DVCQG Procedure Detail & #545 Drift (2.002043)",
-      "description": "Step 1/4 (Y tế/Mỹ phẩm & Thuế TMĐT): Fetch DVCQG administrative procedure 2.002043 (Enterprise Registration — #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP legal-basis drift on/after 2025-07-01; https://dichvucong.gov.vn/) as of 2026-07-01 before filing MOH dossiers under 06/2011/TT-BYT, 15/2018/NĐ-CP, and 98/2021/NĐ-CP. Preserves exact non-swapped #545 DVCQG codes: 2.002043 (Enterprise Registration), 1.001193 (Birth Registration), 1.004602 (International Travel). Not legal advice, not medical advice, not tax advice, and not professional advice.\n\nFetch full Vietnamese Administrative Procedure (TTHC) detail with dossier checklist, fees, and legal-basis drift alerts\n\nRetrieve complete Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG procedure code (e.g., 1.000123 or 2.002043.H26) or slug, including executing agencies, execution methods, processing timelines, statutory fees, step-by-step workflow, dossier profile components, downloadable attachment metadata, and deterministic point-in-time legal-basis drift alerts against linked VBQPPL documents. Free-read tier (AccessFreeRead).\n\nOperation ID: getProcedure\nAccess: Free & Paid tiers",
+      "description": "Step 1/4 (Y tế/Mỹ phẩm & Thuế TMĐT): Fetch DVCQG administrative procedure 2.002043 (Enterprise Registration — #545 Decree 01/2021/NĐ-CP -> 168/2025/NĐ-CP legal-basis drift on/after 2025-07-01; https://dichvucong.gov.vn/) as of 2026-07-01 before filing MOH dossiers under 06/2011/TT-BYT, 15/2018/NĐ-CP, and 98/2021/NĐ-CP. Preserves exact non-swapped #545 DVCQG codes: 2.002043 (Enterprise Registration), 1.001193 (Birth Registration), 1.004602 (International Travel). Not legal advice, not medical advice, not tax advice, and not professional advice.\n\nFetch full Vietnamese Administrative Procedure (TTHC) detail with dossier checklist, fees, and legal-basis drift alerts\n\nRetrieve complete Vietnamese Administrative Procedure (TTHC) detail by canonical DVCQG procedure code (e.g., 1.000123 or 2.002043.H26) or slug, including executing agencies, execution methods, processing timelines, statutory fees, step-by-step workflow, dossier profile components, downloadable attachment metadata, and deterministic point-in-time legal-basis drift alerts against linked VBQPPL documents. Free-read tier (AccessFreeRead). Production activation on https://api.dos.ai/v1/law/procedures/:codeOrSlug awaits the line:api-gateway release train (DOS/DOS.AI#12627, fix merged in DOS/DOS.AI#12634 at 2e4d1554; tracked in DOS/Luat#714).\n\nOperation ID: getProcedure\nAccess: Free & Paid tiers",
       "method": "GET",
       "body": {},
       "parameters": [

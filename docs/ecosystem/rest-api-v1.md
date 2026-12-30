@@ -83,6 +83,8 @@ Every retrieval and verification endpoint returns a grounded [`EvidencePack`](..
 | `GET` | `/procedures` | Free | Search 7,145 Vietnamese Administrative Procedures (TTHC) from DVCQG by keyword, level, agency, category & full-process availability |
 | `GET` | `/procedures/{codeOrSlug}` | Free | Fetch full Administrative Procedure (TTHC) dossier checklist, fees, timelines, attachments & point-in-time legal-basis drift alerts |
 
+> **Production Rollout Note (`DOS/Luat#714`):** REST `GET /v1/law/procedures` and `GET /v1/law/procedures/{codeOrSlug}` (REST `page_size` up to `100`; MCP `search_procedures` caps at `50`) are merged in `DOS/DOS.AI#12634` (`2e4d1554`, Refs `DOS/DOS.AI#12627`). Live Production activation on `https://api.dos.ai/v1/law` awaits the `line:api-gateway` release train.
+
 ---
 
 ## Ready-to-Import API Collections & Sandbox
