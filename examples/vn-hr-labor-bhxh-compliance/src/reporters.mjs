@@ -286,12 +286,17 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
     lines.push(
       `- **Onboarding Batch:** ${formatMdCodeSpan(safe.batch.batchId)} (${formatMdCodeSpan(safe.batch.relPath)}, ${safe.batch.employeeCount} employees — ALLOW: **${safe.batch.decisionCounts.allow}**, WARN: **${safe.batch.decisionCounts.warn}**, HOLD: **${safe.batch.decisionCounts.hold}**)`
     );
-    if (Array.isArray(safe.referenceLevelsApplied) && safe.referenceLevelsApplied.length > 1) {
+    if (Array.isArray(safe.referenceLevelsApplied) && safe.referenceLevelsApplied.length > 0) {
       const levelsList = safe.referenceLevelsApplied
         .map((v) => `${Number(v).toLocaleString("en-US")} VND/month`)
         .join("; ");
+      const differsFromBatchDefault =
+        safe.referenceLevelsApplied.length > 1 ||
+        safe.referenceLevelsApplied[0] !== safe.referenceLevelVnd;
       lines.push(
-        `- **BHXH Reference Level:** \`${levelsList}\` (by employee \`as_of_date\`; batch-date default: \`${Number(safe.referenceLevelVnd).toLocaleString("en-US")} VND/month\`)`
+        differsFromBatchDefault
+          ? `- **BHXH Reference Level:** \`${levelsList}\` (by employee \`as_of_date\`; batch-date default: \`${Number(safe.referenceLevelVnd).toLocaleString("en-US")} VND/month\`)`
+          : `- **BHXH Reference Level:** \`${levelsList}\``
       );
     } else {
       lines.push(

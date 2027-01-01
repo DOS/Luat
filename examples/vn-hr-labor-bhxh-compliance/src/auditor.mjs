@@ -2991,7 +2991,6 @@ export function evaluateEmployeeCompliance(
   }
   const resolvedRef = resolveBhxhReferenceLevel(emp.as_of_date);
   const effectiveRefLevelVnd = hasExplicitRefOverride ? referenceLevelVnd : resolvedRef.amountVnd;
-  const matchesStatutoryRef = effectiveRefLevelVnd === resolvedRef.amountVnd;
   const findings = [];
   const postBhxh2025 = emp.as_of_date >= BHXH_LAW_41_2024_EFFECTIVE_DATE;
   const isAtLeastOneMonth = emp.contract_term_months === null || emp.contract_term_months >= 1;
@@ -3034,9 +3033,9 @@ export function evaluateEmployeeCompliance(
           line: 1,
           employeeId: emp.employee_id,
           excerpt: `${emp.employee_id}: part_time, salary=${emp.monthly_salary_vnd} VND >= ${effectiveRefLevelVnd} VND, bhxh_enrolled=false (as_of=${emp.as_of_date})`,
-          statutoryRefs: matchesStatutoryRef
-            ? ["41/2024/QH15 (Điều 2, Khoản 1, Điểm l)", resolvedRef.decreeDocNumber]
-            : ["41/2024/QH15 (Điều 2, Khoản 1, Điểm l)", "caller-supplied --reference-level override"],
+          statutoryRefs: hasExplicitRefOverride
+            ? ["41/2024/QH15 (Điều 2, Khoản 1, Điểm l)", "caller-supplied --reference-level override"]
+            : ["41/2024/QH15 (Điều 2, Khoản 1, Điểm l)", resolvedRef.decreeDocNumber],
           title: {
             en: `[${emp.employee_id}] Part-time worker earning >= ${effectiveRefLevelVnd.toLocaleString("en-US")} VND/month requires compulsory BHXH under Law 41/2024/QH15`,
             vi: `[${emp.employee_id}] Lao động bán thời gian có lương >= ${effectiveRefLevelVnd.toLocaleString("en-US")} đồng/tháng bắt buộc đóng BHXH theo Luật 41/2024/QH15`,

@@ -2879,6 +2879,55 @@ describe("vn-hr-labor-bhxh-compliance: HTTP server & CLI gates", () => {
     );
     assert.ok(!overrideBatch.employees[0].findings[0].statutoryRefs.includes("161/2026/NĐ-CP"));
 
+    // Matching explicit override still attributes to caller-supplied override (not Decree 161)
+    const matchingOverrideBatch = await auditOnboardingBatch({
+      batch: {
+        batch_id: "batch-matching-override",
+        as_of_date: "2026-07-01",
+        employees: [
+          {
+            employee_id: "EMP-OVR-MATCH",
+            worker_type: "part_time",
+            contract_term_months: 12,
+            monthly_salary_vnd: 2_530_000,
+            bhxh_enrolled: false,
+          },
+        ],
+      },
+      referenceLevelVnd: 2_530_000,
+      offline: true,
+    });
+    assert.ok(
+      matchingOverrideBatch.employees[0].findings[0].statutoryRefs.includes(
+        "caller-supplied --reference-level override"
+      )
+    );
+    assert.ok(
+      !matchingOverrideBatch.employees[0].findings[0].statutoryRefs.includes("161/2026/NĐ-CP")
+    );
+
+    // Single pre-cutover employee inside a post-cutover batch prints 2,340,000 in Markdown header
+    const singlePreInPostBatch = await auditOnboardingBatch({
+      batch: {
+        batch_id: "batch-single-pre-in-post",
+        as_of_date: "2026-07-01",
+        employees: [
+          {
+            employee_id: "EMP-ONLY-PRE",
+            worker_type: "part_time",
+            contract_term_months: 12,
+            monthly_salary_vnd: 2_400_000,
+            bhxh_enrolled: false,
+            as_of_date: "2026-06-30",
+          },
+        ],
+      },
+      offline: true,
+    });
+    assert.deepEqual(singlePreInPostBatch.referenceLevelsApplied, [2_340_000]);
+    const singlePreMd = formatMarkdownReport(singlePreInPostBatch);
+    assert.ok(singlePreMd.includes("`2,340,000 VND/month` (by employee `as_of_date`; batch-date default: `2,530,000 VND/month`)"));
+
     // 4. Citation effectiveness for 73/2024/NĐ-CP and 161/2026/NĐ-CP before/on/after 2026-07-01
     const doc73Pre = await auditHrDocument({
       content: "Mức lương cơ sở áp dụng theo Nghị định 73/2024/NĐ-CP.",
