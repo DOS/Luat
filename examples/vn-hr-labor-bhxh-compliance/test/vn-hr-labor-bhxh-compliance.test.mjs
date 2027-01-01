@@ -17,7 +17,14 @@ import { fileURLToPath } from "node:url";
 import {
   auditHrDocument,
   auditOnboardingBatch,
+  BHXH_REFERENCE_LEVEL_2024_VND,
+  BHXH_REFERENCE_LEVEL_2026_VND,
+  buildOfflineBhxhImpact,
+  evaluateEmployeeCompliance,
   extractLegalCitations,
+  OFFLINE_STATUTE_FIXTURES,
+  resolveBhxhReferenceLevel,
+  resolveBhxhReferenceLevelVnd,
   sanitizeEntityProfile,
 } from "../src/auditor.mjs";
 import { parseCliArgs, runCli, shouldFailOnSeverity } from "../src/cli.mjs";
@@ -2737,6 +2744,241 @@ describe("vn-hr-labor-bhxh-compliance: HTTP server & CLI gates", () => {
           (f) => f.ruleId === "labor-probation-short-term-prohibited" && f.severity === "critical"
         )
       );
+    }
+  });
+
+  it("enforces Decree 161/2026/NĐ-CP reference level cutover (2,340,000 -> 2,530,000 VND) and Decree 73/2024 expiry on 2026-07-01 (Issue #718)", async () => {
+    // 1. Constants, fixture metadata & resolver
+    assert.equal(BHXH_REFERENCE_LEVEL_2024_VND, 2_340_000);
+    assert.equal(BHXH_REFERENCE_LEVEL_2026_VND, 2_530_000);
+    assert.equal(OFFLINE_STATUTE_FIXTURES["73/2024/NĐ-CP"].expired_on, "2026-07-01");
+    assert.equal(OFFLINE_STATUTE_FIXTURES["73/2024/NĐ-CP"].replaced_by_doc_number, "161/2026/NĐ-CP");
+    assert.equal(OFFLINE_STATUTE_FIXTURES["73/2024/NĐ-CP"].replaced_by_uri, "vn/nd/2026/161-nd-cp");
+    assert.equal(OFFLINE_STATUTE_FIXTURES["161/2026/NĐ-CP"].valid_from, "2026-07-01");
+    assert.equal(OFFLINE_STATUTE_FIXTURES["161/2026/NĐ-CP"].expired_on, null);
+
+    assert.equal(resolveBhxhReferenceLevelVnd("2026-06-30"), 2_340_000);
+    assert.equal(resolveBhxhReferenceLevel("2026-06-30").decreeDocNumber, "73/2024/NĐ-CP");
+    assert.equal(resolveBhxhReferenceLevelVnd("2026-07-01"), 2_530_000);
+    assert.equal(resolveBhxhReferenceLevel("2026-07-01").decreeDocNumber, "161/2026/NĐ-CP");
+    assert.equal(resolveBhxhReferenceLevelVnd("2027-01-01"), 2_530_000);
+    assert.equal(resolveBhxhReferenceLevel("2027-01-01").decreeDocNumber, "161/2026/NĐ-CP");
+
+    // 2. Part-time worker matrix at 2026-06-30 and 2026-07-01 for 2,340,000 / 2,529,999 / 2,530,000
+    const matrix = [
+      { asOfDate: "2026-06-30", salary: 2_340_000, expectCompulsory: true, expectDecree: "73/2024/NĐ-CP" },
+      { asOfDate: "2026-06-30", salary: 2_529_999, expectCompulsory: true, expectDecree: "73/2024/NĐ-CP" },
+      { asOfDate: "2026-06-30", salary: 2_530_000, expectCompulsory: true, expectDecree: "73/2024/NĐ-CP" },
+      { asOfDate: "2026-07-01", salary: 2_340_000, expectCompulsory: false, expectDecree: null },
+      { asOfDate: "2026-07-01", salary: 2_529_999, expectCompulsory: false, expectDecree: null },
+      { asOfDate: "2026-07-01", salary: 2_530_000, expectCompulsory: true, expectDecree: "161/2026/NĐ-CP" },
+    ];
+    for (const row of matrix) {
+      const emp = {
+        employee_id: `PT-${row.asOfDate}-${row.salary}`,
+        worker_type: "part_time",
+        qualification_tier: "other",
+        contract_term_months: 12,
+        probation_days: 0,
+        monthly_salary_vnd: row.salary,
+        bhxh_enrolled: false,
+        overtime_hours_month: 0,
+        overtime_hours_year: 0,
+        termination_notice_days: null,
+        as_of_date: row.asOfDate,
+        cited_documents: [],
+      };
+      const findings = evaluateEmployeeCompliance(emp);
+      const compulsory = findings.find((f) => f.ruleId === "bhxh-41-2024-part-time-compulsory");
+      if (row.expectCompulsory) {
+        assert.ok(compulsory, `Expected compulsory finding for ${row.asOfDate} salary=${row.salary}`);
+        assert.equal(compulsory.severity, "critical");
+        assert.ok(
+          compulsory.statutoryRefs.includes(row.expectDecree),
+          `Expected ${row.expectDecree} in statutoryRefs for ${row.asOfDate}, got ${JSON.stringify(compulsory.statutoryRefs)}`
+        );
+      } else {
+        assert.equal(compulsory, undefined, `Did not expect compulsory finding for ${row.asOfDate} salary=${row.salary}`);
+      }
+    }
+
+    // 3. auditOnboardingBatch resolves defaults per employee in mixed-date batches and preserves explicit override
+    const mixedDateBatch = await auditOnboardingBatch({
+      batch: {
+        batch_id: "batch-decree-161-cutover",
+        as_of_date: "2026-07-01",
+        employees: [
+          {
+            employee_id: "EMP-PRE",
+            worker_type: "part_time",
+            contract_term_months: 12,
+            monthly_salary_vnd: 2_400_000,
+            bhxh_enrolled: false,
+            as_of_date: "2026-06-30",
+          },
+          {
+            employee_id: "EMP-POST-BELOW",
+            worker_type: "part_time",
+            contract_term_months: 12,
+            monthly_salary_vnd: 2_400_000,
+            bhxh_enrolled: false,
+            as_of_date: "2026-07-01",
+          },
+          {
+            employee_id: "EMP-POST-AT",
+            worker_type: "part_time",
+            contract_term_months: 12,
+            monthly_salary_vnd: 2_530_000,
+            bhxh_enrolled: false,
+            as_of_date: "2026-07-01",
+          },
+        ],
+      },
+      offline: true,
+    });
+    assert.equal(mixedDateBatch.referenceLevelVnd, 2_530_000);
+    const empPre = mixedDateBatch.employees.find((e) => e.employee_id === "EMP-PRE");
+    const empPostBelow = mixedDateBatch.employees.find((e) => e.employee_id === "EMP-POST-BELOW");
+    const empPostAt = mixedDateBatch.employees.find((e) => e.employee_id === "EMP-POST-AT");
+    assert.equal(empPre.decision, "HOLD");
+    assert.ok(empPre.findings[0].statutoryRefs.includes("73/2024/NĐ-CP"));
+    assert.equal(empPostBelow.decision, "ALLOW");
+    assert.equal(empPostAt.decision, "HOLD");
+    assert.ok(empPostAt.findings[0].statutoryRefs.includes("161/2026/NĐ-CP"));
+
+    // Explicit override still wins
+    const overrideBatch = await auditOnboardingBatch({
+      batch: {
+        batch_id: "batch-explicit-override",
+        as_of_date: "2026-07-01",
+        employees: [
+          {
+            employee_id: "EMP-OVR",
+            worker_type: "part_time",
+            contract_term_months: 12,
+            monthly_salary_vnd: 2_400_000,
+            bhxh_enrolled: false,
+          },
+        ],
+      },
+      referenceLevelVnd: 2_340_000,
+      offline: true,
+    });
+    assert.equal(overrideBatch.referenceLevelVnd, 2_340_000);
+    assert.equal(overrideBatch.decision, "HOLD");
+
+    // 4. Citation effectiveness for 73/2024/NĐ-CP and 161/2026/NĐ-CP before/on/after 2026-07-01
+    const doc73Pre = await auditHrDocument({
+      content: "Mức lương cơ sở áp dụng theo Nghị định 73/2024/NĐ-CP.",
+      asOfDate: "2026-06-30",
+      offline: true,
+    });
+    assert.equal(doc73Pre.decision, "ALLOW");
+    assert.equal(doc73Pre.citations.results[0].verdict, "supported");
+    assert.equal(doc73Pre.citations.results[0].status, "EFFECTIVE");
+
+    for (const postDate of ["2026-07-01", "2027-01-01"]) {
+      const doc73Post = await auditHrDocument({
+        content: "Mức lương cơ sở áp dụng theo Nghị định 73/2024/NĐ-CP.",
+        asOfDate: postDate,
+        offline: true,
+      });
+      assert.equal(doc73Post.decision, "HOLD", `Expected HOLD for 73/2024/NĐ-CP on ${postDate}`);
+      assert.equal(doc73Post.citations.results[0].verdict, "expired");
+      assert.equal(doc73Post.citations.results[0].status, "EXPIRED_SUPERSEDED");
+      assert.equal(doc73Post.citations.results[0].replacedByDocNumber, "161/2026/NĐ-CP");
+      assert.equal(doc73Post.citations.results[0].replacedByUri, "vn/nd/2026/161-nd-cp");
+    }
+
+    const doc161Pre = await auditHrDocument({
+      content: "Mức lương cơ sở áp dụng theo Nghị định 161/2026/NĐ-CP.",
+      asOfDate: "2026-06-30",
+      offline: true,
+    });
+    assert.equal(doc161Pre.citations.results[0].verdict, "not_yet_effective");
+    assert.equal(doc161Pre.citations.results[0].status, "NOT_YET_EFFECTIVE");
+
+    const doc161Post = await auditHrDocument({
+      content: "Mức lương cơ sở áp dụng theo Nghị định 161/2026/NĐ-CP.",
+      asOfDate: "2026-07-01",
+      offline: true,
+    });
+    assert.equal(doc161Post.decision, "ALLOW");
+    assert.equal(doc161Post.citations.results[0].verdict, "supported");
+    assert.equal(doc161Post.citations.results[0].status, "EFFECTIVE");
+
+    // 5. buildOfflineBhxhImpact reflects Decree 161/2026/NĐ-CP when crossing or at/after 2026-07-01
+    const impactPre = buildOfflineBhxhImpact({ dateA: "2025-06-30", dateB: "2026-06-30" });
+    assert.equal(impactPre.impact_level, "high");
+    assert.match(impactPre.modified_obligations[0].change_summary, /2,340,000/);
+    assert.match(impactPre.modified_obligations[0].change_summary, /73\/2024\/NĐ-CP/);
+    assert.ok(!impactPre.action_items.some((a) => a.includes("161/2026/NĐ-CP")));
+
+    const impactCrossBoth = buildOfflineBhxhImpact({ dateA: "2025-06-30", dateB: "2026-07-01" });
+    assert.equal(impactCrossBoth.impact_level, "high");
+    assert.match(impactCrossBoth.modified_obligations[0].change_summary, /2,530,000/);
+    assert.match(impactCrossBoth.modified_obligations[0].change_summary, /161\/2026\/NĐ-CP/);
+    assert.ok(impactCrossBoth.action_items.some((a) => a.includes("161/2026/NĐ-CP")));
+    assert.ok(
+      impactCrossBoth.diff_summary.operative_amending_acts.some((a) => a.doc_number === "161/2026/NĐ-CP")
+    );
+
+    const impact161Only = buildOfflineBhxhImpact({ dateA: "2026-06-30", dateB: "2026-07-01" });
+    assert.equal(impact161Only.impact_level, "medium");
+    assert.deepEqual(impact161Only.affected_rule_codes, ["BHXH-REFERENCE-LEVEL"]);
+    assert.match(impact161Only.modified_obligations[0].change_summary, /2,530,000/);
+
+    // 6. CLI defaults to null (auto-resolve by as_of_date) and flags 73/2024/NĐ-CP as expired on 2027-01-01
+    assert.equal(parseCliArgs(["--offline"]).referenceLevelVnd, null);
+    const tmpDir = mkdtempSync(join(tmpdir(), "dos-hr-718-"));
+    try {
+      const policyPath = join(tmpDir, "policy.md");
+      writeFileSync(policyPath, "Mức lương cơ sở theo Nghị định 73/2024/NĐ-CP.\n", "utf8");
+      const cliOut = await runCli([
+        policyPath,
+        "--workspace",
+        tmpDir,
+        "--offline",
+        "--as-of=2027-01-01",
+        "--format",
+        "json",
+      ]);
+      assert.equal(cliOut.exitCode, 0, cliOut.stderr);
+      const parsed = JSON.parse(cliOut.stdout);
+      assert.equal(parsed.decision, "HOLD");
+      assert.equal(parsed.citations.results[0].verdict, "expired");
+      assert.equal(parsed.citations.results[0].replacedByDocNumber, "161/2026/NĐ-CP");
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+
+    // 7. Server /v1/hr/audit/onboarding auto-resolves reference level by as_of_date
+    const srv = createHrComplianceServer({ offline: true });
+    await new Promise((resolveListen) => srv.listen(0, "127.0.0.1", resolveListen));
+    try {
+      const { port } = srv.address();
+      const resp = await fetch(`http://127.0.0.1:${port}/v1/hr/audit/onboarding`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          as_of_date: "2026-07-01",
+          employees: [
+            {
+              employee_id: "SRV-PT",
+              worker_type: "part_time",
+              contract_term_months: 12,
+              monthly_salary_vnd: 2_400_000,
+              bhxh_enrolled: false,
+            },
+          ],
+        }),
+      });
+      assert.equal(resp.status, 200);
+      const data = await resp.json();
+      assert.equal(data.referenceLevelVnd, 2_530_000);
+      assert.equal(data.decision, "ALLOW");
+    } finally {
+      await new Promise((resolveClose) => srv.close(resolveClose));
     }
   });
 });

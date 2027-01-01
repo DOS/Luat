@@ -16,7 +16,6 @@ import {
   auditHrDocument,
   auditOnboardingBatch,
   buildOfflineBhxhImpact,
-  DEFAULT_BHXH_REFERENCE_LEVEL_VND,
   DosLawHrClient,
   OFFLINE_HR_TEMPLATES,
   verifyCitationOffline,
@@ -246,7 +245,7 @@ export async function handleHrHttpRequest(
     fetchImpl = globalThis.fetch,
     maxBodyBytes = MAX_HTTP_BODY_BYTES,
     defaultAsOfDate = null,
-    defaultReferenceLevelVnd = DEFAULT_BHXH_REFERENCE_LEVEL_VND,
+    defaultReferenceLevelVnd = null,
     nowImpl = () => new Date(),
   } = config;
 
