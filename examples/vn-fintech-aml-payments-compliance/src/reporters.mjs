@@ -59,13 +59,18 @@ const GENERIC_RULE_METADATA = Object.freeze({
   },
   "sbv-biometric-single-tx-required": {
     short: "Electronic transfer > 10,000,000 VND missing SBV biometric authentication",
-    full: "Effective 2024-07-01, SBV Decision 2345/QĐ-NHNN (superseded by Circular 50/2024/TT-NHNN from 2025-01-01) and Circular 17/2024/TT-NHNN require biometric verification (chip CCCD / VNeID) for single electronic transfers > 10,000,000 VND.",
-    help: "Enforce biometric authentication before executing transfers > 10,000,000 VND.",
+    full: "Effective 2024-07-01, SBV Decision 2345/QĐ-NHNN (superseded by Circular 50/2024/TT-NHNN from 2025-01-01, amended by Circular 77/2025/TT-NHNN from 2026-03-01) and Circular 17/2024/TT-NHNN require biometric verification (chip CCCD / VNeID) for individual single electronic transfers > 10,000,000 VND.",
+    help: "Enforce biometric authentication before executing individual transfers > 10,000,000 VND; verify Circular 77/2025/TT-NHNN Appendices 01/02/04 for organizations.",
   },
   "sbv-biometric-daily-cumulative-required": {
     short: "Cumulative daily electronic transfers > 20,000,000 VND missing SBV biometric authentication",
-    full: "Effective 2024-07-01, SBV Decision 2345/QĐ-NHNN (superseded by Circular 50/2024/TT-NHNN from 2025-01-01) and Circular 17/2024/TT-NHNN require biometric verification once a customer's cumulative daily transfers exceed 20,000,000 VND.",
-    help: "Step up to chip CCCD / VNeID biometric verification once cumulative daily transfers exceed 20,000,000 VND.",
+    full: "Effective 2024-07-01, SBV Decision 2345/QĐ-NHNN (superseded by Circular 50/2024/TT-NHNN from 2025-01-01, amended by Circular 77/2025/TT-NHNN from 2026-03-01) and Circular 17/2024/TT-NHNN require biometric verification once an individual customer's cumulative daily transfers exceed 20,000,000 VND.",
+    help: "Step up to chip CCCD / VNeID biometric verification once cumulative daily individual transfers exceed 20,000,000 VND; verify Circular 77/2025/TT-NHNN Appendices 01/02/04 for organizations.",
+  },
+  "sbv-biometric-org-circular-77-review": {
+    short: "Organizational electronic transfer requires manual Circular 77/2025/TT-NHNN biometric review",
+    full: "Circular 77/2025/TT-NHNN (Art. 2(11), Art. 10) replaced Appendices 01, 02, and 04 of Circular 50/2024/TT-NHNN (general eff. 2026-03-01; Art. 3 & 10 eff. 2026-07-01 for mixed providers and 2026-10-01 for org-only providers). Official organizational tables require manual verification.",
+    help: "Confirm the organization's category and biometric/e-signature requirement against official Circular 77/2025/TT-NHNN Appendices 01, 02, and 04.",
   },
   "vat-cashless-threshold-breach": {
     short: "Cash disbursement breaches VAT Law 48/2024/QH15 cashless proof threshold",

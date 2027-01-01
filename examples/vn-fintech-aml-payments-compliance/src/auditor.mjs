@@ -74,6 +74,13 @@ export const SBV_BIOMETRIC_EFFECTIVE_DATE = "2024-07-01";
 // Circular 50/2024/TT-NHNN (online banking security & biometric rules) effective 2025-01-01,
 // superseding Decision 2345/QĐ-NHNN (repealed 2025-01-01 per Decision 2872/QĐ-NHNN).
 export const CIRCULAR_50_2024_EFFECTIVE_DATE = "2025-01-01";
+// Circular 77/2025/TT-NHNN (issued 2025-12-31) amends Circular 50/2024/TT-NHNN; Art. 10 replaces
+// Appendices 01, 02, and 04. Art. 12 effective dates: general 2026-03-01; Art. 3 & 10 for mixed
+// individual+org providers 2026-07-01; Art. 3 & 10 for org-only providers 2026-10-01.
+// Sources: https://luatvietnam.vn/thong-tin/thong-tu-77-2025-tt-nhnn-sua-doi-thong-tu-50-2024-ve-an-toan-dich-vu-ngan-hang-truc-tuyen-423452-d1.html
+export const CIRCULAR_77_2025_EFFECTIVE_DATE = "2026-03-01";
+export const CIRCULAR_77_2025_APPENDIX_MIXED_EFFECTIVE_DATE = "2026-07-01";
+export const CIRCULAR_77_2025_APPENDIX_ORG_ONLY_EFFECTIVE_DATE = "2026-10-01";
 // Circular 17/2024/TT-NHNN Art. 23: general effective date 2024-07-01; eKYC/account-opening (Art. 12-16, 19) 2024-10-01;
 // personal biometric matching 2025-01-01; corporate representative biometric matching 2025-07-01.
 export const CIRCULAR_17_2024_EFFECTIVE_DATE = "2024-07-01";
@@ -204,8 +211,20 @@ export const OFFLINE_STATUTE_FIXTURES = Object.freeze({
   "50/2024/TT-NHNN": Object.freeze({
     doc_number: "50/2024/TT-NHNN",
     canonical_uri: "vn/tt/2024/50-2024-tt-nhnn",
-    title: "Thông tư quy định về an toàn, bảo mật cho việc cung cấp dịch vụ trực tuyến trong ngành Ngân hàng (hiệu lực từ 01/01/2025, chuẩn hóa quy định sinh trắc học từ QĐ 2345/QĐ-NHNN)",
+    title: "Thông tư quy định về an toàn, bảo mật cho việc cung cấp dịch vụ trực tuyến trong ngành Ngân hàng (hiệu lực từ 01/01/2025, chuẩn hóa quy định sinh trắc học từ QĐ 2345/QĐ-NHNN; sửa đổi bởi TT 77/2025/TT-NHNN ban hành 31/12/2025)",
     valid_from: CIRCULAR_50_2024_EFFECTIVE_DATE,
+    expired_on: null,
+    amended_by_doc_number: "77/2025/TT-NHNN",
+    amended_by_uri: "vn/tt/2025/77-2025-tt-nhnn",
+    amended_on: CIRCULAR_77_2025_EFFECTIVE_DATE,
+    amendment_note: "Amended by Circular 77/2025/TT-NHNN (issued 2025-12-31): Art. 10 replaces Appendices 01, 02, and 04. Art. 12 effective dates: general 2026-03-01; Art. 3 & 10 apply 2026-07-01 for providers serving both individual and organizational customers, and 2026-10-01 for org-only providers. 10M/20M thresholds apply to individual customers (Part I, Group I.3); verify Appendices manually for organizations.",
+    is_vbhn: false,
+  }),
+  "77/2025/TT-NHNN": Object.freeze({
+    doc_number: "77/2025/TT-NHNN",
+    canonical_uri: "vn/tt/2025/77-2025-tt-nhnn",
+    title: "Thông tư sửa đổi, bổ sung một số điều của Thông tư 50/2024/TT-NHNN (ban hành 31/12/2025; hiệu lực chung 01/03/2026; Điều 3 và Điều 10 áp dụng 01/07/2026 cho đơn vị phục vụ cá nhân và tổ chức, 01/10/2026 cho đơn vị chỉ phục vụ tổ chức)",
+    valid_from: CIRCULAR_77_2025_EFFECTIVE_DATE,
     expired_on: null,
     is_vbhn: false,
   }),
@@ -1134,6 +1153,34 @@ function verifyCitationOfflineCore(citation, asOfDate) {
       };
     }
 
+    if (fixture.amended_on && validDate >= fixture.amended_on) {
+      const amendedNote =
+        fixture.amendment_note ||
+        `${fixture.doc_number} was amended by ${fixture.amended_by_doc_number} effective ${fixture.amended_on}.`;
+      return {
+        ...citation,
+        mode: "offline",
+        asOfDate: validDate,
+        docNumber: fixture.doc_number,
+        canonicalUri: citation.canonicalUri || fixture.canonical_uri,
+        title: fixture.title,
+        verdict: "supported_amended",
+        status: "EFFECTIVE_AMENDED",
+        severity: null,
+        verified: true,
+        superseded: false,
+        amendedByDocNumber: fixture.amended_by_doc_number || null,
+        amendedByUri: fixture.amended_by_uri || null,
+        amendedOn: fixture.amended_on,
+        isVbhn: false,
+        operativeEvidence: [fixture],
+        vbhnEvidence: [],
+        resolvedUrl,
+        warnings: [amendedNote],
+        finding: null,
+      };
+    }
+
     return {
       ...citation,
       mode: "offline",
@@ -2047,17 +2094,91 @@ function hasBiometricAuthentication(tx) {
 }
 
 function getBiometricStatutoryBasis(isoDate) {
+  if (isoDate >= CIRCULAR_77_2025_EFFECTIVE_DATE) {
+    return {
+      primaryLabel: "Circular 50/2024/TT-NHNN (as amended by Circular 77/2025/TT-NHNN) & Circular 17/2024/TT-NHNN",
+      primaryLabelVi: "Thông tư 50/2024/TT-NHNN (sửa đổi, bổ sung bởi Thông tư 77/2025/TT-NHNN) và Thông tư 17/2024/TT-NHNN",
+      refs: ["50/2024/TT-NHNN", "77/2025/TT-NHNN", "17/2024/TT-NHNN"],
+      amendedBy77: true,
+      appendixMixedEffective: isoDate >= CIRCULAR_77_2025_APPENDIX_MIXED_EFFECTIVE_DATE,
+      appendixOrgOnlyEffective: isoDate >= CIRCULAR_77_2025_APPENDIX_ORG_ONLY_EFFECTIVE_DATE,
+    };
+  }
   if (isoDate >= CIRCULAR_50_2024_EFFECTIVE_DATE) {
     return {
       primaryLabel: "Circular 50/2024/TT-NHNN & Circular 17/2024/TT-NHNN",
       primaryLabelVi: "Thông tư 50/2024/TT-NHNN và Thông tư 17/2024/TT-NHNN",
       refs: ["50/2024/TT-NHNN", "17/2024/TT-NHNN"],
+      amendedBy77: false,
+      appendixMixedEffective: false,
+      appendixOrgOnlyEffective: false,
     };
   }
   return {
     primaryLabel: "Decision 2345/QĐ-NHNN & Circular 17/2024/TT-NHNN",
     primaryLabelVi: "Quyết định 2345/QĐ-NHNN và Thông tư 17/2024/TT-NHNN",
     refs: ["2345/QĐ-NHNN", "17/2024/TT-NHNN"],
+    amendedBy77: false,
+    appendixMixedEffective: false,
+    appendixOrgOnlyEffective: false,
+  };
+}
+
+function getBiometricCustomerAssumptionNote(tx, bioBasis) {
+  if (!bioBasis.amendedBy77 || tx.customer_type === "individual") {
+    return { en: "", vi: "" };
+  }
+  const reasonEn =
+    tx.customer_type === null
+      ? "customer_type not specified"
+      : `unrecognized customer_type="${tx.customer_type}"`;
+  const reasonVi =
+    tx.customer_type === null
+      ? "chưa khai báo customer_type"
+      : `customer_type="${tx.customer_type}" không hợp lệ`;
+  return {
+    en: ` Assumes individual customer (${reasonEn}); if this is an organizational customer, verify Circular 77/2025/TT-NHNN Appendices 01, 02, and 04 manually (Art. 12: 2026-07-01 mixed providers, 2026-10-01 org-only providers).`,
+    vi: ` Giả định là khách hàng cá nhân (${reasonVi}); nếu là khách hàng tổ chức, cần đối chiếu thủ công Phụ lục 01, 02, 04 của Thông tư 77/2025/TT-NHNN (Điều 12: 01/07/2026 cho đơn vị phục vụ cả cá nhân và tổ chức, 01/10/2026 cho đơn vị chỉ phục vụ tổ chức).`,
+  };
+}
+
+function buildOrgCircular77ReviewFinding(tx, bioBasis, { cumulativeVnd = null } = {}) {
+  const effectiveDetailEn = bioBasis.appendixOrgOnlyEffective
+    ? "Art. 10 replacement Appendices 01, 02, and 04 apply to both mixed (since 2026-07-01) and org-only providers (since 2026-10-01)."
+    : bioBasis.appendixMixedEffective
+      ? "Art. 10 replacement Appendices 01, 02, and 04 apply from 2026-07-01 for providers serving both individual and organizational customers (2026-10-01 for org-only providers)."
+      : "Circular 77/2025/TT-NHNN general effective date is 2026-03-01; Art. 10 replacement Appendices 01, 02, and 04 apply from 2026-07-01 (mixed providers) and 2026-10-01 (org-only providers).";
+  const effectiveDetailVi = bioBasis.appendixOrgOnlyEffective
+    ? "Phụ lục 01, 02, 04 thay thế theo Điều 10 đã áp dụng cho cả đơn vị phục vụ hỗn hợp (từ 01/07/2026) và đơn vị chỉ phục vụ tổ chức (từ 01/10/2026)."
+    : bioBasis.appendixMixedEffective
+      ? "Phụ lục 01, 02, 04 thay thế theo Điều 10 áp dụng từ 01/07/2026 đối với đơn vị phục vụ cả cá nhân và tổ chức (01/10/2026 đối với đơn vị chỉ phục vụ tổ chức)."
+      : "Thông tư 77/2025/TT-NHNN có hiệu lực chung từ 01/03/2026; Phụ lục 01, 02, 04 thay thế theo Điều 10 áp dụng từ 01/07/2026 (đơn vị hỗn hợp) và 01/10/2026 (đơn vị chỉ phục vụ tổ chức).";
+  const amountExcerpt =
+    cumulativeVnd !== null
+      ? `tx=${tx.tx_id}, customer_type=organization, amount=${formatVnd(tx.amount_vnd)}, daily_cumulative=${formatVnd(cumulativeVnd)}, auth=${tx.auth_method}`
+      : `tx=${tx.tx_id}, customer_type=organization, amount=${formatVnd(tx.amount_vnd)}, channel=${tx.payment_channel}, auth=${tx.auth_method}`;
+  return {
+    source: "payment_rule",
+    ruleId: "sbv-biometric-org-circular-77-review",
+    category: "sbv_biometric_auth",
+    severity: "medium",
+    line: tx.source_line,
+    txId: tx.tx_id,
+    customerId: tx.customer_id || null,
+    excerpt: amountExcerpt,
+    title: {
+      en: `Organizational transfer ${tx.tx_id} (${formatVnd(tx.amount_vnd)}) requires manual Circular 77/2025/TT-NHNN biometric review`,
+      vi: `Giao dịch tổ chức ${tx.tx_id} (${formatVnd(tx.amount_vnd)}) cần rà soát thủ công quy định sinh trắc học theo Thông tư 77/2025/TT-NHNN`,
+    },
+    riskSummary: {
+      en: `The 10M/20M VND individual biometric HOLD gate is not applied to customer_type="organization". Circular 77/2025/TT-NHNN (Art. 2(11), Art. 10) replaced Appendices 01, 02, and 04 of Circular 50/2024/TT-NHNN. ${effectiveDetailEn} Official SBV Appendix 01, 02, and 04 organizational tables were not verified verbatim offline, so verify the applicable category manually against the official Circular 77/2025/TT-NHNN text before releasing.`,
+      vi: `Cổng chặn HOLD 10M/20M VND dành cho cá nhân không áp dụng trực tiếp cho customer_type="organization". Thông tư 77/2025/TT-NHNN (Điều 2 khoản 11, Điều 10) đã thay thế Phụ lục 01, 02, 04 của Thông tư 50/2024/TT-NHNN. ${effectiveDetailVi} Chưa đối chiếu nguyên văn bảng phụ lục tổ chức từ văn bản chính thức của NHNN, nên cần xác minh thủ công đúng nhóm phân loại theo Thông tư 77/2025/TT-NHNN trước khi giải ngân.`,
+    },
+    remediation: {
+      en: "Verify the organization's category under official Circular 77/2025/TT-NHNN Appendices 01, 02, and 04 (e.g., new org < 12 months, household business/micro-enterprise, or established organization) and confirm whether biometric or secure e-signature authentication is required.",
+      vi: "Đối chiếu nhóm khách hàng tổ chức theo Phụ lục 01, 02, 04 chính thức của Thông tư 77/2025/TT-NHNN (tổ chức mới < 12 tháng, hộ kinh doanh/DN siêu nhỏ, hay tổ chức hoạt động >= 12 tháng) và xác nhận yêu cầu xác thực sinh trắc học hoặc chữ ký điện tử an toàn.",
+    },
+    statutoryRefs: bioBasis.refs,
   };
 }
 
@@ -3036,6 +3157,36 @@ export async function auditPaymentBatch({
       });
     }
 
+    if (
+      effectiveDate >= CIRCULAR_77_2025_EFFECTIVE_DATE &&
+      tx.customer_type !== null &&
+      tx.customer_type !== "individual" &&
+      tx.customer_type !== "organization"
+    ) {
+      txFindings.push({
+        source: "payment_rule",
+        ruleId: "tx-invalid-customer-type",
+        category: "data_integrity",
+        severity: "medium",
+        line: findingLine,
+        txId: tx.tx_id,
+        customerId: tx.customer_id || null,
+        excerpt: `customer_type="${tx.customer_type}"`,
+        title: {
+          en: `Transaction ${tx.tx_id} has unrecognized customer_type "${tx.customer_type}"`,
+          vi: `Giao dịch ${tx.tx_id} có giá trị customer_type không hợp lệ: "${tx.customer_type}"`,
+        },
+        riskSummary: {
+          en: 'customer_type only accepts "individual" (or "ca_nhan") and "organization" (or "to_chuc"/"doanh_nghiep").',
+          vi: 'Trường customer_type chỉ chấp nhận "individual" (hoặc "ca_nhan") và "organization" (hoặc "to_chuc"/"doanh_nghiep").',
+        },
+        remediation: {
+          en: 'Set customer_type to "individual", "organization", or omit it (defaults to individual assumption with caveat on dates >= 2026-03-01).',
+          vi: 'Chuẩn hóa customer_type thành "individual", "organization", hoặc để trống (giả định cá nhân kèm cảnh báo từ 01/03/2026).',
+        },
+      });
+    }
+
     if (!KNOWN_PAYMENT_CHANNELS.has(tx.payment_channel)) {
       txFindings.push({
         source: "payment_rule",
@@ -3240,6 +3391,14 @@ export async function auditPaymentBatch({
       ) {
         const postCutover = tx.effective_date >= SBV_BIOMETRIC_EFFECTIVE_DATE;
         const bioBasis = getBiometricStatutoryBasis(tx.effective_date);
+        if (bioBasis.amendedBy77 && tx.customer_type === "organization") {
+          tx.findings.push(
+            buildOrgCircular77ReviewFinding(tx, bioBasis, { cumulativeVnd: runningElectronicVnd })
+          );
+          tx._orgCircular77Reviewed = true;
+          continue;
+        }
+        const assumption = getBiometricCustomerAssumptionNote(tx, bioBasis);
         const bioCumFinding = {
           source: "payment_rule",
           ruleId: "sbv-biometric-daily-cumulative-required",
@@ -3258,8 +3417,8 @@ export async function auditPaymentBatch({
               : `Cảnh báo chuyển tiếp sinh trắc học NHNN cho ${tx.tx_id}: tổng trong ngày ${formatVnd(runningElectronicVnd)} > 20.000.000 VND (áp dụng từ 01/07/2024)`,
           },
           riskSummary: {
-            en: `${bioBasis.primaryLabel} require biometric verification once a customer's cumulative daily electronic transfers exceed 20,000,000 VND (auth_method="${tx.auth_method}").`,
-            vi: `${bioBasis.primaryLabelVi} yêu cầu xác thực sinh trắc học khi tổng giá trị giao dịch điện tử trong ngày vượt 20.000.000 đồng (hiện chỉ dùng "${tx.auth_method}").`,
+            en: `${bioBasis.primaryLabel} require biometric verification once a customer's cumulative daily electronic transfers exceed 20,000,000 VND (auth_method="${tx.auth_method}").${assumption.en}`,
+            vi: `${bioBasis.primaryLabelVi} yêu cầu xác thực sinh trắc học khi tổng giá trị giao dịch điện tử trong ngày vượt 20.000.000 đồng (hiện chỉ dùng "${tx.auth_method}").${assumption.vi}`,
           },
           remediation: {
             en: "Require chip-based CCCD or VNeID biometric verification before authorizing transactions exceeding the 20,000,000 VND daily cumulative cap.",
@@ -3313,33 +3472,41 @@ export async function auditPaymentBatch({
       ) {
         const postCutover = tx.effective_date >= SBV_BIOMETRIC_EFFECTIVE_DATE;
         const bioBasis = getBiometricStatutoryBasis(tx.effective_date);
-        tx.findings.push({
-          source: "payment_rule",
-          ruleId: "sbv-biometric-single-tx-required",
-          category: "sbv_biometric_auth",
-          severity: postCutover ? "high" : "medium",
-          line: findingLine,
-          txId: tx.tx_id,
-          customerId: tx.customer_id || null,
-          excerpt: `tx=${tx.tx_id}, amount=${formatVnd(tx.amount_vnd)}, channel=${tx.payment_channel}, auth=${tx.auth_method}`,
-          title: {
-            en: postCutover
-              ? `SBV biometric authentication missing on ${tx.tx_id} (${formatVnd(tx.amount_vnd)} > 10,000,000 VND)`
-              : `SBV biometric transition advisory on ${tx.tx_id} (${formatVnd(tx.amount_vnd)} > 10,000,000 VND, effective 2024-07-01)`,
-            vi: postCutover
-              ? `Thiếu xác thực sinh trắc học NHNN cho giao dịch ${tx.tx_id} (${formatVnd(tx.amount_vnd)} > 10.000.000 VND)`
-              : `Cảnh báo chuyển tiếp sinh trắc học NHNN cho ${tx.tx_id} (${formatVnd(tx.amount_vnd)} > 10.000.000 VND, hiệu lực từ 01/07/2024)`,
-          },
-          riskSummary: {
-            en: `${bioBasis.primaryLabel} require biometric authentication matched against chip-based CCCD/VNeID for any single electronic transfer > 10,000,000 VND (current auth_method="${tx.auth_method}", biometric_verified=${tx.biometric_verified}).`,
-            vi: `${bioBasis.primaryLabelVi} yêu cầu xác thực sinh trắc học khớp dữ liệu CCCD gắn chip/VNeID cho mỗi giao dịch chuyển tiền điện tử > 10.000.000 đồng (hiện tại auth_method="${tx.auth_method}", biometric_verified=${tx.biometric_verified}).`,
-          },
-          remediation: {
-            en: "Reject OTP-only or unverified execution and step up the transaction to chip CCCD / VNeID L2 biometric authentication.",
-            vi: "Từ chối thực thi nếu chỉ xác thực OTP hoặc sinh trắc học chưa khớp và yêu cầu xác thực sinh trắc học CCCD gắn chip / VNeID mức 2.",
-          },
-          statutoryRefs: [...bioBasis.refs, "52/2024/NĐ-CP"],
-        });
+        if (bioBasis.amendedBy77 && tx.customer_type === "organization") {
+          if (!tx._orgCircular77Reviewed) {
+            tx.findings.push(buildOrgCircular77ReviewFinding(tx, bioBasis));
+            tx._orgCircular77Reviewed = true;
+          }
+        } else {
+          const assumption = getBiometricCustomerAssumptionNote(tx, bioBasis);
+          tx.findings.push({
+            source: "payment_rule",
+            ruleId: "sbv-biometric-single-tx-required",
+            category: "sbv_biometric_auth",
+            severity: postCutover ? "high" : "medium",
+            line: findingLine,
+            txId: tx.tx_id,
+            customerId: tx.customer_id || null,
+            excerpt: `tx=${tx.tx_id}, amount=${formatVnd(tx.amount_vnd)}, channel=${tx.payment_channel}, auth=${tx.auth_method}`,
+            title: {
+              en: postCutover
+                ? `SBV biometric authentication missing on ${tx.tx_id} (${formatVnd(tx.amount_vnd)} > 10,000,000 VND)`
+                : `SBV biometric transition advisory on ${tx.tx_id} (${formatVnd(tx.amount_vnd)} > 10,000,000 VND, effective 2024-07-01)`,
+              vi: postCutover
+                ? `Thiếu xác thực sinh trắc học NHNN cho giao dịch ${tx.tx_id} (${formatVnd(tx.amount_vnd)} > 10.000.000 VND)`
+                : `Cảnh báo chuyển tiếp sinh trắc học NHNN cho ${tx.tx_id} (${formatVnd(tx.amount_vnd)} > 10.000.000 VND, hiệu lực từ 01/07/2024)`,
+            },
+            riskSummary: {
+              en: `${bioBasis.primaryLabel} require biometric authentication matched against chip-based CCCD/VNeID for any single electronic transfer > 10,000,000 VND (current auth_method="${tx.auth_method}", biometric_verified=${tx.biometric_verified}).${assumption.en}`,
+              vi: `${bioBasis.primaryLabelVi} yêu cầu xác thực sinh trắc học khớp dữ liệu CCCD gắn chip/VNeID cho mỗi giao dịch chuyển tiền điện tử > 10.000.000 đồng (hiện tại auth_method="${tx.auth_method}", biometric_verified=${tx.biometric_verified}).${assumption.vi}`,
+            },
+            remediation: {
+              en: "Reject OTP-only or unverified execution and step up the transaction to chip CCCD / VNeID L2 biometric authentication.",
+              vi: "Từ chối thực thi nếu chỉ xác thực OTP hoặc sinh trắc học chưa khớp và yêu cầu xác thực sinh trắc học CCCD gắn chip / VNeID mức 2.",
+            },
+            statutoryRefs: [...bioBasis.refs, "52/2024/NĐ-CP"],
+          });
+        }
       }
 
       // 3. VAT Cashless Payment Threshold (Law 48/2024/QH15: 5M VND from 2025-07-01 vs 20M VND before)
@@ -3784,6 +3951,7 @@ export async function auditPaymentBatch({
       row_index: tx.row_index,
       tx_id: tx.tx_id,
       customer_id: tx.customer_id,
+      customer_type: tx.customer_type,
       counterparty_tax_code: tx.counterparty_tax_code,
       tx_date: tx.effective_date,
       amount_vnd: tx.valid_amount ? tx.amount_vnd : null,
@@ -3824,6 +3992,12 @@ export async function auditPaymentBatch({
         amlLargeValueVnd: getAmlLargeValueThreshold(batchAsOfDate),
         sbvBiometricSingleVnd: SBV_BIOMETRIC_SINGLE_THRESHOLD_VND,
         sbvBiometricDailyCumulativeVnd: SBV_BIOMETRIC_DAILY_CUMULATIVE_THRESHOLD_VND,
+        ...(batchAsOfDate >= CIRCULAR_77_2025_EFFECTIVE_DATE
+          ? {
+              sbvBiometricAmendment: "77/2025/TT-NHNN",
+              sbvBiometricAssumedCustomerType: "individual",
+            }
+          : {}),
         vatCashlessVnd: getVatCashlessThreshold(batchAsOfDate),
       },
       summary: summarizeFindings(allFindings),

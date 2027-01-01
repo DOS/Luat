@@ -2047,4 +2047,301 @@ describe("cli.mjs — offline demo, --fail-on-severity exit code 2, --out contai
     assert.equal(dispatched.kind, "fintech_policy_document");
     assert.equal(dispatched.decision, "ALLOW");
   });
+
+  it("handles Circular 77/2025/TT-NHNN amendment, staggered dates, and customer_type rules (#719)", async () => {
+    // 1. Pre-amendment citation of 50/2024/TT-NHNN (2026-02-28) is unchanged
+    const c50Pre = verifyCitationOffline(
+      { kind: "doc_number", raw: "50/2024/TT-NHNN", citedDocNumber: "50/2024/TT-NHNN", line: 1 },
+      "2026-02-28"
+    );
+    assert.equal(c50Pre.verdict, "supported");
+    assert.equal(c50Pre.status, "EFFECTIVE");
+    assert.deepEqual(c50Pre.warnings, []);
+    assert.equal(c50Pre.finding, null);
+
+    // 2. Post-amendment citation of 50/2024/TT-NHNN (2026-03-01 and 2026-07-01) reports EFFECTIVE_AMENDED
+    for (const date of ["2026-03-01", "2026-07-01"]) {
+      const c50Post = verifyCitationOffline(
+        { kind: "doc_number", raw: "50/2024/TT-NHNN", citedDocNumber: "50/2024/TT-NHNN", line: 1 },
+        date
+      );
+      assert.equal(c50Post.verdict, "supported_amended");
+      assert.equal(c50Post.status, "EFFECTIVE_AMENDED");
+      assert.equal(c50Post.amendedByDocNumber, "77/2025/TT-NHNN");
+      assert.equal(c50Post.finding, null);
+      assert.ok(c50Post.warnings.some((w) => w.includes("77/2025/TT-NHNN")));
+      assert.ok(c50Post.warnings.some((w) => w.includes("2026-07-01") && w.includes("2026-10-01")));
+    }
+
+    // 3. Direct citation of 77/2025/TT-NHNN
+    const c77Pre = verifyCitationOffline(
+      { kind: "doc_number", raw: "77/2025/TT-NHNN", citedDocNumber: "77/2025/TT-NHNN", line: 1 },
+      "2026-02-28"
+    );
+    assert.equal(c77Pre.status, "NOT_YET_EFFECTIVE");
+    const c77Post = verifyCitationOffline(
+      { kind: "doc_number", raw: "77/2025/TT-NHNN", citedDocNumber: "77/2025/TT-NHNN", line: 1 },
+      "2026-03-01"
+    );
+    assert.equal(c77Post.status, "EFFECTIVE");
+    assert.equal(c77Post.verdict, "supported");
+
+    // 4. Pre-amendment batch (2026-02-15, 15M VND otp_sms) does NOT mention 77/2025/TT-NHNN
+    const preBatch = await auditPaymentBatch({
+      input: JSON.stringify({
+        batch_id: "PRE-77",
+        as_of_date: "2026-02-15",
+        transactions: [
+          {
+            tx_id: "TX-PRE-77",
+            customer_id: "C-1",
+            tx_date: "2026-02-15",
+            amount_vnd: 15_000_000,
+            payment_channel: "bank_transfer",
+            auth_method: "otp_sms",
+            biometric_verified: false,
+            ekyc_status: "verified",
+          },
+        ],
+      }),
+      format: "json",
+      asOfDate: "2026-02-15",
+      offline: true,
+    });
+    assert.equal(preBatch.decision, "HOLD");
+    assert.equal(preBatch.thresholds.sbvBiometricAmendment, undefined);
+    const preFinding = preBatch.allFindings.find((f) => f.ruleId === "sbv-biometric-single-tx-required");
+    assert.ok(preFinding);
+    assert.ok(!preFinding.statutoryRefs.includes("77/2025/TT-NHNN"));
+    assert.ok(!preFinding.riskSummary.en.includes("77/2025/TT-NHNN"));
+    assert.ok(!preFinding.riskSummary.en.includes("customer_type not specified"));
+
+    // 5. Post-amendment batch with omitted customer_type cites 77/2025/TT-NHNN & states assumption caveat
+    const omittedBatch = await auditPaymentBatch({
+      input: JSON.stringify({
+        batch_id: "POST-77-OMITTED",
+        as_of_date: "2026-12-15",
+        transactions: [
+          {
+            tx_id: "TX-OMIT-01",
+            customer_id: "C-2",
+            tx_date: "2026-12-15",
+            amount_vnd: 15_000_000,
+            payment_channel: "bank_transfer",
+            auth_method: "otp_sms",
+            biometric_verified: false,
+            ekyc_status: "verified",
+          },
+        ],
+      }),
+      format: "json",
+      asOfDate: "2026-12-15",
+      offline: true,
+    });
+    assert.equal(omittedBatch.decision, "HOLD");
+    assert.equal(omittedBatch.thresholds.sbvBiometricAmendment, "77/2025/TT-NHNN");
+    assert.equal(omittedBatch.thresholds.sbvBiometricAssumedCustomerType, "individual");
+    const omitFinding = omittedBatch.allFindings.find((f) => f.ruleId === "sbv-biometric-single-tx-required");
+    assert.ok(omitFinding);
+    assert.ok(omitFinding.statutoryRefs.includes("77/2025/TT-NHNN"));
+    assert.ok(omitFinding.riskSummary.en.includes("77/2025/TT-NHNN"));
+    assert.ok(omitFinding.riskSummary.en.includes("Assumes individual customer"));
+    assert.ok(omitFinding.riskSummary.vi.includes("Giả định là khách hàng cá nhân"));
+    assert.equal(omittedBatch.transactions[0].customer_type, null);
+
+    // 6. Post-amendment batch with explicit customer_type="individual" omits the missing-field caveat
+    const indivBatch = await auditPaymentBatch({
+      input: JSON.stringify({
+        batch_id: "POST-77-INDIV",
+        as_of_date: "2026-12-15",
+        transactions: [
+          {
+            tx_id: "TX-INDIV-01",
+            customer_id: "C-3",
+            customer_type: "individual",
+            tx_date: "2026-12-15",
+            amount_vnd: 15_000_000,
+            payment_channel: "bank_transfer",
+            auth_method: "otp_sms",
+            biometric_verified: false,
+            ekyc_status: "verified",
+          },
+        ],
+      }),
+      format: "json",
+      asOfDate: "2026-12-15",
+      offline: true,
+    });
+    assert.equal(indivBatch.decision, "HOLD");
+    assert.equal(indivBatch.transactions[0].customer_type, "individual");
+    const indivFinding = indivBatch.allFindings.find((f) => f.ruleId === "sbv-biometric-single-tx-required");
+    assert.ok(indivFinding);
+    assert.ok(indivFinding.statutoryRefs.includes("77/2025/TT-NHNN"));
+    assert.ok(!indivFinding.riskSummary.en.includes("customer_type not specified"));
+
+    // 7. Post-amendment batch with customer_type="organization" emits manual review WARN (no individual 10M/20M HOLD)
+    const orgBatch = await auditPaymentBatch({
+      input: JSON.stringify({
+        batch_id: "POST-77-ORG",
+        as_of_date: "2026-12-15",
+        transactions: [
+          {
+            tx_id: "TX-ORG-01",
+            customer_id: "ORG-1",
+            customer_type: "organization",
+            tx_date: "2026-12-15",
+            amount_vnd: 15_000_000,
+            payment_channel: "bank_transfer",
+            auth_method: "otp_sms",
+            biometric_verified: false,
+            ekyc_status: "verified",
+          },
+          {
+            tx_id: "TX-ORG-02",
+            customer_id: "ORG-2",
+            customer_type: "organization",
+            tx_date: "2026-12-15",
+            amount_vnd: 15_000_000,
+            payment_channel: "bank_transfer",
+            auth_method: "biometric_chip_cccd",
+            biometric_verified: true,
+            ekyc_status: "verified",
+          },
+        ],
+      }),
+      format: "json",
+      asOfDate: "2026-12-15",
+      offline: true,
+    });
+    assert.equal(orgBatch.decision, "WARN");
+    const orgTx1 = orgBatch.transactions.find((t) => t.tx_id === "TX-ORG-01");
+    const orgTx2 = orgBatch.transactions.find((t) => t.tx_id === "TX-ORG-02");
+    assert.equal(orgTx1.decision, "WARN");
+    assert.equal(orgTx1.customer_type, "organization");
+    assert.ok(orgTx1.findings.some((f) => f.ruleId === "sbv-biometric-org-circular-77-review"));
+    assert.ok(!orgTx1.findings.some((f) => f.ruleId === "sbv-biometric-single-tx-required"));
+    const orgReview = orgTx1.findings.find((f) => f.ruleId === "sbv-biometric-org-circular-77-review");
+    assert.ok(orgReview.statutoryRefs.includes("77/2025/TT-NHNN"));
+    assert.ok(orgReview.riskSummary.en.includes("2026-07-01") && orgReview.riskSummary.en.includes("2026-10-01"));
+    assert.equal(orgTx2.decision, "ALLOW");
+
+    // 8. Cumulative daily >20M VND: omitted customer_type gets caveat; organization gets single WARN
+    const cumCsv = [
+      "tx_id,customer_id,loai_khach_hang,tx_date,amount_vnd,payment_channel,auth_method,biometric_verified,ekyc_status",
+      "TX-CUM-O1,C-OMIT,,2026-12-15,9000000,bank_transfer,otp_sms,false,verified",
+      "TX-CUM-O2,C-OMIT,,2026-12-15,9000000,bank_transfer,otp_sms,false,verified",
+      "TX-CUM-O3,C-OMIT,,2026-12-15,5000000,bank_transfer,otp_sms,false,verified",
+      "TX-CUM-B1,ORG-CUM,to_chuc,2026-12-15,9000000,bank_transfer,otp_sms,false,verified",
+      "TX-CUM-B2,ORG-CUM,to_chuc,2026-12-15,9000000,bank_transfer,otp_sms,false,verified",
+      "TX-CUM-B3,ORG-CUM,to_chuc,2026-12-15,5000000,bank_transfer,otp_sms,false,verified",
+    ].join("\n");
+    const cumBatch = await auditPaymentBatch({
+      input: cumCsv,
+      format: "csv",
+      asOfDate: "2026-12-15",
+      offline: true,
+    });
+    const omitCumFinding = cumBatch.allFindings.find(
+      (f) => f.txId === "TX-CUM-O3" && f.ruleId === "sbv-biometric-daily-cumulative-required"
+    );
+    assert.ok(omitCumFinding);
+    assert.ok(omitCumFinding.statutoryRefs.includes("77/2025/TT-NHNN"));
+    assert.ok(omitCumFinding.riskSummary.en.includes("Assumes individual customer"));
+    const orgCumFindings = cumBatch.transactions.find((t) => t.tx_id === "TX-CUM-B3").findings;
+    assert.equal(orgCumFindings.length, 1);
+    assert.equal(orgCumFindings[0].ruleId, "sbv-biometric-org-circular-77-review");
+
+    // 9. Unrecognized customer_type: ignored pre-amendment; flagged + caveat on >10M post-amendment;
+    //    unrelated account_type/entity_type columns do NOT collide with customer_type
+    const preUnrecognizedType = await auditPaymentBatch({
+      input: JSON.stringify({
+        batch_id: "PRE-77-BADTYPE",
+        as_of_date: "2026-02-15",
+        transactions: [
+          {
+            tx_id: "TX-PRE-BAD-01",
+            customer_id: "C-PRE-BAD",
+            customer_type: "sme",
+            tx_date: "2026-02-15",
+            amount_vnd: 5_000_000,
+            payment_channel: "bank_transfer",
+            auth_method: "otp_sms",
+            biometric_verified: false,
+            ekyc_status: "verified",
+          },
+        ],
+      }),
+      format: "json",
+      asOfDate: "2026-02-15",
+      offline: true,
+    });
+    assert.equal(preUnrecognizedType.decision, "ALLOW");
+    assert.equal(preUnrecognizedType.summary.totalFindings, 0);
+
+    const badTypeBatch = await auditPaymentBatch({
+      input: JSON.stringify({
+        batch_id: "POST-77-BADTYPE",
+        as_of_date: "2026-12-15",
+        transactions: [
+          {
+            tx_id: "TX-BAD-01",
+            customer_id: "C-BAD",
+            customer_type: "sme",
+            account_type: "checking",
+            entity_type: "llc",
+            tx_date: "2026-12-15",
+            amount_vnd: 15_000_000,
+            payment_channel: "bank_transfer",
+            auth_method: "otp_sms",
+            biometric_verified: false,
+            ekyc_status: "verified",
+          },
+        ],
+      }),
+      format: "json",
+      asOfDate: "2026-12-15",
+      offline: true,
+    });
+    assert.equal(badTypeBatch.decision, "HOLD");
+    assert.ok(badTypeBatch.allFindings.some((f) => f.ruleId === "tx-invalid-customer-type"));
+    const badTypeBio = badTypeBatch.allFindings.find(
+      (f) => f.ruleId === "sbv-biometric-single-tx-required"
+    );
+    assert.ok(badTypeBio);
+    assert.ok(badTypeBio.riskSummary.en.includes('unrecognized customer_type="sme"'));
+    assert.ok(badTypeBio.riskSummary.vi.includes('customer_type="sme" không hợp lệ'));
+
+    // Also assert org review finding does NOT cite unverified 50M/100M thresholds
+    assert.ok(!orgReview.riskSummary.en.includes("50M"));
+    assert.ok(!orgReview.riskSummary.en.includes("100M"));
+    assert.ok(!orgReview.riskSummary.vi.includes("50 triệu"));
+    assert.ok(!orgReview.riskSummary.vi.includes("100 triệu"));
+
+    // Coexisting account_type + customer_type does not throw or trigger invalid-type
+    const coexistBatch = await auditPaymentBatch({
+      input: JSON.stringify({
+        batch_id: "POST-77-COEXIST",
+        as_of_date: "2026-12-15",
+        transactions: [
+          {
+            tx_id: "TX-COEX-01",
+            customer_id: "C-COEX",
+            customer_type: "individual",
+            account_type: "savings",
+            tx_date: "2026-12-15",
+            amount_vnd: 5_000_000,
+            payment_channel: "bank_transfer",
+            auth_method: "otp_sms",
+            biometric_verified: false,
+            ekyc_status: "verified",
+          },
+        ],
+      }),
+      format: "json",
+      asOfDate: "2026-12-15",
+      offline: true,
+    });
+    assert.equal(coexistBatch.decision, "ALLOW");
+    assert.equal(coexistBatch.summary.totalFindings, 0);
+  });
 });
