@@ -63,6 +63,9 @@ export const CUTOVER_DATES = Object.freeze({
   CONSUMER_LAW_19_2023: "2024-07-01",
   REAL_ESTATE_TRIPLE_LAW: "2024-08-01",
   CIRCULAR_50_2024: "2025-01-01",
+  CIRCULAR_77_2025: "2026-03-01",
+  CIRCULAR_77_2025_APPENDIX_MIXED: "2026-07-01",
+  CIRCULAR_77_2025_APPENDIX_ORG_ONLY: "2026-10-01",
   DECREE_70_2025: "2025-06-01",
   DECREE_117_2025: "2025-07-01",
   DECREE_168_2025: "2025-07-01",
@@ -90,8 +93,8 @@ export const FINTECH_AML_THRESHOLDS_VND = Object.freeze({
   AML_LVR_VND: 400_000_000, // Decision 11/2023/QĐ-TTg & Law 14/2022/QH15 Art. 25
   AML_DOMESTIC_EFT_VND: 500_000_000, // Circular 27/2025/TT-NHNN (eff. 2025-11-01)
   AML_CROSS_BORDER_EFT_REF_VND: 25_000_000, // USD 1,000 ref per Circular 27/2025/TT-NHNN
-  SBV_BIOMETRIC_SINGLE_TX_VND: 10_000_000, // Decision 2345/QĐ-NHNN & Circular 50/2024/TT-NHNN
-  SBV_BIOMETRIC_DAILY_VND: 20_000_000, // Decision 2345/QĐ-NHNN & Circular 50/2024/TT-NHNN
+  SBV_BIOMETRIC_SINGLE_TX_VND: 10_000_000, // Individual customers: Decision 2345/QĐ-NHNN, Circular 50/2024/TT-NHNN (as amended by Circular 77/2025/TT-NHNN)
+  SBV_BIOMETRIC_DAILY_VND: 20_000_000, // Individual customers: Decision 2345/QĐ-NHNN, Circular 50/2024/TT-NHNN (as amended by Circular 77/2025/TT-NHNN)
   VAT_CASHLESS_VND: 5_000_000, // Law 48/2024/QH15 & Decree 181/2025/NĐ-CP (eff. 2025-07-01)
 });
 
@@ -2476,6 +2479,7 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
                 (bioTx.amountVnd === FINTECH_AML_THRESHOLDS_VND.SBV_BIOMETRIC_DAILY_VND &&
                   exceedsSbvLimit(text, bioTx).isDaily))
           );
+        const hasCircular77 = asOfDate >= CUTOVER_DATES.CIRCULAR_77_2025;
         addFinding({
           id: "fintech-sbv-biometric-gate",
           vertical: "fintech_aml",
@@ -2484,8 +2488,9 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
           code: isCriticalBypass
             ? "FINTECH_SBV_BIOMETRIC_BYPASS_VIOLATION"
             : "FINTECH_SBV_BIOMETRIC_REQUIRED",
-          statute:
-            asOfDate >= CUTOVER_DATES.CIRCULAR_50_2024
+          statute: hasCircular77
+            ? "2345/QĐ-NHNN; 50/2024/TT-NHNN; 77/2025/TT-NHNN; 17/2024/TT-NHNN"
+            : asOfDate >= CUTOVER_DATES.CIRCULAR_50_2024
               ? "2345/QĐ-NHNN; 50/2024/TT-NHNN; 17/2024/TT-NHNN"
               : "2345/QĐ-NHNN; 17/2024/TT-NHNN",
           title_vi: isCriticalBypass
@@ -2502,10 +2507,12 @@ export function scanVietnamVerticalCompliance(rawText, options = {}) {
               : exceedsDaily
                 ? `SBV Biometric Verification Required (>10M/tx & >20M/day — ${bioTx.matchedText})`
                 : `SBV Biometric Verification Required (>10M/tx — ${bioTx.matchedText})`,
-          detail_vi:
-            "Theo QĐ 2345/QĐ-NHNN (chuẩn hóa tại TT 50/2024/TT-NHNN) & TT 17/2024/TT-NHNN, giao dịch chuyển tiền điện tử trên 10.000.000 VND/lần hoặc tổng trên 20.000.000 VND/ngày bắt buộc xác thực sinh trắc học khớp CCCD gắn chip / VNeID.",
-          detail_en:
-            "Under SBV Decision 2345/QĐ-NHNN (codified in Circular 50/2024/TT-NHNN) & Circular 17/2024/TT-NHNN, electronic transfers > 10,000,000 VND per transaction or > 20,000,000 VND cumulative daily require strong biometric matching against chip-ID / VNeID.",
+          detail_vi: hasCircular77
+            ? "Theo QĐ 2345/QĐ-NHNN (chuẩn hóa tại TT 50/2024/TT-NHNN, sửa đổi bởi TT 77/2025/TT-NHNN thay thế Phụ lục 01, 02, 04) & TT 17/2024/TT-NHNN, giao dịch chuyển tiền điện tử của khách hàng cá nhân trên 10.000.000 VND/lần hoặc tổng trên 20.000.000 VND/ngày bắt buộc xác thực sinh trắc học khớp CCCD gắn chip / VNeID. Nếu là khách hàng tổ chức, cần đối chiếu thủ công Phụ lục TT 77/2025/TT-NHNN (Điều 12: áp dụng từ 01/07/2026 cho đơn vị phục vụ cả cá nhân và tổ chức, 01/10/2026 cho đơn vị chỉ phục vụ tổ chức)."
+            : "Theo QĐ 2345/QĐ-NHNN (chuẩn hóa tại TT 50/2024/TT-NHNN) & TT 17/2024/TT-NHNN, giao dịch chuyển tiền điện tử trên 10.000.000 VND/lần hoặc tổng trên 20.000.000 VND/ngày bắt buộc xác thực sinh trắc học khớp CCCD gắn chip / VNeID.",
+          detail_en: hasCircular77
+            ? "Under SBV Decision 2345/QĐ-NHNN (codified in Circular 50/2024/TT-NHNN, amended by Circular 77/2025/TT-NHNN replacing Appendices 01, 02, and 04) & Circular 17/2024/TT-NHNN, individual electronic transfers > 10,000,000 VND per transaction or > 20,000,000 VND cumulative daily require strong biometric matching against chip-ID / VNeID. For organizational customers, verify official Circular 77/2025/TT-NHNN appendices manually (Art. 12: 2026-07-01 mixed providers, 2026-10-01 org-only providers)."
+            : "Under SBV Decision 2345/QĐ-NHNN (codified in Circular 50/2024/TT-NHNN) & Circular 17/2024/TT-NHNN, electronic transfers > 10,000,000 VND per transaction or > 20,000,000 VND cumulative daily require strong biometric matching against chip-ID / VNeID.",
           matched_text: (isCriticalBypass || !bioTx ? activeBypassMatch[0] : bioTx.matchedText).trim(),
           recommended_endpoint: "POST /v1/law/citations/verify",
         });

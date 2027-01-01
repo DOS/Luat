@@ -3328,4 +3328,27 @@ describe("core.mjs & api-client.mjs — 22-tool / 37-op parity, #545 TTHC/HS & 4
       assert.equal(opusAllowRes.findings.length, 0);
     }
   });
+
+  test("SBV biometric scanner cites Circular 77/2025/TT-NHNN from 2026-03-01 and leaves earlier dates unchanged (#719)", () => {
+    const pre = scanVietnamVerticalCompliance(
+      "Chuyển khoản trực tuyến 15 triệu đồng qua ví điện tử theo NĐ 52/2024/NĐ-CP.",
+      { vertical: "fintech_aml", asOfDate: "2026-02-15" }
+    );
+    const preBio = pre.findings.find((f) => f.id === "fintech-sbv-biometric-gate");
+    assert.ok(preBio);
+    assert.equal(preBio.statute, "2345/QĐ-NHNN; 50/2024/TT-NHNN; 17/2024/TT-NHNN");
+    assert.ok(!preBio.detail_en.includes("77/2025/TT-NHNN"));
+
+    const post = scanVietnamVerticalCompliance(
+      "Chuyển khoản trực tuyến 15 triệu đồng qua ví điện tử theo NĐ 52/2024/NĐ-CP.",
+      { vertical: "fintech_aml", asOfDate: "2026-07-01" }
+    );
+    const postBio = post.findings.find((f) => f.id === "fintech-sbv-biometric-gate");
+    assert.ok(postBio);
+    assert.ok(postBio.statute.includes("77/2025/TT-NHNN"));
+    assert.ok(postBio.detail_en.includes("77/2025/TT-NHNN"));
+    assert.ok(postBio.detail_en.includes("individual"));
+    assert.ok(postBio.detail_en.includes("organizational"));
+    assert.ok(postBio.detail_vi.includes("77/2025/TT-NHNN"));
+  });
 });

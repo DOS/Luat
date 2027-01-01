@@ -39,6 +39,9 @@ const HEADER_ALIASES = Object.freeze({
   payer_name: "customer_name",
   ten_khach_hang: "customer_name",
 
+  customer_type: "customer_type",
+  loai_khach_hang: "customer_type",
+
   counterparty_tax_code: "counterparty_tax_code",
   beneficiary_tax_code: "counterparty_tax_code",
   vendor_tax_code: "counterparty_tax_code",
@@ -178,6 +181,36 @@ export function normalizePaymentChannel(raw) {
   if (Object.hasOwn(ELECTRONIC_CHANNEL_ALIASES, slug)) {
     return ELECTRONIC_CHANNEL_ALIASES[slug];
   }
+  return slug;
+}
+
+const INDIVIDUAL_CUSTOMER_TYPE_ALIASES = new Set([
+  "individual",
+  "personal",
+  "retail",
+  "ca_nhan",
+  "khach_hang_ca_nhan",
+]);
+
+const ORGANIZATION_CUSTOMER_TYPE_ALIASES = new Set([
+  "organization",
+  "organisation",
+  "corporate",
+  "company",
+  "business",
+  "enterprise",
+  "org",
+  "to_chuc",
+  "doanh_nghiep",
+  "khach_hang_to_chuc",
+]);
+
+export function normalizeCustomerType(raw) {
+  if (raw === undefined || raw === null) return null;
+  const slug = normalizeAsciiSlug(raw);
+  if (!slug) return null;
+  if (INDIVIDUAL_CUSTOMER_TYPE_ALIASES.has(slug)) return "individual";
+  if (ORGANIZATION_CUSTOMER_TYPE_ALIASES.has(slug)) return "organization";
   return slug;
 }
 
@@ -435,6 +468,7 @@ function normalizeRawTransactionRecord(
     tx_id: txId,
     customer_id: cleanOptionalString(mapped.customer_id) ?? "",
     customer_name: cleanOptionalString(mapped.customer_name),
+    customer_type: normalizeCustomerType(mapped.customer_type),
     counterparty_tax_code: cleanOptionalString(mapped.counterparty_tax_code),
     counterparty_name: cleanOptionalString(mapped.counterparty_name),
     tx_date: explicitDate ?? defaultTxDate ?? null,
