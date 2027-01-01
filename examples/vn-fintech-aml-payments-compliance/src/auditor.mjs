@@ -2146,13 +2146,25 @@ function buildOrgCircular77ReviewFinding(tx, bioBasis, { cumulativeVnd = null } 
   const effectiveDetailEn = bioBasis.appendixOrgOnlyEffective
     ? "Art. 10 replacement Appendices 01, 02, and 04 apply to both mixed (since 2026-07-01) and org-only providers (since 2026-10-01)."
     : bioBasis.appendixMixedEffective
-      ? "Art. 10 replacement Appendices 01, 02, and 04 apply from 2026-07-01 for providers serving both individual and organizational customers (2026-10-01 for org-only providers)."
-      : "Circular 77/2025/TT-NHNN general effective date is 2026-03-01; Art. 10 replacement Appendices 01, 02, and 04 apply from 2026-07-01 (mixed providers) and 2026-10-01 (org-only providers).";
+      ? "Art. 10 replacement Appendices 01, 02, and 04 apply from 2026-07-01 for providers serving both individual and organizational customers; org-only providers remain on the original Circular 50/2024/TT-NHNN appendices until 2026-10-01."
+      : "Circular 77/2025/TT-NHNN general effective date is 2026-03-01; Art. 10 replacement Appendices 01, 02, and 04 will replace the original Circular 50/2024/TT-NHNN appendices on 2026-07-01 (mixed providers) and 2026-10-01 (org-only providers), so the original Circular 50/2024/TT-NHNN appendices still apply before 2026-07-01.";
   const effectiveDetailVi = bioBasis.appendixOrgOnlyEffective
     ? "Phụ lục 01, 02, 04 thay thế theo Điều 10 đã áp dụng cho cả đơn vị phục vụ hỗn hợp (từ 01/07/2026) và đơn vị chỉ phục vụ tổ chức (từ 01/10/2026)."
     : bioBasis.appendixMixedEffective
-      ? "Phụ lục 01, 02, 04 thay thế theo Điều 10 áp dụng từ 01/07/2026 đối với đơn vị phục vụ cả cá nhân và tổ chức (01/10/2026 đối với đơn vị chỉ phục vụ tổ chức)."
-      : "Thông tư 77/2025/TT-NHNN có hiệu lực chung từ 01/03/2026; Phụ lục 01, 02, 04 thay thế theo Điều 10 áp dụng từ 01/07/2026 (đơn vị hỗn hợp) và 01/10/2026 (đơn vị chỉ phục vụ tổ chức).";
+      ? "Phụ lục 01, 02, 04 thay thế theo Điều 10 áp dụng từ 01/07/2026 đối với đơn vị phục vụ cả cá nhân và tổ chức; đơn vị chỉ phục vụ tổ chức vẫn áp dụng phụ lục gốc của Thông tư 50/2024/TT-NHNN đến trước ngày 01/10/2026."
+      : "Thông tư 77/2025/TT-NHNN có hiệu lực chung từ 01/03/2026; Phụ lục 01, 02, 04 theo Điều 10 sẽ thay thế phụ lục gốc của Thông tư 50/2024/TT-NHNN từ 01/07/2026 (đơn vị hỗn hợp) và 01/10/2026 (đơn vị chỉ phục vụ tổ chức), nên trước 01/07/2026 phụ lục gốc của Thông tư 50/2024/TT-NHNN vẫn còn áp dụng.";
+  const replaceClauseEn = bioBasis.appendixMixedEffective
+    ? "replaces Appendices 01, 02, and 04"
+    : "will replace Appendices 01, 02, and 04";
+  const replaceClauseVi = bioBasis.appendixMixedEffective
+    ? "thay thế Phụ lục 01, 02, 04"
+    : "sẽ thay thế Phụ lục 01, 02, 04";
+  const appendixTargetEn = bioBasis.appendixMixedEffective
+    ? "the applicable official Circular 77/2025/TT-NHNN (or, for org-only providers before 2026-10-01, Circular 50/2024/TT-NHNN) appendices"
+    : "the original Circular 50/2024/TT-NHNN appendices (and prepare for Circular 77/2025/TT-NHNN from 2026-07-01 / 2026-10-01)";
+  const appendixTargetVi = bioBasis.appendixMixedEffective
+    ? "phụ lục chính thức áp dụng của Thông tư 77/2025/TT-NHNN (hoặc Thông tư 50/2024/TT-NHNN đối với đơn vị chỉ phục vụ tổ chức trước 01/10/2026)"
+    : "phụ lục gốc của Thông tư 50/2024/TT-NHNN (và chuẩn bị chuyển đổi sang Thông tư 77/2025/TT-NHNN từ 01/07/2026 / 01/10/2026)";
   const amountExcerpt =
     cumulativeVnd !== null
       ? `tx=${tx.tx_id}, customer_type=organization, amount=${formatVnd(tx.amount_vnd)}, daily_cumulative=${formatVnd(cumulativeVnd)}, auth=${tx.auth_method}`
@@ -2171,12 +2183,12 @@ function buildOrgCircular77ReviewFinding(tx, bioBasis, { cumulativeVnd = null } 
       vi: `Giao dịch tổ chức ${tx.tx_id} (${formatVnd(tx.amount_vnd)}) cần rà soát thủ công quy định sinh trắc học theo Thông tư 77/2025/TT-NHNN`,
     },
     riskSummary: {
-      en: `The 10M/20M VND individual biometric HOLD gate is not applied to customer_type="organization". Circular 77/2025/TT-NHNN (Art. 2(11), Art. 10) replaced Appendices 01, 02, and 04 of Circular 50/2024/TT-NHNN. ${effectiveDetailEn} Official SBV Appendix 01, 02, and 04 organizational tables were not verified verbatim offline, so verify the applicable category manually against the official Circular 77/2025/TT-NHNN text before releasing.`,
-      vi: `Cổng chặn HOLD 10M/20M VND dành cho cá nhân không áp dụng trực tiếp cho customer_type="organization". Thông tư 77/2025/TT-NHNN (Điều 2 khoản 11, Điều 10) đã thay thế Phụ lục 01, 02, 04 của Thông tư 50/2024/TT-NHNN. ${effectiveDetailVi} Chưa đối chiếu nguyên văn bảng phụ lục tổ chức từ văn bản chính thức của NHNN, nên cần xác minh thủ công đúng nhóm phân loại theo Thông tư 77/2025/TT-NHNN trước khi giải ngân.`,
+      en: `The 10M/20M VND individual biometric HOLD gate is not applied to customer_type="organization". Circular 77/2025/TT-NHNN (Art. 2(11), Art. 10) ${replaceClauseEn} of Circular 50/2024/TT-NHNN. ${effectiveDetailEn} Official SBV Appendix 01, 02, and 04 organizational tables were not verified verbatim offline, so verify the applicable category manually against ${appendixTargetEn} before releasing.`,
+      vi: `Cổng chặn HOLD 10M/20M VND dành cho cá nhân không áp dụng trực tiếp cho customer_type="organization". Thông tư 77/2025/TT-NHNN (Điều 2 khoản 11, Điều 10) ${replaceClauseVi} của Thông tư 50/2024/TT-NHNN. ${effectiveDetailVi} Chưa đối chiếu nguyên văn bảng phụ lục tổ chức từ văn bản chính thức của NHNN, nên cần xác minh thủ công đúng nhóm phân loại theo ${appendixTargetVi} trước khi giải ngân.`,
     },
     remediation: {
-      en: "Verify the organization's category under official Circular 77/2025/TT-NHNN Appendices 01, 02, and 04 (e.g., new org < 12 months, household business/micro-enterprise, or established organization) and confirm whether biometric or secure e-signature authentication is required.",
-      vi: "Đối chiếu nhóm khách hàng tổ chức theo Phụ lục 01, 02, 04 chính thức của Thông tư 77/2025/TT-NHNN (tổ chức mới < 12 tháng, hộ kinh doanh/DN siêu nhỏ, hay tổ chức hoạt động >= 12 tháng) và xác nhận yêu cầu xác thực sinh trắc học hoặc chữ ký điện tử an toàn.",
+      en: `Verify the organization's category under ${appendixTargetEn} (e.g., new org < 12 months, household business/micro-enterprise, or established organization) and confirm whether biometric or secure e-signature authentication is required.`,
+      vi: `Đối chiếu nhóm khách hàng tổ chức theo ${appendixTargetVi} (tổ chức mới < 12 tháng, hộ kinh doanh/DN siêu nhỏ, hay tổ chức hoạt động >= 12 tháng) và xác nhận yêu cầu xác thực sinh trắc học hoặc chữ ký điện tử an toàn.`,
     },
     statutoryRefs: bioBasis.refs,
   };

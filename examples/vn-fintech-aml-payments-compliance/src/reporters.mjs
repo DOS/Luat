@@ -254,6 +254,7 @@ export function formatCsvReport(report, { lang = "en", secretsToRedact = [] } = 
     const headers = [
       "tx_id",
       "customer_id",
+      "customer_type",
       "tx_date",
       "amount_vnd",
       "payment_channel",
@@ -277,6 +278,7 @@ export function formatCsvReport(report, { lang = "en", secretsToRedact = [] } = 
       return [
         tx.tx_id,
         tx.customer_id || "",
+        tx.customer_type || "",
         tx.tx_date || "",
         tx.amount_vnd ?? "",
         tx.payment_channel || "",

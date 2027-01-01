@@ -2343,5 +2343,65 @@ describe("cli.mjs — offline demo, --fail-on-severity exit code 2, --out contai
     });
     assert.equal(coexistBatch.decision, "ALLOW");
     assert.equal(coexistBatch.summary.totalFindings, 0);
+
+    // 10. Date boundary matrix for customer_type="organization" (2026-02-28, 2026-03-01, 2026-07-01, 2026-10-01)
+    const runOrgOn = (date) =>
+      auditPaymentBatch({
+        input: JSON.stringify({
+          batch_id: `ORG-BOUND-${date}`,
+          as_of_date: date,
+          transactions: [
+            {
+              tx_id: `TX-ORG-${date}`,
+              customer_id: "ORG-B",
+              customer_type: "organization",
+              tx_date: date,
+              amount_vnd: 15_000_000,
+              payment_channel: "bank_transfer",
+              auth_method: "otp_sms",
+              biometric_verified: false,
+              ekyc_status: "verified",
+            },
+          ],
+        }),
+        format: "json",
+        asOfDate: date,
+        offline: true,
+      });
+
+    const orgFeb28 = await runOrgOn("2026-02-28");
+    assert.equal(orgFeb28.decision, "HOLD");
+    assert.ok(orgFeb28.allFindings.some((f) => f.ruleId === "sbv-biometric-single-tx-required"));
+
+    const orgMar01 = await runOrgOn("2026-03-01");
+    assert.equal(orgMar01.decision, "WARN");
+    const orgMar01Finding = orgMar01.allFindings.find(
+      (f) => f.ruleId === "sbv-biometric-org-circular-77-review"
+    );
+    assert.ok(orgMar01Finding.riskSummary.en.includes("will replace"));
+    assert.ok(orgMar01Finding.riskSummary.en.includes("original Circular 50/2024/TT-NHNN appendices"));
+    assert.ok(orgMar01Finding.riskSummary.vi.includes("sẽ thay thế"));
+
+    const orgJul01 = await runOrgOn("2026-07-01");
+    assert.equal(orgJul01.decision, "WARN");
+    const orgJul01Finding = orgJul01.allFindings.find(
+      (f) => f.ruleId === "sbv-biometric-org-circular-77-review"
+    );
+    assert.ok(orgJul01Finding.riskSummary.en.includes("replaces Appendices 01, 02, and 04"));
+    assert.ok(orgJul01Finding.riskSummary.en.includes("remain on the original Circular 50/2024/TT-NHNN appendices until 2026-10-01"));
+
+    const orgOct01 = await runOrgOn("2026-10-01");
+    assert.equal(orgOct01.decision, "WARN");
+    const orgOct01Finding = orgOct01.allFindings.find(
+      (f) => f.ruleId === "sbv-biometric-org-circular-77-review"
+    );
+    assert.ok(orgOct01Finding.riskSummary.en.includes("since 2026-07-01"));
+    assert.ok(orgOct01Finding.riskSummary.en.includes("since 2026-10-01"));
+
+    // CSV export preserves customer_type column
+    const csvOut = formatCsvReport(orgOct01);
+    const [csvHeader, csvRow] = csvOut.trim().split("\n");
+    assert.ok(csvHeader.includes("customer_id,customer_type,tx_date"));
+    assert.ok(csvRow.includes(",ORG-B,organization,2026-10-01,"));
   });
 });
