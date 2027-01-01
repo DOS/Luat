@@ -23,7 +23,6 @@ import {
   auditHrDocument,
   auditHrTarget,
   auditOnboardingBatch,
-  DEFAULT_BHXH_REFERENCE_LEVEL_VND,
   MAX_SALARY_VND,
   SEVERITY_RANK,
 } from "./auditor.mjs";
@@ -68,7 +67,7 @@ export function parseCliArgs(argv, env = process.env) {
     format: "markdown",
     lang: "bilingual",
     asOfDate: env.HR_COMPLIANCE_AS_OF_DATE || null,
-    referenceLevelVnd: DEFAULT_BHXH_REFERENCE_LEVEL_VND,
+    referenceLevelVnd: null,
     offline: env.HR_COMPLIANCE_OFFLINE === "true",
     serve: false,
     host: env.HR_COMPLIANCE_HOST || "127.0.0.1",
@@ -200,9 +199,10 @@ export function parseCliArgs(argv, env = process.env) {
     );
   }
   if (
-    !Number.isSafeInteger(opts.referenceLevelVnd) ||
-    opts.referenceLevelVnd <= 0 ||
-    opts.referenceLevelVnd > MAX_SALARY_VND
+    opts.referenceLevelVnd !== null &&
+    (!Number.isSafeInteger(opts.referenceLevelVnd) ||
+      opts.referenceLevelVnd <= 0 ||
+      opts.referenceLevelVnd > MAX_SALARY_VND)
   ) {
     throw new Error(
       `Invalid --reference-level "${opts.referenceLevelVnd}" (expected a positive integer 1..${MAX_SALARY_VND})`
@@ -228,7 +228,7 @@ export function getHelpText() {
     "  --format markdown|json|sarif    Report output format (default: markdown)",
     "  --lang bilingual|en|vi          Output language (default: bilingual)",
     "  --as-of YYYY-MM-DD              Point-in-time date (default: today in Asia/Ho_Chi_Minh)",
-    "  --reference-level <vnd>         BHXH reference level in VND (default: 2340000)",
+    "  --reference-level <vnd>         BHXH reference level in VND (default: by as-of date; 2340000 before 2026-07-01 [73/2024/NĐ-CP], 2530000 from 2026-07-01 [161/2026/NĐ-CP])",
     "  --include-impact                Include 58/2014/QH13 -> 41/2024/QH15 regulatory impact delta",
     "  --include-templates             Include official & curated HR legal templates",
     "  --fail-on-severity <level>      Exit 2 if findings >= critical|high|medium|low (default: none)",

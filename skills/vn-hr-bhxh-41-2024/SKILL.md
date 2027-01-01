@@ -17,7 +17,7 @@ Audit Vietnamese employment contracts, HR handbooks, and employee onboarding bat
    - **On or after `2025-07-01`:** Flag any citation to Law `58/2014/QH13` (`vn/luat/2014/58-2014-qh13`) as expired (`HOLD`) and recommend operative **Social Insurance Law `41/2024/QH15`** (`vn/luat/2024/41-2024-qh15`).
    - **Compulsory BHXH enrollment across all 4 `worker_type` cohorts from `2025-07-01`:**
      - `full_time`: employment contracts `>= 1 month` or indefinite-term contracts.
-     - `part_time`: part-time contracts `>= 1 month` earning `>=` the statutory BHXH reference level (**`2,340,000 VND/month`** under Art. 2(1)(l), Art. 7 & Art. 141 Law `41/2024/QH15` and Decree `73/2024/NĐ-CP`; verify updates for the target `as_of_date`).
+     - `part_time`: part-time contracts `>= 1 month` earning `>=` the statutory BHXH reference level (**`2,340,000 VND/month`** before `2026-07-01` under Decree `73/2024/NĐ-CP`; **`2,530,000 VND/month`** from `2026-07-01` under Decree `161/2026/NĐ-CP` Art. 3(2), which ends Decree `73/2024/NĐ-CP` per Art. 6(2), paired with Art. 2(1)(l), Art. 7 & Art. 141 Law `41/2024/QH15`; verify updates for the target `as_of_date`).
      - `enterprise_manager_no_salary`: non-salaried enterprise managers, directors, and controllers under Art. 2(1)(n) Law `41/2024/QH15`.
      - `household_business_owner`: registered household business (*HKD*) owners under Art. 2(1)(m) Law `41/2024/QH15` and Decree `158/2025/NĐ-CP`.
    - **Before `2025-07-01`:** Emit non-blocking `WARN` transition advisories for the newly expanded `41/2024/QH15` cohorts rather than `HOLD`.
@@ -58,6 +58,6 @@ Audit Vietnamese employment contracts, HR handbooks, and employee onboarding bat
 Structure every HR & BHXH `41/2024/QH15` compliance audit with:
 
 1. **Overall Gate Decision & `as_of_date`:** `HOLD`, `WARN`, or `ALLOW`, `human_review_required: true`, and payroll/contract anchor date.
-2. **BHXH `41/2024/QH15` Cohort Matrix:** compliance status across `full_time`, `part_time` (`>= 2,340,000 VND/month` reference floor), `enterprise_manager_no_salary`, and `household_business_owner`.
+2. **BHXH `41/2024/QH15` Cohort Matrix:** compliance status across `full_time`, `part_time` (`>= 2,340,000 VND/month` before `2026-07-01` under `73/2024/NĐ-CP`; `>= 2,530,000 VND/month` from `2026-07-01` under `161/2026/NĐ-CP` reference floor), `enterprise_manager_no_salary`, and `household_business_owner`.
 3. **Labor Code `45/2019/QH14` Clause Findings:** probation duration, monthly/annual overtime caps (`40h/month` under Art. 107(2)(b) for `as_of_date >= 2023-01-01` with Art. 108 special-case exceptions; `200h`/`300h` annual; expired Resolution `17/2022/UBTVQH15` flagged for historical `2022` audits only), unilateral termination notice (`45d`/`30d`/`3 working days`), and regional minimum-wage jurisdiction scope.
 4. **Verified Provenance & Disclaimer:** Canonical URIs (`vn/bl/2019/45-2019-qh14`, `vn/nd/2020/145-nd-cp`, `vn/luat/2024/41-2024-qh15`), immutable `version_id` / `source_version_ids`, separated non-operative `VBHN` references, official `.gov.vn` links, and the bilingual disclaimer above.

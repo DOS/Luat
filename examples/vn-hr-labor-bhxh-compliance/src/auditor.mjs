@@ -15,6 +15,7 @@
  *
  * Deterministic `--offline` mode provides point-in-time fixtures for:
  * - Social Insurance Law `58/2014/QH13` (expired `2025-07-01`) -> `41/2024/QH15` (effective `2025-07-01`)
+ * - Base salary / BHXH reference level Decree `73/2024/NĐ-CP` (2,340,000 VND, expired `2026-07-01`) -> `161/2026/NĐ-CP` (2,530,000 VND, effective `2026-07-01`)
  * - Labor Code `45/2019/QH14` & Decree `145/2020/NĐ-CP` (probation, overtime, termination/notice)
  * - `#545` Decree `01/2021/NĐ-CP` (expired `2025-07-01`) -> `168/2025/NĐ-CP` (effective `2025-07-01`)
  * - Consolidated VBHN (*Văn bản hợp nhất*) non-operative primary-source separation
@@ -54,7 +55,37 @@ import {
 export const BHXH_LAW_41_2024_EFFECTIVE_DATE = "2025-07-01";
 export const RES_17_2022_EFFECTIVE_DATE = "2022-04-01";
 export const DECREE_168_2025_EFFECTIVE_DATE = "2025-07-01";
-export const DEFAULT_BHXH_REFERENCE_LEVEL_VND = 2_340_000; // Decree 73/2024/NĐ-CP base salary / Art. 7 & 141 Law 41/2024/QH15
+export const DECREE_161_2026_EFFECTIVE_DATE = "2026-07-01";
+export const BHXH_REFERENCE_LEVEL_2024_VND = 2_340_000; // Decree 73/2024/NĐ-CP base salary (through 2026-06-30) / Art. 7 & 141 Law 41/2024/QH15
+export const BHXH_REFERENCE_LEVEL_2026_VND = 2_530_000; // Decree 161/2026/NĐ-CP Art. 3(2) base salary (from 2026-07-01) / Art. 7 & 141 Law 41/2024/QH15
+export const DEFAULT_BHXH_REFERENCE_LEVEL_VND = BHXH_REFERENCE_LEVEL_2026_VND; // Prefer resolveBhxhReferenceLevel(asOfDate)
+
+/**
+ * Resolves the statutory BHXH reference level and base-salary decree in force on `asOfDate`.
+ * Pre-2026-07-01: 2,340,000 VND/month (Decree 73/2024/NĐ-CP).
+ * From 2026-07-01: 2,530,000 VND/month (Decree 161/2026/NĐ-CP Art. 3(2); Art. 6(2) ends Decree 73/2024/NĐ-CP).
+ */
+export function resolveBhxhReferenceLevel(asOfDate) {
+  const validDate = asOfDate ? validateIsoDate(asOfDate, "as_of_date") : formatVietnamIsoDate(new Date());
+  if (validDate >= DECREE_161_2026_EFFECTIVE_DATE) {
+    return Object.freeze({
+      amountVnd: BHXH_REFERENCE_LEVEL_2026_VND,
+      decreeDocNumber: "161/2026/NĐ-CP",
+      decreeUri: "vn/nd/2026/161-nd-cp",
+      effectiveFrom: DECREE_161_2026_EFFECTIVE_DATE,
+    });
+  }
+  return Object.freeze({
+    amountVnd: BHXH_REFERENCE_LEVEL_2024_VND,
+    decreeDocNumber: "73/2024/NĐ-CP",
+    decreeUri: "vn/nd/2024/73-nd-cp",
+    effectiveFrom: "2024-07-01",
+  });
+}
+
+export function resolveBhxhReferenceLevelVnd(asOfDate) {
+  return resolveBhxhReferenceLevel(asOfDate).amountVnd;
+}
 export const MAX_MONTHLY_OVERTIME_HOURS = 40;
 export const MAX_MONTHLY_OVERTIME_HOURS_RES_17 = 60; // Resolution 17/2022/UBTVQH15 (conditional)
 export const MAX_ANNUAL_OVERTIME_HOURS_STANDARD = 200;
@@ -186,8 +217,18 @@ export const OFFLINE_STATUTE_FIXTURES = Object.freeze({
   "73/2024/NĐ-CP": Object.freeze({
     doc_number: "73/2024/NĐ-CP",
     canonical_uri: "vn/nd/2024/73-nd-cp",
-    title: "Nghị định quy định mức lương cơ sở (2.340.000 đồng/tháng) và chế độ tiền thưởng",
+    title: "Nghị định quy định mức lương cơ sở (2.340.000 đồng/tháng) và chế độ tiền thưởng (hết hiệu lực từ 01/07/2026)",
     valid_from: "2024-07-01",
+    expired_on: "2026-07-01",
+    replaced_by_doc_number: "161/2026/NĐ-CP",
+    replaced_by_uri: "vn/nd/2026/161-nd-cp",
+    is_vbhn: false,
+  }),
+  "161/2026/NĐ-CP": Object.freeze({
+    doc_number: "161/2026/NĐ-CP",
+    canonical_uri: "vn/nd/2026/161-nd-cp",
+    title: "Nghị định quy định mức lương cơ sở (2.530.000 đồng/tháng) và chế độ tiền thưởng (thay thế NĐ 73/2024/NĐ-CP từ 01/07/2026)",
+    valid_from: "2026-07-01",
     expired_on: null,
     is_vbhn: false,
   }),
@@ -696,6 +737,89 @@ export function buildOfflineBhxhImpact({
   }
   const crossesTransition =
     validA < BHXH_LAW_41_2024_EFFECTIVE_DATE && validB >= BHXH_LAW_41_2024_EFFECTIVE_DATE;
+  const crossesDecree161 =
+    validA < DECREE_161_2026_EFFECTIVE_DATE && validB >= DECREE_161_2026_EFFECTIVE_DATE;
+  const refAtB = resolveBhxhReferenceLevel(validB);
+  const formattedRefAtB = refAtB.amountVnd.toLocaleString("en-US");
+  const modifiedObligations = [];
+  if (crossesTransition) {
+    modifiedObligations.push({
+      rule_code: "BHXH-REFERENCE-LEVEL",
+      domain: "social_insurance",
+      change_summary: crossesDecree161
+        ? `Statutory base salary transitions to BHXH reference level (mức tham chiếu, 2,340,000 VND/month under Decree 73/2024/NĐ-CP through 2026-06-30; ${formattedRefAtB} VND/month under Decree ${refAtB.decreeDocNumber} Art. 3(2) from 2026-07-01; Art. 7 & Art. 141 Law 41/2024/QH15).`
+        : `Statutory base salary transitions to BHXH reference level (mức tham chiếu, anchored at ${formattedRefAtB} VND/month under Art. 7 & Art. 141 Law 41/2024/QH15 and Decree ${refAtB.decreeDocNumber}).`,
+    });
+  } else if (crossesDecree161) {
+    modifiedObligations.push({
+      rule_code: "BHXH-REFERENCE-LEVEL",
+      domain: "social_insurance",
+      change_summary: `Statutory base salary / BHXH reference level (mức tham chiếu) increases from 2,340,000 VND/month (Decree 73/2024/NĐ-CP, repealed 2026-07-01) to ${formattedRefAtB} VND/month (Decree ${refAtB.decreeDocNumber} Art. 3(2), effective 2026-07-01).`,
+    });
+  }
+
+  const affectedRuleCodes = [
+    ...(crossesTransition
+      ? [
+          "BHXH-41-2024-PART-TIME",
+          "BHXH-41-2024-NON-SALARIED-MANAGER",
+          "BHXH-41-2024-HKD-OWNER",
+        ]
+      : []),
+    ...(crossesTransition || crossesDecree161 ? ["BHXH-REFERENCE-LEVEL"] : []),
+  ];
+
+  const actionItems = [];
+  if (crossesTransition) {
+    actionItems.push(
+      "Replace all labor contract and HR handbook citations of Law 58/2014/QH13 with Law 41/2024/QH15 (effective 2025-07-01)."
+    );
+    actionItems.push(
+      crossesDecree161
+        ? `Audit part-time workers (>= 1 month contract) earning >= 2,340,000 VND/month for 2025-07-01 to 2026-06-30 (Decree 73/2024/NĐ-CP) and >= ${formattedRefAtB} VND/month from 2026-07-01 (Decree ${refAtB.decreeDocNumber}) and enroll them in compulsory BHXH.`
+        : `Audit part-time workers (>= 1 month contract) earning >= ${formattedRefAtB} VND/month (${refAtB.decreeDocNumber}) and enroll them in compulsory BHXH.`
+    );
+    actionItems.push(
+      "Audit non-salaried enterprise managers and registered household business owners for compulsory BHXH registration."
+    );
+    actionItems.push(
+      "Update corporate registration references from Decree 01/2021/NĐ-CP to Decree 168/2025/NĐ-CP (#545)."
+    );
+  }
+  if (crossesDecree161) {
+    actionItems.push(
+      `Replace Decree 73/2024/NĐ-CP (2,340,000 VND/month, ended 2026-07-01 by Art. 6(2)) with Decree 161/2026/NĐ-CP (${formattedRefAtB} VND/month from 2026-07-01, Art. 3(2)).`
+    );
+  }
+  if (actionItems.length === 0) {
+    actionItems.push("Continue monitoring implementing decrees and circulars for Law 41/2024/QH15.");
+  }
+
+  const transitionNotes = [
+    "Law 58/2014/QH13 expired on 2025-07-01 and was replaced by Social Insurance Law 41/2024/QH15.",
+    ...(validB >= DECREE_161_2026_EFFECTIVE_DATE
+      ? [
+          "Decree 73/2024/NĐ-CP (2,340,000 VND/month) ended on 2026-07-01 and was replaced by Decree 161/2026/NĐ-CP (2,530,000 VND/month, Art. 3(2) & Art. 6(2)).",
+        ]
+      : []),
+  ];
+
+  const operativeAmendingActs = [
+    {
+      doc_uri: "vn/luat/2024/41-2024-qh15",
+      doc_number: "41/2024/QH15",
+      effective_date: BHXH_LAW_41_2024_EFFECTIVE_DATE,
+    },
+    ...(crossesDecree161 || validB >= DECREE_161_2026_EFFECTIVE_DATE
+      ? [
+          {
+            doc_uri: "vn/nd/2026/161-nd-cp",
+            doc_number: "161/2026/NĐ-CP",
+            effective_date: DECREE_161_2026_EFFECTIVE_DATE,
+          },
+        ]
+      : []),
+  ];
 
   return {
     mode: "offline_dry_run",
@@ -703,7 +827,7 @@ export function buildOfflineBhxhImpact({
     date_a: validA,
     date_b: validB,
     entity_profile: sanitizeEntityProfile(entityProfile),
-    impact_level: crossesTransition ? "high" : "low",
+    impact_level: crossesTransition ? "high" : crossesDecree161 ? "medium" : "low",
     added_obligations: crossesTransition
       ? [
           {
@@ -726,44 +850,13 @@ export function buildOfflineBhxhImpact({
           },
         ]
       : [],
-    modified_obligations: crossesTransition
-      ? [
-          {
-            rule_code: "BHXH-REFERENCE-LEVEL",
-            domain: "social_insurance",
-            change_summary:
-              "Statutory base salary transitions to BHXH reference level (mức tham chiếu, anchored at 2,340,000 VND/month under Art. 7 & Art. 141 Law 41/2024/QH15 and Decree 73/2024/NĐ-CP).",
-          },
-        ]
-      : [],
+    modified_obligations: modifiedObligations,
     removed_obligations: [],
-    affected_rule_codes: crossesTransition
-      ? [
-          "BHXH-41-2024-PART-TIME",
-          "BHXH-41-2024-NON-SALARIED-MANAGER",
-          "BHXH-41-2024-HKD-OWNER",
-          "BHXH-REFERENCE-LEVEL",
-        ]
-      : [],
-    action_items: crossesTransition
-      ? [
-          "Replace all labor contract and HR handbook citations of Law 58/2014/QH13 with Law 41/2024/QH15 (effective 2025-07-01).",
-          "Audit part-time workers (>= 1 month contract) earning >= 2,340,000 VND/month and enroll them in compulsory BHXH.",
-          "Audit non-salaried enterprise managers and registered household business owners for compulsory BHXH registration.",
-          "Update corporate registration references from Decree 01/2021/NĐ-CP to Decree 168/2025/NĐ-CP (#545).",
-        ]
-      : ["Continue monitoring implementing decrees and circulars for Law 41/2024/QH15."],
-    transition_notes: [
-      "Law 58/2014/QH13 expired on 2025-07-01 and was replaced by Social Insurance Law 41/2024/QH15.",
-    ],
+    affected_rule_codes: affectedRuleCodes,
+    action_items: actionItems,
+    transition_notes: transitionNotes,
     diff_summary: {
-      operative_amending_acts: [
-        {
-          doc_uri: "vn/luat/2024/41-2024-qh15",
-          doc_number: "41/2024/QH15",
-          effective_date: BHXH_LAW_41_2024_EFFECTIVE_DATE,
-        },
-      ],
+      operative_amending_acts: operativeAmendingActs,
       consolidated_source_doc_uri: null,
       consolidated_source_doc_number: null,
     },
@@ -2884,8 +2977,20 @@ export function validateEmployeeRecord(
  */
 export function evaluateEmployeeCompliance(
   emp,
-  { referenceLevelVnd = DEFAULT_BHXH_REFERENCE_LEVEL_VND } = {}
+  { referenceLevelVnd = null } = {}
 ) {
+  const hasExplicitRefOverride = referenceLevelVnd !== null && referenceLevelVnd !== undefined;
+  if (
+    hasExplicitRefOverride &&
+    (typeof referenceLevelVnd !== "number" ||
+      !Number.isFinite(referenceLevelVnd) ||
+      referenceLevelVnd <= 0 ||
+      referenceLevelVnd > MAX_SALARY_VND)
+  ) {
+    throw new Error("referenceLevelVnd must be a positive finite number");
+  }
+  const resolvedRef = resolveBhxhReferenceLevel(emp.as_of_date);
+  const effectiveRefLevelVnd = hasExplicitRefOverride ? referenceLevelVnd : resolvedRef.amountVnd;
   const findings = [];
   const postBhxh2025 = emp.as_of_date >= BHXH_LAW_41_2024_EFFECTIVE_DATE;
   const isAtLeastOneMonth = emp.contract_term_months === null || emp.contract_term_months >= 1;
@@ -2917,7 +3022,7 @@ export function evaluateEmployeeCompliance(
       });
     }
   } else if (emp.worker_type === "part_time") {
-    const meetsSalaryThreshold = emp.monthly_salary_vnd >= referenceLevelVnd;
+    const meetsSalaryThreshold = emp.monthly_salary_vnd >= effectiveRefLevelVnd;
     if (isAtLeastOneMonth && meetsSalaryThreshold && !emp.bhxh_enrolled) {
       if (postBhxh2025) {
         findings.push({
@@ -2927,11 +3032,13 @@ export function evaluateEmployeeCompliance(
           severity: "critical",
           line: 1,
           employeeId: emp.employee_id,
-          excerpt: `${emp.employee_id}: part_time, salary=${emp.monthly_salary_vnd} VND >= ${referenceLevelVnd} VND, bhxh_enrolled=false (as_of=${emp.as_of_date})`,
-          statutoryRefs: ["41/2024/QH15 (Điều 2, Khoản 1, Điểm l)", "73/2024/NĐ-CP"],
+          excerpt: `${emp.employee_id}: part_time, salary=${emp.monthly_salary_vnd} VND >= ${effectiveRefLevelVnd} VND, bhxh_enrolled=false (as_of=${emp.as_of_date})`,
+          statutoryRefs: hasExplicitRefOverride
+            ? ["41/2024/QH15 (Điều 2, Khoản 1, Điểm l)", "caller-supplied --reference-level override"]
+            : ["41/2024/QH15 (Điều 2, Khoản 1, Điểm l)", resolvedRef.decreeDocNumber],
           title: {
-            en: `[${emp.employee_id}] Part-time worker earning >= ${referenceLevelVnd.toLocaleString("en-US")} VND/month requires compulsory BHXH under Law 41/2024/QH15`,
-            vi: `[${emp.employee_id}] Lao động bán thời gian có lương >= ${referenceLevelVnd.toLocaleString("en-US")} đồng/tháng bắt buộc đóng BHXH theo Luật 41/2024/QH15`,
+            en: `[${emp.employee_id}] Part-time worker earning >= ${effectiveRefLevelVnd.toLocaleString("en-US")} VND/month requires compulsory BHXH under Law 41/2024/QH15`,
+            vi: `[${emp.employee_id}] Lao động bán thời gian có lương >= ${effectiveRefLevelVnd.toLocaleString("en-US")} đồng/tháng bắt buộc đóng BHXH theo Luật 41/2024/QH15`,
           },
           riskSummary: {
             en: "Effective 2025-07-01, Law 41/2024/QH15 Art. 2(1)(l) mandates compulsory BHXH for part-time workers on >= 1-month contracts whose monthly salary meets or exceeds the statutory reference level.",
@@ -3628,7 +3735,7 @@ export async function auditOnboardingBatch({
   batch = null,
   workspaceRoot = process.cwd(),
   asOfDate = null,
-  referenceLevelVnd = DEFAULT_BHXH_REFERENCE_LEVEL_VND,
+  referenceLevelVnd = null,
   offline = false,
   includeImpact = false,
   includeTemplates = false,
@@ -3639,11 +3746,13 @@ export async function auditOnboardingBatch({
   timeoutMs = DEFAULT_TIMEOUT_MS,
   nowImpl = () => new Date(),
 } = {}) {
+  const hasExplicitRefOverride = referenceLevelVnd !== null && referenceLevelVnd !== undefined;
   if (
-    typeof referenceLevelVnd !== "number" ||
-    !Number.isFinite(referenceLevelVnd) ||
-    referenceLevelVnd <= 0 ||
-    referenceLevelVnd > MAX_SALARY_VND
+    hasExplicitRefOverride &&
+    (typeof referenceLevelVnd !== "number" ||
+      !Number.isFinite(referenceLevelVnd) ||
+      referenceLevelVnd <= 0 ||
+      referenceLevelVnd > MAX_SALARY_VND)
   ) {
     throw new Error("referenceLevelVnd must be a positive finite number");
   }
@@ -3821,6 +3930,9 @@ export async function auditOnboardingBatch({
     const empHasUpstreamErr = empCitationFindings.some(
       (f) => f.ruleId === "upstream-verification-failed"
     );
+    const empReferenceLevelVnd = hasExplicitRefOverride
+      ? referenceLevelVnd
+      : resolveBhxhReferenceLevelVnd(emp.as_of_date);
     employeeReports.push({
       employee_id: emp.employee_id,
       full_name: emp.full_name,
@@ -3830,6 +3942,7 @@ export async function auditOnboardingBatch({
       contract_term_months: emp.contract_term_months,
       probation_days: emp.probation_days,
       monthly_salary_vnd: emp.monthly_salary_vnd,
+      reference_level_vnd: empReferenceLevelVnd,
       bhxh_enrolled: emp.bhxh_enrolled,
       as_of_date: emp.as_of_date,
       decision: computeDecision(empAllFindings, { hasUpstreamFailure: empHasUpstreamErr }),
@@ -3900,6 +4013,13 @@ export async function auditOnboardingBatch({
     hold: employeeReports.filter((e) => e.decision === "HOLD").length,
   };
 
+  const effectiveBatchReferenceLevelVnd = hasExplicitRefOverride
+    ? referenceLevelVnd
+    : resolveBhxhReferenceLevelVnd(batchAsOf);
+  const referenceLevelsApplied = [...new Set(employeeReports.map((e) => e.reference_level_vnd))].sort(
+    (a, b) => a - b
+  );
+
   const secretsToRedact = apiKey ? [apiKey] : [];
   return redactObjectDeep(
     {
@@ -3907,7 +4027,8 @@ export async function auditOnboardingBatch({
       kind: "onboarding_batch",
       mode: offline ? "offline_dry_run" : "live",
       asOfDate: batchAsOf,
-      referenceLevelVnd,
+      referenceLevelVnd: effectiveBatchReferenceLevelVnd,
+      referenceLevelsApplied,
       decision,
       batch: {
         batchId,
