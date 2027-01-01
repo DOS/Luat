@@ -286,9 +286,18 @@ export function formatMarkdownReport(report, { lang = "bilingual", secretsToReda
     lines.push(
       `- **Onboarding Batch:** ${formatMdCodeSpan(safe.batch.batchId)} (${formatMdCodeSpan(safe.batch.relPath)}, ${safe.batch.employeeCount} employees — ALLOW: **${safe.batch.decisionCounts.allow}**, WARN: **${safe.batch.decisionCounts.warn}**, HOLD: **${safe.batch.decisionCounts.hold}**)`
     );
-    lines.push(
-      `- **BHXH Reference Level:** \`${Number(safe.referenceLevelVnd).toLocaleString("en-US")} VND/month\``
-    );
+    if (Array.isArray(safe.referenceLevelsApplied) && safe.referenceLevelsApplied.length > 1) {
+      const levelsList = safe.referenceLevelsApplied
+        .map((v) => `${Number(v).toLocaleString("en-US")} VND/month`)
+        .join("; ");
+      lines.push(
+        `- **BHXH Reference Level:** \`${levelsList}\` (by employee \`as_of_date\`; batch-date default: \`${Number(safe.referenceLevelVnd).toLocaleString("en-US")} VND/month\`)`
+      );
+    } else {
+      lines.push(
+        `- **BHXH Reference Level:** \`${Number(safe.referenceLevelVnd).toLocaleString("en-US")} VND/month\``
+      );
+    }
   }
   lines.push(
     `- **Findings Summary:** Critical: **${safe.summary.critical}** | High: **${safe.summary.high}** | Medium: **${safe.summary.medium}** | Low: **${safe.summary.low}** (Total: **${safe.summary.totalFindings}**)`

@@ -2837,16 +2837,22 @@ describe("vn-hr-labor-bhxh-compliance: HTTP server & CLI gates", () => {
       offline: true,
     });
     assert.equal(mixedDateBatch.referenceLevelVnd, 2_530_000);
+    assert.deepEqual(mixedDateBatch.referenceLevelsApplied, [2_340_000, 2_530_000]);
+    const mixedMd = formatMarkdownReport(mixedDateBatch);
+    assert.ok(mixedMd.includes("2,340,000 VND/month; 2,530,000 VND/month"));
     const empPre = mixedDateBatch.employees.find((e) => e.employee_id === "EMP-PRE");
     const empPostBelow = mixedDateBatch.employees.find((e) => e.employee_id === "EMP-POST-BELOW");
     const empPostAt = mixedDateBatch.employees.find((e) => e.employee_id === "EMP-POST-AT");
+    assert.equal(empPre.reference_level_vnd, 2_340_000);
+    assert.equal(empPostBelow.reference_level_vnd, 2_530_000);
+    assert.equal(empPostAt.reference_level_vnd, 2_530_000);
     assert.equal(empPre.decision, "HOLD");
     assert.ok(empPre.findings[0].statutoryRefs.includes("73/2024/NĐ-CP"));
     assert.equal(empPostBelow.decision, "ALLOW");
     assert.equal(empPostAt.decision, "HOLD");
     assert.ok(empPostAt.findings[0].statutoryRefs.includes("161/2026/NĐ-CP"));
 
-    // Explicit override still wins
+    // Explicit override still wins and does not attribute caller override to Decree 161/2026/NĐ-CP
     const overrideBatch = await auditOnboardingBatch({
       batch: {
         batch_id: "batch-explicit-override",
@@ -2866,6 +2872,12 @@ describe("vn-hr-labor-bhxh-compliance: HTTP server & CLI gates", () => {
     });
     assert.equal(overrideBatch.referenceLevelVnd, 2_340_000);
     assert.equal(overrideBatch.decision, "HOLD");
+    assert.ok(
+      overrideBatch.employees[0].findings[0].statutoryRefs.includes(
+        "caller-supplied --reference-level override"
+      )
+    );
+    assert.ok(!overrideBatch.employees[0].findings[0].statutoryRefs.includes("161/2026/NĐ-CP"));
 
     // 4. Citation effectiveness for 73/2024/NĐ-CP and 161/2026/NĐ-CP before/on/after 2026-07-01
     const doc73Pre = await auditHrDocument({
@@ -2919,6 +2931,13 @@ describe("vn-hr-labor-bhxh-compliance: HTTP server & CLI gates", () => {
     assert.match(impactCrossBoth.modified_obligations[0].change_summary, /2,530,000/);
     assert.match(impactCrossBoth.modified_obligations[0].change_summary, /161\/2026\/NĐ-CP/);
     assert.ok(impactCrossBoth.action_items.some((a) => a.includes("161/2026/NĐ-CP")));
+    assert.ok(
+      impactCrossBoth.action_items.some(
+        (a) =>
+          a.includes("2,340,000 VND/month for 2025-07-01 to 2026-06-30") &&
+          a.includes("2,530,000 VND/month from 2026-07-01")
+      )
+    );
     assert.ok(
       impactCrossBoth.diff_summary.operative_amending_acts.some((a) => a.doc_number === "161/2026/NĐ-CP")
     );

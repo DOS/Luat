@@ -775,7 +775,9 @@ export function buildOfflineBhxhImpact({
       "Replace all labor contract and HR handbook citations of Law 58/2014/QH13 with Law 41/2024/QH15 (effective 2025-07-01)."
     );
     actionItems.push(
-      `Audit part-time workers (>= 1 month contract) earning >= ${formattedRefAtB} VND/month (${refAtB.decreeDocNumber}) and enroll them in compulsory BHXH.`
+      crossesDecree161
+        ? `Audit part-time workers (>= 1 month contract) earning >= 2,340,000 VND/month for 2025-07-01 to 2026-06-30 (Decree 73/2024/NĐ-CP) and >= ${formattedRefAtB} VND/month from 2026-07-01 (Decree ${refAtB.decreeDocNumber}) and enroll them in compulsory BHXH.`
+        : `Audit part-time workers (>= 1 month contract) earning >= ${formattedRefAtB} VND/month (${refAtB.decreeDocNumber}) and enroll them in compulsory BHXH.`
     );
     actionItems.push(
       "Audit non-salaried enterprise managers and registered household business owners for compulsory BHXH registration."
@@ -2989,6 +2991,7 @@ export function evaluateEmployeeCompliance(
   }
   const resolvedRef = resolveBhxhReferenceLevel(emp.as_of_date);
   const effectiveRefLevelVnd = hasExplicitRefOverride ? referenceLevelVnd : resolvedRef.amountVnd;
+  const matchesStatutoryRef = effectiveRefLevelVnd === resolvedRef.amountVnd;
   const findings = [];
   const postBhxh2025 = emp.as_of_date >= BHXH_LAW_41_2024_EFFECTIVE_DATE;
   const isAtLeastOneMonth = emp.contract_term_months === null || emp.contract_term_months >= 1;
@@ -3031,7 +3034,9 @@ export function evaluateEmployeeCompliance(
           line: 1,
           employeeId: emp.employee_id,
           excerpt: `${emp.employee_id}: part_time, salary=${emp.monthly_salary_vnd} VND >= ${effectiveRefLevelVnd} VND, bhxh_enrolled=false (as_of=${emp.as_of_date})`,
-          statutoryRefs: ["41/2024/QH15 (Điều 2, Khoản 1, Điểm l)", resolvedRef.decreeDocNumber],
+          statutoryRefs: matchesStatutoryRef
+            ? ["41/2024/QH15 (Điều 2, Khoản 1, Điểm l)", resolvedRef.decreeDocNumber]
+            : ["41/2024/QH15 (Điều 2, Khoản 1, Điểm l)", "caller-supplied --reference-level override"],
           title: {
             en: `[${emp.employee_id}] Part-time worker earning >= ${effectiveRefLevelVnd.toLocaleString("en-US")} VND/month requires compulsory BHXH under Law 41/2024/QH15`,
             vi: `[${emp.employee_id}] Lao động bán thời gian có lương >= ${effectiveRefLevelVnd.toLocaleString("en-US")} đồng/tháng bắt buộc đóng BHXH theo Luật 41/2024/QH15`,
@@ -3926,6 +3931,9 @@ export async function auditOnboardingBatch({
     const empHasUpstreamErr = empCitationFindings.some(
       (f) => f.ruleId === "upstream-verification-failed"
     );
+    const empReferenceLevelVnd = hasExplicitRefOverride
+      ? referenceLevelVnd
+      : resolveBhxhReferenceLevelVnd(emp.as_of_date);
     employeeReports.push({
       employee_id: emp.employee_id,
       full_name: emp.full_name,
@@ -3935,6 +3943,7 @@ export async function auditOnboardingBatch({
       contract_term_months: emp.contract_term_months,
       probation_days: emp.probation_days,
       monthly_salary_vnd: emp.monthly_salary_vnd,
+      reference_level_vnd: empReferenceLevelVnd,
       bhxh_enrolled: emp.bhxh_enrolled,
       as_of_date: emp.as_of_date,
       decision: computeDecision(empAllFindings, { hasUpstreamFailure: empHasUpstreamErr }),
@@ -4008,6 +4017,9 @@ export async function auditOnboardingBatch({
   const effectiveBatchReferenceLevelVnd = hasExplicitRefOverride
     ? referenceLevelVnd
     : resolveBhxhReferenceLevelVnd(batchAsOf);
+  const referenceLevelsApplied = [...new Set(employeeReports.map((e) => e.reference_level_vnd))].sort(
+    (a, b) => a - b
+  );
 
   const secretsToRedact = apiKey ? [apiKey] : [];
   return redactObjectDeep(
@@ -4017,6 +4029,7 @@ export async function auditOnboardingBatch({
       mode: offline ? "offline_dry_run" : "live",
       asOfDate: batchAsOf,
       referenceLevelVnd: effectiveBatchReferenceLevelVnd,
+      referenceLevelsApplied,
       decision,
       batch: {
         batchId,
