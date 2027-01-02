@@ -695,14 +695,22 @@ def run_mcp_proxy(
                     sent_session_id=task.sent_session_id,
                     sent_generation=task.sent_generation,
                 )
-            finally:
+            except Exception:
+                # Keep draining queued tasks and releasing the slot even if
+                # write_err/write_out fails (e.g. broken stderr pipe).
+                pass
+            except BaseException:
                 with queue_lock:
-                    if pending_queue:
-                        task = pending_queue.popleft()
-                        queue_space_cv.notify()
-                    else:
-                        active_count -= 1
-                        task = None
+                    active_count -= 1
+                    queue_space_cv.notify_all()
+                raise
+            with queue_lock:
+                if pending_queue:
+                    task = pending_queue.popleft()
+                    queue_space_cv.notify()
+                else:
+                    active_count -= 1
+                    task = None
 
     with (
         ThreadPoolExecutor(

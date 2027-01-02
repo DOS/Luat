@@ -1004,7 +1004,8 @@ describe("dos-law-check mcp-proxy", () => {
     const input = new PassThrough();
     const slowReleases: Array<() => void> = [];
     let slowStartedCount = 0;
-    const seenMethods: Array<{ method: string; id: unknown }> = [];
+    const seenMethods: Array<{ method: string; id: unknown; requestId?: unknown }> = [];
+    let sawSentinelCancel = false;
 
     const waitFor = async (cond: () => boolean): Promise<void> => {
       const deadline = Date.now() + 2000;
@@ -1017,7 +1018,19 @@ describe("dos-law-check mcp-proxy", () => {
     const mockFetch: typeof globalThis.fetch = async (_url, init) => {
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
       const method = String(body["method"]);
-      seenMethods.push({ method, id: body["id"] });
+      const params = body["params"] as Record<string, unknown> | undefined;
+      seenMethods.push({
+        method,
+        id: body["id"],
+        requestId: params?.["requestId"],
+      });
+
+      if (method === "notifications/cancelled") {
+        if (params?.["requestId"] === 1) {
+          sawSentinelCancel = true;
+        }
+        return new Response(null, { status: 202 });
+      }
 
       if (method === "tools/call" && (body["id"] === 1 || body["id"] === 2)) {
         slowStartedCount += 1;
@@ -1051,7 +1064,11 @@ describe("dos-law-check mcp-proxy", () => {
 
     // Also queue id:4 to prove other queued requests still run normally
     input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 4, method: "ping" })}\n`);
+    // Sentinel cancel for active id:1 proves the proxy has already processed the cancel for id:3
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 1 } })}\n`);
     input.end();
+
+    await waitFor(() => sawSentinelCancel);
 
     for (const rel of slowReleases) {
       rel();
@@ -1060,7 +1077,9 @@ describe("dos-law-check mcp-proxy", () => {
 
     assert.equal(seenMethods.some((m) => m.id === 3), false);
     assert.equal(
-      seenMethods.some((m) => m.method === "notifications/cancelled"),
+      seenMethods.some(
+        (m) => m.method === "notifications/cancelled" && m.requestId === 3
+      ),
       false
     );
     assert.equal(seenMethods.some((m) => m.id === 4), true);

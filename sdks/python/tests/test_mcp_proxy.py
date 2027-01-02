@@ -1446,7 +1446,8 @@ class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
         state_lock = threading.Lock()
         slow_gates: list[threading.Event] = []
         slow_started = 0
-        seen: list[tuple[str | None, Any]] = []
+        sentinel_cancel_seen = threading.Event()
+        seen: list[tuple[str | None, Any, Any]] = []
 
         def wait_for(predicate: Any, timeout: float = 2.0) -> None:
             deadline = time.monotonic() + timeout
@@ -1467,8 +1468,15 @@ class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
             req = json.loads((body or b"{}").decode("utf-8"))
             req_id = req.get("id")
             req_method = req.get("method")
+            params = req.get("params") if isinstance(req.get("params"), dict) else {}
+            cancel_target = params.get("requestId")
             with state_lock:
-                seen.append((req_method, req_id))
+                seen.append((req_method, req_id, cancel_target))
+
+            if req_method == "notifications/cancelled":
+                if cancel_target == 1:
+                    sentinel_cancel_seen.set()
+                return HttpResponse(status=202, headers={}, body=b"")
 
             if req_method == "tools/call" and req_id in (1, 2):
                 gate = threading.Event()
@@ -1529,9 +1537,19 @@ class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
         stdin_stream.push_line(
             json.dumps({"jsonrpc": "2.0", "id": 4, "method": "ping"})
         )
-        # Allow reader thread to consume cancel + ping before releasing stalled calls
-        time.sleep(0.03)
+        # Sentinel cancel for active id 1 proves the cancel for id 3 was processed
+        stdin_stream.push_line(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "notifications/cancelled",
+                    "params": {"requestId": 1},
+                }
+            )
+        )
         stdin_stream.finish()
+
+        self.assertTrue(sentinel_cancel_seen.wait(timeout=2.0))
 
         with state_lock:
             for g in slow_gates:
@@ -1539,10 +1557,69 @@ class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
         proxy_thread.join(timeout=3.0)
 
         self.assertFalse(proxy_thread.is_alive())
-        self.assertFalse(any(req_id == 3 for _, req_id in seen))
-        self.assertFalse(any(m == "notifications/cancelled" for m, _ in seen))
-        self.assertTrue(any(req_id == 4 for _, req_id in seen))
+        self.assertFalse(any(req_id == 3 for _, req_id, _ in seen))
+        self.assertFalse(
+            any(m == "notifications/cancelled" and target == 3 for m, _, target in seen)
+        )
+        self.assertTrue(any(req_id == 4 for _, req_id, _ in seen))
         self.assertEqual(len(out_lines), 3)
+
+    def test_worker_keeps_draining_queued_task_when_stderr_raises(self) -> None:
+        out_lines: list[str] = []
+        first_started = threading.Event()
+        release_first = threading.Event()
+        stdin_stream = _QueueTextReader()
+
+        def failing_stderr(_line: str) -> None:
+            raise BrokenPipeError("stderr closed")
+
+        def mock_transport(
+            method: str,
+            url: str,
+            headers: Any,
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            req = json.loads((body or b"{}").decode("utf-8"))
+            if req["id"] == 1:
+                first_started.set()
+                release_first.wait(timeout=2.0)
+                raise OSError("upstream failed")
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": req["id"], "result": {"recovered": True}}
+                ).encode("utf-8"),
+            )
+
+        proxy_thread = threading.Thread(
+            target=lambda: run_mcp_proxy(
+                "dos_sk_mock_stderr_fail_14",
+                endpoint="https://api.dos.ai/mcp/law",
+                max_concurrency=1,
+                stdin=stdin_stream,
+                stdout=out_lines.append,
+                stderr=failing_stderr,
+                transport=mock_transport,
+            ),
+            daemon=True,
+        )
+        proxy_thread.start()
+
+        stdin_stream.push_line(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
+        self.assertTrue(first_started.wait(timeout=2.0))
+        # id 2 is queued behind id 1 on max_concurrency=1
+        stdin_stream.push_line(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"}))
+        stdin_stream.finish()
+        release_first.set()
+
+        proxy_thread.join(timeout=3.0)
+        self.assertFalse(proxy_thread.is_alive())
+        self.assertEqual(len(out_lines), 1)
+        resp = json.loads(out_lines[0])
+        self.assertEqual(resp["id"], 2)
+        self.assertEqual(resp["result"], {"recovered": True})
 
 
 if __name__ == "__main__":
