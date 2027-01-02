@@ -106,6 +106,12 @@ def redact_obj(value: Any, redact: Callable[[str], str]) -> Any:
 
 
 def _sanitize_outgoing_message(message: Any, redact: Callable[[str], str]) -> Any:
+    if isinstance(message, list):
+        return [_sanitize_outgoing_entry(entry, redact) for entry in message]
+    return _sanitize_outgoing_entry(message, redact)
+
+
+def _sanitize_outgoing_entry(message: Any, redact: Callable[[str], str]) -> Any:
     if not isinstance(message, dict) or "error" not in message or message["error"] is None:
         return message
     return {
@@ -163,6 +169,38 @@ def _is_jsonrpc_response_message(value: Any) -> bool:
         and not isinstance(value.get("method"), str)
         and ("result" in value or "error" in value)
     )
+
+
+def _forward_upstream_message(
+    message: Any,
+    *,
+    is_client_response_lane: bool,
+    redact: Callable[[str], str],
+    write_out: Callable[[str], None],
+    write_err: Callable[[str], None],
+) -> bool:
+    """Write a sanitized upstream message (or batch) to stdout; return whether it was written.
+
+    On the client-response lane, JSON-RPC responses go to stderr instead because
+    their ids belong to the server and could collide with client request ids.
+    """
+    outgoing = _sanitize_outgoing_message(message, redact)
+    if is_client_response_lane:
+        ignored: Any = None
+        if isinstance(outgoing, list):
+            ignored = [e for e in outgoing if _is_jsonrpc_response_message(e)]
+            outgoing = [e for e in outgoing if not _is_jsonrpc_response_message(e)]
+        elif _is_jsonrpc_response_message(outgoing):
+            ignored, outgoing = outgoing, []
+        if ignored:
+            write_err(
+                "[mcp-proxy] Ignoring upstream JSON-RPC response to client response: "
+                + json.dumps(ignored, ensure_ascii=True)
+            )
+            if not outgoing:
+                return False
+    write_out(json.dumps(outgoing, ensure_ascii=False))
+    return True
 
 
 def _try_extract_jsonrpc_error(
@@ -339,15 +377,14 @@ class _SseConsumer:
         except (ValueError, RecursionError) as exc:
             self._write_err(f"[mcp-proxy] Invalid JSON in SSE event: {exc}")
             return
-        sanitized = _sanitize_outgoing_message(parsed, self._redact)
-        if self._is_client_response_lane and _is_jsonrpc_response_message(sanitized):
-            self._write_err(
-                "[mcp-proxy] Ignoring upstream JSON-RPC response to client response: "
-                + json.dumps(sanitized, ensure_ascii=True)
-            )
-            return
-        self._write_out(json.dumps(sanitized, ensure_ascii=False))
-        self.emitted_count += 1
+        if _forward_upstream_message(
+            parsed,
+            is_client_response_lane=self._is_client_response_lane,
+            redact=self._redact,
+            write_out=self._write_out,
+            write_err=self._write_err,
+        ):
+            self.emitted_count += 1
 
     def _handle_lines(self, lines: list[str]) -> None:
         for line in lines:
@@ -561,14 +598,13 @@ def run_mcp_proxy(
                 )
             return
 
-        sanitized = _sanitize_outgoing_message(json_body, redact)
-        if is_client_response_lane and _is_jsonrpc_response_message(sanitized):
-            write_err(
-                "[mcp-proxy] Ignoring upstream JSON-RPC response to client response: "
-                + json.dumps(sanitized, ensure_ascii=True)
-            )
-            return
-        write_out(json.dumps(sanitized, ensure_ascii=False))
+        _forward_upstream_message(
+            json_body,
+            is_client_response_lane=is_client_response_lane,
+            redact=redact,
+            write_out=write_out,
+            write_err=write_err,
+        )
 
     def parse_line(
         raw_line: str,

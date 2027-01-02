@@ -1,4 +1,7 @@
+import http.client
+import http.server
 import json
+import threading
 import unittest
 import urllib.parse
 from typing import Any, Mapping, get_args
@@ -19,6 +22,7 @@ from dos_law import (
     DocumentJurisdictionScope,
     DosLawApiError,
     DosLawClient,
+    DosLawMcpClient,
     EvidenceItem,
     EvidencePack,
     ExcerptHighlight,
@@ -1271,6 +1275,79 @@ class DosLawClientTests(unittest.TestCase):
                 "https://beta-api.dos.ai/v1/law/catalog?domain=tax",
             ],
         )
+
+
+class DefaultTransportErrorBodyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        seen_sessions: list[str | None] = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:
+                return None
+
+            def _truncated(self, status: int) -> None:
+                # Promise more bytes than are sent so reading the body fails.
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", "100")
+                self.end_headers()
+                self.wfile.write(b'{"error"')
+
+            def do_GET(self) -> None:
+                self._truncated(500 if "status500" in self.path else 404)
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                if payload["method"] == "notifications/initialized":
+                    self.send_response(202)
+                    self.end_headers()
+                    return
+                seen_sessions.append(self.headers.get("Mcp-Session-Id"))
+                if payload["method"] == "ping":
+                    self._truncated(404)
+                    return
+                body = json.dumps(
+                    {"jsonrpc": "2.0", "id": payload["id"], "result": {}}
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Mcp-Session-Id", "sess-1")
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.seen_sessions = seen_sessions
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+        )
+        thread.start()
+        self.addCleanup(thread.join, 2.0)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.base_url = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def test_404_with_unreadable_body_resets_mcp_session(self) -> None:
+        mcp = DosLawMcpClient("dos_sk_test_key", endpoint=f"{self.base_url}/mcp")
+        mcp.initialize()
+        for _ in range(2):
+            with self.assertRaisesRegex(RuntimeError, "MCP HTTP 404"):
+                mcp.ping()
+        self.assertEqual(self.seen_sessions, [None, "sess-1", None])
+
+    def test_404_with_unreadable_body_raises_rest_api_error(self) -> None:
+        client = DosLawClient("dos_sk_test_key", base_url=self.base_url)
+        with self.assertRaises(DosLawApiError) as ctx:
+            client.get_openapi_spec()
+        self.assertEqual(ctx.exception.status, 404)
+
+    def test_other_statuses_still_raise_body_read_errors(self) -> None:
+        client = DosLawClient(
+            "dos_sk_test_key", base_url=f"{self.base_url}/status500"
+        )
+        with self.assertRaises(http.client.IncompleteRead):
+            client.get_openapi_spec()
 
 
 if __name__ == "__main__":

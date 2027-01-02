@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import json
 import math
 import re
@@ -143,11 +144,20 @@ def _default_transport(
                 body=resp.read(),
             )
     except urllib.error.HTTPError as exc:
-        return HttpResponse(
-            status=exc.code,
-            headers={k.lower(): v for k, v in exc.headers.items()},
-            body=exc.read(),
-        )
+        with exc:
+            try:
+                error_body = exc.read()
+            except (OSError, http.client.HTTPException):
+                # Callers must still see an HTTP 404 whose body cannot be read, so
+                # MCP clients can drop the expired session. Other statuses raise.
+                if exc.code != 404:
+                    raise
+                error_body = b""
+            return HttpResponse(
+                status=exc.code,
+                headers={k.lower(): v for k, v in exc.headers.items()},
+                body=error_body,
+            )
 
 
 DEFAULT_BASE_URL = "https://api.dos.ai/v1/law"

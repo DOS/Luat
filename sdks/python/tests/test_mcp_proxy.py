@@ -1934,6 +1934,69 @@ class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
         self.assertEqual(msg["result"], {"real": True})
         self.assertEqual(len(err_lines), 2)
 
+    def _run_batch_proxy(
+        self, incoming: dict[str, Any], batch: list[Any], *, sse: bool
+    ) -> tuple[list[Any], list[str]]:
+        out_lines: list[str] = []
+        err_lines: list[str] = []
+        raw = json.dumps(batch)
+        run_mcp_proxy(
+            "dos_sk_mock_batch_20",
+            endpoint="https://api.dos.ai/mcp/law",
+            stdin=io.StringIO(json.dumps(incoming) + "\n"),
+            stdout=out_lines.append,
+            stderr=err_lines.append,
+            transport=lambda *args: HttpResponse(
+                status=200,
+                headers={
+                    "content-type": "text/event-stream" if sse else "application/json"
+                },
+                body=(f"data: {raw}\n\n" if sse else raw).encode("utf-8"),
+            ),
+        )
+        return [json.loads(line) for line in out_lines], err_lines
+
+    def test_client_response_lane_filters_responses_out_of_batches(self) -> None:
+        incoming = {"jsonrpc": "2.0", "id": 1, "result": {"answer": "ok"}}
+        note = {"jsonrpc": "2.0", "method": "notifications/message", "params": {}}
+        server_request = {"jsonrpc": "2.0", "id": 7, "method": "ping"}
+        result = {"jsonrpc": "2.0", "id": 1, "result": {"collide": True}}
+        error = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "error": {"code": -32601, "message": "bad dos_sk_mock_batch_20"},
+        }
+        for sse in (False, True):
+            with self.subTest(sse=sse, batch="mixed"):
+                out, err = self._run_batch_proxy(
+                    incoming, [result, note, error, server_request], sse=sse
+                )
+                self.assertEqual(out, [[note, server_request]])
+                self.assertEqual(len(err), 1)
+                self.assertIn("Ignoring upstream JSON-RPC response", err[0])
+                self.assertNotIn("dos_sk_mock_batch_20", err[0])
+            with self.subTest(sse=sse, batch="responses only"):
+                out, err = self._run_batch_proxy(incoming, [result, error], sse=sse)
+                self.assertEqual(out, [])
+                self.assertEqual(len(err), 1)
+
+    def test_sanitizes_errors_inside_batches(self) -> None:
+        incoming = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        ok = {"jsonrpc": "2.0", "id": 2, "result": {"ok": True}}
+        error = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "error": {"code": -32000, "message": "denied dos_sk_mock_batch_20"},
+        }
+        for sse in (False, True):
+            with self.subTest(sse=sse):
+                out, err = self._run_batch_proxy(incoming, [ok, error], sse=sse)
+                self.assertEqual(len(out), 1)
+                self.assertEqual(out[0][0], ok)
+                self.assertEqual(out[0][1]["id"], 1)
+                self.assertEqual(out[0][1]["error"]["message"], "denied [REDACTED]")
+                self.assertEqual(err, [])
+
     def test_deeply_nested_json_returns_parse_error(self) -> None:
         out_lines: list[str] = []
         err_lines: list[str] = []
