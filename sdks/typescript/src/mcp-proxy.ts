@@ -4,6 +4,9 @@ import { DEFAULT_MCP_URL, MCP_PROTOCOL_VERSION } from "./mcp.js";
 
 export const DEFAULT_MCP_ENDPOINT = DEFAULT_MCP_URL;
 export const DEFAULT_API_KEY_ENV = "DOS_API_KEY";
+export const DEFAULT_MCP_PROXY_MAX_CONCURRENCY = 8;
+const DEFAULT_MAX_CONTROL_CONCURRENCY = 4;
+const DEFAULT_MAX_PENDING_QUEUE_MULTIPLIER = 8;
 
 export interface McpProxyOptions {
   apiKey: string;
@@ -14,6 +17,7 @@ export interface McpProxyOptions {
   stderr?: (line: string) => void;
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
+  maxConcurrency?: number;
 }
 
 type JsonRpcId = string | number | null;
@@ -67,6 +71,15 @@ function redactUnknown(value: unknown, secret: string): unknown {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isJsonRpcResponseMessage(value: unknown): boolean {
+  return (
+    isPlainObject(value) &&
+    typeof value["method"] !== "string" &&
+    (Object.prototype.hasOwnProperty.call(value, "result") ||
+      Object.prototype.hasOwnProperty.call(value, "error"))
+  );
 }
 
 function sanitizeOutgoingMessage(message: unknown, secret: string): unknown {
@@ -199,6 +212,12 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     throw new Error("timeoutMs must be a positive finite number.");
   }
 
+  const maxConcurrency =
+    options.maxConcurrency ?? DEFAULT_MCP_PROXY_MAX_CONCURRENCY;
+  if (!Number.isInteger(maxConcurrency) || maxConcurrency < 1) {
+    throw new Error("maxConcurrency must be a positive integer.");
+  }
+
   const protocolVersion = options.protocolVersion ?? MCP_PROTOCOL_VERSION;
   const input = options.input ?? process.stdin;
   const stdout =
@@ -214,6 +233,46 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
   const fetchImpl = options.fetch ?? globalThis.fetch;
 
   let sessionId: string | undefined;
+  let sessionGeneration = 0;
+
+  const resetSession = (): {
+    sentSessionId: undefined;
+    sentGeneration: number;
+  } => {
+    sessionId = undefined;
+    sessionGeneration += 1;
+    return { sentSessionId: undefined, sentGeneration: sessionGeneration };
+  };
+
+  const captureSession = (): {
+    sentSessionId: string | undefined;
+    sentGeneration: number;
+  } => ({
+    sentSessionId: sessionId,
+    sentGeneration: sessionGeneration,
+  });
+
+  const applySessionFromResponse = (
+    status: number,
+    returnedSessionId: string | undefined,
+    sentSessionId: string | undefined,
+    sentGeneration: number
+  ): void => {
+    if (status === 404) {
+      if (
+        sentSessionId !== undefined &&
+        sessionGeneration === sentGeneration &&
+        sessionId === sentSessionId
+      ) {
+        sessionId = undefined;
+        sessionGeneration += 1;
+      }
+      return;
+    }
+    if (returnedSessionId && sessionGeneration === sentGeneration) {
+      sessionId = returnedSessionId;
+    }
+  };
 
   const emitError = (id: JsonRpcId, code: number, message: string): void => {
     stdout(
@@ -231,7 +290,8 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
   const consumeSseStream = async (
     body: ReadableStream<Uint8Array>,
     hasRequestId: boolean,
-    requestId: JsonRpcId | undefined
+    requestId: JsonRpcId | undefined,
+    isClientResponseLane = false
   ): Promise<void> => {
     const reader = body.getReader();
     const decoder = new StringDecoder("utf8");
@@ -250,6 +310,15 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
       }
       try {
         const parsed = JSON.parse(payload) as unknown;
+        if (isClientResponseLane && isJsonRpcResponseMessage(parsed)) {
+          stderr(
+            `[mcp-proxy] Ignoring upstream JSON-RPC response to client response: ${redactSecrets(
+              JSON.stringify(sanitizeOutgoingMessage(parsed, apiKey)),
+              apiKey
+            )}`
+          );
+          return;
+        }
         stdout(JSON.stringify(sanitizeOutgoingMessage(parsed, apiKey)));
         emittedCount++;
       } catch (err) {
@@ -303,10 +372,18 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     }
   };
 
-  const processLine = async (rawLine: string): Promise<void> => {
+  interface ParsedIncomingLine {
+    parsed: Record<string, unknown>;
+    hasRequestId: boolean;
+    requestId: JsonRpcId | undefined;
+    isInitialize: boolean;
+    isClientRequest: boolean;
+  }
+
+  const parseIncomingLine = (rawLine: string): ParsedIncomingLine | null => {
     const trimmed = rawLine.trim();
     if (trimmed.length === 0) {
-      return;
+      return null;
     }
 
     let parsed: unknown;
@@ -316,13 +393,13 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
       const errMsg = err instanceof Error ? err.message : String(err);
       stderr(`[mcp-proxy] Invalid JSON input: ${redactSecrets(errMsg, apiKey)}`);
       emitError(null, -32700, "Parse error: invalid JSON input");
-      return;
+      return null;
     }
 
     if (!isPlainObject(parsed)) {
       stderr("[mcp-proxy] Invalid JSON-RPC message: expected a JSON object");
       emitError(null, -32600, "Invalid Request: expected a JSON-RPC object");
-      return;
+      return null;
     }
 
     const hasOwnId = Object.prototype.hasOwnProperty.call(parsed, "id");
@@ -336,7 +413,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     if (!isValidId) {
       stderr("[mcp-proxy] Invalid JSON-RPC id type");
       emitError(null, -32600, "Invalid Request: id must be string, number, or null");
-      return;
+      return null;
     }
 
     const hasRequestId = hasOwnId && rawId !== undefined;
@@ -355,8 +432,28 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
         -32600,
         "Invalid Request: missing method"
       );
-      return;
+      return null;
     }
+
+    return {
+      parsed,
+      hasRequestId,
+      requestId,
+      isInitialize: parsed["method"] === "initialize",
+      isClientRequest: hasRequestId && hasMethod,
+    };
+  };
+
+  const dispatchParsedLine = async (
+    item: ParsedIncomingLine,
+    sentSessionId: string | undefined,
+    sentGeneration: number
+  ): Promise<void> => {
+    const { parsed, hasRequestId, requestId, isClientRequest } = item;
+    // Only client requests expect a JSON-RPC reply on stdout; client responses
+    // belong to the server's id space, so upstream errors go to stderr only.
+    const expectsReply = isClientRequest;
+    const isClientResponseLane = hasRequestId && !isClientRequest;
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${apiKey}`,
@@ -364,8 +461,8 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
       Accept: "application/json, text/event-stream",
       "MCP-Protocol-Version": protocolVersion,
     };
-    if (sessionId) {
-      headers["Mcp-Session-Id"] = sessionId;
+    if (sentSessionId) {
+      headers["Mcp-Session-Id"] = sentSessionId;
     }
 
     const controller = new AbortController();
@@ -380,9 +477,12 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
       });
 
       const returnedSessionId = response.headers.get("mcp-session-id")?.trim();
-      if (returnedSessionId) {
-        sessionId = returnedSessionId;
-      }
+      applySessionFromResponse(
+        response.status,
+        returnedSessionId,
+        sentSessionId,
+        sentGeneration
+      );
 
       const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
 
@@ -392,7 +492,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
         stderr(
           `[mcp-proxy] Upstream HTTP ${response.status}${detail ? `: ${detail}` : ""}`
         );
-        if (hasRequestId) {
+        if (expectsReply) {
           const forwarded = tryExtractJsonRpcError(rawText, requestId!, apiKey);
           if (forwarded) {
             stdout(JSON.stringify(forwarded));
@@ -416,7 +516,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
 
       if (contentType.includes("text/event-stream")) {
         if (!response.body) {
-          if (hasRequestId) {
+          if (expectsReply) {
             emitError(
               requestId!,
               -32603,
@@ -425,7 +525,12 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
           }
           return;
         }
-        await consumeSseStream(response.body, hasRequestId, requestId);
+        await consumeSseStream(
+          response.body,
+          expectsReply,
+          requestId,
+          isClientResponseLane
+        );
         return;
       }
 
@@ -442,7 +547,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
         stderr(
           `[mcp-proxy] Invalid JSON in upstream response: ${redactSecrets(errMsg, apiKey)}`
         );
-        if (hasRequestId) {
+        if (expectsReply) {
           emitError(
             requestId!,
             -32603,
@@ -452,6 +557,15 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
         return;
       }
 
+      if (isClientResponseLane && isJsonRpcResponseMessage(jsonBody)) {
+        stderr(
+          `[mcp-proxy] Ignoring upstream JSON-RPC response to client response: ${redactSecrets(
+            JSON.stringify(sanitizeOutgoingMessage(jsonBody, apiKey)),
+            apiKey
+          )}`
+        );
+        return;
+      }
       stdout(JSON.stringify(sanitizeOutgoingMessage(jsonBody, apiKey)));
     } catch (err) {
       const errMsg = redactSecrets(
@@ -459,7 +573,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
         apiKey
       );
       stderr(`[mcp-proxy] Upstream request failed: ${errMsg}`);
-      if (hasRequestId) {
+      if (expectsReply) {
         emitError(requestId!, -32603, `Upstream request failed: ${errMsg}`);
       }
     } finally {
@@ -467,28 +581,235 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     }
   };
 
+  interface QueuedTask {
+    item: ParsedIncomingLine;
+    sentSessionId: string | undefined;
+    sentGeneration: number;
+  }
+
+  const maxPendingQueue = Math.max(
+    maxConcurrency * DEFAULT_MAX_PENDING_QUEUE_MULTIPLIER,
+    16
+  );
+  const activeTasks = new Set<Promise<void>>();
+  const controlTasks = new Set<Promise<void>>();
+  const responseTasks = new Set<Promise<void>>();
+  const pendingQueue: QueuedTask[] = [];
+  const controlQueue: QueuedTask[] = [];
+  const responseQueue: QueuedTask[] = [];
+
+  const pumpPendingQueue = (): void => {
+    while (activeTasks.size < maxConcurrency && pendingQueue.length > 0) {
+      const next = pendingQueue.shift()!;
+      launchActiveTask(next);
+    }
+  };
+
+  const pumpControlQueue = (): void => {
+    while (
+      controlTasks.size < DEFAULT_MAX_CONTROL_CONCURRENCY &&
+      controlQueue.length > 0
+    ) {
+      const next = controlQueue.shift()!;
+      launchControlTask(next);
+    }
+  };
+
+  const pumpResponseQueue = (): void => {
+    while (
+      responseTasks.size < DEFAULT_MAX_CONTROL_CONCURRENCY &&
+      responseQueue.length > 0
+    ) {
+      const next = responseQueue.shift()!;
+      launchResponseTask(next);
+    }
+  };
+
+  const launchActiveTask = (task: QueuedTask): void => {
+    const wrapped = dispatchParsedLine(
+      task.item,
+      task.sentSessionId,
+      task.sentGeneration
+    )
+      .catch(() => undefined)
+      .finally(() => {
+        activeTasks.delete(wrapped);
+        pumpPendingQueue();
+      });
+    activeTasks.add(wrapped);
+  };
+
+  const launchResponseTask = (task: QueuedTask): void => {
+    const wrapped = dispatchParsedLine(
+      task.item,
+      task.sentSessionId,
+      task.sentGeneration
+    )
+      .catch(() => undefined)
+      .finally(() => {
+        responseTasks.delete(wrapped);
+        pumpResponseQueue();
+      });
+    responseTasks.add(wrapped);
+  };
+
+  const launchControlTask = (task: QueuedTask): void => {
+    const wrapped = dispatchParsedLine(
+      task.item,
+      task.sentSessionId,
+      task.sentGeneration
+    )
+      .catch(() => undefined)
+      .finally(() => {
+        controlTasks.delete(wrapped);
+        pumpControlQueue();
+      });
+    controlTasks.add(wrapped);
+  };
+
+  const handleLine = async (rawLine: string): Promise<void> => {
+    const item = parseIncomingLine(rawLine);
+    if (!item) {
+      return;
+    }
+    const method = item.parsed["method"];
+    const { sentSessionId, sentGeneration } = item.isInitialize
+      ? resetSession()
+      : captureSession();
+
+    // Run initialize and notifications/initialized inline so lifecycle ordering
+    // is preserved and they never block behind saturated ordinary worker slots.
+    if (item.isInitialize || method === "notifications/initialized") {
+      await dispatchParsedLine(item, sentSessionId, sentGeneration);
+      return;
+    }
+
+    const task: QueuedTask = { item, sentSessionId, sentGeneration };
+
+    // Reserve a dedicated lane for notifications/cancelled so cancellations are
+    // forwarded immediately even when all ordinary concurrency slots are busy.
+    // If the target request is still waiting in the local queue, drop it here
+    // instead of sending a cancel for an ID upstream has never seen.
+    if (method === "notifications/cancelled") {
+      const params = item.parsed["params"];
+      const cancelId = isPlainObject(params) ? params["requestId"] : undefined;
+      if (typeof cancelId === "string" || typeof cancelId === "number") {
+        let droppedQueued = false;
+        for (let i = pendingQueue.length - 1; i >= 0; i--) {
+          const candidate = pendingQueue[i]!;
+          if (
+            candidate.item.isClientRequest &&
+            candidate.item.requestId === cancelId
+          ) {
+            pendingQueue.splice(i, 1);
+            droppedQueued = true;
+          }
+        }
+        if (droppedQueued) {
+          return;
+        }
+      }
+      // Never block the stdin reader on control slots so bursts of cancels
+      // cannot stall initialize or client responses.
+      if (controlTasks.size < DEFAULT_MAX_CONTROL_CONCURRENCY) {
+        launchControlTask(task);
+      } else if (controlQueue.length < maxPendingQueue) {
+        controlQueue.push(task);
+      } else {
+        stderr("[mcp-proxy] Control queue full; dropping excess cancellation");
+      }
+      return;
+    }
+
+    // Route client responses (replying to server-initiated requests) on a
+    // dedicated lane with non-blocking backlog so they never collide with
+    // ordinary queue overflow or stall cancellations/initialize.
+    if (item.hasRequestId && !item.isClientRequest) {
+      if (responseTasks.size < DEFAULT_MAX_CONTROL_CONCURRENCY) {
+        launchResponseTask(task);
+      } else if (responseQueue.length < maxPendingQueue) {
+        responseQueue.push(task);
+      } else {
+        stderr("[mcp-proxy] Client response queue full; dropping excess response");
+      }
+      return;
+    }
+
+    if (activeTasks.size < maxConcurrency) {
+      launchActiveTask(task);
+      return;
+    }
+
+    // Never block the stdin reader when the pending queue is full, so later
+    // notifications/cancelled and initialize messages are always ingested.
+    if (pendingQueue.length >= maxPendingQueue) {
+      stderr("[mcp-proxy] Pending queue full; rejecting excess request");
+      if (item.isClientRequest) {
+        emitError(
+          item.requestId!,
+          -32000,
+          "Upstream MCP proxy pending queue is full; retry later."
+        );
+      }
+      return;
+    }
+    pendingQueue.push(task);
+  };
+
   const inputDecoder = new StringDecoder("utf8");
   let inputBuffer = "";
 
-  for await (const chunk of input) {
-    if (typeof chunk === "string") {
-      inputBuffer += chunk;
-    } else if (Buffer.isBuffer(chunk)) {
-      inputBuffer += inputDecoder.write(chunk);
-    } else {
-      inputBuffer += inputDecoder.write(Buffer.from(chunk as Uint8Array));
+  try {
+    for await (const chunk of input) {
+      if (typeof chunk === "string") {
+        inputBuffer += chunk;
+      } else if (Buffer.isBuffer(chunk)) {
+        inputBuffer += inputDecoder.write(chunk);
+      } else {
+        inputBuffer += inputDecoder.write(Buffer.from(chunk as Uint8Array));
+      }
+
+      const { lines, rest } = drainLines(inputBuffer, false);
+      inputBuffer = rest;
+      for (const line of lines) {
+        await handleLine(line);
+      }
     }
 
-    const { lines, rest } = drainLines(inputBuffer, false);
-    inputBuffer = rest;
+    inputBuffer += inputDecoder.end();
+    const { lines } = drainLines(inputBuffer, true);
     for (const line of lines) {
-      await processLine(line);
+      await handleLine(line);
     }
+  } catch (err) {
+    // Discard queued work immediately on reader failure so completion
+    // callbacks cannot launch side-effecting requests during teardown.
+    pendingQueue.length = 0;
+    controlQueue.length = 0;
+    responseQueue.length = 0;
+    await Promise.allSettled([
+      ...Array.from(activeTasks),
+      ...Array.from(controlTasks),
+      ...Array.from(responseTasks),
+    ]);
+    throw err;
   }
 
-  inputBuffer += inputDecoder.end();
-  const { lines } = drainLines(inputBuffer, true);
-  for (const line of lines) {
-    await processLine(line);
+  while (
+    activeTasks.size > 0 ||
+    controlTasks.size > 0 ||
+    responseTasks.size > 0 ||
+    pendingQueue.length > 0 ||
+    controlQueue.length > 0 ||
+    responseQueue.length > 0
+  ) {
+    pumpPendingQueue();
+    pumpControlQueue();
+    pumpResponseQueue();
+    await Promise.all([
+      ...Array.from(activeTasks),
+      ...Array.from(controlTasks),
+      ...Array.from(responseTasks),
+    ]);
   }
 }

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import threading
 import time
 from typing import Any, Callable, Mapping, Sequence
 
@@ -150,16 +151,48 @@ class DosLawMcpClient:
         self._transport = transport or _default_transport
         self._next_id = 1
         self._session_id: str | None = None
+        self._session_generation = 0
+        self._session_lock = threading.Lock()
 
-    def _build_headers(self) -> dict[str, str]:
+    def _reset_session(self) -> tuple[str | None, int]:
+        with self._session_lock:
+            self._session_id = None
+            self._session_generation += 1
+            return None, self._session_generation
+
+    def _capture_session(self) -> tuple[str | None, int]:
+        with self._session_lock:
+            return self._session_id, self._session_generation
+
+    def _apply_session_from_response(
+        self,
+        status: int,
+        returned_session: str,
+        sent_session_id: str | None,
+        sent_generation: int,
+    ) -> None:
+        with self._session_lock:
+            if status == 404:
+                if (
+                    sent_session_id is not None
+                    and self._session_generation == sent_generation
+                    and self._session_id == sent_session_id
+                ):
+                    self._session_id = None
+                    self._session_generation += 1
+                return
+            if returned_session and self._session_generation == sent_generation:
+                self._session_id = returned_session
+
+    def _build_headers(self, sent_session_id: str | None = None) -> dict[str, str]:
         headers: dict[str, str] = {
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
             "MCP-Protocol-Version": self._protocol_version,
         }
-        if self._session_id:
-            headers["Mcp-Session-Id"] = self._session_id
+        if sent_session_id:
+            headers["Mcp-Session-Id"] = sent_session_id
         return headers
 
     def _notify(self, method: str, params: Mapping[str, Any] | None = None) -> None:
@@ -170,16 +203,19 @@ class DosLawMcpClient:
         if params is not None:
             envelope["params"] = dict(params)
 
+        sent_session_id, sent_generation = self._capture_session()
         response = self._transport(
             "POST",
             self._endpoint,
-            self._build_headers(),
+            self._build_headers(sent_session_id),
             json.dumps(envelope).encode("utf-8"),
             self._timeout,
         )
         lower_headers = {k.lower(): v for k, v in response.headers.items()}
-        if "mcp-session-id" in lower_headers:
-            self._session_id = lower_headers["mcp-session-id"]
+        returned_session = str(lower_headers.get("mcp-session-id", "")).strip()
+        self._apply_session_from_response(
+            response.status, returned_session, sent_session_id, sent_generation
+        )
 
         if response.status < 200 or response.status >= 300:
             raw_text = response.body.decode("utf-8", errors="replace")
@@ -204,19 +240,28 @@ class DosLawMcpClient:
             envelope["params"] = dict(params)
         encoded_body = json.dumps(envelope).encode("utf-8")
 
+        # Reset once per logical initialize call so retries never clear a newer
+        # session started concurrently by another initialize.
+        init_session = self._reset_session() if method == "initialize" else None
+
         attempt = 0
         while True:
+            sent_session_id, sent_generation = (
+                init_session if init_session is not None else self._capture_session()
+            )
             response = self._transport(
                 "POST",
                 self._endpoint,
-                self._build_headers(),
+                self._build_headers(sent_session_id),
                 encoded_body,
                 self._timeout,
             )
 
             lower_headers = {k.lower(): v for k, v in response.headers.items()}
-            if "mcp-session-id" in lower_headers:
-                self._session_id = lower_headers["mcp-session-id"]
+            returned_session = str(lower_headers.get("mcp-session-id", "")).strip()
+            self._apply_session_from_response(
+                response.status, returned_session, sent_session_id, sent_generation
+            )
 
             raw_text = response.body.decode("utf-8")
             content_type = lower_headers.get("content-type", "")

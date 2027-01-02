@@ -1,4 +1,5 @@
 import json
+import threading
 import unittest
 from typing import Any, Mapping
 
@@ -321,6 +322,181 @@ class DosLawMcpClientTests(unittest.TestCase):
             },
         )
         self.assertEqual(tool_args[1], {"query": "thuế"})
+
+    def test_resets_session_before_initialize_and_on_404_ignoring_stale_responses(
+        self,
+    ) -> None:
+        seen_sessions: dict[int, str | None] = {}
+        seen_lock = threading.Lock()
+        stale_started = threading.Event()
+        release_stale = threading.Event()
+        init_count = 0
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal init_count
+            assert body is not None
+            payload = json.loads(body.decode("utf-8"))
+            req_method = payload["method"]
+            if req_method != "notifications/initialized":
+                with seen_lock:
+                    seen_sessions[payload["id"]] = headers.get("Mcp-Session-Id")
+            if req_method == "initialize":
+                init_count += 1
+                sid = "sess-1" if init_count == 1 else "sess-2"
+                return HttpResponse(
+                    status=200,
+                    headers={
+                        "content-type": "application/json",
+                        "mcp-session-id": sid,
+                    },
+                    body=json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": payload["id"],
+                            "result": {"protocolVersion": MCP_PROTOCOL_VERSION},
+                        }
+                    ).encode("utf-8"),
+                )
+            if req_method == "notifications/initialized":
+                return HttpResponse(status=202, headers={}, body=b"")
+            if payload["id"] == 2:
+                stale_started.set()
+                release_stale.wait(timeout=3.0)
+                return HttpResponse(
+                    status=200,
+                    headers={
+                        "content-type": "application/json",
+                        "mcp-session-id": "sess-1",
+                    },
+                    body=json.dumps(
+                        {"jsonrpc": "2.0", "id": 2, "result": {"stale": True}}
+                    ).encode("utf-8"),
+                )
+            if payload["id"] == 3:
+                return HttpResponse(
+                    status=404,
+                    headers={"mcp-session-id": "sess-1"},
+                    body=b"session expired",
+                )
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": payload["id"], "result": {"ok": True}}
+                ).encode("utf-8"),
+            )
+
+        mcp = DosLawMcpClient("dos_sk_test_key", transport=transport)
+        mcp.initialize()  # id: 1
+
+        stale_thread = threading.Thread(target=mcp.ping, daemon=True)  # id: 2
+        stale_thread.start()
+        self.assertTrue(stale_started.wait(timeout=2.0))
+
+        with self.assertRaisesRegex(RuntimeError, "MCP HTTP 404"):
+            mcp.ping()  # id: 3 clears sess-1
+
+        release_stale.set()
+        stale_thread.join(timeout=3.0)
+        self.assertFalse(stale_thread.is_alive())
+
+        mcp.ping()  # id: 4 must carry NO Mcp-Session-Id
+        mcp.initialize()  # id: 5 must carry NO Mcp-Session-Id and store sess-2
+        mcp.ping()  # id: 6 must carry sess-2
+
+        self.assertIsNone(seen_sessions[1])
+        self.assertEqual(seen_sessions[2], "sess-1")
+        self.assertEqual(seen_sessions[3], "sess-1")
+        self.assertIsNone(seen_sessions[4])
+        self.assertIsNone(seen_sessions[5])
+        self.assertEqual(seen_sessions[6], "sess-2")
+
+    def test_older_initialize_retry_does_not_reset_newer_session(self) -> None:
+        seen_sessions: dict[int, str | None] = {}
+        init_a_backoff = threading.Event()
+        release_retry = threading.Event()
+        init_a_attempts = 0
+        state_lock = threading.Lock()
+
+        def sleep_fn(_delay: float) -> None:
+            init_a_backoff.set()
+            release_retry.wait(timeout=2.0)
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal init_a_attempts
+            assert body is not None
+            payload = json.loads(body.decode("utf-8"))
+            req_method = payload["method"]
+            if req_method != "notifications/initialized":
+                with state_lock:
+                    seen_sessions[payload["id"]] = headers.get("Mcp-Session-Id")
+            if payload.get("id") == 1:
+                init_a_attempts += 1
+                if init_a_attempts == 1:
+                    return HttpResponse(status=503, headers={}, body=b"busy")
+                return HttpResponse(status=500, headers={}, body=b"still busy")
+            if payload.get("id") == 2:
+                return HttpResponse(
+                    status=200,
+                    headers={
+                        "content-type": "application/json",
+                        "mcp-session-id": "sess-B",
+                    },
+                    body=json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 2,
+                            "result": {"protocolVersion": MCP_PROTOCOL_VERSION},
+                        }
+                    ).encode("utf-8"),
+                )
+            if req_method == "notifications/initialized":
+                return HttpResponse(status=202, headers={}, body=b"")
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": payload["id"], "result": {"ok": True}}
+                ).encode("utf-8"),
+            )
+
+        mcp = DosLawMcpClient(
+            "dos_sk_test_key",
+            max_retries=1,
+            sleep=sleep_fn,
+            transport=transport,
+        )
+        errors: list[BaseException] = []
+
+        def run_init_a() -> None:
+            try:
+                mcp.initialize()
+            except BaseException as exc:
+                errors.append(exc)
+
+        thread_a = threading.Thread(target=run_init_a, daemon=True)
+        thread_a.start()
+        self.assertTrue(init_a_backoff.wait(timeout=2.0))
+
+        mcp.initialize()  # id: 2 stores sess-B
+        release_retry.set()
+        thread_a.join(timeout=2.0)
+        self.assertEqual(len(errors), 1)
+
+        mcp.ping()  # id: 3 must STILL carry sess-B
+        self.assertEqual(seen_sessions[3], "sess-B")
 
 
 if __name__ == "__main__":

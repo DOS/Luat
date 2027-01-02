@@ -212,6 +212,7 @@ export class DosLawMcpClient {
   private readonly fetchImpl: typeof globalThis.fetch;
   private nextId = 1;
   private sessionId?: string;
+  private sessionGeneration = 0;
 
   constructor(options: DosLawMcpClientOptions) {
     if (!options.apiKey) {
@@ -236,15 +237,56 @@ export class DosLawMcpClient {
     this.fetchImpl = options.fetch ?? globalThis.fetch;
   }
 
-  private buildHeaders(): Record<string, string> {
+  private resetSession(): {
+    sentSessionId: undefined;
+    sentGeneration: number;
+  } {
+    this.sessionId = undefined;
+    this.sessionGeneration += 1;
+    return { sentSessionId: undefined, sentGeneration: this.sessionGeneration };
+  }
+
+  private captureSession(): {
+    sentSessionId: string | undefined;
+    sentGeneration: number;
+  } {
+    return {
+      sentSessionId: this.sessionId,
+      sentGeneration: this.sessionGeneration,
+    };
+  }
+
+  private applySessionFromResponse(
+    status: number,
+    returnedSessionId: string | undefined,
+    sentSessionId: string | undefined,
+    sentGeneration: number
+  ): void {
+    if (status === 404) {
+      if (
+        sentSessionId !== undefined &&
+        this.sessionGeneration === sentGeneration &&
+        this.sessionId === sentSessionId
+      ) {
+        this.sessionId = undefined;
+        this.sessionGeneration += 1;
+      }
+      return;
+    }
+    if (returnedSessionId && this.sessionGeneration === sentGeneration) {
+      this.sessionId = returnedSessionId;
+    }
+  }
+
+  private buildHeaders(sentSessionId?: string): Record<string, string> {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.apiKey}`,
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
       "MCP-Protocol-Version": this.protocolVersion,
     };
-    if (this.sessionId) {
-      headers["Mcp-Session-Id"] = this.sessionId;
+    if (sentSessionId) {
+      headers["Mcp-Session-Id"] = sentSessionId;
     }
     return headers;
   }
@@ -253,13 +295,14 @@ export class DosLawMcpClient {
     method: string,
     params?: Record<string, unknown>
   ): Promise<void> {
+    const { sentSessionId, sentGeneration } = this.captureSession();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
     try {
       const response = await this.fetchImpl(this.endpoint, {
         method: "POST",
-        headers: this.buildHeaders(),
+        headers: this.buildHeaders(sentSessionId),
         body: JSON.stringify({
           jsonrpc: "2.0",
           method,
@@ -268,10 +311,13 @@ export class DosLawMcpClient {
         signal: controller.signal,
       });
 
-      const returnedSessionId = response.headers.get("mcp-session-id");
-      if (returnedSessionId) {
-        this.sessionId = returnedSessionId;
-      }
+      const returnedSessionId = response.headers.get("mcp-session-id")?.trim();
+      this.applySessionFromResponse(
+        response.status,
+        returnedSessionId,
+        sentSessionId,
+        sentGeneration
+      );
 
       if (!response.ok) {
         const rawText = await response.text();
@@ -295,7 +341,14 @@ export class DosLawMcpClient {
       ...(params !== undefined ? { params } : {}),
     });
 
+    // Reset once per logical initialize call so retries never clear a newer
+    // session started concurrently by another initialize.
+    const initSession =
+      method === "initialize" ? this.resetSession() : undefined;
+
     for (let attempt = 0; ; attempt++) {
+      const { sentSessionId, sentGeneration } =
+        initSession ?? this.captureSession();
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
@@ -304,18 +357,22 @@ export class DosLawMcpClient {
       try {
         response = await this.fetchImpl(this.endpoint, {
           method: "POST",
-          headers: this.buildHeaders(),
+          headers: this.buildHeaders(sentSessionId),
           body: payload,
           signal: controller.signal,
         });
+        // Apply guarded session update immediately before reading the body so
+        // an HTTP 404 still clears the expired session if body reading fails.
+        const returnedSessionId = response.headers.get("mcp-session-id")?.trim();
+        this.applySessionFromResponse(
+          response.status,
+          returnedSessionId,
+          sentSessionId,
+          sentGeneration
+        );
         rawText = await response.text();
       } finally {
         clearTimeout(timer);
-      }
-
-      const returnedSessionId = response.headers.get("mcp-session-id");
-      if (returnedSessionId) {
-        this.sessionId = returnedSessionId;
       }
 
       const contentType = response.headers.get("content-type") ?? "";
