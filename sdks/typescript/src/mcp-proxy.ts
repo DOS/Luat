@@ -83,6 +83,12 @@ function isJsonRpcResponseMessage(value: unknown): boolean {
 }
 
 function sanitizeOutgoingMessage(message: unknown, secret: string): unknown {
+  return Array.isArray(message)
+    ? message.map((entry) => sanitizeOutgoingEntry(entry, secret))
+    : sanitizeOutgoingEntry(message, secret);
+}
+
+function sanitizeOutgoingEntry(message: unknown, secret: string): unknown {
   if (!isPlainObject(message) || message["error"] === undefined) {
     return message;
   }
@@ -287,6 +293,37 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     );
   };
 
+  // Writes a sanitized upstream message (or batch) to stdout and returns whether
+  // it was written. On the client-response lane, JSON-RPC responses go to stderr
+  // instead because their ids belong to the server and could collide with client
+  // request ids.
+  const forwardUpstreamMessage = (
+    message: unknown,
+    isClientResponseLane: boolean
+  ): boolean => {
+    let outgoing = sanitizeOutgoingMessage(message, apiKey);
+    if (isClientResponseLane) {
+      const isBatch = Array.isArray(outgoing);
+      const entries: unknown[] = Array.isArray(outgoing) ? outgoing : [outgoing];
+      const ignored = entries.filter(isJsonRpcResponseMessage);
+      if (ignored.length > 0) {
+        stderr(
+          `[mcp-proxy] Ignoring upstream JSON-RPC response to client response: ${redactSecrets(
+            JSON.stringify(isBatch ? ignored : ignored[0]),
+            apiKey
+          )}`
+        );
+        const kept = entries.filter((entry) => !isJsonRpcResponseMessage(entry));
+        if (kept.length === 0) {
+          return false;
+        }
+        outgoing = kept;
+      }
+    }
+    stdout(JSON.stringify(outgoing));
+    return true;
+  };
+
   const consumeSseStream = async (
     body: ReadableStream<Uint8Array>,
     hasRequestId: boolean,
@@ -310,17 +347,9 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
       }
       try {
         const parsed = JSON.parse(payload) as unknown;
-        if (isClientResponseLane && isJsonRpcResponseMessage(parsed)) {
-          stderr(
-            `[mcp-proxy] Ignoring upstream JSON-RPC response to client response: ${redactSecrets(
-              JSON.stringify(sanitizeOutgoingMessage(parsed, apiKey)),
-              apiKey
-            )}`
-          );
-          return;
+        if (forwardUpstreamMessage(parsed, isClientResponseLane)) {
+          emittedCount++;
         }
-        stdout(JSON.stringify(sanitizeOutgoingMessage(parsed, apiKey)));
-        emittedCount++;
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
         stderr(
@@ -557,16 +586,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
         return;
       }
 
-      if (isClientResponseLane && isJsonRpcResponseMessage(jsonBody)) {
-        stderr(
-          `[mcp-proxy] Ignoring upstream JSON-RPC response to client response: ${redactSecrets(
-            JSON.stringify(sanitizeOutgoingMessage(jsonBody, apiKey)),
-            apiKey
-          )}`
-        );
-        return;
-      }
-      stdout(JSON.stringify(sanitizeOutgoingMessage(jsonBody, apiKey)));
+      forwardUpstreamMessage(jsonBody, isClientResponseLane);
     } catch (err) {
       const errMsg = redactSecrets(
         err instanceof Error ? err.message : String(err),

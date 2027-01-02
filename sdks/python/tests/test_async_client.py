@@ -1485,6 +1485,166 @@ class AsyncDosLawMcpClientTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(tool_args[1], {"query": "thuế"})
 
+    async def test_resets_session_before_initialize_and_on_404_ignoring_stale_responses(
+        self,
+    ) -> None:
+        seen_sessions: dict[int, str | None] = {}
+        stale_started = asyncio.Event()
+        release_stale = asyncio.Event()
+        init_count = 0
+
+        async def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal init_count
+            assert body is not None
+            payload = json.loads(body.decode("utf-8"))
+            if payload["method"] == "notifications/initialized":
+                return HttpResponse(status=202, headers={}, body=b"")
+            req_id = payload["id"]
+            seen_sessions[req_id] = headers.get("Mcp-Session-Id")
+            response_headers = {"content-type": "application/json"}
+            if payload["method"] == "initialize":
+                init_count += 1
+                response_headers["mcp-session-id"] = f"sess-{init_count}"
+            elif req_id == 2:
+                stale_started.set()
+                await release_stale.wait()
+                response_headers["mcp-session-id"] = "sess-1"
+            elif req_id == 3:
+                return HttpResponse(
+                    status=404,
+                    headers={"mcp-session-id": "sess-1"},
+                    body=b"session expired",
+                )
+            return HttpResponse(
+                status=200,
+                headers=response_headers,
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": req_id, "result": {}}
+                ).encode("utf-8"),
+            )
+
+        mcp = AsyncDosLawMcpClient("dos_sk_test_key", transport=transport)
+        await mcp.initialize()  # id: 1
+        stale_task = asyncio.create_task(mcp.ping())  # id: 2
+        await asyncio.wait_for(stale_started.wait(), timeout=2.0)
+        with self.assertRaisesRegex(RuntimeError, "MCP HTTP 404"):
+            await mcp.ping()  # id: 3 clears sess-1
+        release_stale.set()
+        await asyncio.wait_for(stale_task, timeout=2.0)
+
+        await mcp.ping()  # id: 4 must not revive sess-1 from the stale response
+        await mcp.initialize()  # id: 5 stores sess-2
+        await mcp.ping()  # id: 6
+        await mcp.initialize()  # id: 7 must not send sess-2
+
+        self.assertEqual(
+            seen_sessions,
+            {1: None, 2: "sess-1", 3: "sess-1", 4: None, 5: None, 6: "sess-2", 7: None},
+        )
+
+    async def test_notification_404_resets_session(self) -> None:
+        seen_sessions: list[tuple[str, str | None]] = []
+
+        async def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            assert body is not None
+            payload = json.loads(body.decode("utf-8"))
+            seen_sessions.append((payload["method"], headers.get("Mcp-Session-Id")))
+            if payload["method"] == "notifications/initialized":
+                return HttpResponse(
+                    status=404, headers={"mcp-session-id": "sess-1"}, body=b"expired"
+                )
+            response_headers = {"content-type": "application/json"}
+            if payload["method"] == "initialize":
+                response_headers["mcp-session-id"] = "sess-1"
+            return HttpResponse(
+                status=200,
+                headers=response_headers,
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": payload["id"], "result": {}}
+                ).encode("utf-8"),
+            )
+
+        mcp = AsyncDosLawMcpClient("dos_sk_test_key", transport=transport)
+        with self.assertRaisesRegex(RuntimeError, "MCP notification HTTP 404"):
+            await mcp.initialize()
+        await mcp.ping()
+
+        self.assertEqual(
+            seen_sessions,
+            [
+                ("initialize", None),
+                ("notifications/initialized", "sess-1"),
+                ("ping", None),
+            ],
+        )
+
+    async def test_older_initialize_retry_does_not_reset_newer_session(self) -> None:
+        seen_sessions: list[tuple[int, str | None]] = []
+        backoff_started = asyncio.Event()
+        release_retry = asyncio.Event()
+
+        async def async_sleep(_delay: float) -> None:
+            backoff_started.set()
+            await release_retry.wait()
+
+        async def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            assert body is not None
+            payload = json.loads(body.decode("utf-8"))
+            if payload["method"] == "notifications/initialized":
+                return HttpResponse(status=202, headers={}, body=b"")
+            req_id = payload["id"]
+            seen_sessions.append((req_id, headers.get("Mcp-Session-Id")))
+            if req_id == 1:
+                return HttpResponse(
+                    status=503, headers={"mcp-session-id": "sess-A"}, body=b"busy"
+                )
+            return HttpResponse(
+                status=200,
+                headers={
+                    "content-type": "application/json",
+                    "mcp-session-id": "sess-B",
+                },
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": req_id, "result": {}}
+                ).encode("utf-8"),
+            )
+
+        mcp = AsyncDosLawMcpClient(
+            "dos_sk_test_key",
+            max_retries=1,
+            async_sleep=async_sleep,
+            transport=transport,
+        )
+        init_a = asyncio.create_task(mcp.initialize())  # id: 1
+        await asyncio.wait_for(backoff_started.wait(), timeout=2.0)
+        await mcp.initialize()  # id: 2 stores sess-B
+        release_retry.set()
+        with self.assertRaisesRegex(RuntimeError, "MCP HTTP 503"):
+            await asyncio.wait_for(init_a, timeout=2.0)
+        await mcp.ping()  # id: 3 must still carry sess-B
+
+        self.assertEqual(
+            seen_sessions, [(1, None), (2, None), (1, None), (3, "sess-B")]
+        )
+
 
 class AsyncExecuteLawToolTests(unittest.IsolatedAsyncioTestCase):
     async def test_executes_all_11_tools_filters_and_strips_tenant_org_id(self) -> None:

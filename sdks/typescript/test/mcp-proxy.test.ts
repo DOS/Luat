@@ -1296,6 +1296,75 @@ describe("dos-law-check mcp-proxy", () => {
     assert.equal(err.length, 2);
   });
 
+  const runBatchProxy = async (
+    incoming: Record<string, unknown>,
+    batch: unknown[],
+    sse: boolean
+  ): Promise<{ out: unknown[]; err: string[] }> => {
+    const out: unknown[] = [];
+    const err: string[] = [];
+    const input = new PassThrough();
+    input.end(`${JSON.stringify(incoming)}\n`);
+    const raw = JSON.stringify(batch);
+    await runMcpProxy({
+      apiKey: "dos_sk_mock_batch_20",
+      endpoint: "https://api.dos.ai/mcp/law",
+      input,
+      stdout: (line) => out.push(JSON.parse(line)),
+      stderr: (line) => err.push(line),
+      fetch: async () =>
+        new Response(sse ? `data: ${raw}\n\n` : raw, {
+          status: 200,
+          headers: { "content-type": sse ? "text/event-stream" : "application/json" },
+        }),
+    });
+    return { out, err };
+  };
+
+  it("filters JSON-RPC responses out of batches on the client response lane", async () => {
+    const incoming = { jsonrpc: "2.0", id: 1, result: { answer: "ok" } };
+    const note = { jsonrpc: "2.0", method: "notifications/message", params: {} };
+    const serverRequest = { jsonrpc: "2.0", id: 7, method: "ping" };
+    const result = { jsonrpc: "2.0", id: 1, result: { collide: true } };
+    const error = {
+      jsonrpc: "2.0",
+      id: 1,
+      error: { code: -32601, message: "bad dos_sk_mock_batch_20" },
+    };
+    for (const sse of [false, true]) {
+      const mixed = await runBatchProxy(
+        incoming,
+        [result, note, error, serverRequest],
+        sse
+      );
+      assert.deepEqual(mixed.out, [[note, serverRequest]]);
+      assert.equal(mixed.err.length, 1);
+      assert.match(mixed.err[0]!, /Ignoring upstream JSON-RPC response/);
+      assert.doesNotMatch(mixed.err[0]!, /dos_sk_mock_batch_20/);
+
+      const responsesOnly = await runBatchProxy(incoming, [result, error], sse);
+      assert.deepEqual(responsesOnly.out, []);
+      assert.equal(responsesOnly.err.length, 1);
+    }
+  });
+
+  it("sanitizes errors inside batches", async () => {
+    const incoming = { jsonrpc: "2.0", id: 1, method: "tools/list" };
+    const ok = { jsonrpc: "2.0", id: 2, result: { ok: true } };
+    const error = {
+      jsonrpc: "2.0",
+      id: 1,
+      error: { code: -32000, message: "denied dos_sk_mock_batch_20" },
+    };
+    for (const sse of [false, true]) {
+      const { out, err } = await runBatchProxy(incoming, [ok, error], sse);
+      assert.deepEqual(out, [
+        [ok, { ...error, error: { code: -32000, message: "denied [REDACTED]" } }],
+      ]);
+      assert.deepEqual(err, []);
+    }
+  });
+
   it("keeps ingesting initialize when cancel lane is saturated and drops excess cancellations", async () => {
     const out: string[] = [];
     const err: string[] = [];

@@ -221,7 +221,7 @@ class _AsyncHttpBase:
         body: bytes | None,
         *,
         retryable: bool,
-        on_headers: Callable[[dict[str, str]], None] | None = None,
+        on_headers: Callable[[int, dict[str, str]], None] | None = None,
     ) -> tuple[HttpResponse, dict[str, str], int | None]:
         attempt = 0
         while True:
@@ -235,7 +235,7 @@ class _AsyncHttpBase:
             )
             lower_headers = {k.lower(): v for k, v in response.headers.items()}
             if on_headers is not None:
-                on_headers(lower_headers)
+                on_headers(response.status, lower_headers)
 
             retry_after_seconds = _extract_retry_after_seconds(lower_headers)
             if 200 <= response.status < 300:
@@ -1076,7 +1076,10 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
         self._client_name = client_name
         self._client_version = client_version
         self._next_id = 1
+        # Session state is only touched between awaits on the event loop, so unlike
+        # the sync client it needs no lock.
         self._session_id: str | None = None
+        self._session_generation = 0
 
     async def __aenter__(self) -> AsyncDosLawMcpClient:
         return self
@@ -1089,20 +1092,43 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
     ) -> None:
         await self.aclose()
 
-    def _build_headers(self) -> dict[str, str]:
+    def _reset_session(self) -> tuple[str | None, int]:
+        self._session_id = None
+        self._session_generation += 1
+        return None, self._session_generation
+
+    def _capture_session(self) -> tuple[str | None, int]:
+        return self._session_id, self._session_generation
+
+    def _apply_session_from_response(
+        self,
+        status: int,
+        returned_session: str,
+        sent_session_id: str | None,
+        sent_generation: int,
+    ) -> None:
+        if status == 404:
+            if (
+                sent_session_id is not None
+                and self._session_generation == sent_generation
+                and self._session_id == sent_session_id
+            ):
+                self._session_id = None
+                self._session_generation += 1
+            return
+        if returned_session and self._session_generation == sent_generation:
+            self._session_id = returned_session
+
+    def _build_headers(self, sent_session_id: str | None = None) -> dict[str, str]:
         headers: dict[str, str] = {
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
             "MCP-Protocol-Version": self._protocol_version,
         }
-        if self._session_id:
-            headers["Mcp-Session-Id"] = self._session_id
+        if sent_session_id:
+            headers["Mcp-Session-Id"] = sent_session_id
         return headers
-
-    def _capture_session_id(self, lower_headers: Mapping[str, str]) -> None:
-        if "mcp-session-id" in lower_headers:
-            self._session_id = lower_headers["mcp-session-id"]
 
     async def _notify(
         self, method: str, params: Mapping[str, Any] | None = None
@@ -1114,16 +1140,20 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
         if params is not None:
             envelope["params"] = dict(params)
 
+        sent_session_id, sent_generation = self._capture_session()
         response = await _invoke_transport(
             self._transport,
             "POST",
             self._endpoint,
-            self._build_headers(),
+            self._build_headers(sent_session_id),
             json.dumps(envelope).encode("utf-8"),
             self._timeout,
         )
         lower_headers = {k.lower(): v for k, v in response.headers.items()}
-        self._capture_session_id(lower_headers)
+        returned_session = str(lower_headers.get("mcp-session-id", "")).strip()
+        self._apply_session_from_response(
+            response.status, returned_session, sent_session_id, sent_generation
+        )
 
         if response.status < 200 or response.status >= 300:
             raw_text = response.body.decode("utf-8", errors="replace")
@@ -1149,13 +1179,32 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
             envelope["params"] = dict(params)
         encoded_body = json.dumps(envelope).encode("utf-8")
 
+        # Reset once per logical initialize call so retries never clear a newer
+        # session started concurrently by another initialize.
+        init_session = self._reset_session() if method == "initialize" else None
+        sent_session_id: str | None = None
+        sent_generation = 0
+
+        def headers_for_attempt() -> dict[str, str]:
+            nonlocal sent_session_id, sent_generation
+            sent_session_id, sent_generation = (
+                init_session if init_session is not None else self._capture_session()
+            )
+            return self._build_headers(sent_session_id)
+
+        def apply_session(status: int, lower_headers: dict[str, str]) -> None:
+            returned_session = str(lower_headers.get("mcp-session-id", "")).strip()
+            self._apply_session_from_response(
+                status, returned_session, sent_session_id, sent_generation
+            )
+
         response, lower_headers, _ = await self._send_with_retry(
             "POST",
             self._endpoint,
-            self._build_headers,
+            headers_for_attempt,
             encoded_body,
             retryable=retryable,
-            on_headers=self._capture_session_id,
+            on_headers=apply_session,
         )
 
         raw_text = response.body.decode("utf-8", errors="replace")
