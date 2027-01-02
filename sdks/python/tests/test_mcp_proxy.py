@@ -1759,6 +1759,91 @@ class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
             any(req.get("method") == "ping" and req.get("id") == 2 for req in seen)
         )
 
+    def test_client_response_upstream_error_does_not_collide_with_client_request(
+        self,
+    ) -> None:
+        stdin_stream = _QueueTextReader()
+        out_lines: list[str] = []
+        err_lines: list[str] = []
+        req_started = threading.Event()
+        release_req = threading.Event()
+        resp_failed = threading.Event()
+
+        def mock_transport(
+            method: str,
+            url: str,
+            headers: Any,
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            req = json.loads((body or b"{}").decode("utf-8"))
+            if "result" in req:
+                resp_failed.set()
+                return HttpResponse(
+                    status=500, headers={"content-type": "text/plain"}, body=b"boom"
+                )
+            req_started.set()
+            release_req.wait(timeout=2.0)
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": req["id"], "result": {"real": True}}
+                ).encode("utf-8"),
+            )
+
+        proxy_thread = threading.Thread(
+            target=lambda: run_mcp_proxy(
+                "dos_sk_mock_resp_err_16",
+                endpoint="https://api.dos.ai/mcp/law",
+                stdin=stdin_stream,
+                stdout=out_lines.append,
+                stderr=err_lines.append,
+                transport=mock_transport,
+            ),
+            daemon=True,
+        )
+        proxy_thread.start()
+
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {}})
+        )
+        self.assertTrue(req_started.wait(timeout=2.0))
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"answer": "yes"}})
+        )
+        self.assertTrue(resp_failed.wait(timeout=2.0))
+        stdin_stream.finish()
+        release_req.set()
+        proxy_thread.join(timeout=3.0)
+
+        self.assertFalse(proxy_thread.is_alive())
+        self.assertEqual(len(out_lines), 1)
+        msg = json.loads(out_lines[0])
+        self.assertEqual(msg["id"], 1)
+        self.assertEqual(msg["result"], {"real": True})
+        self.assertTrue(any("Upstream HTTP 500" in line for line in err_lines))
+
+    def test_huge_integer_over_4300_digits_returns_parse_error(self) -> None:
+        out_lines: list[str] = []
+        err_lines: list[str] = []
+        huge = "9" * 4400
+        raw = f'{{"jsonrpc":"2.0","id":{huge},"method":"ping"}}\n'
+        run_mcp_proxy(
+            "dos_sk_mock_huge_int_17",
+            endpoint="https://api.dos.ai/mcp/law",
+            stdin=io.StringIO(raw),
+            stdout=out_lines.append,
+            stderr=err_lines.append,
+            transport=lambda *args: HttpResponse(status=200, headers={}, body=b"{}"),
+        )
+
+        self.assertEqual(len(out_lines), 1)
+        msg = json.loads(out_lines[0])
+        self.assertIsNone(msg["id"])
+        self.assertEqual(msg["error"]["code"], -32700)
+        self.assertTrue(any("Invalid JSON input" in line for line in err_lines))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1172,4 +1172,58 @@ describe("dos-law-check mcp-proxy", () => {
     assert.equal(seen.some((m) => "result" in m && m["id"] === 1), true);
     assert.equal(seen.some((m) => m["method"] === "ping" && m["id"] === 2), false);
   });
+
+  it("does not emit a colliding stdout error when a client response POST fails upstream", async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const input = new PassThrough();
+    let releaseReq!: () => void;
+    const reqGate = new Promise<void>((resolve) => {
+      releaseReq = resolve;
+    });
+    let reqStarted!: () => void;
+    const reqStartedPromise = new Promise<void>((resolve) => {
+      reqStarted = resolve;
+    });
+
+    const mockFetch: typeof globalThis.fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      if ("result" in body) {
+        return new Response("server callback error", { status: 500 });
+      }
+      reqStarted();
+      await reqGate;
+      return new Response(
+        JSON.stringify({ jsonrpc: "2.0", id: body["id"], result: { real: true } }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const proxyPromise = runMcpProxy({
+      apiKey: "dos_sk_mock_resp_err_13",
+      endpoint: "https://api.dos.ai/mcp/law",
+      input,
+      stdout: (line) => out.push(line),
+      stderr: (line) => err.push(line),
+      fetch: mockFetch,
+    });
+
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {} })}\n`);
+    await reqStartedPromise;
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { answer: "yes" } })}\n`);
+    input.end();
+
+    // Give the failing client response POST a moment to hit stderr
+    while (err.length === 0) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    releaseReq();
+    await proxyPromise;
+
+    assert.equal(out.length, 1);
+    const msg = JSON.parse(out[0]!) as Record<string, unknown>;
+    assert.equal(msg["id"], 1);
+    assert.deepEqual(msg["result"], { real: true });
+    assert.equal(err.some((line) => line.includes("Upstream HTTP 500")), true);
+  });
 });

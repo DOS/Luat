@@ -430,7 +430,10 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     sentSessionId: string | undefined,
     sentGeneration: number
   ): Promise<void> => {
-    const { parsed, hasRequestId, requestId } = item;
+    const { parsed, requestId, isClientRequest } = item;
+    // Only client requests expect a JSON-RPC reply on stdout; client responses
+    // belong to the server's id space, so upstream errors go to stderr only.
+    const expectsReply = isClientRequest;
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${apiKey}`,
@@ -469,7 +472,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
         stderr(
           `[mcp-proxy] Upstream HTTP ${response.status}${detail ? `: ${detail}` : ""}`
         );
-        if (hasRequestId) {
+        if (expectsReply) {
           const forwarded = tryExtractJsonRpcError(rawText, requestId!, apiKey);
           if (forwarded) {
             stdout(JSON.stringify(forwarded));
@@ -493,7 +496,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
 
       if (contentType.includes("text/event-stream")) {
         if (!response.body) {
-          if (hasRequestId) {
+          if (expectsReply) {
             emitError(
               requestId!,
               -32603,
@@ -502,7 +505,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
           }
           return;
         }
-        await consumeSseStream(response.body, hasRequestId, requestId);
+        await consumeSseStream(response.body, expectsReply, requestId);
         return;
       }
 
@@ -519,7 +522,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
         stderr(
           `[mcp-proxy] Invalid JSON in upstream response: ${redactSecrets(errMsg, apiKey)}`
         );
-        if (hasRequestId) {
+        if (expectsReply) {
           emitError(
             requestId!,
             -32603,
@@ -536,7 +539,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
         apiKey
       );
       stderr(`[mcp-proxy] Upstream request failed: ${errMsg}`);
-      if (hasRequestId) {
+      if (expectsReply) {
         emitError(requestId!, -32603, `Upstream request failed: ${errMsg}`);
       }
     } finally {
@@ -556,7 +559,9 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
   );
   const activeTasks = new Set<Promise<void>>();
   const controlTasks = new Set<Promise<void>>();
+  const responseTasks = new Set<Promise<void>>();
   const pendingQueue: QueuedTask[] = [];
+  const responseQueue: QueuedTask[] = [];
   const controlSlotWaiters: Array<() => void> = [];
 
   const wakeOne = (waiters: Array<() => void>): void => {
@@ -573,6 +578,16 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     }
   };
 
+  const pumpResponseQueue = (): void => {
+    while (
+      responseTasks.size < DEFAULT_MAX_CONTROL_CONCURRENCY &&
+      responseQueue.length > 0
+    ) {
+      const next = responseQueue.shift()!;
+      launchResponseTask(next);
+    }
+  };
+
   const launchActiveTask = (task: QueuedTask): void => {
     const wrapped = dispatchParsedLine(
       task.item,
@@ -585,6 +600,20 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
         pumpPendingQueue();
       });
     activeTasks.add(wrapped);
+  };
+
+  const launchResponseTask = (task: QueuedTask): void => {
+    const wrapped = dispatchParsedLine(
+      task.item,
+      task.sentSessionId,
+      task.sentGeneration
+    )
+      .catch(() => undefined)
+      .finally(() => {
+        responseTasks.delete(wrapped);
+        pumpResponseQueue();
+      });
+    responseTasks.add(wrapped);
   };
 
   const launchControlTask = (task: QueuedTask): void => {
@@ -652,16 +681,17 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
       return;
     }
 
-    // Route client responses (replying to server-initiated requests) on the
-    // reserved lane so ordinary queue overflow never drops them or emits a
-    // colliding error in the server's id space.
+    // Route client responses (replying to server-initiated requests) on a
+    // dedicated lane with non-blocking backlog so they never collide with
+    // ordinary queue overflow or stall cancellations/initialize.
     if (item.hasRequestId && !item.isClientRequest) {
-      while (controlTasks.size >= DEFAULT_MAX_CONTROL_CONCURRENCY) {
-        await new Promise<void>((resolve) => {
-          controlSlotWaiters.push(resolve);
-        });
+      if (responseTasks.size < DEFAULT_MAX_CONTROL_CONCURRENCY) {
+        launchResponseTask(task);
+      } else if (responseQueue.length < maxPendingQueue) {
+        responseQueue.push(task);
+      } else {
+        stderr("[mcp-proxy] Client response queue full; dropping excess response");
       }
-      launchControlTask(task);
       return;
     }
 
@@ -714,12 +744,16 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
   while (
     activeTasks.size > 0 ||
     controlTasks.size > 0 ||
-    pendingQueue.length > 0
+    responseTasks.size > 0 ||
+    pendingQueue.length > 0 ||
+    responseQueue.length > 0
   ) {
     pumpPendingQueue();
+    pumpResponseQueue();
     await Promise.all([
       ...Array.from(activeTasks),
       ...Array.from(controlTasks),
+      ...Array.from(responseTasks),
     ]);
   }
 }

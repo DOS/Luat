@@ -558,7 +558,7 @@ def run_mcp_proxy(
 
         try:
             parsed = json.loads(trimmed)
-        except json.JSONDecodeError as exc:
+        except ValueError as exc:
             write_err(f"[mcp-proxy] Invalid JSON input: {exc}")
             emit_error(None, -32700, "Parse error: invalid JSON input")
             return None
@@ -704,6 +704,9 @@ def run_mcp_proxy(
     control_sem = threading.BoundedSemaphore(
         _DEFAULT_MAX_CONTROL_CONCURRENCY + max_pending_queue
     )
+    response_sem = threading.BoundedSemaphore(
+        _DEFAULT_MAX_CONTROL_CONCURRENCY + max_pending_queue
+    )
 
     def _run_ordinary_worker(first_task: _PendingTask) -> None:
         nonlocal active_count
@@ -740,6 +743,10 @@ def run_mcp_proxy(
             max_workers=_DEFAULT_MAX_CONTROL_CONCURRENCY,
             thread_name_prefix="dos-mcp-proxy-ctrl",
         ) as control_executor,
+        ThreadPoolExecutor(
+            max_workers=_DEFAULT_MAX_CONTROL_CONCURRENCY,
+            thread_name_prefix="dos-mcp-proxy-resp",
+        ) as response_executor,
     ):
         try:
             for line in _iter_input_lines(in_stream):
@@ -820,33 +827,35 @@ def run_mcp_proxy(
                     continue
 
                 # Route client responses (replying to server-initiated requests)
-                # on the reserved control lane so ordinary queue overflow never
-                # drops them or emits a colliding error in the server's id space.
+                # on a dedicated lane with no stdout reply emission so they never
+                # stall cancellations or emit colliding errors in the server id space.
                 if has_request_id and not is_client_request:
-                    control_sem.acquire()
+                    if not response_sem.acquire(blocking=False):
+                        write_err(
+                            "[mcp-proxy] Client response queue full; dropping excess response"
+                        )
+                        continue
 
                     def _run_client_response(
                         p: dict[str, Any] = parsed,
-                        has_id: bool = has_request_id,
-                        req_id: JsonRpcId = request_id,
                         sid: str | None = sent_session_id,
                         sgen: int = sent_generation,
                     ) -> None:
                         try:
                             dispatch_request(
                                 p,
-                                has_request_id=has_id,
-                                request_id=req_id,
+                                has_request_id=False,
+                                request_id=None,
                                 sent_session_id=sid,
                                 sent_generation=sgen,
                             )
                         finally:
-                            control_sem.release()
+                            response_sem.release()
 
                     try:
-                        control_executor.submit(_run_client_response)
+                        response_executor.submit(_run_client_response)
                     except BaseException:
-                        control_sem.release()
+                        response_sem.release()
                         raise
                     continue
 
