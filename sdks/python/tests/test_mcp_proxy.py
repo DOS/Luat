@@ -1419,6 +1419,131 @@ class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
         self.assertEqual(resp["error"]["code"], -32603)
         self.assertTrue(any("Upstream request failed" in line for line in err_lines))
 
+    def test_lone_surrogate_request_id_writes_to_utf8_stream(self) -> None:
+        raw_out = io.BytesIO()
+        stdout_utf8 = io.TextIOWrapper(raw_out, encoding="utf-8", write_through=True)
+        err_lines: list[str] = []
+
+        bad_line = '{"jsonrpc":"2.0","id":"\\ud83d","method":"ping"}\n'
+        run_mcp_proxy(
+            "dos_sk_mock_surrogate_id_12",
+            endpoint="https://api.dos.ai/mcp/law",
+            stdin=io.StringIO(bad_line),
+            stdout=stdout_utf8,
+            stderr=err_lines.append,
+            transport=lambda *args: HttpResponse(status=200, headers={}, body=b"{}"),
+        )
+        stdout_utf8.flush()
+        text = raw_out.getvalue().decode("utf-8")
+        resp = json.loads(text.strip())
+        self.assertEqual(resp["id"], "\ud83d")
+        self.assertEqual(resp["error"]["code"], -32603)
+        self.assertTrue(any("Upstream request failed" in line for line in err_lines))
+
+    def test_cancel_drops_queued_request_without_forwarding_either(self) -> None:
+        stdin_stream = _QueueTextReader()
+        out_lines: list[str] = []
+        state_lock = threading.Lock()
+        slow_gates: list[threading.Event] = []
+        slow_started = 0
+        seen: list[tuple[str | None, Any]] = []
+
+        def wait_for(predicate: Any, timeout: float = 2.0) -> None:
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                if predicate():
+                    return
+                time.sleep(0.005)
+            self.assertTrue(predicate())
+
+        def mock_transport(
+            method: str,
+            url: str,
+            headers: Any,
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal slow_started
+            req = json.loads((body or b"{}").decode("utf-8"))
+            req_id = req.get("id")
+            req_method = req.get("method")
+            with state_lock:
+                seen.append((req_method, req_id))
+
+            if req_method == "tools/call" and req_id in (1, 2):
+                gate = threading.Event()
+                with state_lock:
+                    slow_started += 1
+                    slow_gates.append(gate)
+                gate.wait(timeout=3.0)
+
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": req_id, "result": {"ok": True}}
+                ).encode("utf-8"),
+            )
+
+        proxy_thread = threading.Thread(
+            target=lambda: run_mcp_proxy(
+                "dos_sk_mock_cancel_queue_13",
+                endpoint="https://api.dos.ai/mcp/law",
+                max_concurrency=2,
+                stdin=stdin_stream,
+                stdout=out_lines.append,
+                stderr=lambda _s: None,
+                transport=mock_transport,
+            ),
+            daemon=True,
+        )
+        proxy_thread.start()
+
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {}})
+        )
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {}})
+        )
+        wait_for(lambda: slow_started == 2)
+
+        stdin_stream.push_line(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {"name": "subscribe_changes"},
+                }
+            )
+        )
+        stdin_stream.push_line(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "notifications/cancelled",
+                    "params": {"requestId": 3},
+                }
+            )
+        )
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 4, "method": "ping"})
+        )
+        # Allow reader thread to consume cancel + ping before releasing stalled calls
+        time.sleep(0.03)
+        stdin_stream.finish()
+
+        with state_lock:
+            for g in slow_gates:
+                g.set()
+        proxy_thread.join(timeout=3.0)
+
+        self.assertFalse(proxy_thread.is_alive())
+        self.assertFalse(any(req_id == 3 for _, req_id in seen))
+        self.assertFalse(any(m == "notifications/cancelled" for m, _ in seen))
+        self.assertTrue(any(req_id == 4 for _, req_id in seen))
+        self.assertEqual(len(out_lines), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

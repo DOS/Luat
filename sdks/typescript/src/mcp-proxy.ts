@@ -618,7 +618,28 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
 
     // Reserve a dedicated lane for notifications/cancelled so cancellations are
     // forwarded immediately even when all ordinary concurrency slots are busy.
+    // If the target request is still waiting in the local queue, drop it here
+    // instead of sending a cancel for an ID upstream has never seen.
     if (method === "notifications/cancelled") {
+      const params = item.parsed["params"];
+      const cancelId = isPlainObject(params) ? params["requestId"] : undefined;
+      if (typeof cancelId === "string" || typeof cancelId === "number") {
+        let droppedQueued = false;
+        for (let i = pendingQueue.length - 1; i >= 0; i--) {
+          const candidate = pendingQueue[i]!;
+          if (
+            candidate.item.hasRequestId &&
+            candidate.item.requestId === cancelId
+          ) {
+            pendingQueue.splice(i, 1);
+            droppedQueued = true;
+            wakeOne(queueSpaceWaiters);
+          }
+        }
+        if (droppedQueued) {
+          return;
+        }
+      }
       while (controlTasks.size >= DEFAULT_MAX_CONTROL_CONCURRENCY) {
         await new Promise<void>((resolve) => {
           controlSlotWaiters.push(resolve);

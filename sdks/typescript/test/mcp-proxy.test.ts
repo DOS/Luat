@@ -998,4 +998,72 @@ describe("dos-law-check mcp-proxy", () => {
     assert.equal(seenSessions.get(10), undefined);
     assert.equal(seenSessions.get(11), "sess-fresh");
   });
+
+  it("drops a queued request on notifications/cancelled without forwarding either to upstream", async () => {
+    const out: string[] = [];
+    const input = new PassThrough();
+    const slowReleases: Array<() => void> = [];
+    let slowStartedCount = 0;
+    const seenMethods: Array<{ method: string; id: unknown }> = [];
+
+    const waitFor = async (cond: () => boolean): Promise<void> => {
+      const deadline = Date.now() + 2000;
+      while (!cond() && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      assert.equal(cond(), true);
+    };
+
+    const mockFetch: typeof globalThis.fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const method = String(body["method"]);
+      seenMethods.push({ method, id: body["id"] });
+
+      if (method === "tools/call" && (body["id"] === 1 || body["id"] === 2)) {
+        slowStartedCount += 1;
+        await new Promise<void>((resolve) => {
+          slowReleases.push(resolve);
+        });
+      }
+      return new Response(
+        JSON.stringify({ jsonrpc: "2.0", id: body["id"], result: { ok: true } }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const proxyPromise = runMcpProxy({
+      apiKey: "dos_sk_mock_cancel_queue_11",
+      endpoint: "https://api.dos.ai/mcp/law",
+      maxConcurrency: 2,
+      input,
+      stdout: (line) => out.push(line),
+      stderr: () => {},
+      fetch: mockFetch,
+    });
+
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {} })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: {} })}\n`);
+    await waitFor(() => slowStartedCount === 2);
+
+    // id:3 sits in local pendingQueue; cancel it before either slot frees
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "subscribe_changes" } })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 3 } })}\n`);
+
+    // Also queue id:4 to prove other queued requests still run normally
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 4, method: "ping" })}\n`);
+    input.end();
+
+    for (const rel of slowReleases) {
+      rel();
+    }
+    await proxyPromise;
+
+    assert.equal(seenMethods.some((m) => m.id === 3), false);
+    assert.equal(
+      seenMethods.some((m) => m.method === "notifications/cancelled"),
+      false
+    );
+    assert.equal(seenMethods.some((m) => m.id === 4), true);
+    assert.equal(out.length, 3);
+  });
 });

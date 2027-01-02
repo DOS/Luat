@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import codecs
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 import io
 import json
 import math
@@ -457,7 +459,7 @@ def run_mcp_proxy(
                         "message": redact(message),
                     },
                 },
-                ensure_ascii=False,
+                ensure_ascii=True,
             )
         )
 
@@ -655,13 +657,53 @@ def run_mcp_proxy(
             if has_request_id:
                 emit_error(request_id, -32603, f"Upstream request failed: {exc}")
 
+    @dataclass
+    class _PendingTask:
+        parsed: dict[str, Any]
+        has_request_id: bool
+        request_id: JsonRpcId
+        sent_session_id: str | None
+        sent_generation: int
+
+    def _same_cancel_id(candidate: JsonRpcId, target: Any) -> bool:
+        if isinstance(target, bool) or not isinstance(target, (str, int, float)):
+            return False
+        if isinstance(candidate, bool) or candidate is None:
+            return False
+        return type(candidate) is type(target) and candidate == target
+
     max_pending_queue = max(
         max_concurrency * _DEFAULT_MAX_PENDING_QUEUE_MULTIPLIER, 16
     )
-    ordinary_sem = threading.BoundedSemaphore(max_concurrency + max_pending_queue)
+    queue_lock = threading.Lock()
+    queue_space_cv = threading.Condition(queue_lock)
+    pending_queue: deque[_PendingTask] = deque()
+    active_count = 0
     control_sem = threading.BoundedSemaphore(
         _DEFAULT_MAX_CONTROL_CONCURRENCY + max_pending_queue
     )
+
+    def _run_ordinary_worker(first_task: _PendingTask) -> None:
+        nonlocal active_count
+        task: _PendingTask | None = first_task
+        while task is not None:
+            try:
+                dispatch_request(
+                    task.parsed,
+                    has_request_id=task.has_request_id,
+                    request_id=task.request_id,
+                    sent_session_id=task.sent_session_id,
+                    sent_generation=task.sent_generation,
+                )
+            finally:
+                with queue_lock:
+                    if pending_queue:
+                        task = pending_queue.popleft()
+                        queue_space_cv.notify()
+                    else:
+                        active_count -= 1
+                        task = None
+
     with (
         ThreadPoolExecutor(
             max_workers=max_concurrency, thread_name_prefix="dos-mcp-proxy"
@@ -694,32 +736,74 @@ def run_mcp_proxy(
                 )
                 continue
 
-            is_cancel = method_val == "notifications/cancelled"
-            target_executor = control_executor if is_cancel else executor
-            target_sem = control_sem if is_cancel else ordinary_sem
-            target_sem.acquire()
+            if method_val == "notifications/cancelled":
+                params = parsed.get("params")
+                cancel_id = params.get("requestId") if isinstance(params, dict) else None
+                dropped_queued = False
+                if cancel_id is not None:
+                    with queue_lock:
+                        kept: deque[_PendingTask] = deque()
+                        for entry in pending_queue:
+                            if entry.has_request_id and _same_cancel_id(
+                                entry.request_id, cancel_id
+                            ):
+                                dropped_queued = True
+                            else:
+                                kept.append(entry)
+                        if dropped_queued:
+                            pending_queue = kept
+                            queue_space_cv.notify_all()
+                if dropped_queued:
+                    continue
 
-            def _run_task(
-                p: dict[str, Any] = parsed,
-                has_id: bool = has_request_id,
-                req_id: JsonRpcId = request_id,
-                sid: str | None = sent_session_id,
-                sgen: int = sent_generation,
-                sem_ref: threading.BoundedSemaphore = target_sem,
-            ) -> None:
+                control_sem.acquire()
+
+                def _run_control(
+                    p: dict[str, Any] = parsed,
+                    has_id: bool = has_request_id,
+                    req_id: JsonRpcId = request_id,
+                    sid: str | None = sent_session_id,
+                    sgen: int = sent_generation,
+                ) -> None:
+                    try:
+                        dispatch_request(
+                            p,
+                            has_request_id=has_id,
+                            request_id=req_id,
+                            sent_session_id=sid,
+                            sent_generation=sgen,
+                        )
+                    finally:
+                        control_sem.release()
+
                 try:
-                    dispatch_request(
-                        p,
-                        has_request_id=has_id,
-                        request_id=req_id,
-                        sent_session_id=sid,
-                        sent_generation=sgen,
-                    )
-                finally:
-                    sem_ref.release()
+                    control_executor.submit(_run_control)
+                except BaseException:
+                    control_sem.release()
+                    raise
+                continue
 
-            try:
-                target_executor.submit(_run_task)
-            except BaseException:
-                target_sem.release()
-                raise
+            task = _PendingTask(
+                parsed=parsed,
+                has_request_id=has_request_id,
+                request_id=request_id,
+                sent_session_id=sent_session_id,
+                sent_generation=sent_generation,
+            )
+            submit_now = False
+            with queue_lock:
+                while len(pending_queue) >= max_pending_queue:
+                    queue_space_cv.wait()
+                if active_count < max_concurrency:
+                    active_count += 1
+                    submit_now = True
+                else:
+                    pending_queue.append(task)
+
+            if submit_now:
+                try:
+                    executor.submit(_run_ordinary_worker, task)
+                except BaseException:
+                    with queue_lock:
+                        active_count -= 1
+                    raise
