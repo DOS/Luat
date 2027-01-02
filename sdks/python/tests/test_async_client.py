@@ -1548,6 +1548,48 @@ class AsyncDosLawMcpClientTests(unittest.IsolatedAsyncioTestCase):
             {1: None, 2: "sess-1", 3: "sess-1", 4: None, 5: None, 6: "sess-2", 7: None},
         )
 
+    async def test_notification_404_resets_session(self) -> None:
+        seen_sessions: list[tuple[str, str | None]] = []
+
+        async def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            assert body is not None
+            payload = json.loads(body.decode("utf-8"))
+            seen_sessions.append((payload["method"], headers.get("Mcp-Session-Id")))
+            if payload["method"] == "notifications/initialized":
+                return HttpResponse(
+                    status=404, headers={"mcp-session-id": "sess-1"}, body=b"expired"
+                )
+            response_headers = {"content-type": "application/json"}
+            if payload["method"] == "initialize":
+                response_headers["mcp-session-id"] = "sess-1"
+            return HttpResponse(
+                status=200,
+                headers=response_headers,
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": payload["id"], "result": {}}
+                ).encode("utf-8"),
+            )
+
+        mcp = AsyncDosLawMcpClient("dos_sk_test_key", transport=transport)
+        with self.assertRaisesRegex(RuntimeError, "MCP notification HTTP 404"):
+            await mcp.initialize()
+        await mcp.ping()
+
+        self.assertEqual(
+            seen_sessions,
+            [
+                ("initialize", None),
+                ("notifications/initialized", "sess-1"),
+                ("ping", None),
+            ],
+        )
+
     async def test_older_initialize_retry_does_not_reset_newer_session(self) -> None:
         seen_sessions: list[tuple[int, str | None]] = []
         backoff_started = asyncio.Event()
