@@ -1844,6 +1844,116 @@ class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
         self.assertEqual(msg["error"]["code"], -32700)
         self.assertTrue(any("Invalid JSON input" in line for line in err_lines))
 
+    def test_client_response_200_json_and_sse_error_does_not_collide(self) -> None:
+        stdin_stream = _QueueTextReader()
+        out_lines: list[str] = []
+        err_lines: list[str] = []
+        req_started = threading.Event()
+        release_req = threading.Event()
+        resp_count = 0
+        resp_lock = threading.Lock()
+        both_done = threading.Event()
+
+        def mock_transport(
+            method: str,
+            url: str,
+            headers: Any,
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal resp_count
+            req = json.loads((body or b"{}").decode("utf-8"))
+            if "result" in req:
+                with resp_lock:
+                    resp_count += 1
+                    idx = resp_count
+                    if idx == 2:
+                        both_done.set()
+                if idx == 1:
+                    return HttpResponse(
+                        status=200,
+                        headers={"content-type": "application/json"},
+                        body=json.dumps(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": 1,
+                                "error": {"code": -32601, "message": "unsupported"},
+                            }
+                        ).encode("utf-8"),
+                    )
+                return HttpResponse(
+                    status=200,
+                    headers={"content-type": "text/event-stream"},
+                    body=b'data: {"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"sse unsupported"}}\n\n',
+                )
+            req_started.set()
+            release_req.wait(timeout=2.0)
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": req["id"], "result": {"real": True}}
+                ).encode("utf-8"),
+            )
+
+        proxy_thread = threading.Thread(
+            target=lambda: run_mcp_proxy(
+                "dos_sk_mock_resp_200_18",
+                endpoint="https://api.dos.ai/mcp/law",
+                stdin=stdin_stream,
+                stdout=out_lines.append,
+                stderr=err_lines.append,
+                transport=mock_transport,
+            ),
+            daemon=True,
+        )
+        proxy_thread.start()
+
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {}})
+        )
+        self.assertTrue(req_started.wait(timeout=2.0))
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"answer": "json"}})
+        )
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"answer": "sse"}})
+        )
+        self.assertTrue(both_done.wait(timeout=2.0))
+        deadline = time.monotonic() + 2.0
+        while len(err_lines) < 2 and time.monotonic() < deadline:
+            time.sleep(0.005)
+        stdin_stream.finish()
+        release_req.set()
+        proxy_thread.join(timeout=3.0)
+
+        self.assertFalse(proxy_thread.is_alive())
+        self.assertEqual(len(out_lines), 1)
+        msg = json.loads(out_lines[0])
+        self.assertEqual(msg["id"], 1)
+        self.assertEqual(msg["result"], {"real": True})
+        self.assertEqual(len(err_lines), 2)
+
+    def test_deeply_nested_json_returns_parse_error(self) -> None:
+        out_lines: list[str] = []
+        err_lines: list[str] = []
+        depth = 100_000
+        nested = "[" * depth + "]" * depth + "\n"
+        run_mcp_proxy(
+            "dos_sk_mock_nested_19",
+            endpoint="https://api.dos.ai/mcp/law",
+            stdin=io.StringIO(nested),
+            stdout=out_lines.append,
+            stderr=err_lines.append,
+            transport=lambda *args: HttpResponse(status=200, headers={}, body=b"{}"),
+        )
+
+        self.assertEqual(len(out_lines), 1)
+        msg = json.loads(out_lines[0])
+        self.assertIsNone(msg["id"])
+        self.assertEqual(msg["error"]["code"], -32700)
+        self.assertTrue(any("Invalid JSON input" in line for line in err_lines))
+
 
 if __name__ == "__main__":
     unittest.main()

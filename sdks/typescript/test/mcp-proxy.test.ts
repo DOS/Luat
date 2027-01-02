@@ -1226,4 +1226,73 @@ describe("dos-law-check mcp-proxy", () => {
     assert.deepEqual(msg["result"], { real: true });
     assert.equal(err.some((line) => line.includes("Upstream HTTP 500")), true);
   });
+
+  it("ignores HTTP 200 JSON and SSE error responses returned for a client response POST", async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const input = new PassThrough();
+    let releaseReq!: () => void;
+    const reqGate = new Promise<void>((resolve) => {
+      releaseReq = resolve;
+    });
+    let reqStarted!: () => void;
+    const reqStartedPromise = new Promise<void>((resolve) => {
+      reqStarted = resolve;
+    });
+    let respCount = 0;
+
+    const mockFetch: typeof globalThis.fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      if ("result" in body) {
+        respCount += 1;
+        if (respCount === 1) {
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              error: { code: -32601, message: "unsupported" },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        return new Response(
+          'data: {"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"sse unsupported"}}\n\n',
+          { status: 200, headers: { "content-type": "text/event-stream" } }
+        );
+      }
+      reqStarted();
+      await reqGate;
+      return new Response(
+        JSON.stringify({ jsonrpc: "2.0", id: body["id"], result: { real: true } }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const proxyPromise = runMcpProxy({
+      apiKey: "dos_sk_mock_resp_200_14",
+      endpoint: "https://api.dos.ai/mcp/law",
+      input,
+      stdout: (line) => out.push(line),
+      stderr: (line) => err.push(line),
+      fetch: mockFetch,
+    });
+
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {} })}\n`);
+    await reqStartedPromise;
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { answer: "json" } })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { answer: "sse" } })}\n`);
+    input.end();
+
+    while (err.length < 2) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    releaseReq();
+    await proxyPromise;
+
+    assert.equal(out.length, 1);
+    const msg = JSON.parse(out[0]!) as Record<string, unknown>;
+    assert.equal(msg["id"], 1);
+    assert.deepEqual(msg["result"], { real: true });
+    assert.equal(err.length, 2);
+  });
 });

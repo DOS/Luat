@@ -157,6 +157,14 @@ def _is_valid_jsonrpc_id(raw_id: Any) -> bool:
     return False
 
 
+def _is_jsonrpc_response_message(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and not isinstance(value.get("method"), str)
+        and ("result" in value or "error" in value)
+    )
+
+
 def _try_extract_jsonrpc_error(
     raw_text: str, fallback_id: JsonRpcId, redact: Callable[[str], str]
 ) -> dict[str, Any] | None:
@@ -164,7 +172,7 @@ def _try_extract_jsonrpc_error(
         return None
     try:
         parsed = json.loads(raw_text)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         return None
     if not isinstance(parsed, dict):
         return None
@@ -199,7 +207,7 @@ def _extract_http_error_detail(raw_text: str, redact: Callable[[str], str]) -> s
                 return redact(nested_error["message"])
             if isinstance(parsed.get("message"), str):
                 return redact(parsed["message"])
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         pass
     return redact(trimmed[:300])
 
@@ -305,6 +313,7 @@ class _SseConsumer:
         write_err: Callable[[str], None],
         emit_error: Callable[[JsonRpcId, int, str], None],
         redact: Callable[[str], str],
+        is_client_response_lane: bool = False,
     ) -> None:
         self._has_request_id = has_request_id
         self._request_id = request_id
@@ -312,6 +321,7 @@ class _SseConsumer:
         self._write_err = write_err
         self._emit_error = emit_error
         self._redact = redact
+        self._is_client_response_lane = is_client_response_lane
         self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self._sse_buffer = ""
         self._data_lines: list[str] = []
@@ -326,10 +336,16 @@ class _SseConsumer:
             return
         try:
             parsed = json.loads(payload)
-        except json.JSONDecodeError as exc:
+        except (ValueError, RecursionError) as exc:
             self._write_err(f"[mcp-proxy] Invalid JSON in SSE event: {exc}")
             return
         sanitized = _sanitize_outgoing_message(parsed, self._redact)
+        if self._is_client_response_lane and _is_jsonrpc_response_message(sanitized):
+            self._write_err(
+                "[mcp-proxy] Ignoring upstream JSON-RPC response to client response: "
+                + json.dumps(sanitized, ensure_ascii=True)
+            )
+            return
         self._write_out(json.dumps(sanitized, ensure_ascii=False))
         self.emitted_count += 1
 
@@ -477,6 +493,7 @@ def run_mcp_proxy(
         request_id: JsonRpcId,
         sent_session_id: str | None,
         sent_generation: int,
+        is_client_response_lane: bool = False,
     ) -> None:
         returned_session = lower_headers.get("mcp-session-id", "").strip()
         apply_session_from_response(
@@ -511,6 +528,7 @@ def run_mcp_proxy(
                 write_err=write_err,
                 emit_error=emit_error,
                 redact=redact,
+                is_client_response_lane=is_client_response_lane,
             )
             saw_bytes = False
             for chunk in body_chunks:
@@ -533,7 +551,7 @@ def run_mcp_proxy(
             return
         try:
             json_body = json.loads(raw_text)
-        except json.JSONDecodeError as exc:
+        except (ValueError, RecursionError) as exc:
             write_err(f"[mcp-proxy] Invalid JSON in upstream response: {exc}")
             if has_request_id:
                 emit_error(
@@ -543,11 +561,14 @@ def run_mcp_proxy(
                 )
             return
 
-        write_out(
-            json.dumps(
-                _sanitize_outgoing_message(json_body, redact), ensure_ascii=False
+        sanitized = _sanitize_outgoing_message(json_body, redact)
+        if is_client_response_lane and _is_jsonrpc_response_message(sanitized):
+            write_err(
+                "[mcp-proxy] Ignoring upstream JSON-RPC response to client response: "
+                + json.dumps(sanitized, ensure_ascii=True)
             )
-        )
+            return
+        write_out(json.dumps(sanitized, ensure_ascii=False))
 
     def parse_line(
         raw_line: str,
@@ -558,10 +579,10 @@ def run_mcp_proxy(
 
         try:
             parsed = json.loads(trimmed)
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
             write_err(f"[mcp-proxy] Invalid JSON input: {exc}")
             emit_error(None, -32700, "Parse error: invalid JSON input")
-            return None
+            return
 
         if not isinstance(parsed, dict):
             write_err("[mcp-proxy] Invalid JSON-RPC message: expected a JSON object")
@@ -605,6 +626,7 @@ def run_mcp_proxy(
         request_id: JsonRpcId,
         sent_session_id: str | None,
         sent_generation: int,
+        is_client_response_lane: bool = False,
     ) -> None:
         headers: dict[str, str] = {
             "Authorization": f"Bearer {api_key}",
@@ -630,6 +652,7 @@ def run_mcp_proxy(
                     request_id=request_id,
                     sent_session_id=sent_session_id,
                     sent_generation=sent_generation,
+                    is_client_response_lane=is_client_response_lane,
                 )
                 return
 
@@ -646,6 +669,7 @@ def run_mcp_proxy(
                         request_id=request_id,
                         sent_session_id=sent_session_id,
                         sent_generation=sent_generation,
+                        is_client_response_lane=is_client_response_lane,
                     )
             except urllib.error.HTTPError as exc:
                 try:
@@ -670,6 +694,7 @@ def run_mcp_proxy(
                     request_id=request_id,
                     sent_session_id=sent_session_id,
                     sent_generation=sent_generation,
+                    is_client_response_lane=is_client_response_lane,
                 )
         except Exception as exc:
             write_err(f"[mcp-proxy] Upstream request failed: {exc}")
@@ -848,6 +873,7 @@ def run_mcp_proxy(
                                 request_id=None,
                                 sent_session_id=sid,
                                 sent_generation=sgen,
+                                is_client_response_lane=True,
                             )
                         finally:
                             response_sem.release()

@@ -73,6 +73,15 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isJsonRpcResponseMessage(value: unknown): boolean {
+  return (
+    isPlainObject(value) &&
+    typeof value["method"] !== "string" &&
+    (Object.prototype.hasOwnProperty.call(value, "result") ||
+      Object.prototype.hasOwnProperty.call(value, "error"))
+  );
+}
+
 function sanitizeOutgoingMessage(message: unknown, secret: string): unknown {
   if (!isPlainObject(message) || message["error"] === undefined) {
     return message;
@@ -281,7 +290,8 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
   const consumeSseStream = async (
     body: ReadableStream<Uint8Array>,
     hasRequestId: boolean,
-    requestId: JsonRpcId | undefined
+    requestId: JsonRpcId | undefined,
+    isClientResponseLane = false
   ): Promise<void> => {
     const reader = body.getReader();
     const decoder = new StringDecoder("utf8");
@@ -300,6 +310,15 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
       }
       try {
         const parsed = JSON.parse(payload) as unknown;
+        if (isClientResponseLane && isJsonRpcResponseMessage(parsed)) {
+          stderr(
+            `[mcp-proxy] Ignoring upstream JSON-RPC response to client response: ${redactSecrets(
+              JSON.stringify(sanitizeOutgoingMessage(parsed, apiKey)),
+              apiKey
+            )}`
+          );
+          return;
+        }
         stdout(JSON.stringify(sanitizeOutgoingMessage(parsed, apiKey)));
         emittedCount++;
       } catch (err) {
@@ -430,10 +449,11 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     sentSessionId: string | undefined,
     sentGeneration: number
   ): Promise<void> => {
-    const { parsed, requestId, isClientRequest } = item;
+    const { parsed, hasRequestId, requestId, isClientRequest } = item;
     // Only client requests expect a JSON-RPC reply on stdout; client responses
     // belong to the server's id space, so upstream errors go to stderr only.
     const expectsReply = isClientRequest;
+    const isClientResponseLane = hasRequestId && !isClientRequest;
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${apiKey}`,
@@ -505,7 +525,12 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
           }
           return;
         }
-        await consumeSseStream(response.body, expectsReply, requestId);
+        await consumeSseStream(
+          response.body,
+          expectsReply,
+          requestId,
+          isClientResponseLane
+        );
         return;
       }
 
@@ -532,6 +557,15 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
         return;
       }
 
+      if (isClientResponseLane && isJsonRpcResponseMessage(jsonBody)) {
+        stderr(
+          `[mcp-proxy] Ignoring upstream JSON-RPC response to client response: ${redactSecrets(
+            JSON.stringify(sanitizeOutgoingMessage(jsonBody, apiKey)),
+            apiKey
+          )}`
+        );
+        return;
+      }
       stdout(JSON.stringify(sanitizeOutgoingMessage(jsonBody, apiKey)));
     } catch (err) {
       const errMsg = redactSecrets(
