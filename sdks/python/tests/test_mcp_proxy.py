@@ -1158,6 +1158,267 @@ class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
         self.assertEqual(len(out_lines), 4)
         self.assertEqual(max_observed, 2)
 
+    def test_serializes_notifications_initialized_before_next_request(self) -> None:
+        out_lines: list[str] = []
+        events: list[str] = []
+        events_lock = threading.Lock()
+        initialized_done = threading.Event()
+
+        def mock_transport(
+            method: str,
+            url: str,
+            headers: Any,
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            req = json.loads((body or b"{}").decode("utf-8"))
+            req_method = req.get("method")
+            if req_method == "initialize":
+                with events_lock:
+                    events.append("initialize:end")
+                return HttpResponse(
+                    status=200,
+                    headers={
+                        "content-type": "application/json",
+                        "mcp-session-id": "sess-order-1",
+                    },
+                    body=json.dumps(
+                        {"jsonrpc": "2.0", "id": req["id"], "result": {"ok": True}}
+                    ).encode("utf-8"),
+                )
+            if req_method == "notifications/initialized":
+                with events_lock:
+                    events.append("initialized:start")
+                time.sleep(0.04)
+                initialized_done.set()
+                with events_lock:
+                    events.append("initialized:end")
+                return HttpResponse(status=202, headers={}, body=b"")
+            if req_method == "tools/list":
+                with events_lock:
+                    events.append(
+                        "tools/list:after"
+                        if initialized_done.is_set()
+                        else "tools/list:before"
+                    )
+                return HttpResponse(
+                    status=200,
+                    headers={"content-type": "application/json"},
+                    body=json.dumps(
+                        {"jsonrpc": "2.0", "id": req["id"], "result": {"tools": []}}
+                    ).encode("utf-8"),
+                )
+            return HttpResponse(status=202, headers={}, body=b"")
+
+        raw = "\n".join(
+            [
+                json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
+                json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+                json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+                "",
+            ]
+        )
+        run_mcp_proxy(
+            "dos_sk_mock_init_order_09",
+            endpoint="https://api.dos.ai/mcp/law",
+            stdin=io.StringIO(raw),
+            stdout=out_lines.append,
+            stderr=lambda _s: None,
+            transport=mock_transport,
+        )
+
+        self.assertEqual(len(out_lines), 2)
+        self.assertEqual(
+            events,
+            [
+                "initialize:end",
+                "initialized:start",
+                "initialized:end",
+                "tools/list:after",
+            ],
+        )
+
+    def test_cancel_and_initialize_bypass_saturated_slots_and_keep_captured_session(
+        self,
+    ) -> None:
+        stdin_stream = _QueueTextReader()
+        out_lines: list[str] = []
+        state_lock = threading.Lock()
+        slow_gates: list[threading.Event] = []
+        slow_started = 0
+        seen_sessions: dict[Any, str | None] = {}
+        flags = {"cancel_early": False, "init_early": False, "released": False}
+
+        def wait_for(predicate: Any, timeout: float = 2.0) -> None:
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                if predicate():
+                    return
+                time.sleep(0.005)
+            self.assertTrue(predicate())
+
+        def mock_transport(
+            method: str,
+            url: str,
+            headers: Any,
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal slow_started
+            req = json.loads((body or b"{}").decode("utf-8"))
+            req_id = req.get("id")
+            req_method = req.get("method")
+            with state_lock:
+                seen_sessions[req_id] = headers.get("Mcp-Session-Id")
+
+            if req_method == "initialize":
+                if req_id == 10:
+                    with state_lock:
+                        flags["init_early"] = not flags["released"]
+                    return HttpResponse(
+                        status=200,
+                        headers={
+                            "content-type": "application/json",
+                            "mcp-session-id": "sess-fresh",
+                        },
+                        body=json.dumps(
+                            {"jsonrpc": "2.0", "id": 10, "result": {"reinit": True}}
+                        ).encode("utf-8"),
+                    )
+                return HttpResponse(
+                    status=200,
+                    headers={
+                        "content-type": "application/json",
+                        "mcp-session-id": "sess-initial",
+                    },
+                    body=json.dumps(
+                        {"jsonrpc": "2.0", "id": req_id, "result": {"init": True}}
+                    ).encode("utf-8"),
+                )
+
+            if req_method == "notifications/cancelled":
+                with state_lock:
+                    flags["cancel_early"] = not flags["released"]
+                return HttpResponse(status=202, headers={}, body=b"")
+
+            if req_method == "tools/call":
+                gate = threading.Event()
+                with state_lock:
+                    slow_started += 1
+                    slow_gates.append(gate)
+                gate.wait(timeout=3.0)
+                return HttpResponse(
+                    status=200,
+                    headers={
+                        "content-type": "application/json",
+                        "mcp-session-id": "sess-initial",
+                    },
+                    body=json.dumps(
+                        {"jsonrpc": "2.0", "id": req_id, "result": {"done": True}}
+                    ).encode("utf-8"),
+                )
+
+            return HttpResponse(
+                status=200,
+                headers={
+                    "content-type": "application/json",
+                    "mcp-session-id": "sess-initial",
+                },
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": req_id, "result": {"pong": True}}
+                ).encode("utf-8"),
+            )
+
+        proxy_thread = threading.Thread(
+            target=lambda: run_mcp_proxy(
+                "dos_sk_mock_saturated_10",
+                endpoint="https://api.dos.ai/mcp/law",
+                max_concurrency=2,
+                stdin=stdin_stream,
+                stdout=out_lines.append,
+                stderr=lambda _s: None,
+                transport=mock_transport,
+            ),
+            daemon=True,
+        )
+        proxy_thread.start()
+
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 0, "method": "initialize"})
+        )
+        wait_for(lambda: len(out_lines) == 1)
+
+        stdin_stream.push_line(
+            json.dumps(
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {}}
+            )
+        )
+        stdin_stream.push_line(
+            json.dumps(
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {}}
+            )
+        )
+        wait_for(lambda: slow_started == 2)
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 3, "method": "ping"})
+        )
+        stdin_stream.push_line(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "notifications/cancelled",
+                    "params": {"requestId": 1},
+                }
+            )
+        )
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 10, "method": "initialize"})
+        )
+        wait_for(
+            lambda: flags["cancel_early"]
+            and flags["init_early"]
+            and len(out_lines) == 2
+        )
+
+        with state_lock:
+            flags["released"] = True
+            for g in slow_gates:
+                g.set()
+        wait_for(lambda: len(out_lines) == 5)
+
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 11, "method": "ping"})
+        )
+        stdin_stream.finish()
+        proxy_thread.join(timeout=3.0)
+
+        self.assertFalse(proxy_thread.is_alive())
+        self.assertTrue(flags["cancel_early"])
+        self.assertTrue(flags["init_early"])
+        self.assertEqual(seen_sessions[3], "sess-initial")
+        self.assertIsNone(seen_sessions[10])
+        self.assertEqual(seen_sessions[11], "sess-fresh")
+
+    def test_lone_surrogate_emits_jsonrpc_error_instead_of_silent_drop(self) -> None:
+        out_lines: list[str] = []
+        err_lines: list[str] = []
+
+        bad_line = '{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"q":"\\ud83d"}}\n'
+        run_mcp_proxy(
+            "dos_sk_mock_surrogate_11",
+            endpoint="https://api.dos.ai/mcp/law",
+            stdin=io.StringIO(bad_line),
+            stdout=out_lines.append,
+            stderr=err_lines.append,
+            transport=lambda *args: HttpResponse(status=200, headers={}, body=b"{}"),
+        )
+
+        self.assertEqual(len(out_lines), 1)
+        resp = json.loads(out_lines[0])
+        self.assertEqual(resp["id"], 42)
+        self.assertEqual(resp["error"]["code"], -32603)
+        self.assertTrue(any("Upstream request failed" in line for line in err_lines))
+
 
 if __name__ == "__main__":
     unittest.main()

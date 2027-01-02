@@ -20,6 +20,8 @@ DEFAULT_MCP_ENDPOINT = DEFAULT_MCP_URL
 DEFAULT_API_KEY_ENV = "DOS_API_KEY"
 DEFAULT_MCP_PROXY_TIMEOUT_MS = 30_000.0
 DEFAULT_MCP_PROXY_MAX_CONCURRENCY = 8
+_DEFAULT_MAX_CONTROL_CONCURRENCY = 4
+_DEFAULT_MAX_PENDING_QUEUE_MULTIPLIER = 8
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 _BEARER_RE = re.compile(r"Bearer\s+[^\s\"',;]+", re.IGNORECASE)
@@ -588,11 +590,9 @@ def run_mcp_proxy(
         *,
         has_request_id: bool,
         request_id: JsonRpcId,
-        is_initialize: bool,
+        sent_session_id: str | None,
+        sent_generation: int,
     ) -> None:
-        sent_session_id, sent_generation = (
-            reset_session() if is_initialize else capture_session()
-        )
         headers: dict[str, str] = {
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
@@ -602,9 +602,9 @@ def run_mcp_proxy(
         if sent_session_id:
             headers["Mcp-Session-Id"] = sent_session_id
 
-        payload_bytes = json.dumps(parsed, ensure_ascii=False).encode("utf-8")
-
         try:
+            payload_bytes = json.dumps(parsed, ensure_ascii=False).encode("utf-8")
+
             if transport is not None:
                 resp: HttpResponse = transport(
                     "POST", endpoint, headers, payload_bytes, timeout_s
@@ -655,44 +655,71 @@ def run_mcp_proxy(
             if has_request_id:
                 emit_error(request_id, -32603, f"Upstream request failed: {exc}")
 
-    sem = threading.BoundedSemaphore(max_concurrency)
-    with ThreadPoolExecutor(
-        max_workers=max_concurrency, thread_name_prefix="dos-mcp-proxy"
-    ) as executor:
+    max_pending_queue = max(
+        max_concurrency * _DEFAULT_MAX_PENDING_QUEUE_MULTIPLIER, 16
+    )
+    ordinary_sem = threading.BoundedSemaphore(max_concurrency + max_pending_queue)
+    control_sem = threading.BoundedSemaphore(
+        _DEFAULT_MAX_CONTROL_CONCURRENCY + max_pending_queue
+    )
+    with (
+        ThreadPoolExecutor(
+            max_workers=max_concurrency, thread_name_prefix="dos-mcp-proxy"
+        ) as executor,
+        ThreadPoolExecutor(
+            max_workers=_DEFAULT_MAX_CONTROL_CONCURRENCY,
+            thread_name_prefix="dos-mcp-proxy-ctrl",
+        ) as control_executor,
+    ):
         for line in _iter_input_lines(in_stream):
             parsed_line = parse_line(line)
             if parsed_line is None:
                 continue
             parsed, has_request_id, request_id, is_initialize = parsed_line
-            if is_initialize:
-                # Run initialize inline so it never blocks behind slow tool calls
-                # occupying all worker slots and completes before subsequent lines.
+            method_val = parsed.get("method")
+            # Capture session state on the stdin reader thread in strict arrival
+            # order so queued tasks cannot pick up a later initialize session.
+            sent_session_id, sent_generation = (
+                reset_session() if is_initialize else capture_session()
+            )
+            # Run initialize and notifications/initialized inline to preserve
+            # MCP lifecycle ordering and avoid blocking behind saturated slots.
+            if is_initialize or method_val == "notifications/initialized":
                 dispatch_request(
                     parsed,
                     has_request_id=has_request_id,
                     request_id=request_id,
-                    is_initialize=True,
+                    sent_session_id=sent_session_id,
+                    sent_generation=sent_generation,
                 )
-            else:
-                sem.acquire()
+                continue
 
-                def _run_task(
-                    p: dict[str, Any] = parsed,
-                    has_id: bool = has_request_id,
-                    req_id: JsonRpcId = request_id,
-                ) -> None:
-                    try:
-                        dispatch_request(
-                            p,
-                            has_request_id=has_id,
-                            request_id=req_id,
-                            is_initialize=False,
-                        )
-                    finally:
-                        sem.release()
+            is_cancel = method_val == "notifications/cancelled"
+            target_executor = control_executor if is_cancel else executor
+            target_sem = control_sem if is_cancel else ordinary_sem
+            target_sem.acquire()
 
+            def _run_task(
+                p: dict[str, Any] = parsed,
+                has_id: bool = has_request_id,
+                req_id: JsonRpcId = request_id,
+                sid: str | None = sent_session_id,
+                sgen: int = sent_generation,
+                sem_ref: threading.BoundedSemaphore = target_sem,
+            ) -> None:
                 try:
-                    executor.submit(_run_task)
-                except BaseException:
-                    sem.release()
-                    raise
+                    dispatch_request(
+                        p,
+                        has_request_id=has_id,
+                        request_id=req_id,
+                        sent_session_id=sid,
+                        sent_generation=sgen,
+                    )
+                finally:
+                    sem_ref.release()
+
+            try:
+                target_executor.submit(_run_task)
+            except BaseException:
+                target_sem.release()
+                raise

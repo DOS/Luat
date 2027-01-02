@@ -806,4 +806,196 @@ describe("dos-law-check mcp-proxy", () => {
       })
     );
   });
+
+  it("serializes notifications/initialized before subsequent requests", async () => {
+    const out: string[] = [];
+    const events: string[] = [];
+    let initializedFinished = false;
+
+    const mockFetch: typeof globalThis.fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const method = String(body["method"]);
+      if (method === "initialize") {
+        events.push("initialize:end");
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body["id"], result: { ok: true } }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "mcp-session-id": "sess-order-1",
+            },
+          }
+        );
+      }
+      if (method === "notifications/initialized") {
+        events.push("initialized:start");
+        await new Promise((r) => setTimeout(r, 40));
+        initializedFinished = true;
+        events.push("initialized:end");
+        return new Response(null, { status: 202 });
+      }
+      if (method === "tools/list") {
+        events.push(
+          initializedFinished ? "tools/list:after" : "tools/list:before"
+        );
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body["id"], result: { tools: [] } }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response(null, { status: 202 });
+    };
+
+    await runMcpProxy({
+      apiKey: "dos_sk_mock_init_order_09",
+      endpoint: "https://api.dos.ai/mcp/law",
+      input: Readable.from([
+        `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" })}\n`,
+        `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`,
+        `${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })}\n`,
+      ]),
+      stdout: (line) => out.push(line),
+      stderr: () => {},
+      fetch: mockFetch,
+    });
+
+    assert.equal(out.length, 2);
+    assert.deepEqual(events, [
+      "initialize:end",
+      "initialized:start",
+      "initialized:end",
+      "tools/list:after",
+    ]);
+  });
+
+  it("forwards notifications/cancelled and initialize immediately even when all ordinary slots are saturated with queued requests", async () => {
+    const out: string[] = [];
+    const input = new PassThrough();
+    const slowReleases: Array<() => void> = [];
+    let slowStartedCount = 0;
+    let sawCancelWhileSaturated = false;
+    let sawInitWhileSaturated = false;
+    const seenSessions = new Map<unknown, string | undefined>();
+    let releaseAllSlow = false;
+
+    const waitFor = async (cond: () => boolean): Promise<void> => {
+      const deadline = Date.now() + 2000;
+      while (!cond() && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      assert.equal(cond(), true);
+    };
+
+    const mockFetch: typeof globalThis.fetch = async (_url, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const method = String(body["method"]);
+      seenSessions.set(body["id"], headers["Mcp-Session-Id"]);
+
+      if (method === "initialize") {
+        if (body["id"] === 10) {
+          sawInitWhileSaturated = !releaseAllSlow;
+          return new Response(
+            JSON.stringify({ jsonrpc: "2.0", id: 10, result: { reinit: true } }),
+            {
+              status: 200,
+              headers: {
+                "content-type": "application/json",
+                "mcp-session-id": "sess-fresh",
+              },
+            }
+          );
+        }
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body["id"], result: { init: true } }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "mcp-session-id": "sess-initial",
+            },
+          }
+        );
+      }
+
+      if (method === "notifications/cancelled") {
+        sawCancelWhileSaturated = !releaseAllSlow;
+        return new Response(null, { status: 202 });
+      }
+
+      if (method === "tools/call") {
+        slowStartedCount += 1;
+        await new Promise<void>((resolve) => {
+          slowReleases.push(resolve);
+        });
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body["id"], result: { done: true } }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "mcp-session-id": "sess-initial",
+            },
+          }
+        );
+      }
+
+      // Queued ping id:3
+      return new Response(
+        JSON.stringify({ jsonrpc: "2.0", id: body["id"], result: { pong: true } }),
+        {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "mcp-session-id": "sess-initial",
+          },
+        }
+      );
+    };
+
+    const proxyPromise = runMcpProxy({
+      apiKey: "dos_sk_mock_saturated_10",
+      endpoint: "https://api.dos.ai/mcp/law",
+      maxConcurrency: 2,
+      input,
+      stdout: (line) => out.push(line),
+      stderr: () => {},
+      fetch: mockFetch,
+    });
+
+    // Establish initial session
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 0, method: "initialize" })}\n`);
+    await waitFor(() => out.length === 1);
+
+    // Saturate both ordinary slots and queue a 3rd ordinary request (id:3)
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {} })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: {} })}\n`);
+    await waitFor(() => slowStartedCount === 2);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 3, method: "ping" })}\n`);
+
+    // Cancel and re-initialize must NOT block behind the queued ping or stalled tool calls
+    input.write(
+      `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 1 } })}\n`
+    );
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 10, method: "initialize" })}\n`);
+    await waitFor(() => sawCancelWhileSaturated && sawInitWhileSaturated && out.length === 2);
+
+    // Release stalled calls; queued id:3 runs with its captured old session and must NOT overwrite sess-fresh
+    releaseAllSlow = true;
+    for (const rel of slowReleases) {
+      rel();
+    }
+    await waitFor(() => out.length === 5);
+
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 11, method: "ping" })}\n`);
+    input.end();
+    await proxyPromise;
+
+    assert.equal(sawCancelWhileSaturated, true);
+    assert.equal(sawInitWhileSaturated, true);
+    assert.equal(seenSessions.get(3), "sess-initial");
+    assert.equal(seenSessions.get(10), undefined);
+    assert.equal(seenSessions.get(11), "sess-fresh");
+  });
 });

@@ -5,6 +5,8 @@ import { DEFAULT_MCP_URL, MCP_PROTOCOL_VERSION } from "./mcp.js";
 export const DEFAULT_MCP_ENDPOINT = DEFAULT_MCP_URL;
 export const DEFAULT_API_KEY_ENV = "DOS_API_KEY";
 export const DEFAULT_MCP_PROXY_MAX_CONCURRENCY = 8;
+const DEFAULT_MAX_CONTROL_CONCURRENCY = 4;
+const DEFAULT_MAX_PENDING_QUEUE_MULTIPLIER = 8;
 
 export interface McpProxyOptions {
   apiKey: string;
@@ -422,12 +424,11 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
   };
 
   const dispatchParsedLine = async (
-    item: ParsedIncomingLine
+    item: ParsedIncomingLine,
+    sentSessionId: string | undefined,
+    sentGeneration: number
   ): Promise<void> => {
-    const { parsed, hasRequestId, requestId, isInitialize } = item;
-    const { sentSessionId, sentGeneration } = isInitialize
-      ? resetSession()
-      : captureSession();
+    const { parsed, hasRequestId, requestId } = item;
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${apiKey}`,
@@ -541,28 +542,59 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     }
   };
 
-  const activeTasks = new Set<Promise<void>>();
-  const slotWaiters: Array<() => void> = [];
+  interface QueuedTask {
+    item: ParsedIncomingLine;
+    sentSessionId: string | undefined;
+    sentGeneration: number;
+  }
 
-  const waitUntilSlotAvailable = async (): Promise<void> => {
-    while (activeTasks.size >= maxConcurrency) {
-      await new Promise<void>((resolve) => {
-        slotWaiters.push(resolve);
-      });
+  const maxPendingQueue = Math.max(
+    maxConcurrency * DEFAULT_MAX_PENDING_QUEUE_MULTIPLIER,
+    16
+  );
+  const activeTasks = new Set<Promise<void>>();
+  const controlTasks = new Set<Promise<void>>();
+  const pendingQueue: QueuedTask[] = [];
+  const queueSpaceWaiters: Array<() => void> = [];
+  const controlSlotWaiters: Array<() => void> = [];
+
+  const wakeOne = (waiters: Array<() => void>): void => {
+    const wake = waiters.shift();
+    if (wake) {
+      wake();
     }
   };
 
-  const launchTask = (item: ParsedIncomingLine): void => {
-    const wrapped = dispatchParsedLine(item)
+  const launchActiveTask = (task: QueuedTask): void => {
+    const wrapped = dispatchParsedLine(
+      task.item,
+      task.sentSessionId,
+      task.sentGeneration
+    )
       .catch(() => undefined)
       .finally(() => {
         activeTasks.delete(wrapped);
-        const wake = slotWaiters.shift();
-        if (wake) {
-          wake();
+        while (activeTasks.size < maxConcurrency && pendingQueue.length > 0) {
+          const next = pendingQueue.shift()!;
+          wakeOne(queueSpaceWaiters);
+          launchActiveTask(next);
         }
       });
     activeTasks.add(wrapped);
+  };
+
+  const launchControlTask = (task: QueuedTask): void => {
+    const wrapped = dispatchParsedLine(
+      task.item,
+      task.sentSessionId,
+      task.sentGeneration
+    )
+      .catch(() => undefined)
+      .finally(() => {
+        controlTasks.delete(wrapped);
+        wakeOne(controlSlotWaiters);
+      });
+    controlTasks.add(wrapped);
   };
 
   const handleLine = async (rawLine: string): Promise<void> => {
@@ -570,14 +602,49 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     if (!item) {
       return;
     }
-    if (item.isInitialize) {
-      // Run initialize inline so it never blocks behind slow tool calls
-      // occupying all concurrency slots and completes before subsequent lines.
-      await dispatchParsedLine(item);
+    const method = item.parsed["method"];
+    const { sentSessionId, sentGeneration } = item.isInitialize
+      ? resetSession()
+      : captureSession();
+
+    // Run initialize and notifications/initialized inline so lifecycle ordering
+    // is preserved and they never block behind saturated ordinary worker slots.
+    if (item.isInitialize || method === "notifications/initialized") {
+      await dispatchParsedLine(item, sentSessionId, sentGeneration);
       return;
     }
-    await waitUntilSlotAvailable();
-    launchTask(item);
+
+    const task: QueuedTask = { item, sentSessionId, sentGeneration };
+
+    // Reserve a dedicated lane for notifications/cancelled so cancellations are
+    // forwarded immediately even when all ordinary concurrency slots are busy.
+    if (method === "notifications/cancelled") {
+      while (controlTasks.size >= DEFAULT_MAX_CONTROL_CONCURRENCY) {
+        await new Promise<void>((resolve) => {
+          controlSlotWaiters.push(resolve);
+        });
+      }
+      launchControlTask(task);
+      return;
+    }
+
+    if (activeTasks.size < maxConcurrency) {
+      launchActiveTask(task);
+      return;
+    }
+
+    // Queue ordinary requests while saturated so the stdin reader keeps reading
+    // notifications/cancelled and initialize without blocking.
+    while (pendingQueue.length >= maxPendingQueue) {
+      await new Promise<void>((resolve) => {
+        queueSpaceWaiters.push(resolve);
+      });
+    }
+    if (activeTasks.size < maxConcurrency) {
+      launchActiveTask(task);
+    } else {
+      pendingQueue.push(task);
+    }
   };
 
   const inputDecoder = new StringDecoder("utf8");
@@ -605,7 +672,14 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     await handleLine(line);
   }
 
-  while (activeTasks.size > 0) {
-    await Promise.all(Array.from(activeTasks));
+  while (
+    activeTasks.size > 0 ||
+    controlTasks.size > 0 ||
+    pendingQueue.length > 0
+  ) {
+    await Promise.all([
+      ...Array.from(activeTasks),
+      ...Array.from(controlTasks),
+    ]);
   }
 }
