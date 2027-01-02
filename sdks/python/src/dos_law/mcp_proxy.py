@@ -415,7 +415,12 @@ def run_mcp_proxy(
 
     def write_err(line: str) -> None:
         with err_lock:
-            raw_write_err(line)
+            try:
+                raw_write_err(line)
+            except Exception:
+                # Best-effort stderr logging so a broken stderr pipe never
+                # suppresses JSON-RPC error responses on stdout.
+                pass
 
     def reset_session() -> tuple[str | None, int]:
         nonlocal session_id, session_generation
@@ -546,7 +551,7 @@ def run_mcp_proxy(
 
     def parse_line(
         raw_line: str,
-    ) -> tuple[dict[str, Any], bool, JsonRpcId, bool] | None:
+    ) -> tuple[dict[str, Any], bool, JsonRpcId, bool, bool] | None:
         trimmed = raw_line.strip()
         if not trimmed:
             return None
@@ -585,7 +590,13 @@ def run_mcp_proxy(
             emit_error(request_id, -32600, "Invalid Request: missing method")
             return None
 
-        return parsed, has_request_id, request_id, method_val == "initialize"
+        return (
+            parsed,
+            has_request_id,
+            request_id,
+            method_val == "initialize",
+            has_request_id and has_method,
+        )
 
     def dispatch_request(
         parsed: dict[str, Any],
@@ -640,6 +651,14 @@ def run_mcp_proxy(
                 try:
                     err_status = exc.code
                     err_headers = {k.lower(): v for k, v in exc.headers.items()}
+                    # Apply session reset before reading the body so an HTTP 404
+                    # still drops the expired session if exc.read() fails.
+                    apply_session_from_response(
+                        err_status,
+                        err_headers.get("mcp-session-id", "").strip(),
+                        sent_session_id,
+                        sent_generation,
+                    )
                     err_body = exc.read()
                 finally:
                     exc.close()
@@ -664,19 +683,21 @@ def run_mcp_proxy(
         request_id: JsonRpcId
         sent_session_id: str | None
         sent_generation: int
+        is_client_request: bool
 
     def _same_cancel_id(candidate: JsonRpcId, target: Any) -> bool:
-        if isinstance(target, bool) or not isinstance(target, (str, int, float)):
+        if isinstance(target, bool) or isinstance(candidate, bool) or candidate is None:
             return False
-        if isinstance(candidate, bool) or candidate is None:
-            return False
-        return type(candidate) is type(target) and candidate == target
+        if isinstance(target, str):
+            return isinstance(candidate, str) and candidate == target
+        if isinstance(target, (int, float)) and isinstance(candidate, (int, float)):
+            return math.isfinite(target) and math.isfinite(candidate) and candidate == target
+        return False
 
     max_pending_queue = max(
         max_concurrency * _DEFAULT_MAX_PENDING_QUEUE_MULTIPLIER, 16
     )
     queue_lock = threading.Lock()
-    queue_space_cv = threading.Condition(queue_lock)
     pending_queue: deque[_PendingTask] = deque()
     active_count = 0
     control_sem = threading.BoundedSemaphore(
@@ -697,17 +718,15 @@ def run_mcp_proxy(
                 )
             except Exception:
                 # Keep draining queued tasks and releasing the slot even if
-                # write_err/write_out fails (e.g. broken stderr pipe).
+                # write_out fails (e.g. broken stdout pipe).
                 pass
             except BaseException:
                 with queue_lock:
                     active_count -= 1
-                    queue_space_cv.notify_all()
                 raise
             with queue_lock:
                 if pending_queue:
                     task = pending_queue.popleft()
-                    queue_space_cv.notify()
                 else:
                     active_count -= 1
                     task = None
@@ -721,97 +740,125 @@ def run_mcp_proxy(
             thread_name_prefix="dos-mcp-proxy-ctrl",
         ) as control_executor,
     ):
-        for line in _iter_input_lines(in_stream):
-            parsed_line = parse_line(line)
-            if parsed_line is None:
-                continue
-            parsed, has_request_id, request_id, is_initialize = parsed_line
-            method_val = parsed.get("method")
-            # Capture session state on the stdin reader thread in strict arrival
-            # order so queued tasks cannot pick up a later initialize session.
-            sent_session_id, sent_generation = (
-                reset_session() if is_initialize else capture_session()
-            )
-            # Run initialize and notifications/initialized inline to preserve
-            # MCP lifecycle ordering and avoid blocking behind saturated slots.
-            if is_initialize or method_val == "notifications/initialized":
-                dispatch_request(
+        try:
+            for line in _iter_input_lines(in_stream):
+                parsed_line = parse_line(line)
+                if parsed_line is None:
+                    continue
+                (
                     parsed,
+                    has_request_id,
+                    request_id,
+                    is_initialize,
+                    is_client_request,
+                ) = parsed_line
+                method_val = parsed.get("method")
+                # Capture session state on the stdin reader thread in strict arrival
+                # order so queued tasks cannot pick up a later initialize session.
+                sent_session_id, sent_generation = (
+                    reset_session() if is_initialize else capture_session()
+                )
+                # Run initialize and notifications/initialized inline to preserve
+                # MCP lifecycle ordering and avoid blocking behind saturated slots.
+                if is_initialize or method_val == "notifications/initialized":
+                    dispatch_request(
+                        parsed,
+                        has_request_id=has_request_id,
+                        request_id=request_id,
+                        sent_session_id=sent_session_id,
+                        sent_generation=sent_generation,
+                    )
+                    continue
+
+                if method_val == "notifications/cancelled":
+                    params = parsed.get("params")
+                    cancel_id = (
+                        params.get("requestId") if isinstance(params, dict) else None
+                    )
+                    dropped_queued = False
+                    if cancel_id is not None:
+                        with queue_lock:
+                            kept: deque[_PendingTask] = deque()
+                            for entry in pending_queue:
+                                if entry.is_client_request and _same_cancel_id(
+                                    entry.request_id, cancel_id
+                                ):
+                                    dropped_queued = True
+                                else:
+                                    kept.append(entry)
+                            if dropped_queued:
+                                pending_queue = kept
+                    if dropped_queued:
+                        continue
+
+                    control_sem.acquire()
+
+                    def _run_control(
+                        p: dict[str, Any] = parsed,
+                        has_id: bool = has_request_id,
+                        req_id: JsonRpcId = request_id,
+                        sid: str | None = sent_session_id,
+                        sgen: int = sent_generation,
+                    ) -> None:
+                        try:
+                            dispatch_request(
+                                p,
+                                has_request_id=has_id,
+                                request_id=req_id,
+                                sent_session_id=sid,
+                                sent_generation=sgen,
+                            )
+                        finally:
+                            control_sem.release()
+
+                    try:
+                        control_executor.submit(_run_control)
+                    except BaseException:
+                        control_sem.release()
+                        raise
+                    continue
+
+                task = _PendingTask(
+                    parsed=parsed,
                     has_request_id=has_request_id,
                     request_id=request_id,
                     sent_session_id=sent_session_id,
                     sent_generation=sent_generation,
+                    is_client_request=is_client_request,
                 )
-                continue
+                submit_now = False
+                queue_full = False
+                with queue_lock:
+                    if active_count < max_concurrency:
+                        active_count += 1
+                        submit_now = True
+                    elif len(pending_queue) >= max_pending_queue:
+                        queue_full = True
+                    else:
+                        pending_queue.append(task)
 
-            if method_val == "notifications/cancelled":
-                params = parsed.get("params")
-                cancel_id = params.get("requestId") if isinstance(params, dict) else None
-                dropped_queued = False
-                if cancel_id is not None:
-                    with queue_lock:
-                        kept: deque[_PendingTask] = deque()
-                        for entry in pending_queue:
-                            if entry.has_request_id and _same_cancel_id(
-                                entry.request_id, cancel_id
-                            ):
-                                dropped_queued = True
-                            else:
-                                kept.append(entry)
-                        if dropped_queued:
-                            pending_queue = kept
-                            queue_space_cv.notify_all()
-                if dropped_queued:
+                if queue_full:
+                    # Never block the stdin reader so cancellations and initialize
+                    # are always ingested even under overload.
+                    write_err("[mcp-proxy] Pending queue full; rejecting excess request")
+                    if has_request_id:
+                        emit_error(
+                            request_id,
+                            -32000,
+                            "Upstream MCP proxy pending queue is full; retry later.",
+                        )
                     continue
 
-                control_sem.acquire()
-
-                def _run_control(
-                    p: dict[str, Any] = parsed,
-                    has_id: bool = has_request_id,
-                    req_id: JsonRpcId = request_id,
-                    sid: str | None = sent_session_id,
-                    sgen: int = sent_generation,
-                ) -> None:
+                if submit_now:
                     try:
-                        dispatch_request(
-                            p,
-                            has_request_id=has_id,
-                            request_id=req_id,
-                            sent_session_id=sid,
-                            sent_generation=sgen,
-                        )
-                    finally:
-                        control_sem.release()
-
-                try:
-                    control_executor.submit(_run_control)
-                except BaseException:
-                    control_sem.release()
-                    raise
-                continue
-
-            task = _PendingTask(
-                parsed=parsed,
-                has_request_id=has_request_id,
-                request_id=request_id,
-                sent_session_id=sent_session_id,
-                sent_generation=sent_generation,
-            )
-            submit_now = False
+                        executor.submit(_run_ordinary_worker, task)
+                    except BaseException:
+                        with queue_lock:
+                            active_count -= 1
+                        raise
+        except BaseException:
+            # Discard queued requests on reader interruption (e.g. Ctrl-C)
+            # instead of starting new upstream calls while shutting down.
             with queue_lock:
-                while len(pending_queue) >= max_pending_queue:
-                    queue_space_cv.wait()
-                if active_count < max_concurrency:
-                    active_count += 1
-                    submit_now = True
-                else:
-                    pending_queue.append(task)
-
-            if submit_now:
-                try:
-                    executor.submit(_run_ordinary_worker, task)
-                except BaseException:
-                    with queue_lock:
-                        active_count -= 1
-                    raise
+                pending_queue.clear()
+            raise

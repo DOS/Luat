@@ -358,6 +358,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     hasRequestId: boolean;
     requestId: JsonRpcId | undefined;
     isInitialize: boolean;
+    isClientRequest: boolean;
   }
 
   const parseIncomingLine = (rawLine: string): ParsedIncomingLine | null => {
@@ -420,6 +421,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
       hasRequestId,
       requestId,
       isInitialize: parsed["method"] === "initialize",
+      isClientRequest: hasRequestId && hasMethod,
     };
   };
 
@@ -555,13 +557,19 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
   const activeTasks = new Set<Promise<void>>();
   const controlTasks = new Set<Promise<void>>();
   const pendingQueue: QueuedTask[] = [];
-  const queueSpaceWaiters: Array<() => void> = [];
   const controlSlotWaiters: Array<() => void> = [];
 
   const wakeOne = (waiters: Array<() => void>): void => {
     const wake = waiters.shift();
     if (wake) {
       wake();
+    }
+  };
+
+  const pumpPendingQueue = (): void => {
+    while (activeTasks.size < maxConcurrency && pendingQueue.length > 0) {
+      const next = pendingQueue.shift()!;
+      launchActiveTask(next);
     }
   };
 
@@ -574,11 +582,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
       .catch(() => undefined)
       .finally(() => {
         activeTasks.delete(wrapped);
-        while (activeTasks.size < maxConcurrency && pendingQueue.length > 0) {
-          const next = pendingQueue.shift()!;
-          wakeOne(queueSpaceWaiters);
-          launchActiveTask(next);
-        }
+        pumpPendingQueue();
       });
     activeTasks.add(wrapped);
   };
@@ -628,12 +632,11 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
         for (let i = pendingQueue.length - 1; i >= 0; i--) {
           const candidate = pendingQueue[i]!;
           if (
-            candidate.item.hasRequestId &&
+            candidate.item.isClientRequest &&
             candidate.item.requestId === cancelId
           ) {
             pendingQueue.splice(i, 1);
             droppedQueued = true;
-            wakeOne(queueSpaceWaiters);
           }
         }
         if (droppedQueued) {
@@ -654,18 +657,20 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
       return;
     }
 
-    // Queue ordinary requests while saturated so the stdin reader keeps reading
-    // notifications/cancelled and initialize without blocking.
-    while (pendingQueue.length >= maxPendingQueue) {
-      await new Promise<void>((resolve) => {
-        queueSpaceWaiters.push(resolve);
-      });
+    // Never block the stdin reader when the pending queue is full, so later
+    // notifications/cancelled and initialize messages are always ingested.
+    if (pendingQueue.length >= maxPendingQueue) {
+      stderr("[mcp-proxy] Pending queue full; rejecting excess request");
+      if (item.hasRequestId) {
+        emitError(
+          item.requestId!,
+          -32000,
+          "Upstream MCP proxy pending queue is full; retry later."
+        );
+      }
+      return;
     }
-    if (activeTasks.size < maxConcurrency) {
-      launchActiveTask(task);
-    } else {
-      pendingQueue.push(task);
-    }
+    pendingQueue.push(task);
   };
 
   const inputDecoder = new StringDecoder("utf8");
@@ -698,6 +703,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     controlTasks.size > 0 ||
     pendingQueue.length > 0
   ) {
+    pumpPendingQueue();
     await Promise.all([
       ...Array.from(activeTasks),
       ...Array.from(controlTasks),

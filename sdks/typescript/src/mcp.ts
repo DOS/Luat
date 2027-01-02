@@ -341,9 +341,14 @@ export class DosLawMcpClient {
       ...(params !== undefined ? { params } : {}),
     });
 
+    // Reset once per logical initialize call so retries never clear a newer
+    // session started concurrently by another initialize.
+    const initSession =
+      method === "initialize" ? this.resetSession() : undefined;
+
     for (let attempt = 0; ; attempt++) {
       const { sentSessionId, sentGeneration } =
-        method === "initialize" ? this.resetSession() : this.captureSession();
+        initSession ?? this.captureSession();
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
@@ -356,18 +361,19 @@ export class DosLawMcpClient {
           body: payload,
           signal: controller.signal,
         });
+        // Apply guarded session update immediately before reading the body so
+        // an HTTP 404 still clears the expired session if body reading fails.
+        const returnedSessionId = response.headers.get("mcp-session-id")?.trim();
+        this.applySessionFromResponse(
+          response.status,
+          returnedSessionId,
+          sentSessionId,
+          sentGeneration
+        );
         rawText = await response.text();
       } finally {
         clearTimeout(timer);
       }
-
-      const returnedSessionId = response.headers.get("mcp-session-id")?.trim();
-      this.applySessionFromResponse(
-        response.status,
-        returnedSessionId,
-        sentSessionId,
-        sentGeneration
-      );
 
       const contentType = response.headers.get("content-type") ?? "";
 

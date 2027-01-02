@@ -1568,6 +1568,7 @@ class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
         out_lines: list[str] = []
         first_started = threading.Event()
         release_first = threading.Event()
+        sentinel_cancel_seen = threading.Event()
         stdin_stream = _QueueTextReader()
 
         def failing_stderr(_line: str) -> None:
@@ -1581,6 +1582,9 @@ class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
             timeout: float,
         ) -> HttpResponse:
             req = json.loads((body or b"{}").decode("utf-8"))
+            if req.get("method") == "notifications/cancelled":
+                sentinel_cancel_seen.set()
+                return HttpResponse(status=202, headers={}, body=b"")
             if req["id"] == 1:
                 first_started.set()
                 release_first.wait(timeout=2.0)
@@ -1611,15 +1615,131 @@ class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
         self.assertTrue(first_started.wait(timeout=2.0))
         # id 2 is queued behind id 1 on max_concurrency=1
         stdin_stream.push_line(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"}))
+        # Sentinel cancel confirms id 2 was already queued before releasing id 1
+        stdin_stream.push_line(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "notifications/cancelled",
+                    "params": {"requestId": 1},
+                }
+            )
+        )
         stdin_stream.finish()
+        self.assertTrue(sentinel_cancel_seen.wait(timeout=2.0))
         release_first.set()
 
         proxy_thread.join(timeout=3.0)
         self.assertFalse(proxy_thread.is_alive())
-        self.assertEqual(len(out_lines), 1)
-        resp = json.loads(out_lines[0])
-        self.assertEqual(resp["id"], 2)
-        self.assertEqual(resp["result"], {"recovered": True})
+        by_id = {json.loads(line)["id"]: json.loads(line) for line in out_lines}
+        self.assertEqual(set(by_id.keys()), {1, 2})
+        self.assertEqual(by_id[1]["error"]["code"], -32603)
+        self.assertEqual(by_id[2]["result"], {"recovered": True})
+
+    def test_cancel_matches_numeric_json_id_ignores_client_response_and_overflow_does_not_block_cancel(
+        self,
+    ) -> None:
+        stdin_stream = _QueueTextReader()
+        out_lines: list[str] = []
+        state_lock = threading.Lock()
+        first_started = threading.Event()
+        release_first = threading.Event()
+        cancel_seen = threading.Event()
+        seen: list[dict[str, Any]] = []
+
+        def mock_transport(
+            method: str,
+            url: str,
+            headers: Any,
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            req = json.loads((body or b"{}").decode("utf-8"))
+            with state_lock:
+                seen.append(req)
+            if req.get("method") == "notifications/cancelled":
+                cancel_seen.set()
+                return HttpResponse(status=202, headers={}, body=b"")
+            if req.get("id") == 1:
+                first_started.set()
+                release_first.wait(timeout=3.0)
+            if "result" in req:
+                return HttpResponse(status=202, headers={}, body=b"")
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": req.get("id"), "result": {"ok": True}}
+                ).encode("utf-8"),
+            )
+
+        proxy_thread = threading.Thread(
+            target=lambda: run_mcp_proxy(
+                "dos_sk_mock_overflow_15",
+                endpoint="https://api.dos.ai/mcp/law",
+                max_concurrency=1,
+                stdin=stdin_stream,
+                stdout=out_lines.append,
+                stderr=lambda _s: None,
+                transport=mock_transport,
+            ),
+            daemon=True,
+        )
+        proxy_thread.start()
+
+        # Occupy the single worker slot
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {}})
+        )
+        self.assertTrue(first_started.wait(timeout=2.0))
+
+        # Queue a client response with id 2 and a client request with id 2; cancel with 2.0
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"from_client": True}})
+        )
+        stdin_stream.push_line(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"}))
+        stdin_stream.push_line(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "notifications/cancelled",
+                    "params": {"requestId": 2.0},
+                }
+            )
+        )
+
+        # Fill the remaining queue slots (16 total maxPendingQueue when max_concurrency=1; 1 client response remains)
+        for req_id in range(100, 115):
+            stdin_stream.push_line(
+                json.dumps({"jsonrpc": "2.0", "id": req_id, "method": "ping"})
+            )
+        # 17th queued request overflows and must be rejected immediately with -32000
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 999, "method": "ping"})
+        )
+        # Control cancel must STILL arrive immediately while id 1 is stalled
+        stdin_stream.push_line(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "notifications/cancelled",
+                    "params": {"requestId": 1},
+                }
+            )
+        )
+        stdin_stream.finish()
+
+        self.assertTrue(cancel_seen.wait(timeout=2.0))
+        release_first.set()
+        proxy_thread.join(timeout=3.0)
+
+        self.assertFalse(proxy_thread.is_alive())
+        by_id = {json.loads(line)["id"]: json.loads(line) for line in out_lines}
+        self.assertEqual(by_id[999]["error"]["code"], -32000)
+        self.assertTrue(any("result" in req and req.get("id") == 2 for req in seen))
+        self.assertFalse(
+            any(req.get("method") == "ping" and req.get("id") == 2 for req in seen)
+        )
 
 
 if __name__ == "__main__":

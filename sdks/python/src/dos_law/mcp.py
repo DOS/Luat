@@ -240,12 +240,14 @@ class DosLawMcpClient:
             envelope["params"] = dict(params)
         encoded_body = json.dumps(envelope).encode("utf-8")
 
+        # Reset once per logical initialize call so retries never clear a newer
+        # session started concurrently by another initialize.
+        init_session = self._reset_session() if method == "initialize" else None
+
         attempt = 0
         while True:
             sent_session_id, sent_generation = (
-                self._reset_session()
-                if method == "initialize"
-                else self._capture_session()
+                init_session if init_session is not None else self._capture_session()
             )
             response = self._transport(
                 "POST",

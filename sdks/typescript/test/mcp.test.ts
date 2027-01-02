@@ -603,4 +603,91 @@ describe("DosLawMcpClient", () => {
     assert.equal(byId.get(5)?.sessionId, undefined);
     assert.equal(byId.get(6)?.sessionId, "sess-2");
   });
+
+  it("clears session on HTTP 404 even if body reading fails and preserves newer initialize session on retry", async () => {
+    const seenSessions: Array<{ id: number; method: string; sessionId: string | undefined }> = [];
+    let releaseRetry!: () => void;
+    const retryGate = new Promise<void>((resolve) => {
+      releaseRetry = resolve;
+    });
+    let initAttemptA = 0;
+    let initBCount = 0;
+
+    const mcp = new DosLawMcpClient({
+      apiKey: "dos_sk_test_key",
+      maxRetries: 1,
+      sleep: async () => {
+        await retryGate;
+      },
+      fetch: async (_url, init) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        const body = JSON.parse(String(init?.body)) as { id: number; method: string };
+        seenSessions.push({
+          id: body.id,
+          method: body.method,
+          sessionId: headers["Mcp-Session-Id"],
+        });
+
+        if (body.id === 1 && body.method === "initialize") {
+          initAttemptA += 1;
+          if (initAttemptA === 1) {
+            return new Response("busy", { status: 503 });
+          }
+          // Retry of init A fails; must NOT clear session B
+          return new Response("still busy", { status: 500 });
+        }
+        if (body.id === 2 && body.method === "initialize") {
+          initBCount += 1;
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 2,
+              result: { protocolVersion: MCP_PROTOCOL_VERSION },
+            }),
+            {
+              status: 200,
+              headers: {
+                "content-type": "application/json",
+                "mcp-session-id": "sess-B",
+              },
+            }
+          );
+        }
+        if (body.method === "notifications/initialized") {
+          return new Response(null, { status: 202 });
+        }
+        if (body.id === 3) {
+          const brokenStream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.error(new Error("body stream reset"));
+            },
+          });
+          return new Response(brokenStream, { status: 404 });
+        }
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { ok: true } }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      },
+    });
+
+    const initAPromise = mcp.initialize(); // id: 1 hits 503 and waits on retryGate
+    await mcp.initialize(); // id: 2 succeeds with sess-B
+    releaseRetry();
+    await assert.rejects(() => initAPromise, /MCP HTTP 500/);
+    assert.equal(initBCount, 1);
+
+    // Next ping must STILL carry sess-B, then receive broken-body 404
+    await assert.rejects(() => mcp.ping(), /body stream reset/); // id: 3
+    // Following ping must have NO Mcp-Session-Id because 404 cleared it before body read
+    await mcp.ping(); // id: 4
+
+    const byId = new Map(
+      seenSessions
+        .filter((r) => r.method !== "notifications/initialized")
+        .map((r) => [r.id, r])
+    );
+    assert.equal(byId.get(3)?.sessionId, "sess-B");
+    assert.equal(byId.get(4)?.sessionId, undefined);
+  });
 });

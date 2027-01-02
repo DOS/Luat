@@ -1085,4 +1085,88 @@ describe("dos-law-check mcp-proxy", () => {
     assert.equal(seenMethods.some((m) => m.id === 4), true);
     assert.equal(out.length, 3);
   });
+
+  it("ignores queued client responses on cancel and rejects queue overflow without blocking cancel", async () => {
+    const out: string[] = [];
+    const input = new PassThrough();
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let firstStarted!: () => void;
+    const firstStartedPromise = new Promise<void>((resolve) => {
+      firstStarted = resolve;
+    });
+    let sawCancel = false;
+    const seen: Array<Record<string, unknown>> = [];
+
+    const waitFor = async (cond: () => boolean): Promise<void> => {
+      const deadline = Date.now() + 2000;
+      while (!cond() && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      assert.equal(cond(), true);
+    };
+
+    const mockFetch: typeof globalThis.fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      seen.push(body);
+      if (body["method"] === "notifications/cancelled") {
+        sawCancel = true;
+        return new Response(null, { status: 202 });
+      }
+      if (body["id"] === 1) {
+        firstStarted();
+        await firstGate;
+      }
+      if ("result" in body) {
+        return new Response(null, { status: 202 });
+      }
+      return new Response(
+        JSON.stringify({ jsonrpc: "2.0", id: body["id"], result: { ok: true } }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const proxyPromise = runMcpProxy({
+      apiKey: "dos_sk_mock_overflow_12",
+      endpoint: "https://api.dos.ai/mcp/law",
+      maxConcurrency: 1,
+      input,
+      stdout: (line) => out.push(line),
+      stderr: () => {},
+      fetch: mockFetch,
+    });
+
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {} })}\n`);
+    await firstStartedPromise;
+
+    // Queue a client response with id:2 and a client request with id:2; cancel id:2
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, result: { fromClient: true } })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 2 } })}\n`);
+
+    // Fill remaining 15 queue slots (maxPendingQueue = 16 when maxConcurrency = 1)
+    for (let id = 100; id < 115; id++) {
+      input.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "ping" })}\n`);
+    }
+    // Overflow request must be rejected immediately without blocking cancel
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 999, method: "ping" })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 1 } })}\n`);
+    input.end();
+
+    await waitFor(() => sawCancel);
+    releaseFirst();
+    await proxyPromise;
+
+    const byId = new Map(
+      out.map((line) => {
+        const msg = JSON.parse(line) as Record<string, unknown>;
+        return [msg["id"], msg];
+      })
+    );
+    assert.equal((byId.get(999)!["error"] as Record<string, unknown>)["code"], -32000);
+    assert.equal(seen.some((m) => "result" in m && m["id"] === 2), true);
+    assert.equal(seen.some((m) => m["method"] === "ping" && m["id"] === 2), false);
+  });
 });
