@@ -691,7 +691,8 @@ def run_mcp_proxy(
         if isinstance(target, str):
             return isinstance(candidate, str) and candidate == target
         if isinstance(target, (int, float)) and isinstance(candidate, (int, float)):
-            return math.isfinite(target) and math.isfinite(candidate) and candidate == target
+            # Avoid math.isfinite() which raises OverflowError on huge ints.
+            return candidate == target
         return False
 
     max_pending_queue = max(
@@ -818,6 +819,37 @@ def run_mcp_proxy(
                         raise
                     continue
 
+                # Route client responses (replying to server-initiated requests)
+                # on the reserved control lane so ordinary queue overflow never
+                # drops them or emits a colliding error in the server's id space.
+                if has_request_id and not is_client_request:
+                    control_sem.acquire()
+
+                    def _run_client_response(
+                        p: dict[str, Any] = parsed,
+                        has_id: bool = has_request_id,
+                        req_id: JsonRpcId = request_id,
+                        sid: str | None = sent_session_id,
+                        sgen: int = sent_generation,
+                    ) -> None:
+                        try:
+                            dispatch_request(
+                                p,
+                                has_request_id=has_id,
+                                request_id=req_id,
+                                sent_session_id=sid,
+                                sent_generation=sgen,
+                            )
+                        finally:
+                            control_sem.release()
+
+                    try:
+                        control_executor.submit(_run_client_response)
+                    except BaseException:
+                        control_sem.release()
+                        raise
+                    continue
+
                 task = _PendingTask(
                     parsed=parsed,
                     has_request_id=has_request_id,
@@ -841,7 +873,7 @@ def run_mcp_proxy(
                     # Never block the stdin reader so cancellations and initialize
                     # are always ingested even under overload.
                     write_err("[mcp-proxy] Pending queue full; rejecting excess request")
-                    if has_request_id:
+                    if is_client_request:
                         emit_error(
                             request_id,
                             -32000,

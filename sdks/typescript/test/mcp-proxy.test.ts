@@ -1141,17 +1141,18 @@ describe("dos-law-check mcp-proxy", () => {
     input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {} })}\n`);
     await firstStartedPromise;
 
-    // Queue a client response with id:2 and a client request with id:2; cancel id:2
+    // Queue a client request with id:2 and cancel id:2 (client response with id:2 bypasses queue)
     input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, result: { fromClient: true } })}\n`);
     input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" })}\n`);
     input.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 2 } })}\n`);
 
-    // Fill remaining 15 queue slots (maxPendingQueue = 16 when maxConcurrency = 1)
-    for (let id = 100; id < 115; id++) {
+    // Fill all 16 queue slots (maxPendingQueue = 16 when maxConcurrency = 1)
+    for (let id = 100; id < 116; id++) {
       input.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "ping" })}\n`);
     }
-    // Overflow request must be rejected immediately without blocking cancel
+    // Overflow request must be rejected immediately without blocking cancel or client response
     input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 999, method: "ping" })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { serverCallback: true } })}\n`);
     input.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 1 } })}\n`);
     input.end();
 
@@ -1166,7 +1167,9 @@ describe("dos-law-check mcp-proxy", () => {
       })
     );
     assert.equal((byId.get(999)!["error"] as Record<string, unknown>)["code"], -32000);
+    assert.equal((byId.get(1)!["result"] as Record<string, unknown>)["ok"], true);
     assert.equal(seen.some((m) => "result" in m && m["id"] === 2), true);
+    assert.equal(seen.some((m) => "result" in m && m["id"] === 1), true);
     assert.equal(seen.some((m) => m["method"] === "ping" && m["id"] === 2), false);
   });
 });

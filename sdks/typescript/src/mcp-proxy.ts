@@ -652,6 +652,19 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
       return;
     }
 
+    // Route client responses (replying to server-initiated requests) on the
+    // reserved lane so ordinary queue overflow never drops them or emits a
+    // colliding error in the server's id space.
+    if (item.hasRequestId && !item.isClientRequest) {
+      while (controlTasks.size >= DEFAULT_MAX_CONTROL_CONCURRENCY) {
+        await new Promise<void>((resolve) => {
+          controlSlotWaiters.push(resolve);
+        });
+      }
+      launchControlTask(task);
+      return;
+    }
+
     if (activeTasks.size < maxConcurrency) {
       launchActiveTask(task);
       return;
@@ -661,7 +674,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     // notifications/cancelled and initialize messages are always ingested.
     if (pendingQueue.length >= maxPendingQueue) {
       stderr("[mcp-proxy] Pending queue full; rejecting excess request");
-      if (item.hasRequestId) {
+      if (item.isClientRequest) {
         emitError(
           item.requestId!,
           -32000,

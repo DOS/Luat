@@ -1658,7 +1658,9 @@ class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
             with state_lock:
                 seen.append(req)
             if req.get("method") == "notifications/cancelled":
-                cancel_seen.set()
+                params = req.get("params") if isinstance(req.get("params"), dict) else {}
+                if params.get("requestId") == 1:
+                    cancel_seen.set()
                 return HttpResponse(status=202, headers={}, body=b"")
             if req.get("id") == 1:
                 first_started.set()
@@ -1693,7 +1695,7 @@ class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
         )
         self.assertTrue(first_started.wait(timeout=2.0))
 
-        # Queue a client response with id 2 and a client request with id 2; cancel with 2.0
+        # Send a client response with id 2 (bypasses queue) and a queued client request with id 2; cancel with 2.0
         stdin_stream.push_line(
             json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"from_client": True}})
         )
@@ -1708,14 +1710,28 @@ class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
             )
         )
 
-        # Fill the remaining queue slots (16 total maxPendingQueue when max_concurrency=1; 1 client response remains)
-        for req_id in range(100, 115):
+        # Fill all 16 queue slots (maxPendingQueue = 16 when max_concurrency=1)
+        for req_id in range(100, 116):
             stdin_stream.push_line(
                 json.dumps({"jsonrpc": "2.0", "id": req_id, "method": "ping"})
             )
         # 17th queued request overflows and must be rejected immediately with -32000
         stdin_stream.push_line(
             json.dumps({"jsonrpc": "2.0", "id": 999, "method": "ping"})
+        )
+        # Client response with id 1 (matching stalled request) must NOT be dropped or emit -32000
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"server_cb": True}})
+        )
+        # Huge integer cancel requestId must not raise OverflowError in _same_cancel_id
+        stdin_stream.push_line(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "notifications/cancelled",
+                    "params": {"requestId": 10**400},
+                }
+            )
         )
         # Control cancel must STILL arrive immediately while id 1 is stalled
         stdin_stream.push_line(
@@ -1736,7 +1752,9 @@ class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
         self.assertFalse(proxy_thread.is_alive())
         by_id = {json.loads(line)["id"]: json.loads(line) for line in out_lines}
         self.assertEqual(by_id[999]["error"]["code"], -32000)
+        self.assertEqual(by_id[1]["result"], {"ok": True})
         self.assertTrue(any("result" in req and req.get("id") == 2 for req in seen))
+        self.assertTrue(any("result" in req and req.get("id") == 1 for req in seen))
         self.assertFalse(
             any(req.get("method") == "ping" and req.get("id") == 2 for req in seen)
         )
