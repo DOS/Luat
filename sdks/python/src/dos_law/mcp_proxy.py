@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import codecs
+from concurrent.futures import ThreadPoolExecutor
 import io
 import json
 import math
 import re
 import sys
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -17,6 +19,7 @@ from .mcp import DEFAULT_MCP_URL, MCP_PROTOCOL_VERSION
 DEFAULT_MCP_ENDPOINT = DEFAULT_MCP_URL
 DEFAULT_API_KEY_ENV = "DOS_API_KEY"
 DEFAULT_MCP_PROXY_TIMEOUT_MS = 30_000.0
+DEFAULT_MCP_PROXY_MAX_CONCURRENCY = 8
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 _BEARER_RE = re.compile(r"Bearer\s+[^\s\"',;]+", re.IGNORECASE)
@@ -362,6 +365,7 @@ def run_mcp_proxy(
     endpoint: str = DEFAULT_MCP_ENDPOINT,
     protocol_version: str = MCP_PROTOCOL_VERSION,
     timeout_ms: float = DEFAULT_MCP_PROXY_TIMEOUT_MS,
+    max_concurrency: int = DEFAULT_MCP_PROXY_MAX_CONCURRENCY,
     stdin: TextIO | BinaryIO | None = None,
     stdout: TextIO | Callable[[str], Any] | None = None,
     stderr: TextIO | Callable[[str], Any] | None = None,
@@ -381,15 +385,64 @@ def run_mcp_proxy(
         or timeout_ms <= 0
     ):
         raise ValueError("timeout_ms must be a positive finite number.")
+    if (
+        isinstance(max_concurrency, bool)
+        or not isinstance(max_concurrency, int)
+        or max_concurrency < 1
+    ):
+        raise ValueError("max_concurrency must be a positive integer.")
 
     timeout_s = float(timeout_ms) / 1000.0
     redact = create_redactor(api_key)
     in_stream = _ensure_utf8_stream(sys.stdin if stdin is None else stdin)
-    write_out = _make_line_writer(stdout, sys.stdout)
-    write_err = _make_line_writer(stderr, sys.stderr, redact)
+    raw_write_out = _make_line_writer(stdout, sys.stdout)
+    raw_write_err = _make_line_writer(stderr, sys.stderr, redact)
+    out_lock = threading.Lock()
+    err_lock = threading.Lock()
+    session_lock = threading.Lock()
     opener = urllib.request.build_opener(_SafeRedirectHandler())
 
     session_id: str | None = None
+    session_generation = 0
+
+    def write_out(line: str) -> None:
+        with out_lock:
+            raw_write_out(line)
+
+    def write_err(line: str) -> None:
+        with err_lock:
+            raw_write_err(line)
+
+    def reset_session() -> tuple[str | None, int]:
+        nonlocal session_id, session_generation
+        with session_lock:
+            session_id = None
+            session_generation += 1
+            return None, session_generation
+
+    def capture_session() -> tuple[str | None, int]:
+        with session_lock:
+            return session_id, session_generation
+
+    def apply_session_from_response(
+        status: int,
+        returned_session: str,
+        sent_session_id: str | None,
+        sent_generation: int,
+    ) -> None:
+        nonlocal session_id, session_generation
+        with session_lock:
+            if status == 404:
+                if (
+                    sent_session_id is not None
+                    and session_generation == sent_generation
+                    and session_id == sent_session_id
+                ):
+                    session_id = None
+                    session_generation += 1
+                return
+            if returned_session and session_generation == sent_generation:
+                session_id = returned_session
 
     def emit_error(req_id: JsonRpcId, code: int, message: str) -> None:
         write_out(
@@ -413,12 +466,13 @@ def run_mcp_proxy(
         *,
         has_request_id: bool,
         request_id: JsonRpcId,
+        sent_session_id: str | None,
+        sent_generation: int,
     ) -> None:
-        nonlocal session_id
-
         returned_session = lower_headers.get("mcp-session-id", "").strip()
-        if returned_session:
-            session_id = returned_session
+        apply_session_from_response(
+            status, returned_session, sent_session_id, sent_generation
+        )
 
         content_type = lower_headers.get("content-type", "").lower()
 
@@ -486,22 +540,24 @@ def run_mcp_proxy(
             )
         )
 
-    def process_line(raw_line: str) -> None:
+    def parse_line(
+        raw_line: str,
+    ) -> tuple[dict[str, Any], bool, JsonRpcId, bool] | None:
         trimmed = raw_line.strip()
         if not trimmed:
-            return
+            return None
 
         try:
             parsed = json.loads(trimmed)
         except json.JSONDecodeError as exc:
             write_err(f"[mcp-proxy] Invalid JSON input: {exc}")
             emit_error(None, -32700, "Parse error: invalid JSON input")
-            return
+            return None
 
         if not isinstance(parsed, dict):
             write_err("[mcp-proxy] Invalid JSON-RPC message: expected a JSON object")
             emit_error(None, -32600, "Invalid Request: expected a JSON-RPC object")
-            return
+            return None
 
         has_own_id = "id" in parsed
         raw_id = parsed.get("id")
@@ -510,7 +566,7 @@ def run_mcp_proxy(
             emit_error(
                 None, -32600, "Invalid Request: id must be string, number, or null"
             )
-            return
+            return None
 
         has_request_id = has_own_id
         request_id: JsonRpcId = raw_id if has_request_id else None
@@ -523,16 +579,28 @@ def run_mcp_proxy(
         if not has_method and not is_client_response:
             write_err("[mcp-proxy] Invalid JSON-RPC message: missing method")
             emit_error(request_id, -32600, "Invalid Request: missing method")
-            return
+            return None
 
+        return parsed, has_request_id, request_id, method_val == "initialize"
+
+    def dispatch_request(
+        parsed: dict[str, Any],
+        *,
+        has_request_id: bool,
+        request_id: JsonRpcId,
+        is_initialize: bool,
+    ) -> None:
+        sent_session_id, sent_generation = (
+            reset_session() if is_initialize else capture_session()
+        )
         headers: dict[str, str] = {
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
             "MCP-Protocol-Version": protocol_version,
         }
-        if session_id:
-            headers["Mcp-Session-Id"] = session_id
+        if sent_session_id:
+            headers["Mcp-Session-Id"] = sent_session_id
 
         payload_bytes = json.dumps(parsed, ensure_ascii=False).encode("utf-8")
 
@@ -547,6 +615,8 @@ def run_mcp_proxy(
                     (resp.body,) if resp.body else (),
                     has_request_id=has_request_id,
                     request_id=request_id,
+                    sent_session_id=sent_session_id,
+                    sent_generation=sent_generation,
                 )
                 return
 
@@ -561,6 +631,8 @@ def run_mcp_proxy(
                         _iter_http_chunks(resp),
                         has_request_id=has_request_id,
                         request_id=request_id,
+                        sent_session_id=sent_session_id,
+                        sent_generation=sent_generation,
                     )
             except urllib.error.HTTPError as exc:
                 try:
@@ -575,11 +647,52 @@ def run_mcp_proxy(
                     (err_body,) if err_body else (),
                     has_request_id=has_request_id,
                     request_id=request_id,
+                    sent_session_id=sent_session_id,
+                    sent_generation=sent_generation,
                 )
         except Exception as exc:
             write_err(f"[mcp-proxy] Upstream request failed: {exc}")
             if has_request_id:
                 emit_error(request_id, -32603, f"Upstream request failed: {exc}")
 
-    for line in _iter_input_lines(in_stream):
-        process_line(line)
+    sem = threading.BoundedSemaphore(max_concurrency)
+    with ThreadPoolExecutor(
+        max_workers=max_concurrency, thread_name_prefix="dos-mcp-proxy"
+    ) as executor:
+        for line in _iter_input_lines(in_stream):
+            parsed_line = parse_line(line)
+            if parsed_line is None:
+                continue
+            parsed, has_request_id, request_id, is_initialize = parsed_line
+            if is_initialize:
+                # Run initialize inline so it never blocks behind slow tool calls
+                # occupying all worker slots and completes before subsequent lines.
+                dispatch_request(
+                    parsed,
+                    has_request_id=has_request_id,
+                    request_id=request_id,
+                    is_initialize=True,
+                )
+            else:
+                sem.acquire()
+
+                def _run_task(
+                    p: dict[str, Any] = parsed,
+                    has_id: bool = has_request_id,
+                    req_id: JsonRpcId = request_id,
+                ) -> None:
+                    try:
+                        dispatch_request(
+                            p,
+                            has_request_id=has_id,
+                            request_id=req_id,
+                            is_initialize=False,
+                        )
+                    finally:
+                        sem.release()
+
+                try:
+                    executor.submit(_run_task)
+                except BaseException:
+                    sem.release()
+                    raise

@@ -511,4 +511,96 @@ describe("DosLawMcpClient", () => {
     );
     assert.equal(retryTestCalls, 1);
   });
+
+  it("resets Mcp-Session-Id before initialize and on HTTP 404 without restoring stale session ids", async () => {
+    const seenSessions: Array<{ id: number; method: string; sessionId: string | undefined }> = [];
+    let releaseStale!: () => void;
+    const staleGate = new Promise<void>((resolve) => {
+      releaseStale = resolve;
+    });
+    let staleStarted!: () => void;
+    const staleStartedPromise = new Promise<void>((resolve) => {
+      staleStarted = resolve;
+    });
+    let initCount = 0;
+
+    const mcp = new DosLawMcpClient({
+      apiKey: "dos_sk_test_key",
+      fetch: async (_url, init) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        const body = JSON.parse(String(init?.body)) as { id: number; method: string };
+        seenSessions.push({
+          id: body.id,
+          method: body.method,
+          sessionId: headers["Mcp-Session-Id"],
+        });
+
+        if (body.method === "initialize") {
+          initCount += 1;
+          const sid = initCount === 1 ? "sess-1" : "sess-2";
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: { protocolVersion: MCP_PROTOCOL_VERSION },
+            }),
+            {
+              status: 200,
+              headers: {
+                "content-type": "application/json",
+                "mcp-session-id": sid,
+              },
+            }
+          );
+        }
+        if (body.method === "notifications/initialized") {
+          return new Response(null, { status: 202 });
+        }
+        if (body.id === 2) {
+          staleStarted();
+          await staleGate;
+          return new Response(
+            JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { stale: true } }),
+            {
+              status: 200,
+              headers: {
+                "content-type": "application/json",
+                "mcp-session-id": "sess-1",
+              },
+            }
+          );
+        }
+        if (body.id === 3) {
+          return new Response("session expired", {
+            status: 404,
+            headers: { "mcp-session-id": "sess-1" },
+          });
+        }
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { ok: true } }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      },
+    });
+
+    await mcp.initialize();
+    const stalePromise = mcp.ping(); // id: 2
+    await staleStartedPromise;
+
+    await assert.rejects(() => mcp.ping(), /MCP HTTP 404/); // id: 3 clears sess-1
+    releaseStale();
+    await stalePromise; // id: 2 returns stale sess-1 which must be ignored
+
+    await mcp.ping(); // id: 4 must carry NO Mcp-Session-Id
+    await mcp.initialize(); // id: 5 must carry NO Mcp-Session-Id and store sess-2
+    await mcp.ping(); // id: 6 must carry sess-2
+
+    const byId = new Map(seenSessions.filter((r) => r.method !== "notifications/initialized").map((r) => [r.id, r]));
+    assert.equal(byId.get(1)?.sessionId, undefined);
+    assert.equal(byId.get(2)?.sessionId, "sess-1");
+    assert.equal(byId.get(3)?.sessionId, "sess-1");
+    assert.equal(byId.get(4)?.sessionId, undefined);
+    assert.equal(byId.get(5)?.sessionId, undefined);
+    assert.equal(byId.get(6)?.sessionId, "sess-2");
+  });
 });

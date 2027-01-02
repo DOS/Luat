@@ -307,15 +307,17 @@ class McpProxyLoopbackHttpTests(unittest.TestCase):
             out_lines = stdout.getvalue().strip().splitlines()
             self.assertEqual(len(out_lines), 4)
             parsed = [json.loads(line) for line in out_lines]
+            by_id = {msg["id"]: msg for msg in parsed if "id" in msg}
+            notifications = [msg for msg in parsed if "id" not in msg]
             self.assertEqual(parsed[0]["id"], 1)
             self.assertEqual(
-                parsed[0]["result"]["protocolVersion"], MCP_PROTOCOL_VERSION
+                by_id[1]["result"]["protocolVersion"], MCP_PROTOCOL_VERSION
             )
-            self.assertEqual(parsed[1]["method"], "notifications/progress")
-            self.assertEqual(parsed[2]["id"], 2)
-            self.assertEqual(parsed[3]["id"], 0)
+            self.assertEqual(len(notifications), 1)
+            self.assertEqual(notifications[0]["method"], "notifications/progress")
+            self.assertIn(2, by_id)
             self.assertEqual(
-                parsed[3]["result"]["content"][0]["text"], "Echo: hóa đơn điện tử"
+                by_id[0]["result"]["content"][0]["text"], "Echo: hóa đơn điện tử"
             )
 
             self.assertEqual(len(seen_requests), 4)
@@ -585,52 +587,41 @@ class McpProxyResilienceAndSubprocessTests(unittest.TestCase):
         # 12 non-empty lines minus 1 notification failure (stderr only) = 11 stdout messages
         self.assertEqual(len(out_lines), 11)
         parsed = [json.loads(line) for line in out_lines]
+        null_errors = [msg for msg in parsed if msg["id"] is None]
+        by_id = {msg["id"]: msg for msg in parsed if msg["id"] is not None}
 
-        # 1. Parse error
-        self.assertIsNone(parsed[0]["id"])
-        self.assertEqual(parsed[0]["error"]["code"], -32700)
-
-        # 2. Non-object Invalid Request
-        self.assertIsNone(parsed[1]["id"])
-        self.assertEqual(parsed[1]["error"]["code"], -32600)
-
-        # 3. Boolean id rejected as Invalid Request
-        self.assertIsNone(parsed[2]["id"])
-        self.assertEqual(parsed[2]["error"]["code"], -32600)
+        # 1. Parse error, 2. Non-object Invalid Request, 3. Boolean id rejected
+        self.assertEqual(len(null_errors), 3)
+        self.assertEqual(
+            sorted(msg["error"]["code"] for msg in null_errors),
+            [-32700, -32600, -32600],
+        )
 
         # 4. Missing method preserves request id
-        self.assertEqual(parsed[3]["id"], 9)
-        self.assertEqual(parsed[3]["error"]["code"], -32600)
+        self.assertEqual(by_id[9]["error"]["code"], -32600)
 
         # 5. Upstream HTTP 401 JSON-RPC error with redacted secret
-        self.assertEqual(parsed[4]["id"], 10)
-        self.assertEqual(parsed[4]["error"]["code"], -32001)
-        self.assertIn("[REDACTED]", parsed[4]["error"]["message"])
-        self.assertEqual(parsed[4]["error"]["data"]["leaked"], "[REDACTED]")
+        self.assertEqual(by_id[10]["error"]["code"], -32001)
+        self.assertIn("[REDACTED]", by_id[10]["error"]["message"])
+        self.assertEqual(by_id[10]["error"]["data"]["leaked"], "[REDACTED]")
 
         # 6. Upstream HTTP 502 plain text error on id: 0
-        self.assertEqual(parsed[5]["id"], 0)
-        self.assertEqual(parsed[5]["error"]["code"], -32603)
+        self.assertEqual(by_id[0]["error"]["code"], -32603)
 
         # 7. Upstream network failure
-        self.assertEqual(parsed[6]["id"], 12)
-        self.assertEqual(parsed[6]["error"]["code"], -32603)
+        self.assertEqual(by_id[12]["error"]["code"], -32603)
 
         # 8. Empty SSE response
-        self.assertEqual(parsed[7]["id"], 13)
-        self.assertEqual(parsed[7]["error"]["code"], -32603)
+        self.assertEqual(by_id[13]["error"]["code"], -32603)
 
         # 9. Invalid JSON body
-        self.assertEqual(parsed[8]["id"], 14)
-        self.assertEqual(parsed[8]["error"]["code"], -32603)
+        self.assertEqual(by_id[14]["error"]["code"], -32603)
 
         # 10. SSE skipped bad event and emitted valid result
-        self.assertEqual(parsed[9]["id"], 15)
-        self.assertEqual(parsed[9]["result"], {"recovered": True})
+        self.assertEqual(by_id[15]["result"], {"recovered": True})
 
         # 11. Proxy stayed alive and served subsequent request
-        self.assertEqual(parsed[10]["id"], 16)
-        self.assertEqual(parsed[10]["result"], {"ok": True})
+        self.assertEqual(by_id[16]["result"], {"ok": True})
 
         combined = "\n".join(out_lines + err_lines)
         self.assertNotIn(secret, combined)
@@ -780,6 +771,392 @@ class McpProxyResilienceAndSubprocessTests(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+
+class _QueueTextReader(io.TextIOBase):
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._cv = threading.Condition(self._lock)
+        self._buf: list[str] = []
+        self._closed = False
+
+    def push_line(self, line: str) -> None:
+        with self._cv:
+            self._buf.append(line + "\n")
+            self._cv.notify_all()
+
+    def finish(self) -> None:
+        with self._cv:
+            self._closed = True
+            self._cv.notify_all()
+
+    def readline(self, size: int = -1) -> str:  # noqa: ARG002
+        with self._cv:
+            while not self._buf and not self._closed:
+                self._cv.wait()
+            if not self._buf:
+                return ""
+            return self._buf.pop(0)
+
+
+class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
+    def test_concurrent_ping_and_cancel_bypass_slow_tool_call(self) -> None:
+        stdin_stream = _QueueTextReader()
+        out_lines: list[str] = []
+        err_lines: list[str] = []
+        events: list[str] = []
+        events_lock = threading.Lock()
+        slow_started = threading.Event()
+        release_slow = threading.Event()
+        slow_finished = threading.Event()
+        flags: dict[str, bool] = {"cancelled_early": False, "pong_early": False}
+
+        def record(ev: str) -> None:
+            with events_lock:
+                events.append(ev)
+
+        def mock_transport(
+            method: str,
+            url: str,
+            headers: Any,
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            req = json.loads((body or b"{}").decode("utf-8"))
+            req_method = req.get("method")
+            if req_method == "tools/call":
+                record("slow:start")
+                slow_started.set()
+                release_slow.wait(timeout=3.0)
+                slow_finished.set()
+                record("slow:end")
+                return HttpResponse(
+                    status=200,
+                    headers={"content-type": "application/json"},
+                    body=json.dumps(
+                        {"jsonrpc": "2.0", "id": req["id"], "result": {"slow": True}}
+                    ).encode("utf-8"),
+                )
+            if req_method == "notifications/cancelled":
+                flags["cancelled_early"] = not slow_finished.is_set()
+                record("cancelled:received")
+                return HttpResponse(status=202, headers={}, body=b"")
+            if req_method == "ping":
+                record("ping:received")
+                return HttpResponse(
+                    status=200,
+                    headers={"content-type": "application/json"},
+                    body=json.dumps(
+                        {"jsonrpc": "2.0", "id": req["id"], "result": {"pong": True}}
+                    ).encode("utf-8"),
+                )
+            return HttpResponse(status=202, headers={}, body=b"")
+
+        def on_out(line: str) -> None:
+            out_lines.append(line)
+            msg = json.loads(line)
+            if msg.get("id") == 2 and not slow_finished.is_set():
+                flags["pong_early"] = True
+                release_slow.set()
+
+        proxy_thread = threading.Thread(
+            target=lambda: run_mcp_proxy(
+                "dos_sk_mock_concurrency_06",
+                endpoint="https://api.dos.ai/mcp/law",
+                stdin=stdin_stream,
+                stdout=on_out,
+                stderr=err_lines.append,
+                transport=mock_transport,
+            ),
+            daemon=True,
+        )
+        proxy_thread.start()
+
+        stdin_stream.push_line(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": "search_laws", "arguments": {"query": "slow"}},
+                }
+            )
+        )
+        self.assertTrue(slow_started.wait(timeout=2.0))
+        stdin_stream.push_line(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "notifications/cancelled",
+                    "params": {"requestId": 1, "reason": "user aborted"},
+                }
+            )
+        )
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"})
+        )
+        stdin_stream.finish()
+        proxy_thread.join(timeout=3.0)
+
+        self.assertFalse(proxy_thread.is_alive())
+        self.assertEqual(err_lines, [])
+        self.assertTrue(flags["cancelled_early"])
+        self.assertTrue(flags["pong_early"])
+        self.assertEqual(len(out_lines), 2)
+        self.assertEqual(json.loads(out_lines[0])["id"], 2)
+        self.assertEqual(json.loads(out_lines[1])["id"], 1)
+        self.assertLess(events.index("cancelled:received"), events.index("slow:end"))
+        self.assertLess(events.index("ping:received"), events.index("slow:end"))
+
+    def test_404_clears_session_and_ignores_stale_session_headers(self) -> None:
+        stdin_stream = _QueueTextReader()
+        out_lines: list[str] = []
+        err_lines: list[str] = []
+        seen_sessions: dict[Any, str | None] = {}
+        seen_lock = threading.Lock()
+        stale_started = threading.Event()
+        release_stale = threading.Event()
+        stale_404_started = threading.Event()
+        release_stale_404 = threading.Event()
+        init_count = 0
+
+        def mock_transport(
+            method: str,
+            url: str,
+            headers: Any,
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal init_count
+            req = json.loads((body or b"{}").decode("utf-8"))
+            req_id = req.get("id")
+            with seen_lock:
+                seen_sessions[req_id] = headers.get("Mcp-Session-Id")
+
+            if req.get("method") == "initialize":
+                init_count += 1
+                sid = "sess-old" if init_count == 1 else "sess-new"
+                return HttpResponse(
+                    status=200,
+                    headers={
+                        "content-type": "application/json",
+                        "mcp-session-id": sid,
+                    },
+                    body=json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "result": {"protocolVersion": MCP_PROTOCOL_VERSION},
+                        }
+                    ).encode("utf-8"),
+                )
+            if req_id == 2:
+                stale_started.set()
+                release_stale.wait(timeout=3.0)
+                return HttpResponse(
+                    status=200,
+                    headers={
+                        "content-type": "application/json",
+                        "mcp-session-id": "sess-old",
+                    },
+                    body=json.dumps(
+                        {"jsonrpc": "2.0", "id": 2, "result": {"stale": True}}
+                    ).encode("utf-8"),
+                )
+            if req_id == 3:
+                return HttpResponse(
+                    status=404,
+                    headers={"mcp-session-id": "sess-old"},
+                    body=b"session expired",
+                )
+            if req_id == 6:
+                stale_404_started.set()
+                release_stale_404.wait(timeout=3.0)
+                return HttpResponse(status=404, headers={}, body=b"late 404")
+
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": req_id, "result": {"ok": True}}
+                ).encode("utf-8"),
+            )
+
+        def wait_for_count(count: int) -> None:
+            deadline = time.monotonic() + 3.0
+            while len(out_lines) < count and time.monotonic() < deadline:
+                time.sleep(0.005)
+            self.assertGreaterEqual(len(out_lines), count)
+
+        proxy_thread = threading.Thread(
+            target=lambda: run_mcp_proxy(
+                "dos_sk_mock_session_404_07",
+                endpoint="https://api.dos.ai/mcp/law",
+                stdin=stdin_stream,
+                stdout=out_lines.append,
+                stderr=err_lines.append,
+                transport=mock_transport,
+            ),
+            daemon=True,
+        )
+        proxy_thread.start()
+
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+        )
+        wait_for_count(1)
+
+        stdin_stream.push_line(
+            json.dumps(
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {}}
+            )
+        )
+        stdin_stream.push_line(
+            json.dumps(
+                {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {}}
+            )
+        )
+        self.assertTrue(stale_started.wait(timeout=2.0))
+        self.assertTrue(stale_404_started.wait(timeout=2.0))
+
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 3, "method": "ping"})
+        )
+        wait_for_count(2)
+
+        release_stale.set()
+        wait_for_count(3)
+
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 4, "method": "ping"})
+        )
+        wait_for_count(4)
+
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 5, "method": "initialize"})
+        )
+        wait_for_count(5)
+
+        release_stale_404.set()
+        wait_for_count(6)
+
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 7, "method": "ping"})
+        )
+        stdin_stream.finish()
+        proxy_thread.join(timeout=3.0)
+
+        self.assertFalse(proxy_thread.is_alive())
+        self.assertIsNone(seen_sessions[1])
+        self.assertEqual(seen_sessions[2], "sess-old")
+        self.assertEqual(seen_sessions[3], "sess-old")
+        self.assertIsNone(seen_sessions[4])
+        self.assertIsNone(seen_sessions[5])
+        self.assertEqual(seen_sessions[7], "sess-new")
+
+    def test_max_concurrency_and_eof_drain(self) -> None:
+        with self.assertRaises(ValueError):
+            run_mcp_proxy(
+                "dos_sk_mock_bound_08",
+                max_concurrency=0,
+                stdin=io.StringIO(""),
+            )
+        with self.assertRaises(ValueError):
+            run_mcp_proxy(
+                "dos_sk_mock_bound_08",
+                max_concurrency=True,  # type: ignore[arg-type]
+                stdin=io.StringIO(""),
+            )
+
+        stdin_stream = _QueueTextReader()
+        out_lines: list[str] = []
+        state_lock = threading.Lock()
+        in_flight = 0
+        max_observed = 0
+        gates: list[threading.Event] = []
+
+        def mock_transport(
+            method: str,
+            url: str,
+            headers: Any,
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal in_flight, max_observed
+            req = json.loads((body or b"{}").decode("utf-8"))
+            if req.get("method") == "initialize":
+                return HttpResponse(
+                    status=200,
+                    headers={
+                        "content-type": "application/json",
+                        "mcp-session-id": "sess-after-full",
+                    },
+                    body=json.dumps(
+                        {"jsonrpc": "2.0", "id": req["id"], "result": {"init": True}}
+                    ).encode("utf-8"),
+                )
+            gate = threading.Event()
+            with state_lock:
+                in_flight += 1
+                max_observed = max(max_observed, in_flight)
+                gates.append(gate)
+            gate.wait(timeout=3.0)
+            with state_lock:
+                in_flight -= 1
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": req["id"], "result": {"ok": True}}
+                ).encode("utf-8"),
+            )
+
+        proxy_thread = threading.Thread(
+            target=lambda: run_mcp_proxy(
+                "dos_sk_mock_bound_08",
+                endpoint="https://api.dos.ai/mcp/law",
+                max_concurrency=2,
+                stdin=stdin_stream,
+                stdout=out_lines.append,
+                stderr=lambda _s: None,
+                transport=mock_transport,
+            ),
+            daemon=True,
+        )
+        proxy_thread.start()
+
+        stdin_stream.push_line(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
+        stdin_stream.push_line(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"}))
+        stdin_stream.push_line(json.dumps({"jsonrpc": "2.0", "id": 3, "method": "ping"}))
+        time.sleep(0.03)
+        with state_lock:
+            self.assertEqual(max_observed, 2)
+            self.assertEqual(len(gates), 2)
+            gates[0].set()
+            gates[1].set()
+
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            with state_lock:
+                if len(gates) == 3:
+                    break
+            time.sleep(0.005)
+        with state_lock:
+            self.assertEqual(len(gates), 3)
+
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 4, "method": "initialize"})
+        )
+        stdin_stream.finish()
+        time.sleep(0.03)
+        self.assertTrue(proxy_thread.is_alive())
+
+        with state_lock:
+            gates[2].set()
+        proxy_thread.join(timeout=3.0)
+        self.assertFalse(proxy_thread.is_alive())
+        self.assertEqual(len(out_lines), 4)
+        self.assertEqual(max_observed, 2)
 
 
 if __name__ == "__main__":

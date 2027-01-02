@@ -239,17 +239,26 @@ describe("dos-law-check mcp-proxy", () => {
       assert.equal(cap.out.length, 4);
 
       const parsedOut = cap.out.map((line) => JSON.parse(line) as Record<string, unknown>);
+      const byId = new Map<unknown, Record<string, unknown>>();
+      const notifications: Array<Record<string, unknown>> = [];
+      for (const msg of parsedOut) {
+        if ("id" in msg) {
+          byId.set(msg["id"], msg);
+        } else {
+          notifications.push(msg);
+        }
+      }
       assert.equal(parsedOut[0]!["id"], 1);
       assert.equal(
-        (parsedOut[0]!["result"] as Record<string, unknown>)["protocolVersion"],
+        (byId.get(1)!["result"] as Record<string, unknown>)["protocolVersion"],
         MCP_PROTOCOL_VERSION
       );
-      assert.equal(parsedOut[1]!["method"], "notifications/progress");
-      assert.equal(parsedOut[2]!["id"], 2);
-      assert.equal(parsedOut[3]!["id"], 0);
+      assert.equal(notifications.length, 1);
+      assert.equal(notifications[0]!["method"], "notifications/progress");
+      assert.ok(byId.has(2));
       assert.equal(
         (
-          (parsedOut[3]!["result"] as Record<string, unknown>)["content"] as Array<
+          (byId.get(0)!["result"] as Record<string, unknown>)["content"] as Array<
             Record<string, unknown>
           >
         )[0]!["text"],
@@ -337,32 +346,33 @@ describe("dos-law-check mcp-proxy", () => {
     // Only errors for malformed lines + requests with id + final success (notification error goes only to stderr)
     assert.equal(out.length, 6);
     const parsed = out.map((l) => JSON.parse(l) as Record<string, unknown>);
+    const nullErrors = parsed.filter((m) => m["id"] === null);
+    const byId = new Map<unknown, Record<string, unknown>>(
+      parsed.filter((m) => m["id"] !== null).map((m) => [m["id"], m])
+    );
 
-    // 1. Parse error
-    assert.equal(parsed[0]!["id"], null);
-    assert.equal((parsed[0]!["error"] as Record<string, unknown>)["code"], -32700);
-
-    // 2. Non-object Invalid Request
-    assert.equal(parsed[1]!["id"], null);
-    assert.equal((parsed[1]!["error"] as Record<string, unknown>)["code"], -32600);
+    // 1. Parse error & 2. Non-object Invalid Request
+    assert.equal(nullErrors.length, 2);
+    assert.deepEqual(
+      nullErrors
+        .map((m) => Number((m["error"] as Record<string, unknown>)["code"]))
+        .sort((a, b) => a - b),
+      [-32700, -32600]
+    );
 
     // 3. Upstream HTTP 401 JSON-RPC error with redacted secret
-    assert.equal(parsed[2]!["id"], 10);
-    const err3 = parsed[2]!["error"] as Record<string, unknown>;
+    const err3 = byId.get(10)!["error"] as Record<string, unknown>;
     assert.equal(err3["code"], -32001);
     assert.equal(String(err3["message"]).includes("[REDACTED]"), true);
 
     // 4. Upstream HTTP 502 plain text error on id: 0
-    assert.equal(parsed[3]!["id"], 0);
-    assert.equal((parsed[3]!["error"] as Record<string, unknown>)["code"], -32603);
+    assert.equal((byId.get(0)!["error"] as Record<string, unknown>)["code"], -32603);
 
     // 5. Upstream network throw error
-    assert.equal(parsed[4]!["id"], 12);
-    assert.equal((parsed[4]!["error"] as Record<string, unknown>)["code"], -32603);
+    assert.equal((byId.get(12)!["error"] as Record<string, unknown>)["code"], -32603);
 
     // 6. Proxy kept running and served subsequent request
-    assert.equal(parsed[5]!["id"], 13);
-    assert.deepEqual(parsed[5]!["result"], { ok: true });
+    assert.deepEqual(byId.get(13)!["result"], { ok: true });
 
     // Secret must NEVER appear anywhere in stdout or stderr
     assert.equal(out.join("\n").includes(secret), false);
@@ -459,5 +469,341 @@ describe("dos-law-check mcp-proxy", () => {
     } finally {
       await new Promise<void>((r) => server.close(() => r()));
     }
+  });
+
+  it("dispatches ping and notifications/cancelled concurrently while a slow tool call is stalled", async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const input = new PassThrough();
+    const events: string[] = [];
+
+    let releaseSlow!: () => void;
+    const slowGate = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    let slowStarted!: () => void;
+    const slowStartedPromise = new Promise<void>((resolve) => {
+      slowStarted = resolve;
+    });
+    let sawCancelledBeforeSlowFinished = false;
+    let sawPongBeforeSlowFinished = false;
+    let slowFinished = false;
+
+    const mockFetch: typeof globalThis.fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const method = String(body["method"]);
+      if (method === "tools/call") {
+        events.push("slow:start");
+        slowStarted();
+        await slowGate;
+        slowFinished = true;
+        events.push("slow:end");
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body["id"],
+            result: { ok: true, slow: true },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (method === "notifications/cancelled") {
+        sawCancelledBeforeSlowFinished = !slowFinished;
+        events.push("cancelled:received");
+        return new Response(null, { status: 202 });
+      }
+      if (method === "ping") {
+        events.push("ping:received");
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body["id"],
+            result: { pong: true },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response(null, { status: 202 });
+    };
+
+    const proxyPromise = runMcpProxy({
+      apiKey: "dos_sk_mock_concurrency_06",
+      endpoint: "https://api.dos.ai/mcp/law",
+      input,
+      stdout: (line) => {
+        out.push(line);
+        const msg = JSON.parse(line) as Record<string, unknown>;
+        if (msg["id"] === 2 && !slowFinished) {
+          sawPongBeforeSlowFinished = true;
+          releaseSlow();
+        }
+      },
+      stderr: (line) => err.push(line),
+      fetch: mockFetch,
+    });
+
+    input.write(
+      `${JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "search_laws", arguments: { query: "slow" } },
+      })}\n`
+    );
+    await slowStartedPromise;
+
+    input.write(
+      `${JSON.stringify({
+        jsonrpc: "2.0",
+        method: "notifications/cancelled",
+        params: { requestId: 1, reason: "user aborted" },
+      })}\n`
+    );
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" })}\n`);
+    input.end();
+
+    await proxyPromise;
+
+    assert.equal(err.length, 0);
+    assert.equal(sawCancelledBeforeSlowFinished, true);
+    assert.equal(sawPongBeforeSlowFinished, true);
+    assert.equal(out.length, 2);
+    assert.equal(JSON.parse(out[0]!)["id"], 2);
+    assert.equal(JSON.parse(out[1]!)["id"], 1);
+    assert.ok(events.indexOf("cancelled:received") < events.indexOf("slow:end"));
+    assert.ok(events.indexOf("ping:received") < events.indexOf("slow:end"));
+  });
+
+  it("clears session on HTTP 404, ignores stale Mcp-Session-Id from older in-flight responses, and sends next initialize without session header", async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const input = new PassThrough();
+    const seenSessionHeaders: Array<{
+      id: unknown;
+      method: string;
+      sessionId: string | undefined;
+    }> = [];
+
+    let releaseStale!: () => void;
+    const staleGate = new Promise<void>((resolve) => {
+      releaseStale = resolve;
+    });
+    let staleStarted!: () => void;
+    const staleStartedPromise = new Promise<void>((resolve) => {
+      staleStarted = resolve;
+    });
+    let releaseStale404!: () => void;
+    const stale404Gate = new Promise<void>((resolve) => {
+      releaseStale404 = resolve;
+    });
+    let stale404Started!: () => void;
+    const stale404StartedPromise = new Promise<void>((resolve) => {
+      stale404Started = resolve;
+    });
+    let initCount = 0;
+
+    const mockFetch: typeof globalThis.fetch = async (_url, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const method = String(body["method"]);
+      const sentSession = headers["Mcp-Session-Id"];
+      seenSessionHeaders.push({ id: body["id"], method, sessionId: sentSession });
+
+      if (method === "initialize") {
+        initCount += 1;
+        const nextSession = initCount === 1 ? "sess-old" : "sess-new";
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body["id"],
+            result: { protocolVersion: MCP_PROTOCOL_VERSION, session: nextSession },
+          }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "mcp-session-id": nextSession,
+            },
+          }
+        );
+      }
+
+      if (body["id"] === 2) {
+        staleStarted();
+        await staleGate;
+        // Stale response tries to send back dead session id after 404 reset
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: 2, result: { stale: true } }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "mcp-session-id": "sess-old",
+            },
+          }
+        );
+      }
+
+      if (body["id"] === 3) {
+        return new Response("session expired", {
+          status: 404,
+          headers: { "mcp-session-id": "sess-old" },
+        });
+      }
+
+      if (body["id"] === 6) {
+        stale404Started();
+        await stale404Gate;
+        return new Response("late 404 from old session", { status: 404 });
+      }
+
+      return new Response(
+        JSON.stringify({ jsonrpc: "2.0", id: body["id"], result: { ok: true } }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const waitForOut = async (expectedCount: number): Promise<void> => {
+      while (out.length < expectedCount) {
+        await new Promise((r) => setTimeout(r, 5));
+      }
+    };
+
+    const proxyPromise = runMcpProxy({
+      apiKey: "dos_sk_mock_session_404_07",
+      endpoint: "https://api.dos.ai/mcp/law",
+      input,
+      stdout: (line) => out.push(line),
+      stderr: (line) => err.push(line),
+      fetch: mockFetch,
+    });
+
+    // 1. Initial handshake stores sess-old
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" })}\n`);
+    await waitForOut(1);
+
+    // 2. Start slow in-flight request carrying sess-old + another slow one that will 404 late
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: {} })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 6, method: "tools/call", params: {} })}\n`);
+    await Promise.all([staleStartedPromise, stale404StartedPromise]);
+
+    // 3. Trigger HTTP 404 on id:3 -> must drop sess-old
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 3, method: "ping" })}\n`);
+    await waitForOut(2);
+
+    // 4. Release stale id:2 response returning old sess-old -> must NOT restore it
+    releaseStale();
+    await waitForOut(3);
+
+    // 5. Ping after 404 + stale response must carry NO Mcp-Session-Id
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 4, method: "ping" })}\n`);
+    await waitForOut(4);
+
+    // 6. Re-initialize must send NO Mcp-Session-Id and acquire sess-new
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 5, method: "initialize" })}\n`);
+    await waitForOut(5);
+
+    // 7. Late 404 from old session (id:6) must NOT clear sess-new
+    releaseStale404();
+    await waitForOut(6);
+
+    // 8. Subsequent ping must still carry sess-new
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "ping" })}\n`);
+    input.end();
+
+    await proxyPromise;
+
+    const byReqId = new Map(seenSessionHeaders.map((r) => [r.id, r]));
+    assert.equal(byReqId.get(1)?.sessionId, undefined);
+    assert.equal(byReqId.get(2)?.sessionId, "sess-old");
+    assert.equal(byReqId.get(3)?.sessionId, "sess-old");
+    assert.equal(byReqId.get(4)?.sessionId, undefined);
+    assert.equal(byReqId.get(5)?.sessionId, undefined);
+    assert.equal(byReqId.get(7)?.sessionId, "sess-new");
+  });
+
+  it("enforces maxConcurrency, avoids initialize deadlock, and waits for in-flight requests at EOF", async () => {
+    const out: string[] = [];
+    const input = new PassThrough();
+    let inFlight = 0;
+    let maxObserved = 0;
+    const resolvers: Array<() => void> = [];
+
+    const mockFetch: typeof globalThis.fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      if (body["method"] === "initialize") {
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body["id"], result: { init: true } }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "mcp-session-id": "sess-after-full",
+            },
+          }
+        );
+      }
+      inFlight += 1;
+      maxObserved = Math.max(maxObserved, inFlight);
+      await new Promise<void>((resolve) => {
+        resolvers.push(resolve);
+      });
+      inFlight -= 1;
+      return new Response(
+        JSON.stringify({ jsonrpc: "2.0", id: body["id"], result: { ok: true } }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const proxyPromise = runMcpProxy({
+      apiKey: "dos_sk_mock_bound_08",
+      endpoint: "https://api.dos.ai/mcp/law",
+      maxConcurrency: 2,
+      input,
+      stdout: (line) => out.push(line),
+      stderr: () => {},
+      fetch: mockFetch,
+    });
+
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 3, method: "ping" })}\n`);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(maxObserved, 2);
+
+    // Release first batch before EOF, then send initialize and close stdin while last request is still pending
+    while (resolvers.length < 2) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    resolvers.shift()!();
+    resolvers.shift()!();
+    while (resolvers.length < 1) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 4, method: "initialize" })}\n`);
+    input.end();
+
+    // Wait briefly to prove proxy has NOT exited while id:3 is still in flight
+    let finished = false;
+    void proxyPromise.then(() => {
+      finished = true;
+    });
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(finished, false);
+
+    // Releasing the last in-flight request lets proxy flush and exit cleanly
+    resolvers.shift()!();
+    await proxyPromise;
+    assert.equal(finished, true);
+    assert.equal(out.length, 4);
+    assert.equal(maxObserved, 2);
+
+    await assert.rejects(() =>
+      runMcpProxy({
+        apiKey: "dos_sk_mock_bound_08",
+        maxConcurrency: 0,
+        input: Readable.from([]),
+      })
+    );
   });
 });

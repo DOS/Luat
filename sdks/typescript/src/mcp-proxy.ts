@@ -4,6 +4,7 @@ import { DEFAULT_MCP_URL, MCP_PROTOCOL_VERSION } from "./mcp.js";
 
 export const DEFAULT_MCP_ENDPOINT = DEFAULT_MCP_URL;
 export const DEFAULT_API_KEY_ENV = "DOS_API_KEY";
+export const DEFAULT_MCP_PROXY_MAX_CONCURRENCY = 8;
 
 export interface McpProxyOptions {
   apiKey: string;
@@ -14,6 +15,7 @@ export interface McpProxyOptions {
   stderr?: (line: string) => void;
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
+  maxConcurrency?: number;
 }
 
 type JsonRpcId = string | number | null;
@@ -199,6 +201,12 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     throw new Error("timeoutMs must be a positive finite number.");
   }
 
+  const maxConcurrency =
+    options.maxConcurrency ?? DEFAULT_MCP_PROXY_MAX_CONCURRENCY;
+  if (!Number.isInteger(maxConcurrency) || maxConcurrency < 1) {
+    throw new Error("maxConcurrency must be a positive integer.");
+  }
+
   const protocolVersion = options.protocolVersion ?? MCP_PROTOCOL_VERSION;
   const input = options.input ?? process.stdin;
   const stdout =
@@ -214,6 +222,46 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
   const fetchImpl = options.fetch ?? globalThis.fetch;
 
   let sessionId: string | undefined;
+  let sessionGeneration = 0;
+
+  const resetSession = (): {
+    sentSessionId: undefined;
+    sentGeneration: number;
+  } => {
+    sessionId = undefined;
+    sessionGeneration += 1;
+    return { sentSessionId: undefined, sentGeneration: sessionGeneration };
+  };
+
+  const captureSession = (): {
+    sentSessionId: string | undefined;
+    sentGeneration: number;
+  } => ({
+    sentSessionId: sessionId,
+    sentGeneration: sessionGeneration,
+  });
+
+  const applySessionFromResponse = (
+    status: number,
+    returnedSessionId: string | undefined,
+    sentSessionId: string | undefined,
+    sentGeneration: number
+  ): void => {
+    if (status === 404) {
+      if (
+        sentSessionId !== undefined &&
+        sessionGeneration === sentGeneration &&
+        sessionId === sentSessionId
+      ) {
+        sessionId = undefined;
+        sessionGeneration += 1;
+      }
+      return;
+    }
+    if (returnedSessionId && sessionGeneration === sentGeneration) {
+      sessionId = returnedSessionId;
+    }
+  };
 
   const emitError = (id: JsonRpcId, code: number, message: string): void => {
     stdout(
@@ -303,10 +351,17 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     }
   };
 
-  const processLine = async (rawLine: string): Promise<void> => {
+  interface ParsedIncomingLine {
+    parsed: Record<string, unknown>;
+    hasRequestId: boolean;
+    requestId: JsonRpcId | undefined;
+    isInitialize: boolean;
+  }
+
+  const parseIncomingLine = (rawLine: string): ParsedIncomingLine | null => {
     const trimmed = rawLine.trim();
     if (trimmed.length === 0) {
-      return;
+      return null;
     }
 
     let parsed: unknown;
@@ -316,13 +371,13 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
       const errMsg = err instanceof Error ? err.message : String(err);
       stderr(`[mcp-proxy] Invalid JSON input: ${redactSecrets(errMsg, apiKey)}`);
       emitError(null, -32700, "Parse error: invalid JSON input");
-      return;
+      return null;
     }
 
     if (!isPlainObject(parsed)) {
       stderr("[mcp-proxy] Invalid JSON-RPC message: expected a JSON object");
       emitError(null, -32600, "Invalid Request: expected a JSON-RPC object");
-      return;
+      return null;
     }
 
     const hasOwnId = Object.prototype.hasOwnProperty.call(parsed, "id");
@@ -336,7 +391,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     if (!isValidId) {
       stderr("[mcp-proxy] Invalid JSON-RPC id type");
       emitError(null, -32600, "Invalid Request: id must be string, number, or null");
-      return;
+      return null;
     }
 
     const hasRequestId = hasOwnId && rawId !== undefined;
@@ -355,8 +410,24 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
         -32600,
         "Invalid Request: missing method"
       );
-      return;
+      return null;
     }
+
+    return {
+      parsed,
+      hasRequestId,
+      requestId,
+      isInitialize: parsed["method"] === "initialize",
+    };
+  };
+
+  const dispatchParsedLine = async (
+    item: ParsedIncomingLine
+  ): Promise<void> => {
+    const { parsed, hasRequestId, requestId, isInitialize } = item;
+    const { sentSessionId, sentGeneration } = isInitialize
+      ? resetSession()
+      : captureSession();
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${apiKey}`,
@@ -364,8 +435,8 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
       Accept: "application/json, text/event-stream",
       "MCP-Protocol-Version": protocolVersion,
     };
-    if (sessionId) {
-      headers["Mcp-Session-Id"] = sessionId;
+    if (sentSessionId) {
+      headers["Mcp-Session-Id"] = sentSessionId;
     }
 
     const controller = new AbortController();
@@ -380,9 +451,12 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
       });
 
       const returnedSessionId = response.headers.get("mcp-session-id")?.trim();
-      if (returnedSessionId) {
-        sessionId = returnedSessionId;
-      }
+      applySessionFromResponse(
+        response.status,
+        returnedSessionId,
+        sentSessionId,
+        sentGeneration
+      );
 
       const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
 
@@ -467,6 +541,45 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     }
   };
 
+  const activeTasks = new Set<Promise<void>>();
+  const slotWaiters: Array<() => void> = [];
+
+  const waitUntilSlotAvailable = async (): Promise<void> => {
+    while (activeTasks.size >= maxConcurrency) {
+      await new Promise<void>((resolve) => {
+        slotWaiters.push(resolve);
+      });
+    }
+  };
+
+  const launchTask = (item: ParsedIncomingLine): void => {
+    const wrapped = dispatchParsedLine(item)
+      .catch(() => undefined)
+      .finally(() => {
+        activeTasks.delete(wrapped);
+        const wake = slotWaiters.shift();
+        if (wake) {
+          wake();
+        }
+      });
+    activeTasks.add(wrapped);
+  };
+
+  const handleLine = async (rawLine: string): Promise<void> => {
+    const item = parseIncomingLine(rawLine);
+    if (!item) {
+      return;
+    }
+    if (item.isInitialize) {
+      // Run initialize inline so it never blocks behind slow tool calls
+      // occupying all concurrency slots and completes before subsequent lines.
+      await dispatchParsedLine(item);
+      return;
+    }
+    await waitUntilSlotAvailable();
+    launchTask(item);
+  };
+
   const inputDecoder = new StringDecoder("utf8");
   let inputBuffer = "";
 
@@ -482,13 +595,17 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     const { lines, rest } = drainLines(inputBuffer, false);
     inputBuffer = rest;
     for (const line of lines) {
-      await processLine(line);
+      await handleLine(line);
     }
   }
 
   inputBuffer += inputDecoder.end();
   const { lines } = drainLines(inputBuffer, true);
   for (const line of lines) {
-    await processLine(line);
+    await handleLine(line);
+  }
+
+  while (activeTasks.size > 0) {
+    await Promise.all(Array.from(activeTasks));
   }
 }
