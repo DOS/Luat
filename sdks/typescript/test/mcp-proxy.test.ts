@@ -1295,4 +1295,139 @@ describe("dos-law-check mcp-proxy", () => {
     assert.deepEqual(msg["result"], { real: true });
     assert.equal(err.length, 2);
   });
+
+  it("keeps ingesting initialize when cancel lane is saturated and drops excess cancellations", async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const input = new PassThrough();
+    const cancelReleases: Array<() => void> = [];
+    let cancelsStarted = 0;
+    let sawInitWhileCancelsStalled = false;
+
+    const waitFor = async (cond: () => boolean): Promise<void> => {
+      const deadline = Date.now() + 2000;
+      while (!cond() && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      assert.equal(cond(), true);
+    };
+
+    const mockFetch: typeof globalThis.fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      if (body["method"] === "notifications/cancelled") {
+        cancelsStarted += 1;
+        await new Promise<void>((resolve) => {
+          cancelReleases.push(resolve);
+        });
+        return new Response(null, { status: 202 });
+      }
+      if (body["method"] === "initialize") {
+        sawInitWhileCancelsStalled = cancelReleases.length >= 4;
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body["id"], result: { init: true } }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response(null, { status: 202 });
+    };
+
+    const proxyPromise = runMcpProxy({
+      apiKey: "dos_sk_mock_cancel_flood_15",
+      endpoint: "https://api.dos.ai/mcp/law",
+      maxConcurrency: 1,
+      input,
+      stdout: (line) => out.push(line),
+      stderr: (line) => err.push(line),
+      fetch: mockFetch,
+    });
+
+    // 4 active + 16 queued + 1 overflow (maxPendingQueue = 16 when maxConcurrency = 1)
+    for (let i = 1; i <= 21; i++) {
+      input.write(
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          method: "notifications/cancelled",
+          params: { requestId: i },
+        })}\n`
+      );
+    }
+    await waitFor(() => cancelsStarted === 4);
+
+    // initialize must still be ingested and answered while all 4 control slots stay stalled
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 99, method: "initialize" })}\n`);
+    await waitFor(() => out.length === 1);
+    input.end();
+
+    // Release active and queued cancellations in waves until drained
+    while (cancelReleases.length > 0 || cancelsStarted < 20) {
+      while (cancelReleases.length > 0) {
+        cancelReleases.shift()!();
+      }
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    await proxyPromise;
+
+    assert.equal(sawInitWhileCancelsStalled, true);
+    assert.equal(cancelsStarted, 20);
+    assert.equal(JSON.parse(out[0]!)["id"], 99);
+    assert.equal(err.some((line) => line.includes("Control queue full")), true);
+  });
+
+  it("clears queued requests and settles in-flight work when input stream errors", async () => {
+    const input = new PassThrough();
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let firstStarted!: () => void;
+    const firstStartedPromise = new Promise<void>((resolve) => {
+      firstStarted = resolve;
+    });
+    const dispatchedIds: unknown[] = [];
+
+    const mockFetch: typeof globalThis.fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      dispatchedIds.push(body["id"]);
+      if (body["id"] === 1) {
+        firstStarted();
+        await firstGate;
+      }
+      return new Response(
+        JSON.stringify({ jsonrpc: "2.0", id: body["id"], result: { ok: true } }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    let rejected = false;
+    const proxyPromise = runMcpProxy({
+      apiKey: "dos_sk_mock_input_err_16",
+      endpoint: "https://api.dos.ai/mcp/law",
+      maxConcurrency: 1,
+      input,
+      stdout: () => {},
+      stderr: () => {},
+      fetch: mockFetch,
+    }).catch((err: unknown) => {
+      rejected = true;
+      return err;
+    });
+
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" })}\n`);
+    await firstStartedPromise;
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 3, method: "ping" })}\n`);
+    // Wait a tick so id:2 and id:3 are queued before destroying input
+    await new Promise((r) => setTimeout(r, 10));
+
+    input.destroy(new Error("stdin broken"));
+    await new Promise((r) => setTimeout(r, 15));
+    // Proxy waits for in-flight id:1 to settle before rejecting
+    assert.equal(rejected, false);
+
+    releaseFirst();
+    const caught = await proxyPromise;
+    assert.equal(rejected, true);
+    assert.match(String(caught), /stdin broken/);
+    assert.deepEqual(dispatchedIds, [1]);
+  });
 });

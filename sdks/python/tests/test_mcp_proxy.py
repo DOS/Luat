@@ -1954,6 +1954,100 @@ class McpProxyConcurrencyAndSessionTests(unittest.TestCase):
         self.assertEqual(msg["error"]["code"], -32700)
         self.assertTrue(any("Invalid JSON input" in line for line in err_lines))
 
+    def test_cancel_overflow_drops_excess_and_keeps_ingesting_initialize(self) -> None:
+        stdin_stream = _QueueTextReader()
+        out_lines: list[str] = []
+        err_lines: list[str] = []
+        state_lock = threading.Lock()
+        cancel_gates: list[threading.Event] = []
+        cancels_started = 0
+        init_seen_while_stalled = False
+
+        def wait_for(predicate: Any, timeout: float = 2.0) -> None:
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                if predicate():
+                    return
+                time.sleep(0.005)
+            self.assertTrue(predicate())
+
+        def mock_transport(
+            method: str,
+            url: str,
+            headers: Any,
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal cancels_started, init_seen_while_stalled
+            req = json.loads((body or b"{}").decode("utf-8"))
+            if req.get("method") == "notifications/cancelled":
+                gate = threading.Event()
+                with state_lock:
+                    cancels_started += 1
+                    cancel_gates.append(gate)
+                gate.wait(timeout=3.0)
+                return HttpResponse(status=202, headers={}, body=b"")
+            if req.get("method") == "initialize":
+                with state_lock:
+                    init_seen_while_stalled = cancels_started >= 4
+                return HttpResponse(
+                    status=200,
+                    headers={"content-type": "application/json"},
+                    body=json.dumps(
+                        {"jsonrpc": "2.0", "id": req["id"], "result": {"init": True}}
+                    ).encode("utf-8"),
+                )
+            return HttpResponse(status=202, headers={}, body=b"")
+
+        proxy_thread = threading.Thread(
+            target=lambda: run_mcp_proxy(
+                "dos_sk_mock_cancel_flood_20",
+                endpoint="https://api.dos.ai/mcp/law",
+                max_concurrency=1,
+                stdin=stdin_stream,
+                stdout=out_lines.append,
+                stderr=err_lines.append,
+                transport=mock_transport,
+            ),
+            daemon=True,
+        )
+        proxy_thread.start()
+
+        # 4 control workers + 16 queued = 20 capacity; 21st cancel must drop without blocking
+        for i in range(1, 22):
+            stdin_stream.push_line(
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "notifications/cancelled",
+                        "params": {"requestId": i},
+                    }
+                )
+            )
+        wait_for(lambda: cancels_started == 4)
+
+        stdin_stream.push_line(
+            json.dumps({"jsonrpc": "2.0", "id": 99, "method": "initialize"})
+        )
+        wait_for(lambda: len(out_lines) == 1)
+        stdin_stream.finish()
+
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            with state_lock:
+                for g in cancel_gates:
+                    g.set()
+                if cancels_started >= 20 and not proxy_thread.is_alive():
+                    break
+            time.sleep(0.005)
+        proxy_thread.join(timeout=3.0)
+
+        self.assertFalse(proxy_thread.is_alive())
+        self.assertTrue(init_seen_while_stalled)
+        self.assertEqual(cancels_started, 20)
+        self.assertEqual(json.loads(out_lines[0])["id"], 99)
+        self.assertTrue(any("Control queue full" in line for line in err_lines))
+
 
 if __name__ == "__main__":
     unittest.main()

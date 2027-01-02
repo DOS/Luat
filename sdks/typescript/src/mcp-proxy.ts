@@ -595,20 +595,23 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
   const controlTasks = new Set<Promise<void>>();
   const responseTasks = new Set<Promise<void>>();
   const pendingQueue: QueuedTask[] = [];
+  const controlQueue: QueuedTask[] = [];
   const responseQueue: QueuedTask[] = [];
-  const controlSlotWaiters: Array<() => void> = [];
-
-  const wakeOne = (waiters: Array<() => void>): void => {
-    const wake = waiters.shift();
-    if (wake) {
-      wake();
-    }
-  };
 
   const pumpPendingQueue = (): void => {
     while (activeTasks.size < maxConcurrency && pendingQueue.length > 0) {
       const next = pendingQueue.shift()!;
       launchActiveTask(next);
+    }
+  };
+
+  const pumpControlQueue = (): void => {
+    while (
+      controlTasks.size < DEFAULT_MAX_CONTROL_CONCURRENCY &&
+      controlQueue.length > 0
+    ) {
+      const next = controlQueue.shift()!;
+      launchControlTask(next);
     }
   };
 
@@ -659,7 +662,7 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
       .catch(() => undefined)
       .finally(() => {
         controlTasks.delete(wrapped);
-        wakeOne(controlSlotWaiters);
+        pumpControlQueue();
       });
     controlTasks.add(wrapped);
   };
@@ -706,12 +709,15 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
           return;
         }
       }
-      while (controlTasks.size >= DEFAULT_MAX_CONTROL_CONCURRENCY) {
-        await new Promise<void>((resolve) => {
-          controlSlotWaiters.push(resolve);
-        });
+      // Never block the stdin reader on control slots so bursts of cancels
+      // cannot stall initialize or client responses.
+      if (controlTasks.size < DEFAULT_MAX_CONTROL_CONCURRENCY) {
+        launchControlTask(task);
+      } else if (controlQueue.length < maxPendingQueue) {
+        controlQueue.push(task);
+      } else {
+        stderr("[mcp-proxy] Control queue full; dropping excess cancellation");
       }
-      launchControlTask(task);
       return;
     }
 
@@ -753,26 +759,40 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
   const inputDecoder = new StringDecoder("utf8");
   let inputBuffer = "";
 
-  for await (const chunk of input) {
-    if (typeof chunk === "string") {
-      inputBuffer += chunk;
-    } else if (Buffer.isBuffer(chunk)) {
-      inputBuffer += inputDecoder.write(chunk);
-    } else {
-      inputBuffer += inputDecoder.write(Buffer.from(chunk as Uint8Array));
+  try {
+    for await (const chunk of input) {
+      if (typeof chunk === "string") {
+        inputBuffer += chunk;
+      } else if (Buffer.isBuffer(chunk)) {
+        inputBuffer += inputDecoder.write(chunk);
+      } else {
+        inputBuffer += inputDecoder.write(Buffer.from(chunk as Uint8Array));
+      }
+
+      const { lines, rest } = drainLines(inputBuffer, false);
+      inputBuffer = rest;
+      for (const line of lines) {
+        await handleLine(line);
+      }
     }
 
-    const { lines, rest } = drainLines(inputBuffer, false);
-    inputBuffer = rest;
+    inputBuffer += inputDecoder.end();
+    const { lines } = drainLines(inputBuffer, true);
     for (const line of lines) {
       await handleLine(line);
     }
-  }
-
-  inputBuffer += inputDecoder.end();
-  const { lines } = drainLines(inputBuffer, true);
-  for (const line of lines) {
-    await handleLine(line);
+  } catch (err) {
+    // Discard queued work immediately on reader failure so completion
+    // callbacks cannot launch side-effecting requests during teardown.
+    pendingQueue.length = 0;
+    controlQueue.length = 0;
+    responseQueue.length = 0;
+    await Promise.allSettled([
+      ...Array.from(activeTasks),
+      ...Array.from(controlTasks),
+      ...Array.from(responseTasks),
+    ]);
+    throw err;
   }
 
   while (
@@ -780,9 +800,11 @@ export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
     controlTasks.size > 0 ||
     responseTasks.size > 0 ||
     pendingQueue.length > 0 ||
+    controlQueue.length > 0 ||
     responseQueue.length > 0
   ) {
     pumpPendingQueue();
+    pumpControlQueue();
     pumpResponseQueue();
     await Promise.all([
       ...Array.from(activeTasks),

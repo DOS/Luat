@@ -824,7 +824,11 @@ def run_mcp_proxy(
                     if dropped_queued:
                         continue
 
-                    control_sem.acquire()
+                    if not control_sem.acquire(blocking=False):
+                        write_err(
+                            "[mcp-proxy] Control queue full; dropping excess cancellation"
+                        )
+                        continue
 
                     def _run_control(
                         p: dict[str, Any] = parsed,
